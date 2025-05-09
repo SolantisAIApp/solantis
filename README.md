@@ -21,3 +21,8 @@ A multi-agent system featuring a core strategy agent and task-specific agents th
 ## 🧪 Status
 
 Each epic is in the proof-of-concept phase, focusing on validating assumptions and exploring the capabilities of agentic systems in data preparation tasks.
+
+## 🛣️ Next Steps
+- All 4 PoC units will be combined into a user-facing PoC with UI (MVP).
+- Create more PoCs and integrate them into the product.
+
