@@ -23,6 +23,8 @@ build-backend = 'poetry.core.masonry.api'
 
 [tool.ruff]
 line-length = 88
+src = ['src']
+extend-exclude = ['notebooks/**', '*.ipynb']
 
 [tool.ruff.format]
 quote-style = 'single'

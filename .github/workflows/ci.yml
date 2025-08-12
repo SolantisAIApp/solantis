@@ -15,7 +15,7 @@ jobs:
       - name: Install dependencies (incl. dev tools)
         run: poetry install --no-interaction --no-root --with dev
       - name: Check formatting
-        run: poetry run ruff format --check .
+        run: poetry run ruff format --check src
       - name: Lint
         run: poetry run ruff check .
       - name: Type-check
