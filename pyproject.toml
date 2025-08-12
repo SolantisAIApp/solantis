@@ -1,22 +1,27 @@
 [project]
-name = "horizon-mvp"
-version = "0.1.0"
-description = ""
-authors = [
-    {name = "alexahepburn",email = "alexhosp.dev@gmail.com"}
-]
-readme = "README.md"
-requires-python = ">=3.13"
-dependencies = [
-]
-
-
-[build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0"]
-build-backend = "poetry.core.masonry.api"
-
+name = 'horizon-mvp'
+version = '0.1.0'
+description = ''
+authors = [{name = 'alexahepburn', email = 'alexhosp.dev@gmail.com'}]
+readme = 'README.md'
 
 [tool.poetry]
-packages = [
-    {include = "horizon-mvp", from="src"}
-]
+packages = [{ include = 'horizon_mvp', from = 'src' }]
+exclude = ['notebooks/**', 'tests/**']
+
+[build-system]
+requires = ['poetry-core>=2.0.0,<3.0.0']
+build-backend = 'poetry.core.masonry.api'
+
+[tool.ruff]
+fix = true
+line-length = 88
+
+[tool.ruff.lint]
+select = ['E', 'F', 'Q', 'I']
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = 'single'
+docstring-quotes = 'double'
+multiline-quotes = 'double'
+avoid-escape = true
