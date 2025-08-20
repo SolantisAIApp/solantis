@@ -25,4 +25,3 @@ Each epic is in the proof-of-concept phase, focusing on validating assumptions a
 ## 🛣️ Next Steps
 - All 4 PoC units will be combined into a user-facing PoC with UI (MVP).
 - Create more PoCs and integrate them into the product.
-

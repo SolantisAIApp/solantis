@@ -10,5 +10,5 @@ app = FastAPI()
 
 
 @app.post('/')
-def say_hello(request: SayHelloRequest):
+def say_hello(request: SayHelloRequest) -> dict[str, str]:
     return {'message': f'Hello, {request.name}!'}
