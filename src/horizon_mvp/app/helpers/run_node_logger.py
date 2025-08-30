@@ -76,7 +76,7 @@ class RunLogger:
         # initialize console logger for debugging
         self._log = logging.getLogger('horizon.graph')
 
-    def _write_log(self, record: dict) -> None:
+    def _write_log(self, record: dict[str, Any]) -> None:
         """
         Input: Node start or node end record
         Output: None, writes file
@@ -109,10 +109,10 @@ class RunLogger:
 
         # start of node logging
         if event_type == 'task':
-            node_name_raw = payload.get('name')  # might be None
-            node_name: str = (
-                node_name_raw
-                if isinstance(node_name_raw, str) and node_name_raw
+            raw_name = payload.get('name')
+            node_name_task: str = (
+                raw_name
+                if isinstance(raw_name, str) and raw_name
                 else '<unknown>'
             )
             # store node number
@@ -125,17 +125,17 @@ class RunLogger:
                 last_superstep = superstep
 
             # construct log output
-            node_start_event[(run_id, node_name)] = {
+            node_start_event[(run_id, node_name_task)] = {
                 'timestamp': ts,
                 'run_id': run_id,
                 'step_no': superstep_counter,
-                'node_id': node_name,
-                'node_type': NODE_TYPES.get(node_name, node_name),
+                'node_id': node_name_task,
+                'node_type': NODE_TYPES.get(node_name_task, node_name_task),
                 'event': 'on_node_start',
                 'input': _truncate_input(payload.get('input')) or {},
             }
             # write record to log file
-            self._write_log(node_start_event[(run_id, node_name)])
+            self._write_log(node_start_event[(run_id, node_name_task)])
 
             # persist counters back to the instance
             self.last_superstep = last_superstep
@@ -143,10 +143,10 @@ class RunLogger:
 
         # end of node logging
         elif event_type == 'task_result':
-            node_name_raw = payload.get('name')  # might be None
+            raw_name = payload.get('name')
             node_name: str = (
-                node_name_raw
-                if isinstance(node_name_raw, str) and node_name_raw
+                raw_name
+                if isinstance(raw_name, str) and raw_name
                 else '<unknown>'
             )
             start_rec = node_start_event.get((run_id, node_name))
@@ -170,6 +170,7 @@ class RunLogger:
                 'status': status,
                 'exception': exception,
             }
+            self._write_log(node_end_event[(run_id, node_name)])
 
     def values(self, outputs: dict[str, Any]) -> None:
         """Take the most recent end record and enrich with per-node extras"""
@@ -183,7 +184,7 @@ class RunLogger:
         extractor = NODE_EXTRA_LOG.get(node_name)
         if extractor:
             try:
-                end_rec.update(extractor(outputs=outputs))
+                end_rec.update(extractor(outputs))
             except Exception:
                 # keep logging resilient — never break the run
                 pass
