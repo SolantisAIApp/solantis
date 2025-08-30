@@ -4,19 +4,19 @@ import logging
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import gcsfs  # type: ignore[import-untyped]
 
 # define node type map
-NODE_TYPES = {
+NODE_TYPES: dict[str, str] = {
     'load_null_report': 'preprocessing',
     # later: add more node types here
 }
 
 
 # define log extractor for first node
-def _extract_load_null_report(outputs: dict) -> dict:
+def _extract_load_null_report(outputs: dict[str, Any]) -> dict[str, Any]:
     """
     Input: values stream output - updated state dictionary
     Output: dictionary with relevant fields for logging
@@ -32,7 +32,7 @@ def _extract_load_null_report(outputs: dict) -> dict:
 
 
 # per-node extra fields to attach on node_end
-NODE_EXTRA_LOG = {
+NODE_EXTRA_LOG: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     'load_null_report': _extract_load_null_report,
 }
 
@@ -67,8 +67,8 @@ class RunLogger:
         self.tmp_path = Path(tempfile.gettempdir()) / self.log_filename
 
         # initialize dictionaries to store node logs
-        self.node_start_event: dict[tuple[str, str], dict] = {}
-        self.node_end_event: dict[tuple[str, str], dict] = {}
+        self.node_start_event: dict[tuple[str, str], dict[str, Any]] = {}
+        self.node_end_event: dict[tuple[str, str], dict[str, Any]] = {}
         # initialize node counter
         self.last_superstep: int | None = None
         self.superstep_counter = 0
@@ -93,7 +93,7 @@ class RunLogger:
         )
 
     # append node logs to log file per run
-    def debug(self, event: dict) -> None:
+    def debug(self, event: dict[str, Any]) -> None:
         event_type = event.get('type')
         ts_str = event.get('timestamp')
         if not ts_str:
@@ -114,6 +114,10 @@ class RunLogger:
                 node_name = '<unknown>'  # fallback to unknown
             # store node number
             superstep = event.get('step')
+            superstep = (
+                superstep if isinstance(superstep, int) else last_superstep
+            )
+
             if superstep != last_superstep:
                 superstep_counter += 1
                 last_superstep = superstep
@@ -138,6 +142,8 @@ class RunLogger:
         # end of node logging
         elif event_type == 'task_result':
             node_name = payload.get('name')
+            if not node_name:
+                node_name = '<unknown>'  # fallback to unknown
             start_rec = node_start_event.get((run_id, node_name))
             if not start_rec:
                 return  # skip events without a start record
@@ -160,7 +166,7 @@ class RunLogger:
                 'exception': exception,
             }
 
-    def values(self, outputs: dict) -> None:
+    def values(self, outputs: dict[str, Any]) -> None:
         """Take the most recent end record and enrich with per-node extras"""
         node_end_event = self.node_end_event
         if not node_end_event:
