@@ -5,8 +5,10 @@
 2. Start Redis Stack and Redis
   ```
 docker compose up -d redis-broker redis-checkpointer
+```
 3. Install dependencies 
-```poetry install
+```
+poetry install
 ```
 4. Set environment variables
   Set up your .env file
@@ -14,31 +16,39 @@ docker compose up -d redis-broker redis-checkpointer
 cp .env.example .env
 ```
 Fill the file with your environment variables
-```REDIS_BROKER_URL=redis://localhost:6379/0
+```
+REDIS_BROKER_URL=redis://localhost:6379/0
 REDIS_RESULT_BACKEND_URL=redis://localhost:6379/1
 REDIS_CHECKPOINT_URL=redis://localhost:6380/0
 GOOGLE_APPLICATION_CREDENTIALS=path-to/key-sa.json
 ```
+The above values are aligned with the Redis instances created by the `docker-compose.yml`, you define your own.
 4. Run the API
-
-```make dev```
+```
+make dev
+```
 
 5. In a second terminal, run the Celery worker
 
-```make start_celery_worker```
-
+```
+make start_celery_worker
+```
 
 6. Send a POST request to kick off a job
 
-```curl -X POST http://127.0.0.1:8000/tasks/enqueue \
+```
+curl -X POST http://127.0.0.1:8000/tasks/enqueue \
   -H 'Content-Type: application/json' \
-  -d '{"source_uri":"gs://your-bucket/path/to/file.csv"}'```
+  -d '{"source_uri":"gs://your-bucket/path/to/file.csv"}'
+```
 
 You’ll get back a JSON with a task_id.
 
 7. Send a GET request to poll for the result
 
-```curl http://127.0.0.1:8000/tasks/result/<task_id>```
+```
+curl http://127.0.0.1:8000/tasks/result/<task_id>
+```
 You'll need to enter the task_id the post request returned.
 
 
