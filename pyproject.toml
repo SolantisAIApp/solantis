@@ -4,7 +4,7 @@ version = '0.1.0'
 description = ''
 authors = [{name = 'alexahepburn', email = 'alexhosp.dev@gmail.com'}]
 readme = 'README.md'
-requires-python = '>=3.11,<4.0'
+requires-python = '>=3.11,<3.14'
 
 [tool.poetry]
 packages = [{ include = 'horizon_mvp', from = 'src' }]
@@ -22,14 +22,22 @@ flower = "^2.0.1"
 [tool.poetry.dependencies]
 fastapi = "^0.116.1"
 uvicorn = {extras = ["standard"], version = "^0.35.0"}
-celery = {extras = ["redis"], version = "^5.5.3"}
 pydantic-settings = "^2.10.1"
+langgraph = "^0.6.6"
+celery = "^5.5.3"
+langgraph-checkpoint = "^2.1.1"
+redisvl = "^0.8.1"
+redis = ">=6.2.0,<7.0.0"
+langgraph-checkpoint-redis = "^0.1.1"
+gcsfs = "^2025.7.0"
+polars = "^1.32.3"
+fsspec = "^2025.7.0"
 [build-system]
 requires = ['poetry-core>=2.0.0,<3.0.0']
 build-backend = 'poetry.core.masonry.api'
 
 [tool.ruff]
-line-length = 88
+line-length = 80
 src = ['src']
 extend-exclude = ['notebooks/**', '*.ipynb']
 

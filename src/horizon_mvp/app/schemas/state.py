@@ -1,0 +1,105 @@
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from pydantic import BaseModel, field_validator, model_validator
+
+from horizon_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
+
+
+class InputState(BaseModel):
+    """Input state for the graph."""
+
+    source_uri: str
+    run_id: str
+
+    # use simple non-io checks here
+    @field_validator('source_uri')
+    @classmethod
+    def must_be_parquet_or_csv_and_gcs(cls, v: str) -> str:
+        if not v.startswith('gs://'):
+            raise ValueError('source_uri must start with gs://')
+        if not v.lower().endswith(('.csv', '.parquet')):
+            raise ValueError('source_uri must end in .csv or .parquet')
+        return v
+
+
+ColRLE = List[Tuple[int, int]]
+
+
+# Define columns dict structure
+class ColMissingReport(BaseModel):
+    """Per-column missing values profile."""
+
+    dtype: str
+    null_count: int
+    null_pct: float
+    first_null_row: Optional[int] = None
+    last_null_row: Optional[int] = None
+    rle_by_marker: Dict[str, ColRLE]
+
+
+# Define RLE structure for per dataset null rows
+DatasetRLE = List[Tuple[int, int]]
+
+
+# Define missing value report structure with columns dict and RLE added
+class MissingValueReport(BaseModel):
+    """Dataset missing values profile."""
+
+    n_rows: int
+    n_cols: int
+    markers_used: List[str]
+    safe_markers: List[str]
+    maybe_markers: List[str]
+    null_count: int
+    null_pct: float
+    rows_with_nulls: DatasetRLE
+    columns: Dict[str, ColMissingReport]
+
+    @model_validator(mode='after')
+    def ensure_unique_markers(self):
+        if len(self.markers_used) != len(set(self.markers_used)):
+            raise ValueError('markers_used must be unique')
+        return self
+
+
+class RawState(BaseModel):
+    tmp_parquet_path: str
+    missing_value_report: MissingValueReport
+
+    @field_validator('tmp_parquet_path')
+    def tmp_parquet_exists(cls, v):
+        p = Path(v)
+        if not p.as_posix().startswith('/tmp/'):
+            raise ValueError('file must live under /tmp')
+        if p.suffix.lower() != '.parquet':
+            raise ValueError(f'{v} does not end in .parquet')
+        if p.stat().st_size < 8:
+            raise ValueError('file is too small to be valid Parquet')
+        with p.open('rb') as f:
+            head = f.read(4)
+            f.seek(-4, 2)
+            tail = f.read(4)
+        if head != MAGIC_BYTE or tail != MAGIC_BYTE:
+            raise ValueError(
+                f'{v} is not a valid Parquet file (magic bytes missing)'
+            )
+        return v
+
+
+class OverallState(BaseModel):
+    input_state: InputState
+    raw_state: Optional[dict] = None
+
+
+class ContextSchema(BaseModel):
+    """Context to pass to nodes."""
+
+    missing_value_markers: List[str]
+
+
+class RunCfg(BaseModel):
+    """Run configuration for the graph."""
+
+    thread_id: str
+    checkpoint_ns: str = 'dev'
