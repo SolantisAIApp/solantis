@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 import redis
 
@@ -20,7 +21,10 @@ def get_client(settings: RedisSettings) -> redis.Redis:
 # reuse client
 @lru_cache(maxsize=8)
 def _get_client(
-    url: str, client_name: str, max_connections: int, decode_responses: bool
+    url: str,
+    client_name: str,
+    max_connections: int,
+    decode_responses: Literal[True] | Literal[False],
 ) -> redis.Redis:
     pool = get_pool(url, client_name, max_connections)
     return redis.Redis(connection_pool=pool, decode_responses=decode_responses)
