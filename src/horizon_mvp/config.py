@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     )
     app_env: Env = Field(default=Env.local, alias='APP_ENV')
     # all redis urls are required, can not be None
-    redis_broker_url: str = Field(alias='REDIS_BROKER_URL')
+    redis_broker_url: str = Field(..., alias='REDIS_BROKER_URL')
     redis_result_backend_url: str = Field(alias='REDIS_RESULT_BACKEND_URL')
     redis_checkpoint_url: str = Field(alias='REDIS_CHECKPOINT_URL')
     # load credentials to authenticate with GCS
@@ -46,4 +46,4 @@ class Settings(BaseSettings):
         raise ValueError('REDIS_CHECKPOINT_URL is not set')
 
 
-settings = Settings()
+settings = Settings()  # type: ignore[call-arg]
