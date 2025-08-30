@@ -57,7 +57,7 @@ class MissingValueReport(BaseModel):
     columns: Dict[str, ColMissingReport]
 
     @model_validator(mode='after')
-    def ensure_unique_markers(self):
+    def ensure_unique_markers(self) -> 'MissingValueReport':
         if len(self.markers_used) != len(set(self.markers_used)):
             raise ValueError('markers_used must be unique')
         return self
@@ -68,7 +68,7 @@ class RawState(BaseModel):
     missing_value_report: MissingValueReport
 
     @field_validator('tmp_parquet_path')
-    def tmp_parquet_exists(cls, v):
+    def tmp_parquet_exists(cls, v) -> str:
         p = Path(v)
         if not p.as_posix().startswith('/tmp/'):
             raise ValueError('file must live under /tmp')
