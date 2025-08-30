@@ -109,15 +109,17 @@ class RunLogger:
 
         # start of node logging
         if event_type == 'task':
-            node_name = payload.get('name')
-            if not node_name:
-                node_name = '<unknown>'  # fallback to unknown
-            # store node number
-            superstep = event.get('step')
-            superstep = (
-                superstep if isinstance(superstep, int) else last_superstep
+            node_name_raw = payload.get('name')  # might be None
+            node_name: str = (
+                node_name_raw
+                if isinstance(node_name_raw, str) and node_name_raw
+                else '<unknown>'
             )
-
+            # store node number
+            step_val = event.get('step')
+            superstep: int | None = (
+                step_val if isinstance(step_val, int) else last_superstep
+            )
             if superstep != last_superstep:
                 superstep_counter += 1
                 last_superstep = superstep
@@ -141,9 +143,12 @@ class RunLogger:
 
         # end of node logging
         elif event_type == 'task_result':
-            node_name = payload.get('name')
-            if not node_name:
-                node_name = '<unknown>'  # fallback to unknown
+            node_name_raw = payload.get('name')  # might be None
+            node_name: str = (
+                node_name_raw
+                if isinstance(node_name_raw, str) and node_name_raw
+                else '<unknown>'
+            )
             start_rec = node_start_event.get((run_id, node_name))
             if not start_rec:
                 return  # skip events without a start record
