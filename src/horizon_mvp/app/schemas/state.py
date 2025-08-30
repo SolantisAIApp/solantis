@@ -68,7 +68,7 @@ class RawState(BaseModel):
     missing_value_report: MissingValueReport
 
     @field_validator('tmp_parquet_path')
-    def tmp_parquet_exists(cls, v) -> str:
+    def tmp_parquet_exists(cls, v: str) -> str:
         p = Path(v)
         if not p.as_posix().startswith('/tmp/'):
             raise ValueError('file must live under /tmp')

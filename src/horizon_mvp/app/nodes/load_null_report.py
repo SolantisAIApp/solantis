@@ -1,7 +1,7 @@
 from pathlib import Path
 from urllib.parse import urlparse
 
-import gcsfs
+import gcsfs  # type: ignore[import-untyped]
 import polars as pl
 from langgraph.runtime import Runtime
 from pydantic import ValidationError
