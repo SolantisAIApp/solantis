@@ -1,4 +1,6 @@
-from typing import Optional
+from typing import Optional, cast
+
+from langchain_core.runnables import RunnableConfig
 
 from horizon_mvp.app.constants import MISSING_VALUE_MARKERS
 from horizon_mvp.app.graph.build_graph import build_graph
@@ -38,9 +40,13 @@ def stream_graph(
             thread_id=overall_state.input_state.run_id,
             checkpoint_ns=f'true-impute-graph-{app_settings.app_env.value}',
         )
-    cfg = {
-        'configurable': run_cfg.model_dump(),
-    }
+    # cast to RunnableConfig to meet graph.stream signature
+    cfg = cast(
+        RunnableConfig,
+        {
+            'configurable': run_cfg.model_dump(),
+        },
+    )
 
     # stream the graph
     for mode, event in graph.stream(
