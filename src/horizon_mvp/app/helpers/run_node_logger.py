@@ -4,9 +4,9 @@ import logging
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
-import gcsfs
+import gcsfs  # type: ignore[import-untyped]
 
 # define node type map
 NODE_TYPES = {
@@ -37,7 +37,7 @@ NODE_EXTRA_LOG = {
 }
 
 
-def _truncate_input(val, limit=500):
+def _truncate_input(val: Any, limit: int = 500) -> Any:
     """
     Truncate values larger than 500 chars from input state dictionary
     """
@@ -110,6 +110,8 @@ class RunLogger:
         # start of node logging
         if event_type == 'task':
             node_name = payload.get('name')
+            if not node_name:
+                node_name = '<unknown>'  # fallback to unknown
             # store node number
             superstep = event.get('step')
             if superstep != last_superstep:
