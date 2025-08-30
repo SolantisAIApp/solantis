@@ -43,7 +43,7 @@ def enqueue_task(payload: EnqueueRequest) -> EnqueueResponse:
     return EnqueueResponse(task_id=r.task_id)
 
 
-@router.get('/result/{task_id}')
+@router.get('/result/{task_id}', status_code=200)
 def get_result(task_id: str) -> ResultResponse:
     """Poll the Celery result backend for the given task id and return its state
     and result if available."""
