@@ -19,9 +19,18 @@ class Settings(BaseSettings):
     )
     app_env: Env = Field(default=Env.local, alias='APP_ENV')
     # all redis urls are required, can not be None
-    redis_broker_url: str = Field(..., alias='REDIS_BROKER_URL')
-    redis_result_backend_url: str = Field(alias='REDIS_RESULT_BACKEND_URL')
-    redis_checkpoint_url: str = Field(alias='REDIS_CHECKPOINT_URL')
+    redis_broker_url: str = Field(
+        default='redis://localhost:6379/0',  # default to local redis
+        alias='REDIS_BROKER_URL',
+    )
+    redis_result_backend_url: str = Field(
+        default='redis://localhost:6379/0',  # default to local redis
+        alias='REDIS_RESULT_BACKEND_URL',
+    )
+    redis_checkpoint_url: str = Field(
+        default='redis://localhost:6380/0',  # default to local redis
+        alias='REDIS_CHECKPOINT_URL',
+    )
     # load credentials to authenticate with GCS
     google_application_credentials: str | None = Field(
         default=None, alias='GOOGLE_APPLICATION_CREDENTIALS'
