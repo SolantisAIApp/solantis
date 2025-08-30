@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     google_application_credentials: str | None = Field(
         default=None, alias='GOOGLE_APPLICATION_CREDENTIALS'
     )
+    gcs_logs_bucket: str = Field(
+        default='horizon-461119-logs', alias='GCS_LOGS_BUCKET'
+    )
 
     @property
     def broker_url(self) -> str:

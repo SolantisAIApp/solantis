@@ -4,6 +4,7 @@ from langchain_core.runnables import RunnableConfig
 
 from horizon_mvp.app.constants import MISSING_VALUE_MARKERS
 from horizon_mvp.app.graph.build_graph import build_graph
+from horizon_mvp.app.helpers.run_node_logger import RunLogger
 from horizon_mvp.app.schemas.state import (
     ContextSchema,
     InputState,
@@ -47,17 +48,29 @@ def stream_graph(
             'configurable': run_cfg.model_dump(),
         },
     )
-
-    # stream the graph
-    for mode, event in graph.stream(
-        input=state,
-        context=ctx,
-        config=cfg,
-        stream_mode=['values'],  # NOTE: add more later
-    ):
-        if mode == 'values':
-            raw_state = event.get('raw_state')
-            if raw_state:
-                return RawState.model_validate(raw_state)
+    # build node logger
+    logger = RunLogger(
+        run_id=overall_state.input_state.run_id,
+        logs_bucket=app_settings.gcs_logs_bucket,
+    )
+    try:
+        # stream the graph
+        for mode, event in graph.stream(
+            input=state,
+            context=ctx,
+            config=cfg,
+            stream_mode=['values', 'debug'],
+        ):
+            if mode == 'debug':
+                logger.debug(event)
+            if mode == 'values':
+                outputs = event
+                logger.values(outputs)
+                raw_state = event.get('raw_state')
+                if raw_state:
+                    return RawState.model_validate(raw_state)
+    finally:
+        # upload log file to GCS and cleanup local file
+        logger.upload_and_cleanup()
 
     raise ValueError('No raw state found in graph output stream')
