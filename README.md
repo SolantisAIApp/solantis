@@ -1,5 +1,7 @@
 # Horizon
 
+**Horizon** is a project in the experimentation phase exploring intelligent, agent-driven workflows for data cleaning and preparation. The goal is to build the foundation for a future Python library and SaaS platform that autonomously assesses, repairs, and enhances tabular datasets using modular, learning-based strategies.
+
 ## 🦖 Local Setup
 1. Clone and enter the repo
 2. Start Redis Stack and Redis
@@ -50,9 +52,6 @@ You’ll get back a JSON with a task_id.
 curl http://127.0.0.1:8000/tasks/result/<task_id>
 ```
 You'll need to enter the task_id the post request returned.
-
-
-**Horizon** is a project in the experimentation phase exploring intelligent, agent-driven workflows for data cleaning and preparation. The goal is to build the foundation for a future Python library and SaaS platform that autonomously assesses, repairs, and enhances tabular datasets using modular, learning-based strategies.
 
 ## 🚀 Project Overview
 
