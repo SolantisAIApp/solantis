@@ -1,14 +1,13 @@
 from fastapi import FastAPI
-from pydantic import BaseModel
 
-
-class SayHelloRequest(BaseModel):
-    name: str
-
+from horizon_mvp.api.routes.tasks import router as tasks_router
 
 app = FastAPI()
 
 
-@app.post('/')
-def say_hello(request: SayHelloRequest) -> dict[str, str]:
-    return {'message': f'Hello, {request.name}!'}
+@app.get('/ping')
+def ping() -> dict[str, bool]:
+    return {'ok': True}
+
+
+app.include_router(tasks_router)  # include tasks routes post and get

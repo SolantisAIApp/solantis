@@ -1,0 +1,10 @@
+services:
+  redis-broker:
+    image: 'redis:7'
+    ports: ['6379:6379']   # Celery broker/result
+    container_name: 'redis-broker'
+
+  redis-checkpointer:
+    image: 'redis/redis-stack:latest'
+    ports: ['6380:6379']   # LangGraph checkpointer (RediSearch)
+    container_name: 'redis-checkpointer'

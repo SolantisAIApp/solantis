@@ -1,0 +1,2 @@
+class DataWriteError(Exception):
+    pass

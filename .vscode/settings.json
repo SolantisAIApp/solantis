@@ -1,11 +1,23 @@
 {
     "editor.formatOnSave": true,
     "[python]": {
-      "editor.defaultFormatter": "charliermarsh.ruff"
+      "editor.defaultFormatter": "charliermarsh.ruff",
+      "editor.rulers": [80],
+      "editor.codeActionsOnSave": {
+        "source.fixAll.ruff": "always",
+        "source.organizeImports.ruff": "always"
+      },
+      "source.fixAll": false,
+      "source.organizeImports": false,
+      "source.fixAll.ruff": true,
+      "source.organizeImports.ruff": true
     },
+    "python.formatting.provider": "none",
     "python.defaultInterpreterPath": "/Users/alex/Library/Caches/pypoetry/virtualenvs/horizon-mvp-c6yLADIx-py3.13/bin/python",
     "postman.settings.dotenv-detection-notification-visibility": false,
     "files.trimTrailingWhitespace": true,
     "files.insertFinalNewline": true,
-    "files.trimFinalNewlines": true
+    "files.trimFinalNewlines": true,
+    "makefile.configureOnOpen": false,
+    "rewrap.autoWrap.enabled": false
   }
