@@ -2,7 +2,7 @@ from typing import Annotated, Any, Literal
 
 from celery.result import AsyncResult
 from fastapi import APIRouter, HTTPException
-from kombu.exceptions import OperationalError
+from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
 from pydantic import BaseModel, StringConstraints
 
 from horizon_mvp.app.celery_app import app as celery_app
@@ -37,6 +37,7 @@ def enqueue_task(payload: EnqueueRequest) -> EnqueueResponse:
     try:
         r = celery_app.send_task(
             'run_true_impute_graph',
+            # build the input state to pass to the graph
             kwargs={'input_state': {'source_uri': payload.source_uri}},
         )
         return EnqueueResponse(task_id=r.task_id)

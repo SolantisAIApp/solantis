@@ -12,6 +12,7 @@ def run_true_impute_graph(input_state: dict) -> dict:
 
     from horizon_mvp.app.graph.stream_graph import stream_graph
 
+    # stream the graph
     output_state = stream_graph(model_input)
-
+    # return the graph output state as a dictionary
     return output_state.model_dump()
