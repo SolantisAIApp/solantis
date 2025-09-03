@@ -8,3 +8,5 @@
 .env.test
 .env.production
 src/horizon_mvp/app/secrets/
+__pycache__/
+**/__pycache__/
