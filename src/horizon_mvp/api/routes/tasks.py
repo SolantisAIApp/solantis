@@ -1,7 +1,7 @@
 import logging
 from typing import Annotated, Any, Literal
 
-import gcsfs
+import gcsfs  # type: ignore[import-untyped]
 from celery.result import AsyncResult
 from fastapi import APIRouter, HTTPException
 from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
