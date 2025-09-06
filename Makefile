@@ -1,6 +1,8 @@
 dev:
-	poetry run uvicorn horizon_mvp.api.main:app --reload
+	poetry run uvicorn horizon_mvp.api.main:app --reload --env-file .env
+
 # start the celery worker with the app instance in celery_app.py
+# also make env variables available
 
 
 # start celery worker and remind user to configure .env file

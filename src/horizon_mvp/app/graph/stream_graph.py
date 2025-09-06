@@ -69,6 +69,20 @@ def stream_graph(
                 raw_state = event.get('raw_state')
                 if raw_state:
                     return RawState.model_validate(raw_state)
+    except Exception as e:
+        # in case of exception upload file and end node logging
+        logs_uri = logger.upload_and_cleanup()
+        from json import dumps
+
+        # return error information back to the orchestrator
+        payload = {
+            'type': 'GraphError',
+            'code': 'NODE_EXCEPTION',
+            'message': 'Graph execution failed.',
+            'trace_id': overall_state.input_state.run_id,
+            'logs_uri': logs_uri,
+        }
+        raise RuntimeError(dumps(payload)) from e
     finally:
         # upload log file to GCS and cleanup local file
         logger.upload_and_cleanup()
