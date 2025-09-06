@@ -1,20 +1,30 @@
+import logging
 from typing import Annotated, Any, Literal
 
+import gcsfs
 from celery.result import AsyncResult
 from fastapi import APIRouter, HTTPException
 from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, field_validator
 
 from horizon_mvp.app.celery_app import app as celery_app
 
 # groups endpoints under /tasks prefix
 router = APIRouter(prefix='/tasks', tags=['tasks'])
+logger = logging.getLogger(__name__)
 
 
 # define request schema for enqueue endpoint
 class EnqueueRequest(BaseModel):
     # must start with gs://, contain at least one / for bucket & filename
     source_uri: Annotated[str, StringConstraints(pattern=r'^gs://[^/]+/.+')]
+
+    @field_validator('source_uri')
+    @classmethod
+    def _validate_ext(cls, v: str) -> str:
+        if not v.lower().endswith(('.csv', '.parquet')):
+            raise ValueError('Only .csv or .parquet files are supported')
+        return v
 
 
 # define response schema for enqueue endpoint
@@ -34,6 +44,19 @@ class ResultResponse(BaseModel):
 def enqueue_task(payload: EnqueueRequest) -> EnqueueResponse:
     """Accepts a dataset source URI, enqueues a Celery task, and returns the
     task id."""
+    fs = gcsfs.GCSFileSystem(token='google_default')
+    # check if file is readable from GCS
+    try:
+        fs.info(payload.source_uri)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail='Source file not found')
+    except PermissionError:
+        raise HTTPException(status_code=403, detail='Permission denied')
+    except Exception:
+        raise HTTPException(
+            status_code=503, detail='Storage temporarily unavailable'
+        )
+
     try:
         r = celery_app.send_task(
             'run_true_impute_graph',
@@ -60,9 +83,13 @@ def get_result(task_id: str) -> ResultResponse:
             return ResultResponse(state='SUCCESS', result=res.result)
 
         if res.state == 'FAILURE':
+            # NOTE: error can be handled here in the future
+            logger.error(f'Task {task_id} failed: {res.state}: {res.info}')
+            # return generic error for client
             return ResultResponse(
-                state='FAILURE', error=str(res.info)
-            )  # return excpetion on failure
+                state='FAILURE',
+                error='Task failed',  # generic error for client
+            )
 
         if res.state == 'PENDING':
             return ResultResponse(state='PENDING')
