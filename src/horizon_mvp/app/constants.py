@@ -8,7 +8,6 @@ MISSING_VALUE_MARKERS: list[str] = [
     ' ',
     'null',
     'nan',
-    'none',
     '?',
     'na',
     'n/a',
@@ -42,4 +41,5 @@ MAYBE_NULLS: Set[str] = {
     '9999',
     'inf',
     '-inf',
+    'none',
 }
