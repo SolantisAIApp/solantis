@@ -32,6 +32,10 @@ def load_null_report(
     )
     ext = Path(urlparse(source_uri).path).suffix.lower()
 
+    # create /tmp/horizon_mvp directory if it doesn't exist
+    tmp_dir = Path('/tmp/horizon_mvp')
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
     # create per app tmp directory
     tmp_path = Path('/tmp/horizon_mvp') / f'{run_id}.parquet'
 
@@ -47,6 +51,8 @@ def load_null_report(
 
     # Define null markers, passed in at runtime
     marker_list = runtime.context.missing_value_markers
+
+    # Add blanks to the list of string markers from config
 
     try:
         # Create missing value report

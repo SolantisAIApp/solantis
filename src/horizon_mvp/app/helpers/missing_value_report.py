@@ -96,6 +96,17 @@ def _compute_column_null_profile(
             col_series.name, [None] * col_series.len(), dtype=pl.Float64
         )
 
+    # initiate dictionary of rles by marker and total_nulls variable
+    spans_by_marker: Dict[str, ColRLE] = {}
+    total_nulls: int = 0
+
+    # count true nulls and add to total nulls
+    null_mask = col_series.is_null()  # get boolean series of true nulls
+    if null_mask.any():
+        # add rows with nulls to profile
+        spans_by_marker['<NULL>'] = _build_rle_mask(null_mask)
+        total_nulls += int(null_mask.sum())
+
     # cast all columns to lowercase string for missing value check
     # works for all primitives, markers can be detected since also strings
     str_col = (
@@ -104,14 +115,9 @@ def _compute_column_null_profile(
         .str.to_lowercase()
     )
 
-    # fast exit if no marker at all
-    mask_any = str_col.is_in(marker_set)
-    if mask_any.sum() == 0:
+    # fast exit if no marker at all and no true nulls at all
+    if str_col.is_in(marker_set).sum() == 0 and total_nulls == 0:
         return {}, 0
-
-    # initiate dictionary of rles by marker and total_nulls variable
-    spans_by_marker: Dict[str, ColRLE] = {}
-    total_nulls: int = 0
 
     # check column for all markers in the marker set,
     # add rows to rle if nulls found in column
@@ -208,8 +214,19 @@ def create_missing_value_report(
     total_nulls = sum(col.null_count for col in col_reports.values())
     null_pct = total_nulls / n_rows if n_rows > 0 else 0.0
 
-    # retrieve dataset markers for safe and maybe subsets
-    safe_markers = sorted(dataset_markers & SAFE_NULLS)
+    #
+
+    # retrieve dataset markers for safe and maybe subsets from constants
+    # and add <NULL> marker for true nulls
+    safe_markers = sorted(
+        (
+            dataset_markers & SAFE_NULLS
+        )  # keep markers in dataset and in safe nulls list
+        | (
+            {'<NULL>'} if '<NULL>' in dataset_markers else set()
+        )  # add <NULL> marker if true nulls are present in dataset
+    )
+
     maybe_markers = sorted(dataset_markers & MAYBE_NULLS)
 
     # build and return the missing values report
