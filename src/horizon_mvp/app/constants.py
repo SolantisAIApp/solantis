@@ -23,9 +23,10 @@ MISSING_VALUE_MARKERS: list[str] = [
     '9999',
     'inf',
     '-inf',
+    'none',
 ]
 # Define subsets of missing values that belong in safe nulls and maybe nulls
-SAFE_NULLS: Set[str] = {'', ' ', 'null', 'nan', 'none', '?'}
+SAFE_NULLS: Set[str] = {'', ' ', 'null', 'nan', '?'}
 MAYBE_NULLS: Set[str] = {
     'na',
     'n/a',
