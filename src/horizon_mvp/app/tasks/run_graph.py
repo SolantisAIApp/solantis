@@ -7,7 +7,7 @@ from horizon_mvp.app.schemas.state import InputState
 def run_true_impute_graph(input_state: dict) -> dict:
     run_id = celery_app.current_task.request.id
     model_input = InputState(
-        run_id=run_id, source_uri=input_state['source_uri']
+        run_id=run_id, target_uri=input_state['target_uri']
     )
 
     from horizon_mvp.app.graph.stream_graph import stream_graph

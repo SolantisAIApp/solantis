@@ -24,13 +24,13 @@ def load_null_report(
     LangGraph node: copy GCS file and create MissingValueReport,
     write both to RawState
     """
-    source_uri = state.input_state.source_uri
+    target_uri = state.input_state.target_uri
     run_id = state.input_state.run_id
     fs = gcsfs.GCSFileSystem(
         # use the environment variable to get token from Google Cloud
         token='google_default'
     )
-    ext = Path(urlparse(source_uri).path).suffix.lower()
+    ext = Path(urlparse(target_uri).path).suffix.lower()
 
     # create /tmp/horizon_mvp directory if it doesn't exist
     tmp_dir = Path('/tmp/horizon_mvp')
@@ -41,13 +41,13 @@ def load_null_report(
 
     try:
         if ext == '.parquet':
-            fs.get(source_uri, str(tmp_path))
+            fs.get(target_uri, str(tmp_path))
         else:
             # read CSV and write Parquet
-            pl.read_csv(source_uri).write_parquet(tmp_path)
+            pl.read_csv(target_uri).write_parquet(tmp_path)
     except Exception as e:
         # surface the original error in custom error
-        raise DataWriteError(f'Error writing source file to /tmp: {e}') from e
+        raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
 
     # Define null markers, passed in at runtime
     marker_list = runtime.context.missing_value_markers

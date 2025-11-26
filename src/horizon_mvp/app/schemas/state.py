@@ -9,17 +9,17 @@ from horizon_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 class InputState(BaseModel):
     """Input state for the graph."""
 
-    source_uri: str
+    target_uri: str
     run_id: str
 
     # use simple non-io checks here
-    @field_validator('source_uri')
+    @field_validator('target_uri')
     @classmethod
     def must_be_parquet_or_csv_and_gcs(cls, v: str) -> str:
         if not v.startswith('gs://'):
-            raise ValueError('source_uri must start with gs://')
+            raise ValueError('target_uri must start with gs://')
         if not v.lower().endswith(('.csv', '.parquet')):
-            raise ValueError('source_uri must end in .csv or .parquet')
+            raise ValueError('target_uri must end in .csv or .parquet')
         return v
 
 

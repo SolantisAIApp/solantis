@@ -17,9 +17,9 @@ logger = logging.getLogger(__name__)
 # define request schema for enqueue endpoint
 class EnqueueRequest(BaseModel):
     # must start with gs://, contain at least one / for bucket & filename
-    source_uri: Annotated[str, StringConstraints(pattern=r'^gs://[^/]+/.+')]
+    target_uri: Annotated[str, StringConstraints(pattern=r'^gs://[^/]+/.+')]
 
-    @field_validator('source_uri')
+    @field_validator('target_uri')
     @classmethod
     def _validate_ext(cls, v: str) -> str:
         if not v.lower().endswith(('.csv', '.parquet')):
@@ -47,9 +47,9 @@ def enqueue_task(payload: EnqueueRequest) -> EnqueueResponse:
     fs = gcsfs.GCSFileSystem(token='google_default')
     # check if file is readable from GCS
     try:
-        fs.info(payload.source_uri)
+        fs.info(payload.target_uri)
     except FileNotFoundError:
-        raise HTTPException(status_code=404, detail='Source file not found')
+        raise HTTPException(status_code=404, detail='Target file not found')
     except PermissionError:
         raise HTTPException(status_code=403, detail='Permission denied')
     except Exception:
@@ -61,7 +61,7 @@ def enqueue_task(payload: EnqueueRequest) -> EnqueueResponse:
         r = celery_app.send_task(
             'run_true_impute_graph',
             # build the input state to pass to the graph
-            kwargs={'input_state': {'source_uri': payload.source_uri}},
+            kwargs={'input_state': {'target_uri': payload.target_uri}},
         )
         return EnqueueResponse(task_id=r.task_id)
     # Redis down, tell caller to try again, temporarily unavailable
