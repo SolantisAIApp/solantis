@@ -87,7 +87,7 @@ class RawState(BaseModel):
         return v
 
 
-class OverallState(BaseModel):
+class GraphState(BaseModel):
     input_state: InputState
     raw_state: Optional[dict] = None
 

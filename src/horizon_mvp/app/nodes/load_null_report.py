@@ -12,13 +12,13 @@ from horizon_mvp.app.helpers.missing_value_report import (
 )
 from horizon_mvp.app.schemas.state import (
     ContextSchema,
-    OverallState,
+    GraphState,
     RawState,
 )
 
 
 def load_null_report(
-    state: OverallState, *, runtime: Runtime[ContextSchema]
+    state: GraphState, *, runtime: Runtime[ContextSchema]
 ) -> dict:
     """
     LangGraph node: copy GCS file and create MissingValueReport,

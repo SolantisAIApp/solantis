@@ -7,8 +7,8 @@ from horizon_mvp.app.graph.build_graph import build_graph
 from horizon_mvp.app.helpers.run_node_logger import RunLogger
 from horizon_mvp.app.schemas.state import (
     ContextSchema,
+    GraphState,
     InputState,
-    OverallState,
     RawState,
     RunCfg,
 )
@@ -22,14 +22,14 @@ def stream_graph(
     ctx: Optional[ContextSchema] = None,
     run_cfg: Optional[RunCfg] = None,
 ) -> RawState:
-    """Build OverallState, run the compiled graph once, return RawState."""
+    """Build GraphState, run the compiled graph once, return RawState."""
     # configure context passed to nodes
     if ctx is None:
         ctx = ContextSchema(missing_value_markers=MISSING_VALUE_MARKERS)
 
     # build full state from input
-    overall_state = OverallState(input_state=input_state)
-    state = overall_state.model_dump()
+    graph_state = GraphState(input_state=input_state)
+    state = graph_state.model_dump()
 
     # build the graph
     redis_settings = RedisSettings(redis_url=app_settings.redis_checkpoint_url)
@@ -38,7 +38,7 @@ def stream_graph(
     # build checkpointer runtime config
     if run_cfg is None:
         run_cfg = RunCfg(
-            thread_id=overall_state.input_state.run_id,
+            thread_id=graph_state.input_state.run_id,
             checkpoint_ns=f'true-impute-graph-{app_settings.app_env.value}',
         )
     # cast to RunnableConfig to meet graph.stream signature
@@ -50,7 +50,7 @@ def stream_graph(
     )
     # build node logger
     logger = RunLogger(
-        run_id=overall_state.input_state.run_id,
+        run_id=graph_state.input_state.run_id,
         logs_bucket=app_settings.gcs_logs_bucket,
     )
     try:
@@ -79,7 +79,7 @@ def stream_graph(
             'type': 'GraphError',
             'code': 'NODE_EXCEPTION',
             'message': 'Graph execution failed.',
-            'trace_id': overall_state.input_state.run_id,
+            'trace_id': graph_state.input_state.run_id,
             'logs_uri': logs_uri,
         }
         raise RuntimeError(dumps(payload)) from e
