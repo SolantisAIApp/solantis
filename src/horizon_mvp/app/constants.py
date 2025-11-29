@@ -44,3 +44,8 @@ MAYBE_NULLS: Set[str] = {
     '-inf',
     'none',
 }
+
+# define system prompt for planner V0
+PLANNER_SYSTEM_PROMPT_V0 = """
+You are a data analyst focused on filling missing values in user datasets.
+"""

@@ -2,7 +2,10 @@ from typing import Optional, cast
 
 from langchain_core.runnables import RunnableConfig
 
-from horizon_mvp.app.constants import MISSING_VALUE_MARKERS
+from horizon_mvp.app.constants import (
+    MISSING_VALUE_MARKERS,
+    PLANNER_SYSTEM_PROMPT_V0,
+)
 from horizon_mvp.app.graph.build_graph import build_graph
 from horizon_mvp.app.helpers.run_node_logger import RunLogger
 from horizon_mvp.app.schemas.state import (
@@ -25,7 +28,10 @@ def stream_graph(
     """Build GraphState, run the compiled graph once, return RawState."""
     # configure context passed to nodes
     if ctx is None:
-        ctx = ContextSchema(missing_value_markers=MISSING_VALUE_MARKERS)
+        ctx = ContextSchema(
+            missing_value_markers=MISSING_VALUE_MARKERS,
+            planner_system_prompt=PLANNER_SYSTEM_PROMPT_V0,
+        )
 
     # build full state from input
     graph_state = GraphState(input_state=input_state)
