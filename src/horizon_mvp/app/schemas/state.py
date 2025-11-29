@@ -1,7 +1,9 @@
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Annotated, Dict, Optional
 
-from pydantic import BaseModel, field_validator, model_validator
+from langchain_core.messages import AnyMessage
+from langgraph.graph import add_messages
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from horizon_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 
@@ -93,6 +95,9 @@ class RawState(BaseModel):
 class GraphState(BaseModel):
     input_state: InputState
     raw_state: Optional[dict] = None
+    messages: Annotated[list[AnyMessage], add_messages] = Field(
+        default_factory=list
+    )
 
 
 class ContextSchema(BaseModel):
