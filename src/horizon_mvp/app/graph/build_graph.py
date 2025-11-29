@@ -4,6 +4,7 @@ from langchain_core.runnables import Runnable
 from langgraph.graph import StateGraph
 
 from horizon_mvp.app.nodes.load_null_report import load_null_report
+from horizon_mvp.app.nodes.planner import planner
 from horizon_mvp.app.schemas.state import ContextSchema, GraphState
 from horizon_mvp.redis.checkpointer import (
     get_checkpointer,  # configures checkpointer
@@ -28,9 +29,22 @@ def build_graph(
     if _graph is None:
         # build the graph if it's not already built
         builder = StateGraph(GraphState, context_schema=ContextSchema)
+
+        # add nodes to the graph
         builder.add_node('load_null_report', load_null_report)
+        builder.add_node('planner', planner)
+
+        # set entry point
         builder.set_entry_point('load_null_report')
-        builder.set_finish_point('load_null_report')
+
+        # for now connect the null profiler to the planner
+        # this will be changed in V1, more nodes will be added
+        # for now use a direct edge, so null profiler always routes to planner
+        builder.add_edge('load_null_report', 'planner')
+
+        # set finish point - for now this will be the planner node, to be
+        # changed in V1, once more nodes are added
+        builder.set_finish_point('planner')
 
         checkpointer = get_checkpointer(redis_settings)
         _graph = builder.compile(checkpointer=checkpointer, debug=debug)

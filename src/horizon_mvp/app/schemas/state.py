@@ -94,7 +94,7 @@ class RawState(BaseModel):
 
 class GraphState(BaseModel):
     input_state: InputState
-    raw_state: Optional[dict] = None
+    raw_state: Optional[RawState] = None
     messages: Annotated[list[AnyMessage], add_messages] = Field(
         default_factory=list
     )

@@ -12,7 +12,6 @@ from horizon_mvp.app.schemas.state import (
     ContextSchema,
     GraphState,
     InputState,
-    RawState,
     RunCfg,
 )
 from horizon_mvp.config import settings as app_settings
@@ -24,8 +23,8 @@ def stream_graph(
     *,
     ctx: Optional[ContextSchema] = None,
     run_cfg: Optional[RunCfg] = None,
-) -> RawState:
-    """Build GraphState, run the compiled graph once, return RawState."""
+) -> dict:
+    """Build GraphState, run the compiled graph once, return messages."""
     # configure context passed to nodes
     if ctx is None:
         ctx = ContextSchema(
@@ -73,9 +72,17 @@ def stream_graph(
             if mode == 'values':
                 outputs = event
                 logger.values(outputs)
-                raw_state = event.get('raw_state')
-                if raw_state:
-                    return RawState.model_validate(raw_state)
+
+        # return test message for planner node
+        if outputs:
+            # serialize messages to dicts for JSON compatibility
+            messages = outputs.get('messages', [])
+            serialized_messages = [msg.model_dump() for msg in messages]
+
+            return {
+                'messages': serialized_messages,
+                'run_id': graph_state.input_state.run_id,
+            }
     except Exception as e:
         # in case of exception upload file and end node logging
         logs_uri = logger.upload_and_cleanup()
@@ -94,4 +101,4 @@ def stream_graph(
         # upload log file to S3 and cleanup local file
         logger.upload_and_cleanup()
 
-    raise ValueError('No raw state found in graph output stream')
+    raise ValueError('No final state found in graph output stream')

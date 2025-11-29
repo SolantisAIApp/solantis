@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from celery.result import AsyncResult
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
 from pydantic import BaseModel
 
@@ -38,6 +38,7 @@ class ResultResponse(BaseModel):
     '/enqueue', status_code=202
 )  # 202: request is valid, async work will be done
 def enqueue_task(
+    response: Response,
     target_file: UploadFile = File(...),
     source_files: list[UploadFile] = File(...),
 ) -> EnqueueResponse:
@@ -107,6 +108,13 @@ def enqueue_task(
             },
             task_id=run_id,  # use run_id as task_id for tracability
         )
+        # before returning, add no-cache headers to avoid caching task id
+        response.headers['Cache-Control'] = (
+            'no-cache, no-store, must-revalidate'
+        )
+        response.headers['Pragma'] = 'no-cache'
+        response.headers['Expires'] = '0'
+
         return EnqueueResponse(task_id=r.task_id)
     # Redis down, tell caller to try again, temporarily unavailable
     except OperationalError:

@@ -86,4 +86,4 @@ def load_null_report(
     except ValidationError as e:
         raise DataWriteError(f'Invalid RawState: {e}') from e
 
-    return {'raw_state': new_raw_state.model_dump()}
+    return {'raw_state': new_raw_state}
