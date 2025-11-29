@@ -32,6 +32,8 @@ langgraph-checkpoint-redis = "^0.1.1"
 gcsfs = "^2025.7.0"
 polars = "^1.32.3"
 fsspec = "^2025.7.0"
+boto3 = "^1.41.5"
+python-multipart = "^0.0.20"
 [build-system]
 requires = ['poetry-core>=2.0.0,<3.0.0']
 build-backend = 'poetry.core.masonry.api'

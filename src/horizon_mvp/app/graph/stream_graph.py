@@ -51,7 +51,8 @@ def stream_graph(
     # build node logger
     logger = RunLogger(
         run_id=graph_state.input_state.run_id,
-        logs_bucket=app_settings.gcs_logs_bucket,
+        logs_bucket=app_settings.aws_logs_bucket,  # logs in S3 bucket
+        user_id='420',  # mock, later the actual user id
     )
     try:
         # stream the graph
@@ -84,7 +85,7 @@ def stream_graph(
         }
         raise RuntimeError(dumps(payload)) from e
     finally:
-        # upload log file to GCS and cleanup local file
+        # upload log file to S3 and cleanup local file
         logger.upload_and_cleanup()
 
     raise ValueError('No raw state found in graph output stream')

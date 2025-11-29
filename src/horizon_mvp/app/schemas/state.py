@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional
 
 from pydantic import BaseModel, field_validator, model_validator
 
@@ -10,20 +10,23 @@ class InputState(BaseModel):
     """Input state for the graph."""
 
     target_uri: str
+    # list of source file URIs, required in this version, later will be optional
+    source_uris: list[str]
     run_id: str
 
-    # use simple non-io checks here
+    # use simple non-io checks here, don't validate the source URIs here,
+    # as this structure will be changed in the next version
     @field_validator('target_uri')
     @classmethod
-    def must_be_parquet_or_csv_and_gcs(cls, v: str) -> str:
-        if not v.startswith('gs://'):
-            raise ValueError('target_uri must start with gs://')
+    def must_be_parquet_or_csv_and_s3(cls, v: str) -> str:
+        if not v.startswith('s3://'):
+            raise ValueError('target_uri must start with s3://')
         if not v.lower().endswith(('.csv', '.parquet')):
             raise ValueError('target_uri must end in .csv or .parquet')
         return v
 
 
-ColRLE = List[Tuple[int, int]]
+ColRLE = list[tuple[int, int]]
 
 
 # Define columns dict structure
@@ -39,7 +42,7 @@ class ColMissingReport(BaseModel):
 
 
 # Define RLE structure for per dataset null rows
-DatasetRLE = List[Tuple[int, int]]
+DatasetRLE = list[tuple[int, int]]
 
 
 # Define missing value report structure with columns dict and RLE added
@@ -48,9 +51,9 @@ class MissingValueReport(BaseModel):
 
     n_rows: int
     n_cols: int
-    markers_used: List[str]
-    safe_markers: List[str]
-    maybe_markers: List[str]
+    markers_used: list[str]
+    safe_markers: list[str]
+    maybe_markers: list[str]
     null_count: int
     null_pct: float
     rows_with_nulls: DatasetRLE
@@ -95,7 +98,7 @@ class GraphState(BaseModel):
 class ContextSchema(BaseModel):
     """Context to pass to nodes."""
 
-    missing_value_markers: List[str]
+    missing_value_markers: list[str]
 
 
 class RunCfg(BaseModel):

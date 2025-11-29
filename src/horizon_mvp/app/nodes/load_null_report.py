@@ -1,7 +1,7 @@
 from pathlib import Path
 from urllib.parse import urlparse
 
-import gcsfs  # type: ignore[import-untyped]
+import boto3  # type: ignore[import-untyped]
 import polars as pl
 from langgraph.runtime import Runtime
 from pydantic import ValidationError
@@ -21,16 +21,17 @@ def load_null_report(
     state: GraphState, *, runtime: Runtime[ContextSchema]
 ) -> dict:
     """
-    LangGraph node: copy GCS file and create MissingValueReport,
+    LangGraph node: read S3 file and create MissingValueReport,
     write both to RawState
     """
     target_uri = state.input_state.target_uri
     run_id = state.input_state.run_id
-    fs = gcsfs.GCSFileSystem(
-        # use the environment variable to get token from Google Cloud
-        token='google_default'
-    )
-    ext = Path(urlparse(target_uri).path).suffix.lower()
+
+    # split the S3 uri from state into parts scheme, bucket, and key
+    parsed_target_uri = urlparse(target_uri)
+    bucket = parsed_target_uri.netloc
+    key = parsed_target_uri.path.lstrip('/')
+    ext = Path(key).suffix.lower()
 
     # create /tmp/horizon_mvp directory if it doesn't exist
     tmp_dir = Path('/tmp/horizon_mvp')
@@ -39,12 +40,19 @@ def load_null_report(
     # create per app tmp directory
     tmp_path = Path('/tmp/horizon_mvp') / f'{run_id}.parquet'
 
+    # initialize S3 client
+    s3 = boto3.client('s3')
+
     try:
         if ext == '.parquet':
-            fs.get(target_uri, str(tmp_path))
+            # download parquet file directly from S3
+            s3.download_file(bucket, key, str(tmp_path))
         else:
-            # read CSV and write Parquet
-            pl.read_csv(target_uri).write_parquet(tmp_path)
+            # download CSV to temp location, then convert to Parquet
+            csv_tmp = tmp_dir / f'{run_id}_temp.csv'
+            s3.download_file(bucket, key, str(csv_tmp))
+            pl.read_csv(csv_tmp).write_parquet(tmp_path)
+            csv_tmp.unlink()  # clean up temp CSV
     except Exception as e:
         # surface the original error in custom error
         raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
