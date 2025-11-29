@@ -53,6 +53,15 @@ def load_null_report(
             s3.download_file(bucket, key, str(csv_tmp))
             pl.read_csv(csv_tmp).write_parquet(tmp_path)
             csv_tmp.unlink()  # clean up temp CSV
+        # add a horizon id column as stable row identifier
+        df = pl.read_parquet(tmp_path)
+
+        if 'horizon_id' not in df.columns:
+            # add a horizon_id column, keep it simple for now, simple index is
+            # also easier to understand by an LLM, make a more unique id later
+            # but only if needed
+            df = df.with_columns(pl.arange(0, df.height).alias('horizon_id'))
+            df.write_parquet(tmp_path)  # overwrite with horizon_id added
     except Exception as e:
         # surface the original error in custom error
         raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
@@ -63,7 +72,7 @@ def load_null_report(
     # Add blanks to the list of string markers from config
 
     try:
-        # Create missing value report
+        # Create missing value report, excludes horizon_id column by default
         report = create_missing_value_report(tmp_path, marker_list)
     except ValidationError as e:
         raise DataWriteError(f'Error creating missing value report: {e}') from e
