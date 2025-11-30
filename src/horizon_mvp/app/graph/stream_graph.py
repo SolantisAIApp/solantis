@@ -8,12 +8,13 @@ from horizon_mvp.app.constants import (
 )
 from horizon_mvp.app.graph.build_graph import build_graph
 from horizon_mvp.app.helpers.run_node_logger import RunLogger
+from horizon_mvp.app.schemas.context import ContextSchema
 from horizon_mvp.app.schemas.state import (
-    ContextSchema,
     GraphState,
     InputState,
     RunCfg,
 )
+from horizon_mvp.app.tools.isolated_repl import create_isolated_repl_tool
 from horizon_mvp.config import settings as app_settings
 from horizon_mvp.redis.config import RedisSettings
 
@@ -30,11 +31,20 @@ def stream_graph(
         ctx = ContextSchema(
             missing_value_markers=MISSING_VALUE_MARKERS,
             planner_system_prompt=PLANNER_SYSTEM_PROMPT_V0,
+            tools=[],  # will be set below after tool creation
         )
 
     # build full state from input
     graph_state = GraphState(input_state=input_state)
     state = graph_state.model_dump()
+
+    # initialize tools that require cleanup after use
+    python_repl_tool, python_repl_instance = create_isolated_repl_tool(
+        run_id=graph_state.input_state.run_id,
+    )
+
+    # pass tools to context
+    ctx.tools = [python_repl_tool]
 
     # build the graph
     redis_settings = RedisSettings(redis_url=app_settings.redis_checkpoint_url)
@@ -100,5 +110,7 @@ def stream_graph(
     finally:
         # upload log file to S3 and cleanup local file
         logger.upload_and_cleanup()
+        # terminate repl subprocess and clean up resources
+        python_repl_instance.cleanup()
 
     raise ValueError('No final state found in graph output stream')

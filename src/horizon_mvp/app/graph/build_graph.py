@@ -5,7 +5,8 @@ from langgraph.graph import StateGraph
 
 from horizon_mvp.app.nodes.load_null_report import load_null_report
 from horizon_mvp.app.nodes.planner import planner
-from horizon_mvp.app.schemas.state import ContextSchema, GraphState
+from horizon_mvp.app.schemas.context import ContextSchema
+from horizon_mvp.app.schemas.state import GraphState
 from horizon_mvp.redis.checkpointer import (
     get_checkpointer,  # configures checkpointer
 )
