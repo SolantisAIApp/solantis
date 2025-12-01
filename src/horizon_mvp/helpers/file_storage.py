@@ -1,7 +1,9 @@
 import logging
 from pathlib import Path
+from typing import Literal
 
-import boto3
+import boto3  # type: ignore[import-untyped]
+from fastapi import UploadFile
 
 # initialize S3 client
 s3 = boto3.client('s3')
@@ -19,7 +21,7 @@ class StorageError(Exception):
     pass
 
 
-def _sanitize_name(name):
+def _sanitize_name(name: str) -> str:
     """
     Sanitize a filename stem for safe and readable S3 keys.
 
@@ -37,7 +39,13 @@ def _sanitize_name(name):
     return ''.join(ch if ch in allowed else '_' for ch in name)
 
 
-def _build_s3_key(kind, original_filename, run_id, timestamp, user_id):
+def _build_s3_key(
+    kind: Literal['target', 'source'],
+    original_filename: str,
+    run_id: str,
+    timestamp: str,
+    user_id: str,
+) -> str:
     """
     Construct the full S3 object key for a file upload.
 
@@ -72,7 +80,14 @@ def _build_s3_key(kind, original_filename, run_id, timestamp, user_id):
     return f'raw/{user_id}/{folder}/{stem}_{timestamp}_{run_id}{ext}'
 
 
-def upload_file_to_s3(upload_file, bucket, kind, run_id, timestamp, user_id):
+def upload_file_to_s3(
+    upload_file: UploadFile,
+    bucket: str,
+    kind: Literal['target', 'source'],
+    run_id: str,
+    timestamp: str,
+    user_id: str,
+) -> str:
     """
     Takes a file object from FastAPI (UploadFile) and stores the file
     in S3 under a predictable, structured, user-scoped location.

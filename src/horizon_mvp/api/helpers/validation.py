@@ -2,8 +2,10 @@ from fastapi import HTTPException, UploadFile
 
 
 def validate_uploaded_file(
-    upload_file: UploadFile, allowed_exts: set, max_size: int | None = None
-):
+    upload_file: UploadFile,
+    allowed_exts: set[str],
+    max_size: int | None = None,
+) -> None:
     """
     Validates an uploaded file's extension, emptiness, and optional size limit.
 

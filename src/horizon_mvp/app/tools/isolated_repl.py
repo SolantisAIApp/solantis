@@ -177,7 +177,8 @@ class IsolatedPythonREPL:
         """Terminate the subprocess and clean up resources."""
         if self.process and self.process.poll() is None:
             try:
-                self.process.stdin.close()
+                if self.process.stdin is not None:
+                    self.process.stdin.close()
                 self.process.terminate()
                 self.process.wait(timeout=5)
             except subprocess.TimeoutExpired:
