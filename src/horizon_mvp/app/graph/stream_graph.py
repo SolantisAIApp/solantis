@@ -1,5 +1,7 @@
 from typing import Optional, cast
 
+# NOTE: DEBUG ONLY - remove later on
+from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 
 from horizon_mvp.app.constants import (
@@ -36,6 +38,18 @@ def stream_graph(
 
     # build full state from input
     graph_state = GraphState(input_state=input_state)
+
+    # NOTE: DEBUG ONLY
+    graph_state.messages.append(
+        HumanMessage(
+            content=(
+                'Use the python_repl tool to calculate 2+2 and print the result.'  # noqa: E501
+                'Return the result as a string.'
+            )
+        )
+    )
+    # NOTE: DEBUG ONLY END
+
     state = graph_state.model_dump()
 
     # initialize tools that require cleanup after use

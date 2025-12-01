@@ -6,6 +6,7 @@ while maintaining state persistence across multiple tool calls.
 """
 
 import subprocess
+import textwrap
 from pathlib import Path
 from typing import Optional
 
@@ -37,7 +38,7 @@ class IsolatedPythonREPL:
     def _start_subprocess(self):
         """Start a long-running Python subprocess."""
         # script that runs in the subprocess - stays alive
-        subprocess_code = f"""
+        subprocess_code = textwrap.dedent(f"""
         import sys
         import os
         from io import StringIO
@@ -104,11 +105,16 @@ class IsolatedPythonREPL:
                 sys.stdout.write(error_msg)
                 sys.stdout.flush()
                 break
-"""
+""")
 
         try:
+            # create a handle to a Python inaterpreter process running as an
+            # isolated subprocess for the LLM to execute code in
             self.process = subprocess.Popen(
+                # calls the string above as a Python script in a new process
                 ['python', '-c', subprocess_code],
+                # create channels for parent process to communicate with the
+                # subprocess
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -132,7 +138,13 @@ class IsolatedPythonREPL:
             String output from code execution (stdout) or error message
         """
         if self.process is None or self.process.poll() is not None:
-            return 'Error: Subprocess not running or has crashed'
+            # capture stderr to see why subprocess crashed or is not running
+            stderr_output = ''
+            # read subprocess error if it exists
+            if self.process and self.process.stderr:
+                stderr_output = self.process.stderr.read()
+            # return error message back to caller
+            return f'Error: Subprocess crashed. Stderr: {stderr_output}'
 
         try:
             # Send code with length prefix to subprocess stdin
@@ -203,8 +215,9 @@ def create_isolated_repl_tool(run_id: str) -> tuple[Tool, IsolatedPythonREPL]:
     work_dir = f'/tmp/horizon_mvp/{run_id}'
     repl = IsolatedPythonREPL(work_dir=work_dir)
 
-    tool = Tool(
-        name='python_repl',
+    # returns a callable tool that can be called by nodes in the graph
+    python_repl_tool = Tool(
+        name='python_repl',  # tool's .name attribute
         description=(
             'Python execution for data analysis. '
             'Prefer Polars or Pandas for CSV/Parquet: '
@@ -215,4 +228,4 @@ def create_isolated_repl_tool(run_id: str) -> tuple[Tool, IsolatedPythonREPL]:
         func=repl.run,
     )
 
-    return tool, repl
+    return python_repl_tool, repl

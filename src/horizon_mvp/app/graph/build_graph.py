@@ -1,8 +1,10 @@
 from typing import Optional
 
 from langchain_core.runnables import Runnable
-from langgraph.graph import StateGraph
+from langgraph.graph import END, StateGraph
+from langgraph.prebuilt import tools_condition
 
+from horizon_mvp.app.nodes.executor import executor
 from horizon_mvp.app.nodes.load_null_report import load_null_report
 from horizon_mvp.app.nodes.planner import planner
 from horizon_mvp.app.schemas.context import ContextSchema
@@ -34,6 +36,7 @@ def build_graph(
         # add nodes to the graph
         builder.add_node('load_null_report', load_null_report)
         builder.add_node('planner', planner)
+        builder.add_node('executor', executor)
 
         # set entry point
         builder.set_entry_point('load_null_report')
@@ -43,9 +46,21 @@ def build_graph(
         # for now use a direct edge, so null profiler always routes to planner
         builder.add_edge('load_null_report', 'planner')
 
-        # set finish point - for now this will be the planner node, to be
-        # changed in V1, once more nodes are added
-        builder.set_finish_point('planner')
+        # for now add a conditional edge from the planner to the executor so
+        # the planner will route to the executor only in case of tool calls
+        # if there are no tool calls, the planner will end the graph run
+        builder.add_conditional_edges(
+            'planner',
+            tools_condition,
+            {
+                'tools': 'executor',  # tools_condition returns 'tools'
+                END: END,  # tools_condition returns END
+            },
+        )
+
+        # add an edge from the executor to the planner to return the results
+        # back to the planner
+        builder.add_edge('executor', 'planner')
 
         checkpointer = get_checkpointer(redis_settings)
         _graph = builder.compile(checkpointer=checkpointer, debug=debug)
