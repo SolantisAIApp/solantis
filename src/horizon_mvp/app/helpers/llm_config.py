@@ -1,6 +1,7 @@
 """LLM configuration helpers for different nodes."""
 
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 
 from horizon_mvp.config import settings
 
@@ -20,7 +21,7 @@ def get_planner_llm() -> ChatOpenAI:
         model='gpt-5.1',
         temperature=0.0,
         output_version='responses/v1',
-        api_key=settings.openai_api_key,
+        api_key=SecretStr(settings.openai_api_key),
     )
 
 

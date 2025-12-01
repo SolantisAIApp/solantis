@@ -35,7 +35,7 @@ class IsolatedPythonREPL:
         # start a Python interpreter subprocess to execute code
         self._start_subprocess()
 
-    def _start_subprocess(self):
+    def _start_subprocess(self) -> None:
         """Start a long-running Python subprocess."""
         # script that runs in the subprocess - stays alive
         subprocess_code = textwrap.dedent(f"""
@@ -146,6 +146,10 @@ class IsolatedPythonREPL:
             # return error message back to caller
             return f'Error: Subprocess crashed. Stderr: {stderr_output}'
 
+        # Check if subprocess pipes are available
+        if self.process.stdin is None or self.process.stdout is None:
+            return 'Error: Subprocess pipes not available'
+
         try:
             # Send code with length prefix to subprocess stdin
             self.process.stdin.write(f'{len(code)}\n')
@@ -169,7 +173,7 @@ class IsolatedPythonREPL:
         except Exception as e:
             return f'Error: {e}'
 
-    def cleanup(self):
+    def cleanup(self) -> None:
         """Terminate the subprocess and clean up resources."""
         if self.process and self.process.poll() is None:
             try:
@@ -182,7 +186,7 @@ class IsolatedPythonREPL:
             except Exception:
                 pass
 
-    def __del__(self):
+    def __del__(self) -> None:
         """Cleanup on garbage collection."""
         self.cleanup()
 
