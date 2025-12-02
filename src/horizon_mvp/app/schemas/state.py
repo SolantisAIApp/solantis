@@ -68,9 +68,22 @@ class MissingValueReport(BaseModel):
         return self
 
 
+# create schema for a user-supplied source with metadata
+class SourceMetadata(BaseModel):
+    """Metadata for a source dataset."""
+
+    uri: str  # /tmp path, will be written to by the load_null_profiler node
+    source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
+    # in the future add more properties like type, size_kb, etc.
+
+
 class RawState(BaseModel):
     tmp_parquet_path: str
     missing_value_report: MissingValueReport
+
+    # list of metadata for user-supplied sources, will be written to by the
+    # load_null_profiler node, mandatory for V0, then optional in V1
+    sources_metadata: list[SourceMetadata]
 
     @field_validator('tmp_parquet_path')
     def tmp_parquet_exists(cls, v: str) -> str:

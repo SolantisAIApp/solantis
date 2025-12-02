@@ -9,13 +9,13 @@ import boto3  # type: ignore[import-untyped]
 
 # define node type map
 NODE_TYPES: dict[str, str] = {
-    'load_null_report': 'preprocessing',
+    'load_null_profiler': 'preprocessing',
     # later: add more node types here
 }
 
 
 # define log extractor for first node
-def _extract_load_null_report(outputs: dict[str, Any]) -> dict[str, Any]:
+def _extract_load_null_profiler(outputs: dict[str, Any]) -> dict[str, Any]:
     """
     Input: values stream output - updated state dictionary
     Output: dictionary with relevant fields for logging
@@ -32,7 +32,7 @@ def _extract_load_null_report(outputs: dict[str, Any]) -> dict[str, Any]:
 
 # per-node extra fields to attach on node_end
 NODE_EXTRA_LOG: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
-    'load_null_report': _extract_load_null_report,
+    'load_null_profiler': _extract_load_null_profiler,
 }
 
 

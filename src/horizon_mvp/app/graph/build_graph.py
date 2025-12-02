@@ -5,7 +5,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.prebuilt import tools_condition
 
 from horizon_mvp.app.nodes.executor import executor
-from horizon_mvp.app.nodes.load_null_report import load_null_report
+from horizon_mvp.app.nodes.load_null_profiler import load_null_profiler
 from horizon_mvp.app.nodes.planner import planner
 from horizon_mvp.app.schemas.context import ContextSchema
 from horizon_mvp.app.schemas.state import GraphState
@@ -34,17 +34,17 @@ def build_graph(
         builder = StateGraph(GraphState, context_schema=ContextSchema)
 
         # add nodes to the graph
-        builder.add_node('load_null_report', load_null_report)
+        builder.add_node('load_null_profiler', load_null_profiler)
         builder.add_node('planner', planner)
         builder.add_node('executor', executor)
 
         # set entry point
-        builder.set_entry_point('load_null_report')
+        builder.set_entry_point('load_null_profiler')
 
         # for now connect the null profiler to the planner
         # this will be changed in V1, more nodes will be added
         # for now use a direct edge, so null profiler always routes to planner
-        builder.add_edge('load_null_report', 'planner')
+        builder.add_edge('load_null_profiler', 'planner')
 
         # for now add a conditional edge from the planner to the executor so
         # the planner will route to the executor only in case of tool calls
