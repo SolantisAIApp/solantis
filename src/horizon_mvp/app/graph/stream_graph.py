@@ -7,12 +7,12 @@ from langchain_core.runnables import RunnableConfig
 from horizon_mvp.app.constants import MISSING_VALUE_MARKERS
 from horizon_mvp.app.graph.build_graph import build_graph
 from horizon_mvp.app.helpers.run_node_logger import RunLogger
-from horizon_mvp.app.helpers.templates import PLANNER_V0_SYSTEM
 from horizon_mvp.app.schemas.context import ContextSchema
 from horizon_mvp.app.schemas.state import (
     GraphState,
     InputState,
     RunCfg,
+    WorkflowState,
 )
 from horizon_mvp.app.tools.isolated_repl import create_isolated_repl_tool
 from horizon_mvp.config import settings as app_settings
@@ -30,12 +30,20 @@ def stream_graph(
     if ctx is None:
         ctx = ContextSchema(
             missing_value_markers=MISSING_VALUE_MARKERS,
-            planner_system_prompt=PLANNER_V0_SYSTEM,
             tools=[],  # will be set below after tool creation
         )
 
-    # build full state from input
-    graph_state = GraphState(input_state=input_state)
+    # create workflow state with V0 planner initial prompt_ids
+    workflow_state = WorkflowState(
+        prompt_ids=['planner_v0_system', 'planner_v0_user'],
+    )
+
+    # build full GraphState with InputState and WorkflowState populated with
+    # initial user-submitted S3 dataset paths and prompt_ids
+    graph_state = GraphState(
+        input_state=input_state,
+        workflow_state=workflow_state,
+    )
 
     # NOTE: DEBUG ONLY
     graph_state.messages.append(

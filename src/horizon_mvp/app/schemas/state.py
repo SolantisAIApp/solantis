@@ -113,9 +113,8 @@ class WorkflowState(BaseModel):
     # prompt_ids are used by the prompt_builder to associate prompt templates
     # and values from state with LLM node invocations
     prompt_ids: list[str]
-    output_uri: (
-        str  # final imputed dataset URI - later confidence score will be added
-    )
+    # final imputed dataset URI - populated by workflow, not at initialization
+    output_uri: Optional[str] = None
 
 
 class GraphState(BaseModel):
