@@ -1,7 +1,7 @@
+from pathlib import Path
 from typing import Optional, cast
 
 # NOTE: DEBUG ONLY - remove later on
-from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 
 from horizon_mvp.app.constants import MISSING_VALUE_MARKERS
@@ -33,9 +33,14 @@ def stream_graph(
             tools=[],  # will be set below after tool creation
         )
 
-    # create workflow state with V0 planner initial prompt_ids
+    # create workflow state with V0 planner initial prompt_ids and path to
+    # write output parquet file to, this is the path the LLM will write to,
+    # the LLM will create the file, it doesn't exist yet.
+    output_dir = Path('/tmp/horizon_mvp/outputs') / input_state.run_id
+    output_dir.mkdir(parents=True, exist_ok=True)
     workflow_state = WorkflowState(
         prompt_ids=['planner_v0_system', 'planner_v0_user'],
+        output_uri=str(output_dir / 'output.parquet'),
     )
 
     # build full GraphState with InputState and WorkflowState populated with
@@ -44,17 +49,6 @@ def stream_graph(
         input_state=input_state,
         workflow_state=workflow_state,
     )
-
-    # NOTE: DEBUG ONLY
-    graph_state.messages.append(
-        HumanMessage(
-            content=(
-                'Use the python_repl tool to calculate 2+2 and print the result.'  # noqa: E501
-                'Return the result as a string.'
-            )
-        )
-    )
-    # NOTE: DEBUG ONLY END
 
     state = graph_state.model_dump()
 
