@@ -105,9 +105,23 @@ class RawState(BaseModel):
         return v
 
 
+class WorkflowState(BaseModel):
+    """State for the core imputation workflow
+    in the data transformation stage.
+    """
+
+    # prompt_ids are used by the prompt_builder to associate prompt templates
+    # and values from state with LLM node invocations
+    prompt_ids: list[str]
+    output_uri: (
+        str  # final imputed dataset URI - later confidence score will be added
+    )
+
+
 class GraphState(BaseModel):
     input_state: InputState
     raw_state: Optional[RawState] = None
+    workflow_state: Optional[WorkflowState] = None
     messages: Annotated[list[AnyMessage], add_messages] = Field(
         default_factory=list
     )

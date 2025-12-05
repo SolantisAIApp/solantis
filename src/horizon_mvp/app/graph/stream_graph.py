@@ -4,12 +4,10 @@ from typing import Optional, cast
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 
-from horizon_mvp.app.constants import (
-    MISSING_VALUE_MARKERS,
-    PLANNER_SYSTEM_PROMPT_V0,
-)
+from horizon_mvp.app.constants import MISSING_VALUE_MARKERS
 from horizon_mvp.app.graph.build_graph import build_graph
 from horizon_mvp.app.helpers.run_node_logger import RunLogger
+from horizon_mvp.app.helpers.templates import PLANNER_V0_SYSTEM
 from horizon_mvp.app.schemas.context import ContextSchema
 from horizon_mvp.app.schemas.state import (
     GraphState,
@@ -32,7 +30,7 @@ def stream_graph(
     if ctx is None:
         ctx = ContextSchema(
             missing_value_markers=MISSING_VALUE_MARKERS,
-            planner_system_prompt=PLANNER_SYSTEM_PROMPT_V0,
+            planner_system_prompt=PLANNER_V0_SYSTEM,
             tools=[],  # will be set below after tool creation
         )
 
