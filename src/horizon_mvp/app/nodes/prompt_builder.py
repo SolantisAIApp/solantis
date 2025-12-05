@@ -1,4 +1,4 @@
-from langchain_core.messages import AnyMessage
+from langchain_core.messages import BaseMessage
 from langgraph.runtime import Runtime
 
 from horizon_mvp.app.helpers.templates import PROMPT_TEMPLATES
@@ -58,7 +58,7 @@ def prompt_builder(
         return {}
 
     # instantiate a list to add messages to
-    messages: list[AnyMessage] = []
+    messages: list[BaseMessage] = []
 
     # loop through all prompt_ids in state, this can be one or more, if both
     # system and user prompts are present for one LLM invocation
