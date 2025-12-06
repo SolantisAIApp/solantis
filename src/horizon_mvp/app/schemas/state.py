@@ -105,6 +105,14 @@ class RawState(BaseModel):
         return v
 
 
+class FinalResponse(BaseModel):
+    """Final structured response for UI rendering."""
+
+    json_output: Optional[Dict] = None  # parsed JSON from LLM response
+    text_output: Optional[str] = None  # prose text without JSON
+    output_uri: Optional[str] = None  # path to imputed dataset
+
+
 class WorkflowState(BaseModel):
     """State for the core imputation workflow
     in the data transformation stage.
@@ -115,6 +123,8 @@ class WorkflowState(BaseModel):
     prompt_ids: list[str]
     # final imputed dataset URI - populated by workflow, not at initialization
     output_uri: Optional[str] = None
+    # final structured response for UI
+    final_response: Optional[FinalResponse] = None
 
 
 class GraphState(BaseModel):

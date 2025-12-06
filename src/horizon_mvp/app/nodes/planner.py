@@ -1,3 +1,7 @@
+import json
+import re
+from typing import Optional
+
 from langgraph.runtime import Runtime
 
 from horizon_mvp.app.helpers.llm_config import get_planner_llm
@@ -5,7 +9,46 @@ from horizon_mvp.app.schemas.context import ContextSchema
 from horizon_mvp.app.schemas.state import GraphState
 
 # initialize the configured LLM without tools as module level variable
-_planner_llm = get_planner_llm()  # GPT-5.1
+_planner_llm = get_planner_llm()  # Claude Sonnet 4.5
+
+
+def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
+    """Extract JSON block and response text from LLM response.
+
+    Args:
+        content: LLM response text containing optional JSON block and prose
+
+    Returns:
+        Tuple of (json_dict, text_without_json)
+        - json_dict: Parsed JSON object if found, None otherwise
+        - text_without_json: Response text with JSON block removed
+    """
+    # matches markdown code fence: ```json\n{...}\n```
+    # captures JSON content between fences for parsing
+    json_pattern = r'```json\s*\n(.*?)\n```'
+
+    # search the entire content string for the first occurence
+    # of the json pattern, matches all characters including newlines.
+    match = re.search(json_pattern, content, re.DOTALL)
+
+    json_output = None
+    if match:
+        # extract the JSON content between fences
+        json_str = match.group(1)
+        try:
+            json_output = json.loads(json_str)
+        except json.JSONDecodeError:
+            # if JSON parsing fails, leave json_output as None
+            pass
+
+    # remove JSON block from content to get prose-only text, remove all json
+    # with the fences so only the text response is leftw
+    text_output = re.sub(json_pattern, '', content, flags=re.DOTALL)
+
+    # clean up extra whitespace
+    text_output = text_output.strip()
+
+    return json_output, text_output
 
 
 def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
@@ -28,7 +71,36 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     llm_with_tools = _planner_llm.bind_tools(planner_tools)
 
     # invoke the LLM with tools with the messages from state
+    # V1: consider streaming this LLM call for better performance
     response = llm_with_tools.invoke(messages)
 
-    # append a new message to state with the tool call or LLM response
+    # completion flow: LLM is done (no tool calls in response)
+    if not response.tool_calls:
+        # parse the final response to extract JSON and text
+        # handle content type union (str | list | None)
+        content = response.content if isinstance(response.content, str) else ''
+        json_output, text_output = _parse_final_llm_response(content)
+
+        # get output_uri from workflow_state (should be populated by this point)
+        output_uri = (
+            state.workflow_state.output_uri if state.workflow_state else None
+        )
+
+        # return final response with parsed outputs
+        # NOTE: state contains full message history (planner/executor
+        # exchanges) - final_response provides structured output for API
+        return {
+            'messages': [response],
+            'workflow_state': {
+                'prompt_ids': [],  # cleared by prompt_builder
+                'final_response': {
+                    'json_output': json_output,
+                    'text_output': text_output,
+                    'output_uri': output_uri,
+                },
+            },
+        }
+
+    # agentic loop flow: LLM has tool calls, continue planner→executor cycle
+    # graph routes to executor, which returns results back to planner
     return {'messages': [response]}

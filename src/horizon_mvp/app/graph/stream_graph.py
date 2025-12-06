@@ -101,9 +101,19 @@ def stream_graph(
                 outputs = event
                 logger.values(outputs)
 
-        # return test message for planner node
+        # return final response if available, otherwise full message history
         if outputs:
-            # serialize messages to dicts for JSON compatibility
+            workflow_state = outputs.get('workflow_state', {})
+            final_response = workflow_state.get('final_response')
+
+            # if final_response is populated, return structured output for API
+            if final_response:
+                return {
+                    'final_response': final_response,
+                    'run_id': graph_state.input_state.run_id,
+                }
+
+            # fallback: return full message history for debugging
             messages = outputs.get('messages', [])
             serialized_messages = [msg.model_dump() for msg in messages]
 
