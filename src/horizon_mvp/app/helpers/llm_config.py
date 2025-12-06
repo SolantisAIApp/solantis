@@ -20,7 +20,7 @@ def get_planner_llm() -> ChatAnthropic:
         Configured ChatAnthropic instance ready for tool binding.
     """
     return ChatAnthropic(
-        model='claude-sonnet-4-5-20250929',
+        model='claude-sonnet-4-5-20250929',  # type: ignore[call-arg]
         temperature=0.0,
         api_key=SecretStr(settings.anthropic_api_key),
     )
