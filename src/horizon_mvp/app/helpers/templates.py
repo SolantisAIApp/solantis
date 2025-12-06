@@ -67,16 +67,28 @@ Tasks (use a dataframe library; prefer Pandas, then Polars):
 4) Using all available data in this session, recover **true** values
    for missing target cells via deterministic transfer — not
    statistical guesses.
-   Example (two structured datasets):
-   - Inspect dataset keys and decide whether there are related
-     columns using a dataframe library.
-   - If related columns are detected inspect the values, and
-     determine if the datasets can be joined.
-   - If the datasets can be joined fill missing values in one
-     dataset with values found in the other.
-   - If missing infomation in the target can be inferred from the
-     target itself, infer values, format and impute.
-   - If multiple plausible values exist, choose deterministically.
+
+   IMPORTANT: Treat ALL datasets (including the target itself) as
+   potential sources for imputation. Consider:
+
+   a) Target dataset itself:
+      - Missing values may be recoverable from the target dataset
+        itself through deterministic relationships.
+      - Examine patterns within and across rows to find authoritative
+        values for missing cells.
+
+   b) External source datasets:
+      - Inspect dataset keys and decide whether there are related
+        columns using a dataframe library.
+      - If related columns are detected inspect the values, and
+        determine if the datasets can be joined.
+      - If the datasets can be joined fill missing values in the
+        target with values found in the source.
+
+   Use any deterministic approach that recovers true values. Infer
+   values, format and impute as needed. Statistical imputation and
+   guessing are strictly prohibited. If multiple plausible values
+   exist, choose deterministically.
 
 5) Fill the working copy's missing target cells with the recovered
    true values using vectorized dataframe operations.
