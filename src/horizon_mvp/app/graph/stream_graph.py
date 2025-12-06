@@ -72,10 +72,13 @@ def stream_graph(
             checkpoint_ns=f'true-impute-graph-{app_settings.app_env.value}',
         )
     # cast to RunnableConfig to meet graph.stream signature
+    # Recursion limit: 100 (default: 25)
+    # Allows multi-step exploration, imputation, and verification
     cfg = cast(
         RunnableConfig,
         {
             'configurable': run_cfg.model_dump(),
+            'recursion_limit': 100,  #  25 is the default
         },
     )
     # build node logger

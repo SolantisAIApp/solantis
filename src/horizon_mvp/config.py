@@ -59,8 +59,9 @@ class Settings(BaseSettings):
         default='horizonapp-dev-logs-us-east-1', alias='AWS_LOGS_BUCKET'
     )
 
-    # OpenAI config - using as default for now, might be changed in V1
+    # LLM API keys
     openai_api_key: str = Field(alias='OPENAI_API_KEY')
+    anthropic_api_key: str = Field(alias='ANTHROPIC_API_KEY')
 
 
 settings = Settings()  # type: ignore[call-arg]

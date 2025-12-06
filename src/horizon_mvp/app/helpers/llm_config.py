@@ -1,28 +1,44 @@
 """LLM configuration helpers for different nodes."""
 
-from langchain_openai import ChatOpenAI
+from langchain_anthropic import ChatAnthropic
+
+# from langchain_openai import ChatOpenAI  # Kept for easy rollback
 from pydantic import SecretStr
 
 from horizon_mvp.config import settings
 
 
-def get_planner_llm() -> ChatOpenAI:
+def get_planner_llm() -> ChatAnthropic:
     """Get LLM configured for planner node.
 
     Planner uses:
-    - gpt-5.1: GPT-5.1 Thinking with adaptive reasoning (smartest variant)
+    - claude-sonnet-4-5-20250929: Claude Sonnet 4.5
+      (excellent coding, stable in agents)
     - temperature=0.0: Deterministic planning
-    - output_version="responses/v1"
 
     Returns:
-        Configured ChatOpenAI instance ready for tool binding.
+        Configured ChatAnthropic instance ready for tool binding.
     """
-    return ChatOpenAI(
-        model='gpt-5.1',
+    return ChatAnthropic(
+        model='claude-sonnet-4-5-20250929',
         temperature=0.0,
-        output_version='responses/v1',
-        api_key=SecretStr(settings.openai_api_key),
+        api_key=SecretStr(settings.anthropic_api_key),
     )
+
+    # Previous Opus 4.5 config (had recursion issues):
+    # return ChatAnthropic(
+    #     model='claude-opus-4-5-20251101',
+    #     temperature=0.0,
+    #     api_key=SecretStr(settings.anthropic_api_key),
+    # )
+
+    # Previous OpenAI config:
+    # return ChatOpenAI(
+    #     model='gpt-5.1',
+    #     temperature=0.0,
+    #     output_version='responses/v1',
+    #     api_key=SecretStr(settings.openai_api_key),
+    # )
 
 
 # Future node-specific LLM configs:
