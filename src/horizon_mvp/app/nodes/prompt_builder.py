@@ -3,7 +3,7 @@ from langgraph.runtime import Runtime
 
 from horizon_mvp.app.helpers.templates import PROMPT_TEMPLATES
 from horizon_mvp.app.schemas.context import ContextSchema
-from horizon_mvp.app.schemas.state import GraphState
+from horizon_mvp.app.schemas.state import GraphState, WorkflowState
 
 
 def _build_prompt_values(state: GraphState, prompt_id: str) -> dict:
@@ -27,7 +27,7 @@ def _build_prompt_values(state: GraphState, prompt_id: str) -> dict:
                 'sources_metadata required for planner V0 user prompt'
             )
         if state.workflow_state.output_uri is None:
-            raise ValueError('output_uri required for planner V0 userprompt')
+            raise ValueError('output_uri required for planner V0 user prompt')
 
         return {
             'target_path': state.raw_state.tmp_parquet_path,
@@ -79,11 +79,13 @@ def prompt_builder(
             template.format_messages(**values)
         )
 
-    # clear the prompt_ids from state for the next node run, to ensure only
-    # relevant new prompts are built
-    state.workflow_state.prompt_ids = []
+    # create new WorkflowState with cleared prompt_ids for next node run
+    updated_workflow_state = WorkflowState(
+        prompt_ids=[],
+        output_uri=state.workflow_state.output_uri,
+    )
 
     return {
-        'messages': messages,  # add messages to messages list in state
-        'workflow_state': state.workflow_state,  # clear prompt_ids in state
+        'messages': messages,
+        'workflow_state': updated_workflow_state,
     }

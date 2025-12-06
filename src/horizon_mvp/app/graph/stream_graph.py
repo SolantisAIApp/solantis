@@ -40,7 +40,8 @@ def stream_graph(
     output_dir.mkdir(parents=True, exist_ok=True)
     workflow_state = WorkflowState(
         prompt_ids=['planner_v0_system', 'planner_v0_user'],
-        output_uri=str(output_dir / 'output.parquet'),
+        # test CSV for v0.0.0, later will be parquet
+        output_uri=str(output_dir / 'output.csv'),
     )
 
     # build full GraphState with InputState and WorkflowState populated with
