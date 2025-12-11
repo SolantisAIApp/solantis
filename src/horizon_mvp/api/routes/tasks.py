@@ -77,6 +77,14 @@ def enqueue_task(
             timestamp=timestamp,
             user_id='420',  # mock, later this needs to be the actual user id
         )
+    except StorageError:
+        raise HTTPException(
+            # service unavailable
+            status_code=503,
+            detail='Failed to upload target file to storage',
+        )
+
+    try:
         # upload source files to S3
         source_uris = [
             upload_file_to_s3(
@@ -93,7 +101,7 @@ def enqueue_task(
         raise HTTPException(
             # service unavailable
             status_code=503,
-            detail='Failed to upload target file to storage',
+            detail='Failed to upload source file(s) to storage',
         )
 
     try:

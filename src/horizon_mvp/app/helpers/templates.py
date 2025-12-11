@@ -115,10 +115,21 @@ Tasks (use a dataframe library; prefer Pandas, then Polars):
 8) Write the working copy to: {output_path}
 
 Format:
-- Output exactly one JSON block as specified in step 1, then a 3–5
-  sentence prose block, then on a final line output the sentinel:
-  <done/>.
-- Do not wrap the JSON in markdown and do not output any other text.
+- Wrap the JSON from step 1 in ```json markdown code fences
+- Follow with a blank line, then the 3–5 sentence prose description
+- End with the <done/> sentinel on its own line
+- Example output structure:
+
+```json
+{{
+  "missing_cells": [...],
+  "summary": {{...}}
+}}
+```
+
+The target dataset represents...
+
+<done/>
 
 Rules:
 - "Missing" = (pandas) NA/NaN or (Polars) null/NaN/None, or for

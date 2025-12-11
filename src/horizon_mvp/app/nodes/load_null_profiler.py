@@ -120,7 +120,7 @@ def load_null_profiler(
     # build RawState and validate
     try:
         new_raw_state = RawState(
-            tmp_parquet_path=str(tmp_path),  # write data uri to state
+            local_target_uri=str(tmp_path),  # write data uri to state
             missing_value_report=report,  # write report to state
             sources_metadata=sources_metadata,  # write sources metadata to state # noqa: E501
         )

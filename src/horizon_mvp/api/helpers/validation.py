@@ -48,11 +48,13 @@ def validate_uploaded_file(
         )
     # raise error if file size exceeds max allowed size, if max_size is provided
     if max_size is not None and size > max_size:
+        # convert bytes to MB for user-friendly message
+        max_size_mb = max_size / (1024 * 1024)
         raise HTTPException(
             status_code=400,  # bad request
             detail=(
-                f"Target file '{upload_file.filename}' exceeds max allowed"
-                f'size of{max_size}MB.'
+                f"Target file '{upload_file.filename}' exceeds max allowed "
+                f'size of {max_size_mb:.1f} MB.'
             ),
         )
 

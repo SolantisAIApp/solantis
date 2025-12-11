@@ -1,9 +1,15 @@
 from pathlib import Path
-from typing import Annotated, Dict, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from langchain_core.messages import AnyMessage
 from langgraph.graph import add_messages
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from horizon_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 
@@ -35,7 +41,7 @@ ColRLE = list[tuple[int, int]]
 class ColMissingReport(BaseModel):
     """Per-column missing values profile."""
 
-    dtype: str
+    raw_dtype: str
     null_count: int
     null_pct: float
     first_null_row: Optional[int] = None
@@ -68,6 +74,31 @@ class MissingValueReport(BaseModel):
         return self
 
 
+class ColumnProfile(BaseModel):
+    """Characteristics profile for a single column."""
+
+    model_config = ConfigDict(exclude_none=True)
+
+    dtype: str
+    kind: Literal['numeric', 'categorical', 'string', 'other']
+
+    # Numeric-specific (optional)
+    lower_bound: Optional[float] = None
+    upper_bound: Optional[float] = None
+
+    # Categorical-specific (optional)
+    domain: Optional[List[Any]] = None
+
+    # String-specific (optional)
+    max_length: Optional[int] = None
+
+
+class DatasetProfile(BaseModel):
+    """Dataset characteristics profile from cleaned data."""
+
+    columns: Dict[str, Dict[str, Any]]
+
+
 # create schema for a user-supplied source with metadata
 class SourceMetadata(BaseModel):
     """Metadata for a source dataset."""
@@ -78,14 +109,17 @@ class SourceMetadata(BaseModel):
 
 
 class RawState(BaseModel):
-    tmp_parquet_path: str
+    local_target_uri: str
     missing_value_report: MissingValueReport
 
     # list of metadata for user-supplied sources, will be written to by the
     # load_null_profiler node, mandatory for V0, then optional in V1
     sources_metadata: list[SourceMetadata]
 
-    @field_validator('tmp_parquet_path')
+    # dataset characteristics profile, populated by profiler node
+    dataset_profile: Optional[DatasetProfile] = None
+
+    @field_validator('local_target_uri')
     def tmp_parquet_exists(cls, v: str) -> str:
         p = Path(v)
         if not p.as_posix().startswith('/tmp/'):

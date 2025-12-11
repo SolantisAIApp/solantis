@@ -30,7 +30,7 @@ def _build_prompt_values(state: GraphState, prompt_id: str) -> dict:
             raise ValueError('output_uri required for planner V0 user prompt')
 
         return {
-            'target_path': state.raw_state.tmp_parquet_path,
+            'target_path': state.raw_state.local_target_uri,
             'source_path': state.raw_state.sources_metadata[0].uri,
             'output_path': state.workflow_state.output_uri,
         }

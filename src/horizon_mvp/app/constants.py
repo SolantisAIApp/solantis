@@ -1,5 +1,7 @@
 from typing import Set
 
+import polars as pl
+
 # Define constants for LangGraph
 MAGIC_BYTE = b'PAR1'
 REDIS_URI = 'redis://default:7nwzStRb5LyjC6gox6U50oxWDNUSkyWy@redis-17672.c279.us-central1-1.gce.redns.redis-cloud.com:17672'
@@ -44,3 +46,25 @@ MAYBE_NULLS: Set[str] = {
     '-inf',
     'none',
 }
+
+# Polars dtype classification
+NUMERIC_TYPES = frozenset(
+    {
+        pl.Int8,
+        pl.Int16,
+        pl.Int32,
+        pl.Int64,
+        pl.Int128,
+        pl.UInt8,
+        pl.UInt16,
+        pl.UInt32,
+        pl.UInt64,
+        pl.Float32,
+        pl.Float64,
+        pl.Decimal,
+    }
+)
+
+CATEGORY_TYPES = frozenset({pl.Categorical, pl.Enum})
+
+STRING_TYPES = frozenset({pl.Utf8, pl.String})

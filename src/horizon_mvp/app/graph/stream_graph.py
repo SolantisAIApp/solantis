@@ -1,6 +1,8 @@
 from pathlib import Path
 from typing import Optional, cast
 
+from langchain_core.messages import AIMessage
+
 # NOTE: DEBUG ONLY - remove later on
 from langchain_core.runnables import RunnableConfig
 
@@ -87,6 +89,8 @@ def stream_graph(
         logs_bucket=app_settings.aws_logs_bucket,  # logs in S3 bucket
         user_id='420',  # mock, later the actual user id
     )
+    outputs = None  # Initialize outputs to None before the loop
+    logs_uri = None  # track if cleanup already happened
     try:
         # stream the graph
         for mode, event in graph.stream(
@@ -113,14 +117,18 @@ def stream_graph(
                     'run_id': graph_state.input_state.run_id,
                 }
 
-            # fallback: return full message history for debugging
+            # return last AI message content, or all messages if none found
             messages = outputs.get('messages', [])
-            serialized_messages = [msg.model_dump() for msg in messages]
+            ai_messages = [
+                msg for msg in messages if isinstance(msg, AIMessage)
+            ]
 
-            return {
-                'messages': serialized_messages,
-                'run_id': graph_state.input_state.run_id,
-            }
+            # if AI messages exist, return just the content string
+            if ai_messages:
+                return ai_messages[-1].content
+
+            # fallback: return all messages
+            return messages
     except Exception as e:
         # in case of exception upload file and end node logging
         logs_uri = logger.upload_and_cleanup()
@@ -137,7 +145,9 @@ def stream_graph(
         raise RuntimeError(dumps(payload)) from e
     finally:
         # upload log file to S3 and cleanup local file
-        logger.upload_and_cleanup()
+        # only cleanup if not already done in exception handler
+        if logs_uri is None:
+            logger.upload_and_cleanup()
         # terminate repl subprocess and clean up resources
         python_repl_instance.cleanup()
 

@@ -23,27 +23,29 @@ def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
         - json_dict: Parsed JSON object if found, None otherwise
         - text_without_json: Response text with JSON block removed
     """
-    # matches markdown code fence: ```json\n{...}\n```
-    # captures JSON content between fences for parsing
-    json_pattern = r'```json\s*\n(.*?)\n```'
+    # matches markdown code fence with flexible whitespace and case
+    # ```json or ```JSON, captures entire JSON object between fences
+    # captures all content until last closing fence
+    json_pattern = r'```\s*json\s*\n?(\{.*\})\s*\n?```'
 
-    # search the entire content string for the first occurence
-    # of the json pattern, matches all characters including newlines.
-    match = re.search(json_pattern, content, re.DOTALL)
+    # search with case-insensitive and dotall flags for robust matching
+    match = re.search(json_pattern, content, re.DOTALL | re.IGNORECASE)
 
     json_output = None
+    text_output = content
+
     if match:
         # extract the JSON content between fences
         json_str = match.group(1)
         try:
             json_output = json.loads(json_str)
+            # remove JSON block from content to get prose-only text
+            text_output = re.sub(
+                json_pattern, '', content, flags=re.DOTALL | re.IGNORECASE
+            )
         except json.JSONDecodeError:
             # if JSON parsing fails, leave json_output as None
             pass
-
-    # remove JSON block from content to get prose-only text, remove all json
-    # with the fences so only the text response is leftw
-    text_output = re.sub(json_pattern, '', content, flags=re.DOTALL)
 
     # clean up extra whitespace
     text_output = text_output.strip()

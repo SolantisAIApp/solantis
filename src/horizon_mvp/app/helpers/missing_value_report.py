@@ -179,7 +179,7 @@ def create_missing_value_report(
         if col_nulls == 0:
             # create empty missing value report structure
             col_reports[col] = ColMissingReport(
-                dtype=str(df[col].dtype),
+                raw_dtype=str(df[col].dtype),
                 null_count=0,
                 null_pct=0.0,
                 first_null_row=None,
@@ -202,7 +202,7 @@ def create_missing_value_report(
 
         # build the per column report
         col_reports[col] = ColMissingReport(
-            dtype=str(df[col].dtype),
+            raw_dtype=str(df[col].dtype),
             null_count=col_nulls,
             null_pct=col_nulls / n_rows,
             first_null_row=first_row,

@@ -7,6 +7,7 @@ from langgraph.prebuilt import tools_condition
 from horizon_mvp.app.nodes.executor import executor
 from horizon_mvp.app.nodes.load_null_profiler import load_null_profiler
 from horizon_mvp.app.nodes.planner import planner
+from horizon_mvp.app.nodes.profiler import profiler
 from horizon_mvp.app.nodes.prompt_builder import prompt_builder
 from horizon_mvp.app.schemas.context import ContextSchema
 from horizon_mvp.app.schemas.state import GraphState
@@ -36,6 +37,7 @@ def build_graph(
 
         # add nodes to the graph
         builder.add_node('load_null_profiler', load_null_profiler)
+        builder.add_node('profiler', profiler)
         builder.add_node('prompt_builder', prompt_builder)
         builder.add_node('planner', planner)
         builder.add_node('executor', executor)
@@ -43,10 +45,16 @@ def build_graph(
         # set entry point
         builder.set_entry_point('load_null_profiler')
 
-        # for now connect the null profiler to the prompt_builder
+        # Commented to save costs/time while testing profiling node
+        # Remove when testing confidence_scorer node
+        builder.add_edge('load_null_profiler', 'profiler')
+        # for testing only, later connect this to the prompt_builder node
+        builder.add_edge('profiler', 'prompt_builder')
+
+        # for now connect the profiler to the prompt_builder
         # will be changed in V1 when more nodes are added for now use a
-        # direct edge, so null profiler always routes to prompt_builder
-        builder.add_edge('load_null_profiler', 'prompt_builder')
+        # direct edge, so profiler always routes to prompt_builder
+        builder.add_edge('profiler', 'prompt_builder')
 
         # add an edge from the prompt_builder to the planner so it can prepare
         # the prompts for the planner
@@ -55,6 +63,7 @@ def build_graph(
         # for now add a conditional edge from the planner to the executor so
         # the planner will route to the executor only in case of tool calls
         # if there are no tool calls, the planner will end the graph run
+
         builder.add_conditional_edges(
             'planner',
             tools_condition,

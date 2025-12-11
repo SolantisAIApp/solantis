@@ -9,7 +9,7 @@ PARQUET_MAGIC_BYTE = b'PAR1'
 
 class Env(StrEnum):
     local = 'local'
-    dev = 'dev'
+    staging = 'staging'
     prod = 'prod'
 
 

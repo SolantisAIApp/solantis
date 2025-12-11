@@ -49,6 +49,7 @@ langchain-anthropic = "^1.2.0"
 # - pyarrow (explicit, required by pandas for parquet support)
 pandas = "^2.0.0"
 pyarrow = "^18.0.0"
+python-stdnum = "^2.1"
 
 [build-system]
 requires = ['poetry-core>=2.0.0,<3.0.0']
