@@ -48,8 +48,6 @@ def build_graph(
         # Commented to save costs/time while testing profiling node
         # Remove when testing confidence_scorer node
         builder.add_edge('load_null_profiler', 'profiler')
-        # for testing only, later connect this to the prompt_builder node
-        builder.add_edge('profiler', 'prompt_builder')
 
         # for now connect the profiler to the prompt_builder
         # will be changed in V1 when more nodes are added for now use a

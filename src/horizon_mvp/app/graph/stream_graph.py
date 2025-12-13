@@ -1,3 +1,5 @@
+import logging
+from json import dumps
 from pathlib import Path
 from typing import Any, Optional, cast
 
@@ -131,8 +133,10 @@ def stream_graph(
             return {'messages': messages}
     except Exception as e:
         # in case of exception upload file and end node logging
-        logs_uri = logger.upload_and_cleanup()
-        from json import dumps
+        try:
+            logs_uri = logger.upload_and_cleanup()
+        except (NameError, AttributeError):
+            logs_uri = None  # logger not initialized yet
 
         # return error information back to the orchestrator
         payload = {
@@ -147,8 +151,13 @@ def stream_graph(
         # upload log file to S3 and cleanup local file
         # only cleanup if not already done in exception handler
         if logs_uri is None:
-            logger.upload_and_cleanup()
+            try:
+                logger.upload_and_cleanup()
+            except Exception as cleanup_err:
+                logging.exception(f'Failed to upload logs: {cleanup_err}')
         # terminate repl subprocess and clean up resources
-        python_repl_instance.cleanup()
-
-    raise ValueError('No final state found in graph output stream')
+        if python_repl_instance is not None:
+            try:
+                python_repl_instance.cleanup()
+            except Exception as cleanup_err:
+                logging.exception(f'Failed to cleanup REPL: {cleanup_err}')
