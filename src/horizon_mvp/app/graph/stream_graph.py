@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Optional, cast
+from typing import Any, Optional, cast
 
 from langchain_core.messages import AIMessage
 
@@ -26,7 +26,7 @@ def stream_graph(
     *,
     ctx: Optional[ContextSchema] = None,
     run_cfg: Optional[RunCfg] = None,
-) -> dict:
+) -> dict[str, Any]:
     """Build GraphState, run the compiled graph once, return messages."""
     # configure context passed to nodes
     if ctx is None:
@@ -125,10 +125,10 @@ def stream_graph(
 
             # if AI messages exist, return just the content string
             if ai_messages:
-                return ai_messages[-1].content
+                return {'content': ai_messages[-1].content}
 
             # fallback: return all messages
-            return messages
+            return {'messages': messages}
     except Exception as e:
         # in case of exception upload file and end node logging
         logs_uri = logger.upload_and_cleanup()

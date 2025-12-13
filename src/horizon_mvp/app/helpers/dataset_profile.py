@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 import polars as pl
 
@@ -57,11 +57,11 @@ def _looks_like_zip_code(
 
             # Try validating as different postal code formats
             validators = [
-                lambda v: us.postnet.validate(v.zfill(5)),  # US ZIP
-                lambda v: gb.postcode.validate(v),  # UK
-                lambda v: ca.postalcode.validate(v),  # Canada
-                lambda v: de.plz.validate(v),  # Germany
-                lambda v: fr.postalcode.validate(v),  # France
+                lambda v: us.postnet.validate(v.zfill(5)),  # type: ignore[attr-defined]
+                lambda v: gb.postcode.validate(v),  # type: ignore[attr-defined]
+                lambda v: ca.postalcode.validate(v),  # type: ignore[attr-defined]
+                lambda v: de.plz.validate(v),  # type: ignore[attr-defined]
+                lambda v: fr.postalcode.validate(v),  # type: ignore[attr-defined]
             ]
 
             for validator in validators:
@@ -101,8 +101,12 @@ def _calculate_robust_bounds(
     if numeric_series.len() == 0:
         return None, None
 
-    q1 = float(numeric_series.quantile(0.25, interpolation='nearest'))
-    q3 = float(numeric_series.quantile(0.75, interpolation='nearest'))
+    q1_val = numeric_series.quantile(0.25, interpolation='nearest')
+    q3_val = numeric_series.quantile(0.75, interpolation='nearest')
+    assert q1_val is not None  # series not empty
+    assert q3_val is not None  # series not empty
+    q1 = float(q1_val)
+    q3 = float(q3_val)
 
     # get the middle half of the data
     iqr = q3 - q1
@@ -110,8 +114,12 @@ def _calculate_robust_bounds(
     upper_bound = q3 + 1.5 * iqr
 
     # clip to observed domain so bounds are never outside actual data
-    obs_min = float(numeric_series.min())
-    obs_max = float(numeric_series.max())
+    obs_min_val = numeric_series.min()
+    obs_max_val = numeric_series.max()
+    assert obs_min_val is not None  # series not empty
+    assert obs_max_val is not None  # series not empty
+    obs_min = float(cast(float, obs_min_val))  # casted to float by caller
+    obs_max = float(cast(float, obs_max_val))  # casted to float by caller
     lower_bound = max(lower_bound, obs_min)
     upper_bound = min(upper_bound, obs_max)
 
@@ -173,7 +181,7 @@ def _calculate_categorical_domain(
     # add cumulative coverage column showing what fraction of total rows
     # are covered by top N categories (running sum of each category's share)
     coverage_df = value_counts.with_columns(
-        ((pl.col(counts_col) / pl.lit(float(num_strings))).cumsum()).alias(
+        ((pl.col(counts_col) / pl.lit(float(num_strings))).cum_sum()).alias(
             'cumulative_share'
         )
     )
@@ -256,7 +264,7 @@ def create_dataset_profile(
             inferred_dtype = df[col].dtype
         elif looks_like_zip:
             # postal codes are treated as string type for dtype inference
-            inferred_dtype = pl.Utf8
+            inferred_dtype = pl.Utf8  # type: ignore[assignment]
         elif cleaned.dtype != pl.Utf8:
             # Polars already inferred a concrete dtype
             inferred_dtype = cleaned.dtype
@@ -272,21 +280,21 @@ def create_dataset_profile(
             # Keep as string if has leading zeros (e.g., "01234", IDs,
             # phone numbers). ZIP codes already handled above.
             if has_leading_zero:
-                inferred_dtype = pl.Utf8
+                inferred_dtype = pl.Utf8  # type: ignore[assignment]
             elif int_candidate.null_count() == 0:
-                inferred_dtype = pl.Int64
+                inferred_dtype = pl.Int64  # type: ignore[assignment]
             else:
                 # try float (lossless)
                 float_candidate = cleaned.cast(pl.Float64, strict=False)
                 if float_candidate.null_count() == 0:
-                    inferred_dtype = pl.Float64
+                    inferred_dtype = pl.Float64  # type: ignore[assignment]
                 else:
                     # try date parse (lossless)
                     date_candidate = cleaned.str.strptime(
                         pl.Date, strict=False, format='%Y-%m-%d'
                     )
                     if date_candidate.null_count() == 0:
-                        inferred_dtype = pl.Date
+                        inferred_dtype = pl.Date  # type: ignore[assignment]
                     else:
                         # try datetime parse (lossless) & keep string type
                         # if this fails
@@ -296,9 +304,9 @@ def create_dataset_profile(
                             strict=False,
                         )
                         inferred_dtype = (
-                            pl.Datetime
+                            pl.Datetime  # type: ignore[assignment]
                             if datetime_candidate.null_count() == 0
-                            else pl.Utf8
+                            else pl.Utf8  # type: ignore[assignment]
                         )
 
         # get base data type if parametized one
@@ -340,7 +348,8 @@ def create_dataset_profile(
             kind = 'other'
 
         # always add these fields to the profile for all columns
-        entry = {'dtype': str(inferred_dtype), 'kind': kind}
+        # dict will be converted to ColumnProfile after building dynamically
+        entry: dict[str, Any] = {'dtype': str(inferred_dtype), 'kind': kind}
 
         # additional fields to add for numeric columns
         if kind == 'numeric':
@@ -373,7 +382,8 @@ def create_dataset_profile(
             else:
                 str_lengths = cleaned.str.len_chars()
                 # get the max string length in raw data
-                entry['max_length'] = int(str_lengths.max())
+                max_len = str_lengths.max()
+                entry['max_length'] = int(cast(int, max_len))  # UInt32
         # validate entry with Pydantic then convert to dict, excluding None
         profile_dict[col] = ColumnProfile(**entry).model_dump(exclude_none=True)
 

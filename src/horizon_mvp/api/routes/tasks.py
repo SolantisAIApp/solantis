@@ -30,6 +30,8 @@ class EnqueueResponse(BaseModel):
 
 class ResultResponse(BaseModel):
     state: Literal['PENDING', 'STARTED', 'RETRY', 'SUCCESS', 'FAILURE']
+    # TODO: make result type stricter once dev is complete
+    # currently Any to allow intermediary results during development
     result: Any | None = None
     error: str | None = None
 

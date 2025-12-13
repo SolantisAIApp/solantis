@@ -3,13 +3,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from langchain_core.messages import AnyMessage
 from langgraph.graph import add_messages
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from horizon_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 
@@ -76,8 +70,6 @@ class MissingValueReport(BaseModel):
 
 class ColumnProfile(BaseModel):
     """Characteristics profile for a single column."""
-
-    model_config = ConfigDict(exclude_none=True)
 
     dtype: str
     kind: Literal['numeric', 'categorical', 'string', 'other']
