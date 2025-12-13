@@ -108,29 +108,29 @@ def stream_graph(
                 logger.values(outputs)
 
         # return final response if available, otherwise full message history
-        if outputs:
-            workflow_state = outputs.get('workflow_state', {})
-            final_response = workflow_state.get('final_response')
+        workflow_state_dict = (
+            outputs.get('workflow_state', {}) if outputs else {}
+        )
+        # None if outputs is None
+        final_response = workflow_state_dict.get('final_response')
 
-            # if final_response is populated, return structured output for API
-            if final_response:
-                return {
-                    'final_response': final_response,
-                    'run_id': graph_state.input_state.run_id,
-                }
+        # if final_response is populated, return structured output for API
+        if final_response:
+            return {
+                'final_response': final_response,
+                'run_id': graph_state.input_state.run_id,
+            }
 
-            # return last AI message content, or all messages if none found
-            messages = outputs.get('messages', [])
-            ai_messages = [
-                msg for msg in messages if isinstance(msg, AIMessage)
-            ]
+        # return last AI message content, or all messages if none found
+        messages = outputs.get('messages', []) if outputs else []
+        ai_messages = [msg for msg in messages if isinstance(msg, AIMessage)]
 
-            # if AI messages exist, return just the content string
-            if ai_messages:
-                return {'content': ai_messages[-1].content}
+        # if AI messages exist, return just the content string
+        if ai_messages:
+            return {'content': ai_messages[-1].content}
 
-            # fallback: return all messages
-            return {'messages': messages}
+        # fallback: return all messages or empty list
+        return {'messages': messages}
     except Exception as e:
         # in case of exception upload file and end node logging
         try:
