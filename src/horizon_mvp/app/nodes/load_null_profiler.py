@@ -10,7 +10,10 @@ from horizon_mvp.app.exceptions import DataWriteError
 from horizon_mvp.app.helpers.missing_value_report import (
     create_missing_value_report,
 )
-from horizon_mvp.app.helpers.tmp_storage_utils import generate_tmp_path
+from horizon_mvp.app.helpers.tmp_storage_utils import (
+    generate_tmp_path,
+    write_dataframe_to_tmp,
+)
 from horizon_mvp.app.schemas.context import ContextSchema
 from horizon_mvp.app.schemas.state import (
     GraphState,
@@ -73,7 +76,8 @@ def load_null_profiler(
             # also easier to understand by an LLM, make a more unique id later
             # but only if needed
             df = df.with_columns(pl.arange(0, df.height).alias('horizon_id'))
-            df.write_parquet(tmp_path)  # overwrite with horizon_id added
+            # overwrite with horizon_id added
+            write_dataframe_to_tmp(df, tmp_path, format='parquet')
     except Exception as e:
         # surface the original error in custom error
         raise DataWriteError(f'Error writing target file to /tmp: {e}') from e

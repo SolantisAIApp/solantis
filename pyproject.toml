@@ -37,17 +37,9 @@ python-multipart = "^0.0.20"
 langchain-openai = "^1.1.0"
 langchain-anthropic = "^1.2.0"
 
-# TEMPORARY HACK: pandas added for python_repl tool testing
-# TODO: CRITICAL - In production, tool dependencies (pandas, pyarrow, etc.) MUST be
-# isolated from app dependencies using proper sandboxing (e.g., separate venv or
-# Docker container). This is a short-term workaround to test
-# if the LLM can complete imputation tasks when pandas is available in v0.
-# DO NOT ship to production with this configuration.
-#
-# Libraries added for V0 testing ONLY:
-# - pandas (explicit) + transitive deps: numpy, python-dateutil, pytz, tzdata
-# - pyarrow (explicit, required by pandas for parquet support)
+# Data manipulation libraries (LLM can use either Polars or Pandas)
 pandas = "^2.0.0"
+pandas-stubs = "^2.0.0"
 pyarrow = "^18.0.0"
 python-stdnum = "^2.1"
 
