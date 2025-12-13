@@ -11,6 +11,7 @@ from langchain_core.runnables import RunnableConfig
 from horizon_mvp.app.constants import MISSING_VALUE_MARKERS
 from horizon_mvp.app.graph.build_graph import build_graph
 from horizon_mvp.app.helpers.run_node_logger import RunLogger
+from horizon_mvp.app.helpers.tmp_storage_utils import generate_tmp_path
 from horizon_mvp.app.schemas.context import ContextSchema
 from horizon_mvp.app.schemas.state import (
     GraphState,
@@ -38,14 +39,20 @@ def stream_graph(
         )
 
     # create workflow state with V0 planner initial prompt_ids and path to
-    # write output parquet file to, this is the path the LLM will write to,
+    # write output file to, this is the path the LLM will write to,
     # the LLM will create the file, it doesn't exist yet.
-    output_dir = Path('/tmp/horizon_mvp/outputs') / input_state.run_id
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_uri = generate_tmp_path(
+        user_id='420',
+        run_id=input_state.run_id,
+        file_type='target',
+        node_name='planner',
+        step_name='final_imputed',
+        ext='csv',  # CSV for v0, later will be parquet
+    )
+    Path(output_uri).parent.mkdir(parents=True, exist_ok=True)
     workflow_state = WorkflowState(
         prompt_ids=['planner_v0_system', 'planner_v0_user'],
-        # test CSV for v0.0.0, later will be parquet
-        output_uri=str(output_dir / 'output.csv'),
+        output_uri=output_uri,
     )
 
     # build full GraphState with InputState and WorkflowState populated with
@@ -59,6 +66,7 @@ def stream_graph(
 
     # initialize tools that require cleanup after use
     python_repl_tool, python_repl_instance = create_isolated_repl_tool(
+        user_id='420',  # TODO: replace with actual user_id from auth context
         run_id=graph_state.input_state.run_id,
     )
 

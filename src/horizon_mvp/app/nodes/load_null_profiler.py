@@ -10,6 +10,7 @@ from horizon_mvp.app.exceptions import DataWriteError
 from horizon_mvp.app.helpers.missing_value_report import (
     create_missing_value_report,
 )
+from horizon_mvp.app.helpers.tmp_storage_utils import generate_tmp_path
 from horizon_mvp.app.schemas.context import ContextSchema
 from horizon_mvp.app.schemas.state import (
     GraphState,
@@ -36,16 +37,19 @@ def load_null_profiler(
     key = parsed_target_uri.path.lstrip('/')
     ext = Path(key).suffix.lower()
 
-    # create /tmp/horizon_mvp directory structure if it doesn't exist
+    # generate standardized tmp path for target file
+    tmp_path = generate_tmp_path(
+        user_id='420',
+        run_id=run_id,
+        file_type='target',
+        node_name='load_null_profiler',
+        step_name='download_raw',
+        ext='parquet',
+    )
+    Path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+
+    # temp directory for intermediate files during download/conversion
     tmp_dir = Path('/tmp/horizon_mvp')
-    target_dir = tmp_dir / 'target'
-    sources_dir = tmp_dir / 'sources'
-
-    target_dir.mkdir(parents=True, exist_ok=True)
-    sources_dir.mkdir(parents=True, exist_ok=True)
-
-    # create target file path in target subdirectory
-    tmp_path = target_dir / f'{run_id}.parquet'
 
     # initialize S3 client
     s3 = boto3.client('s3')
@@ -84,9 +88,16 @@ def load_null_profiler(
         src_key = parsed.path.lstrip('/')  # second part is the key
         src_ext = Path(src_key).suffix.lower()  # third part is the extension
 
-        # create tmp path for source in sources subdirectory with original ext
-        # change original name to source_<index>.<extension>
-        src_tmp_path = sources_dir / f'{run_id}_source_{idx}{src_ext}'
+        # generate standardized tmp path for source file
+        src_tmp_path = generate_tmp_path(
+            user_id='420',
+            run_id=run_id,
+            file_type='source',
+            node_name='load_null_profiler',
+            step_name='download_source',
+            ext=src_ext.lstrip('.'),
+        )
+        Path(src_tmp_path).parent.mkdir(parents=True, exist_ok=True)
 
         try:
             # download source file from S3 to tmp path
@@ -113,7 +124,7 @@ def load_null_profiler(
 
     try:
         # Create missing value report, excludes horizon_id column by default
-        report = create_missing_value_report(tmp_path, marker_list)
+        report = create_missing_value_report(Path(tmp_path), marker_list)
     except ValidationError as e:
         raise DataWriteError(f'Error creating missing value report: {e}') from e
 

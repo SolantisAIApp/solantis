@@ -18,6 +18,7 @@ class Settings(BaseSettings):
         env_file='.env', env_file_encoding='utf-8'
     )
     app_env: Env = Field(default=Env.local, alias='APP_ENV')
+    app_version: str = Field(default='0.0.0', alias='APP_VERSION')
     # all redis urls are required, can not be None
     redis_broker_url: str = Field(
         default='redis://localhost:6379/0',  # default to local redis

@@ -192,7 +192,9 @@ class IsolatedPythonREPL:
         self.cleanup()
 
 
-def create_isolated_repl_tool(run_id: str) -> tuple[Tool, IsolatedPythonREPL]:
+def create_isolated_repl_tool(
+    user_id: str, run_id: str
+) -> tuple[Tool, IsolatedPythonREPL]:
     """
     Create an isolated Python REPL tool for a specific graphrun.
     This needs to be called in order for the tool to be used in the graph.
@@ -200,6 +202,7 @@ def create_isolated_repl_tool(run_id: str) -> tuple[Tool, IsolatedPythonREPL]:
     LLM to use.
 
     Args:
+        user_id: User identifier
         run_id: Unique identifier for this run (used for work directory)
 
     Returns:
@@ -208,7 +211,10 @@ def create_isolated_repl_tool(run_id: str) -> tuple[Tool, IsolatedPythonREPL]:
         - IsolatedPythonREPL: Instance for cleanup (call .cleanup() when done)
 
     Example:
-        tool, repl_instance = create_isolated_repl_tool(run_id='abc-123')
+        tool, repl_instance = create_isolated_repl_tool(
+            user_id='420',
+            run_id='abc-123'
+        )
 
         try:
             # Use tool in LangGraph...
@@ -217,7 +223,7 @@ def create_isolated_repl_tool(run_id: str) -> tuple[Tool, IsolatedPythonREPL]:
             # Cleanup subprocess when done
             repl_instance.cleanup()
     """
-    work_dir = f'/tmp/horizon_mvp/{run_id}'
+    work_dir = f'/tmp/horizon_mvp/{user_id}/{run_id}'
     repl = IsolatedPythonREPL(work_dir=work_dir)
 
     # returns a callable tool that can be called by nodes in the graph
