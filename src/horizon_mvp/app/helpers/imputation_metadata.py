@@ -332,6 +332,10 @@ def get_signals_and_postprocess_struct(
     _string_names = {str(t).lower() for t in STRING_TYPES}
 
     # initialize structure to append signals to
+    # TODO: currently only soft (probabilistic) signals are collected.
+    # Future: add hard evidence signals that can override the final confidence
+    # (for example rules/patterns calibrated from repeated positive
+    #  user feedback on similar imputations).
     signal_scores = {}
 
     # compute dataset characteristics and source-alignment signals
@@ -579,3 +583,123 @@ def _geometric_mean(scores: list[float], epsilon=1e-6, weights=None) -> float:
         for score, weight in zip(floored_scores, weight_list)
     )
     return math.exp(weighted_log_sum / total_weight)
+
+
+def add_confidence_to_imputed(
+    signal_scores: dict, imputed_file_path: str
+) -> pl.DataFrame:
+    """
+    Augments an imputed dataset with per-row confidence evidence.
+
+    Aggregates available confidence information for imputed values into a single
+    score per (horizon_id, column), rounds to 1 decimal place, and joins the
+    results onto the imputed dataset as a `confidence_evidence` column
+    containing a list of `{column, score}` structs per row. Rows without
+    evidence receive an empty list.
+
+    Args:
+        signal_scores: Nested mapping of column -> horizon_id -> signals dict
+            example: {'soft': [0.9, 0.8, 0.7]}
+        imputed_file_path: Path to the imputed dataset (CSV or Parquet) to read
+            and annotate. Must include a `horizon_id` column to join on.
+
+    Returns:
+        Polars DataFrame of the imputed dataset with an added
+        `confidence_evidence` column.
+    """
+    confidence_out = {}
+    for col, rows in signal_scores.items():
+        confidence_out[col] = {}
+        for horizon_id, signals_dict in rows.items():
+            # get all scores in the scores list for the (col, horizon_id)
+            #  TODO: include non-'soft' signals (e.g., 'hard') once they’re
+            # added to `signals_dict` and decide how to aggregate them and
+            # combine them with the 'soft' signals
+            scores = signals_dict.get('soft', [])
+            if scores:
+                # compute the geometric mean of scores
+                geometric_mean_score = _geometric_mean(scores)
+                # add to output structure, rounded to one decimal
+                # one decimal is good enough for users who'll see this in UI
+                # doesn't overwhelm & suggest precision that isn't there (yet)
+                confidence_out[col][horizon_id] = round(geometric_mean_score, 1)
+
+    # flatten the per-column dictionary into a list
+    #  of (horizon_id, column, score) triples, one for each combination of
+    # column and horizon_id (row)
+    triples = [
+        (horizon_id, column, score)
+        for column, rows_by_id in confidence_out.items()
+        for horizon_id, score in rows_by_id.items()
+    ]
+
+    struct_dtype = pl.Struct({'column': pl.Utf8, 'score': pl.Float64})
+    empty_list = pl.lit([], dtype=pl.List(struct_dtype))
+
+    # `triples` may be empty if no scores were produced (e.g., no imputed
+    # cells); in this case return an empty DataFrame with the expected schema.
+    if not triples:
+        df_with_confidence = pl.DataFrame(
+            schema={
+                'horizon_id': pl.Int64,
+                'confidence_evidence': pl.List(struct_dtype),
+            }
+        )
+    else:
+        # Create a long DataFrame with one row per (horizon_id, column) and a
+        # `confidence_evidence` struct for that single (horizon_id, column)
+        # pair.
+        df_with_confidence = pl.DataFrame(
+            triples, schema=['horizon_id', 'column', 'score'], orient='row'
+        ).with_columns(
+            pl.col('horizon_id').cast(pl.Int64),
+            pl.struct(['column', 'score']).alias('confidence_evidence'),
+        )
+
+        # Group by row (horizon_id): if several values were imputed in one row,
+        # this collects one struct per imputed column into a list.
+        df_with_confidence = df_with_confidence.group_by(
+            'horizon_id', maintain_order=True
+        ).agg(pl.col('confidence_evidence'))
+
+    # auto-detect format and read imputed dataset, allows for CSV and Parquet
+    ext = Path(imputed_file_path).suffix.lower()
+    if ext == '.csv':
+        df_imputed = pl.read_csv(imputed_file_path)
+    elif ext == '.parquet':
+        df_imputed = pl.read_parquet(imputed_file_path)
+    else:
+        raise ValueError(f'Unsupported file format: {ext}')
+
+    if 'horizon_id' not in df_imputed.columns:
+        raise ValueError(
+            "Imputed dataset must include a 'horizon_id' column to join "
+            'confidence evidence on'
+        )
+
+    # CSVs can load horizon_id as Utf8; normalize so the join works.
+    try:
+        df_imputed = df_imputed.with_columns(
+            pl.col('horizon_id').cast(pl.Int64)
+        )
+    except Exception as e:
+        raise ValueError(
+            "Imputed dataset 'horizon_id' column must be integer "
+            '(or castable to integer)'
+        ) from e
+
+    # join the confidence evidence dataframe with the imputed dataframe on
+    # horizon_id, to add the confidence evidence column to the imputed dataframe
+    df_imputed = df_imputed.join(
+        df_with_confidence, on='horizon_id', how='left'
+    ).with_columns(
+        pl.when(pl.col('confidence_evidence').is_null())
+        # empty list if no confidence evidence for row, all rows without
+        # imputed values
+        .then(empty_list)
+        # otherwise add the confidence evidence column
+        .otherwise(pl.col('confidence_evidence'))
+        .alias('confidence_evidence')
+    )
+
+    return df_imputed
