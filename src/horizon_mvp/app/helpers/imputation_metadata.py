@@ -1,12 +1,16 @@
 import logging
+from datetime import date, datetime, time
 from pathlib import Path
 
 import polars as pl
 
+from horizon_mvp.app.constants import NUMERIC_TYPES, STRING_TYPES
 from horizon_mvp.app.schemas.state import DatasetProfile
 
+log = logging.getLogger(__name__)
 
-def add_metadata_to_imputed(
+
+def build_source_metadata_df(
     target_imputed_path: str,
     target_raw_path: str,
     target_profile: DatasetProfile,
@@ -42,7 +46,7 @@ def add_metadata_to_imputed(
     # Check if profile has column metadata
     # If missing, log warning but continue without dtype signal
     if not target_profile.columns:
-        logging.warning(
+        log.warning(
             'target_profile.columns is empty - confidence scoring will '
             'proceed without dtype validation signal'
         )
@@ -61,7 +65,7 @@ def add_metadata_to_imputed(
 
     # check if source column exists in imputed dataset - if not log a warning
     if 'source' not in df_imputed.columns:
-        logging.warning(
+        log.warning(
             "'source' column missing - confidence scoring will proceed "
             'without source signal'
         )
@@ -133,7 +137,7 @@ def add_metadata_to_imputed(
 
     # handle edge case where no source annotations exist
     if not imputed_cols:
-        logging.warning(
+        log.warning(
             'No source annotations found in imputed dataset - returning '
             'empty metadata DataFrame'
         )
@@ -225,11 +229,300 @@ def add_metadata_to_imputed(
     missing_annotations = actual_imputed_cells - annotated_cells
 
     # emit a warning but continue execution since source alignment is only a
-    # soft signal without which confidence scoring is stillg possible
+    # soft signal without which confidence scoring is still possible
     if missing_annotations:
-        logging.warning(
+        log.warning(
             f'Found {len(missing_annotations)} imputed cells without source '
             f'annotations. LLM may have missed annotating some imputations.'
         )
 
     return source_alignment_signals
+
+
+def _check_castability(val, profile_dtype: str) -> tuple[bool, bool]:
+    """Check if value matches or is castable to target dtype.
+
+    Args:
+        val: The value to check
+        profile_dtype: Target dtype string (e.g., 'int64', 'float', 'utf8')
+
+    Returns:
+        Tuple of (exact_match, castable) booleans
+    """
+    if 'int' in profile_dtype:
+        # check if integer and not subclass bool of integer
+        exact = isinstance(val, int) and not isinstance(val, bool)
+        if exact:
+            castable = True
+        elif isinstance(val, bool):
+            # bools (True=1, False=0) are castable to int
+            castable = True
+        elif isinstance(val, str):
+            try:
+                int(val)
+                castable = True
+            except ValueError:
+                castable = False
+        else:
+            castable = False
+
+    elif 'float' in profile_dtype or 'decimal' in profile_dtype:
+        exact = isinstance(val, float)
+        if exact:
+            castable = True
+        elif isinstance(val, int):
+            castable = True
+        elif isinstance(val, str):
+            try:
+                float(val)
+                castable = True
+            except ValueError:
+                castable = False
+        else:
+            castable = False
+
+    elif 'string' in profile_dtype or 'utf8' in profile_dtype:
+        exact = isinstance(val, str)
+        castable = exact  # strings only
+
+    elif 'bool' in profile_dtype:
+        exact = isinstance(val, bool)
+        # only integers 0/1 are castable (Python's bool() handles these)
+        castable = exact or (isinstance(val, int) and val in (0, 1))
+
+    elif 'datetime' in profile_dtype:
+        exact = castable = isinstance(val, datetime)
+
+    elif 'date' in profile_dtype:
+        exact = isinstance(val, date) and not isinstance(val, datetime)
+        castable = exact or isinstance(val, datetime)
+
+    elif 'time' in profile_dtype:
+        exact = isinstance(val, time)
+        castable = exact or isinstance(val, datetime)
+
+    else:
+        # unknown type - can't validate
+        exact = False
+        castable = False
+
+    return exact, castable
+
+
+def get_signals_and_postprocess_struct(
+    target_imputed_path: str,
+    target_raw_path: str,
+    source_metadata_df: pl.DataFrame,
+    target_profile: DatasetProfile,
+) -> tuple[dict, dict]:
+    """Compute confidence signals for imputed values.
+
+    Expects source_metadata_df from build_source_metadata_df().
+
+    Returns:
+        Tuple of (signal_scores, postprocess) where signal_scores contains
+        confidence scores per cell and postprocess contains dtype issues.
+    """
+    # create an information structure for the next node, for issues found that
+    # need to be handled by the node - will be emitted by this function along
+    # with signals
+    postprocess = {'dtype_casts': [], 'dtype_incompat': []}
+
+    # get string names of Polars datatypes
+    _numeric_names = {str(t).lower() for t in NUMERIC_TYPES}
+    _string_names = {str(t).lower() for t in STRING_TYPES}
+
+    # initialize structure to append signals to
+    signal_scores = {}
+
+    # compute dataset characteristics and source-alignment signals
+    for rec in source_metadata_df.to_dicts():  # one loop = one imputed cell
+        score = 0.0
+        # in case of CSV source read the source as lazy frame
+        if rec['source_type'] == 'csv':
+            try:
+                lf = pl.scan_csv(rec['source_path'])
+                schema_lf = lf.collect_schema()
+                # get the datatype for the column based on dataset profile
+                dtype_norm = str(rec['dtype']).lower()
+                # return list of numeric cols in source data
+                try:
+                    if dtype_norm in _numeric_names:
+                        # cast imputed value to integer
+                        v = int(rec['value'])
+                        # get all numeric columns in the source data
+                        cand_cols = [
+                            column_name
+                            for column_name, dtype in schema_lf.items()
+                            if str(dtype).lower() in _numeric_names
+                        ]
+                    else:
+                        # cast imputed value to string
+                        v = str(rec['value'])
+                        # get all string columns in the source data
+                        cand_cols = [
+                            n
+                            for n, dt in schema_lf.items()
+                            if str(dt).lower() in _string_names
+                        ]
+                except (ValueError, TypeError):
+                    # conversion failed, skip source verification for this cell
+                    score = 0.0
+                    continue
+
+                # check one source column at a time; stop on first hit
+                # if found set score to 0.9 and break the loop
+                for name in cand_cols:
+                    if (
+                        # check if imputed value exists in the source column
+                        lf.filter(pl.col(name) == v)
+                        # create new column with True value
+                        .select(pl.lit(True))
+                        .limit(1)  # limit to first row if several rows match
+                        .collect()
+                        .height
+                        > 0
+                    ):
+                        score = 0.9
+                        break
+                if score == 0.0:
+                    # warn if value not found in source candidate columns
+                    log.warning(
+                        f'No match in source for {rec["column"]}'
+                        f'[{rec["horizon_id"]}]={rec["value"]} '
+                        f'from {rec["source_path"]}'
+                    )
+            except Exception as e:
+                log.warning(f'Failed to read source {rec["source_path"]}: {e}')
+        # TODO: dummy for v0.0.0, real logic to check these
+        # sources needs to be added here!
+        elif rec['source_type'] in ('web', 'api'):
+            # for now set score 0.0 since no testing with these sources
+            # yet in v0.0.0!
+            score = 0.0
+
+        # for each imputed cell in the metadata dataframe, create a
+        # signal_scores structure
+        col = rec['column']
+        rid = int(rec['horizon_id'])
+        # create a cell level dictionary with soft signals
+        cell_scores = signal_scores.setdefault(col, {}).setdefault(
+            rid, {'soft': []}
+        )
+        cell_scores['soft'].append(
+            float(score)
+        )  # add the score to soft signals
+
+        # add a dtype-match soft signal for all imputed cells;
+        # exact_match=0.9, castable=0.8, else=0.1
+        profile_dtype = str(rec['dtype']).lower()  # get dtype from profile
+        val = rec['value']  # get the imputed value
+
+        try:
+            # initialize to ensure they're defined for postprocess logic below
+            exact = False
+            castable = False
+            # check if imputed value matches profile dtype exactly or
+            # is castable to it, returns a boolean tuple (exact, castable)
+            exact, castable = _check_castability(val, profile_dtype)
+            score_dtype = 0.9 if exact else (0.8 if castable else 0.1)
+        # for any unexpected error during datatype check set score to 0.1
+        except Exception:
+            score_dtype = 0.1
+
+        cell_scores['soft'].append(float(score_dtype))
+
+        # construct postprocess entry for the next node, so it can handle
+        # issues before a response is returned to the user
+        entry = {
+            'column': col,  # each column in the metadata dataframe
+            'horizon_id': rid,
+            'target_dtype': str(rec['dtype']),  # dtype from profile
+            'value': val,  # imputed value
+        }
+        # add entries for imputed values that don't match profile dtype:
+        # castable → needs type conversion, not castable → incompatible
+        # check for duplicates: if LLM states multiple sources for one cell,
+        # only track the dtype issue once (per column + horizon_id)
+        if not exact and castable:
+            if not any(
+                existing_entry['column'] == entry['column']
+                and existing_entry['horizon_id'] == entry['horizon_id']
+                and existing_entry['target_dtype'] == entry['target_dtype']
+                and existing_entry['value'] == entry['value']
+                for existing_entry in postprocess['dtype_casts']
+            ):
+                postprocess['dtype_casts'].append(entry)
+        elif not castable:
+            # add an entry with error information not castable, if values are
+            # not castable different handling is needed
+            entry_err = {**entry, 'reason': 'not_castable'}
+            if not any(
+                existing_entry['column'] == entry_err['column']
+                and existing_entry['horizon_id'] == entry_err['horizon_id']
+                and existing_entry['target_dtype'] == entry_err['target_dtype']
+                and existing_entry['value'] == entry_err['value']
+                and existing_entry.get('reason') == 'not_castable'
+                for existing_entry in postprocess['dtype_incompat']
+            ):
+                postprocess['dtype_incompat'].append(entry_err)
+
+        # for numeric columns additionally get a in robust range signal
+        # this is based on observed data, imputed values may be out of that
+        # range and still valid imputations
+        col_meta = target_profile.columns.get(col, {})
+        if col_meta.get('kind') == 'numeric':
+            lb = col_meta.get('lower_bound')
+            ub = col_meta.get('upper_bound')
+            if lb is not None and ub is not None:
+                try:
+                    # convert value to float for range comparison
+                    x = float(val)
+                    # check if imputed value is within lower and upper bound
+                    in_range = (x >= float(lb)) and (x <= float(ub))
+                    # if out of range set 0.4 since values out of range may
+                    # still be valid imputations
+                    cell_scores['soft'].append(0.9 if in_range else 0.4)
+                except Exception:
+                    # treat non-numeric/unparsable as 0; definitely not in range
+                    cell_scores['soft'].append(0.0)
+
+        # for categorical columns only perform a domain check - if imputed value
+        # is in domain set score 0.9, if not in domain set score 0.4
+        elif col_meta.get('kind') == 'categorical':
+            domain_values = col_meta.get(
+                'domain'
+            )  # get domain list from profile
+            # make sure it is a list and non-empty
+            if isinstance(domain_values, list) and domain_values:
+                try:
+                    # loop through domain list and check if the imputed value
+                    # matches any list item
+                    is_in_domain = any(
+                        (val == d) or (str(val).lower() == str(d).lower())
+                        for d in domain_values
+                    )
+                    cell_scores['soft'].append(0.9 if is_in_domain else 0.4)
+                except Exception:
+                    cell_scores['soft'].append(0.0)
+
+        # for string columns only check length smaller equal max length
+        # is <= max_len set score 0.9, if > max_len set score 0.4, if wrong
+        # dtype set score 0.0
+        elif col_meta.get('kind') == 'string':
+            max_len = col_meta.get(
+                'max_length'
+            )  # get max len for column from profile
+            if max_len is not None:
+                try:
+                    if isinstance(val, str):
+                        cell_scores['soft'].append(
+                            0.9 if len(val) <= int(max_len) else 0.4
+                        )
+                    else:
+                        # if not instance of string set score 0.0
+                        cell_scores['soft'].append(0.0)
+                except Exception:
+                    cell_scores['soft'].append(0.0)
+
+    return signal_scores, postprocess
