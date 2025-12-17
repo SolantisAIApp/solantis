@@ -1,4 +1,5 @@
 import logging
+import math
 from datetime import date, datetime, time
 from pathlib import Path
 
@@ -310,8 +311,6 @@ def _check_castability(val, profile_dtype: str) -> tuple[bool, bool]:
 
 
 def get_signals_and_postprocess_struct(
-    target_imputed_path: str,
-    target_raw_path: str,
     source_metadata_df: pl.DataFrame,
     target_profile: DatasetProfile,
 ) -> tuple[dict, dict]:
@@ -526,3 +525,57 @@ def get_signals_and_postprocess_struct(
                     cell_scores['soft'].append(0.0)
 
     return signal_scores, postprocess
+
+
+# TODO: the weights parameter is a placeholder for later, like this different
+# signals can be given more value than others, for now signals are not weighted
+def _geometric_mean(scores: list[float], epsilon=1e-6, weights=None) -> float:
+    """
+    Compute the geometric mean of scores.
+
+    Args:
+        scores: List of scores (must be non-empty)
+        epsilon: Small value to avoid log(0), set to 0.000001
+        weights: List of non-negative weights (same length as scores)
+
+    Returns:
+        Geometric mean of scores, or 0.0 if computation not possible
+    """
+    # handle empty scores list
+    if not scores:
+        log.warning('Empty scores list, returning confidence score 0.0')
+        return 0.0
+
+    # increase scores that are too low slightly so they don't zero the mean
+    floored_scores = [max(float(score), epsilon) for score in scores]
+    # if no weights are passed compute the unweighted geometric mean
+    if weights is None:
+        # since sum of logs equal the log of the product of scores
+        log_sum = sum(math.log(score) for score in floored_scores)
+        return math.exp(log_sum / len(floored_scores))
+    # if weights are supplied perform the below code for weighted geo mean
+    weight_list = [float(weight) for weight in weights]
+
+    # validate weights length matches scores length
+    if len(floored_scores) != len(weight_list):
+        log.warning(
+            f'Length mismatch: {len(floored_scores)} scores vs '
+            f'{len(weight_list)} weights, returning confidence score 0.0'
+        )
+        return 0.0
+
+    # check for negative weights or zero total weight
+    if any(w < 0 for w in weight_list):
+        log.warning('Negative weights detected, returning confidence score 0.0')
+        return 0.0
+
+    total_weight = sum(weight_list)
+    if total_weight == 0:
+        log.warning('Zero total weight, returning confidence score 0.0')
+        return 0.0
+
+    weighted_log_sum = sum(
+        weight * math.log(score)
+        for score, weight in zip(floored_scores, weight_list)
+    )
+    return math.exp(weighted_log_sum / total_weight)
