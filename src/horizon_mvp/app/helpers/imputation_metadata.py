@@ -2,6 +2,7 @@ import logging
 import math
 from datetime import date, datetime, time
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 
@@ -240,7 +241,7 @@ def build_source_metadata_df(
     return source_alignment_signals
 
 
-def _check_castability(val, profile_dtype: str) -> tuple[bool, bool]:
+def _check_castability(val: Any, profile_dtype: str) -> tuple[bool, bool]:
     """Check if value matches or is castable to target dtype.
 
     Args:
@@ -325,7 +326,10 @@ def get_signals_and_postprocess_struct(
     # create an information structure for the next node, for issues found that
     # need to be handled by the node - will be emitted by this function along
     # with signals
-    postprocess = {'dtype_casts': [], 'dtype_incompat': []}
+    postprocess: dict[str, list[dict[str, Any]]] = {
+        'dtype_casts': [],
+        'dtype_incompat': [],
+    }
 
     # get string names of Polars datatypes
     _numeric_names = {str(t).lower() for t in NUMERIC_TYPES}
@@ -336,7 +340,7 @@ def get_signals_and_postprocess_struct(
     # Future: add hard evidence signals that can override the final confidence
     # (for example rules/patterns calibrated from repeated positive
     #  user feedback on similar imputations).
-    signal_scores = {}
+    signal_scores: dict[str, dict[int, dict[str, list[float]]]] = {}
 
     # compute dataset characteristics and source-alignment signals
     for rec in source_metadata_df.to_dicts():  # one loop = one imputed cell
@@ -350,9 +354,11 @@ def get_signals_and_postprocess_struct(
                 dtype_norm = str(rec['dtype']).lower()
                 # return list of numeric cols in source data
                 try:
+                    v: float | str
                     if dtype_norm in _numeric_names:
-                        # cast imputed value to integer
-                        v = int(rec['value'])
+                        # cast to float to preserve precision for numeric types
+                        # types; avoids losing fractional values like 0.75 -> 0
+                        v = float(rec['value'])
                         # get all numeric columns in the source data
                         cand_cols = [
                             column_name
@@ -533,7 +539,11 @@ def get_signals_and_postprocess_struct(
 
 # TODO: the weights parameter is a placeholder for later, like this different
 # signals can be given more value than others, for now signals are not weighted
-def _geometric_mean(scores: list[float], epsilon=1e-6, weights=None) -> float:
+def _geometric_mean(
+    scores: list[float],
+    epsilon: float = 1e-6,
+    weights: list[float] | None = None,
+) -> float:
     """
     Compute the geometric mean of scores.
 
@@ -607,7 +617,9 @@ def add_confidence_to_imputed(
         Polars DataFrame of the imputed dataset with an added
         `confidence_evidence` column.
     """
-    confidence_out = {}
+    # NOTE: assumes horizon_id is int; if horizon_id type changes in future,
+    # update type annotation to dict[str, dict[<new_type>, float]]
+    confidence_out: dict[str, dict[int, float]] = {}
     for col, rows in signal_scores.items():
         confidence_out[col] = {}
         for horizon_id, signals_dict in rows.items():
