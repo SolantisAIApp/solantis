@@ -41,7 +41,7 @@ def stream_graph(
     # create workflow state with V0 planner initial prompt_ids and path to
     # write output file to, this is the path the LLM will write to,
     # the LLM will create the file, it doesn't exist yet.
-    output_uri = generate_tmp_path(
+    working_target_uri = generate_tmp_path(
         user_id='420',
         run_id=input_state.run_id,
         file_type='target',
@@ -49,10 +49,10 @@ def stream_graph(
         step_name='final_imputed',
         ext='csv',  # CSV for v0, later will be parquet
     )
-    Path(output_uri).parent.mkdir(parents=True, exist_ok=True)
+    Path(working_target_uri).parent.mkdir(parents=True, exist_ok=True)
     workflow_state = WorkflowState(
         prompt_ids=['planner_v0_system', 'planner_v0_user'],
-        output_uri=output_uri,
+        working_target_uri=working_target_uri,
     )
 
     # build full GraphState with InputState and WorkflowState populated with

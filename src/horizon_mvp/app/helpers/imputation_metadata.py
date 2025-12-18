@@ -311,8 +311,8 @@ def _check_castability(val: Any, profile_dtype: str) -> tuple[bool, bool]:
     return exact, castable
 
 
-def get_signals_and_postprocess_struct(
-    source_metadata_df: pl.DataFrame,
+def build_signals_and_postprocess_struct(
+    sources_metadata_df: pl.DataFrame,
     target_profile: DatasetProfile,
 ) -> tuple[dict, dict]:
     """Compute confidence signals for imputed values.
@@ -343,7 +343,7 @@ def get_signals_and_postprocess_struct(
     signal_scores: dict[str, dict[int, dict[str, list[float]]]] = {}
 
     # compute dataset characteristics and source-alignment signals
-    for rec in source_metadata_df.to_dicts():  # one loop = one imputed cell
+    for rec in sources_metadata_df.to_dicts():  # one loop = one imputed cell
         score = 0.0
         # in case of CSV source read the source as lazy frame
         if rec['source_type'] == 'csv':

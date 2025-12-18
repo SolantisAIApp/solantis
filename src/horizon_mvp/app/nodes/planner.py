@@ -1,5 +1,6 @@
 import json
 import re
+from pathlib import Path
 from typing import Optional
 
 from langgraph.runtime import Runtime
@@ -83,22 +84,56 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         content = response.content if isinstance(response.content, str) else ''
         json_output, text_output = _parse_final_llm_response(content)
 
-        # get output_uri from workflow_state (should be populated by this point)
-        output_uri = (
-            state.workflow_state.output_uri if state.workflow_state else None
+        # get working_target_uri from workflow_state
+        working_target_uri = (
+            state.workflow_state.working_target_uri
+            if state.workflow_state
+            else None
         )
 
-        # return final response with parsed outputs
-        # NOTE: state contains full message history (planner/executor
-        # exchanges) - final_response provides structured output for API
+        # check if file was actually created by tool execution
+        if working_target_uri and not Path(working_target_uri).exists():
+            # file not created - tool execution failed
+            error_postprocess = {
+                'dtype_casts': [],
+                'dtype_incompat': [],
+                'errors': [
+                    {
+                        'node': 'planner',
+                        'type': 'file_not_created',
+                        'message': (
+                            f'Output file not created at {working_target_uri}'
+                        ),
+                        'severity': 'critical',
+                    }
+                ],
+            }
+
+            return {
+                'messages': [response],
+                'workflow_state': {
+                    'prompt_ids': [],
+                    'working_target_uri': None,  # signal no output
+                    'final_response': {
+                        'json_output': json_output,
+                        'text_output': text_output,
+                        'result_dataset_uri': None,
+                        'postprocess': error_postprocess,
+                    },
+                },
+            }
+
+        # file exists - normal success path
         return {
             'messages': [response],
             'workflow_state': {
-                'prompt_ids': [],  # cleared by prompt_builder
+                'prompt_ids': [],
+                'working_target_uri': working_target_uri,
                 'final_response': {
                     'json_output': json_output,
                     'text_output': text_output,
-                    'output_uri': output_uri,
+                    # result_dataset_uri set by confidence_scorer
+                    # postprocess set by confidence_scorer
                 },
             },
         }

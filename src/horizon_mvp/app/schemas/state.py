@@ -136,7 +136,10 @@ class FinalResponse(BaseModel):
 
     json_output: Optional[Dict] = None  # parsed JSON from LLM response
     text_output: Optional[str] = None  # prose text without JSON
-    output_uri: Optional[str] = None  # path to imputed dataset
+    result_dataset_uri: Optional[str] = None  # path to final result dataset
+    postprocess: Optional[Dict[str, Any]] = (
+        None  # processing metadata and errors
+    )
 
 
 class WorkflowState(BaseModel):
@@ -147,8 +150,8 @@ class WorkflowState(BaseModel):
     # prompt_ids are used by the prompt_builder to associate prompt templates
     # and values from state with LLM node invocations
     prompt_ids: list[str]
-    # final imputed dataset URI - populated by workflow, not at initialization
-    output_uri: Optional[str] = None
+    # current working target dataset URI - updated as nodes process the dataset
+    working_target_uri: Optional[str] = None
     # final structured response for UI
     final_response: Optional[FinalResponse] = None
 

@@ -26,13 +26,15 @@ def _build_prompt_values(state: GraphState, prompt_id: str) -> dict:
             raise ValueError(
                 'sources_metadata required for planner V0 user prompt'
             )
-        if state.workflow_state.output_uri is None:
-            raise ValueError('output_uri required for planner V0 user prompt')
+        if state.workflow_state.working_target_uri is None:
+            raise ValueError(
+                'working_target_uri required for planner V0 user prompt'
+            )
 
         return {
             'target_path': state.raw_state.local_target_uri,
             'source_path': state.raw_state.sources_metadata[0].uri,
-            'output_path': state.workflow_state.output_uri,
+            'output_path': state.workflow_state.working_target_uri,
         }
 
     # if the prompt_id is not found, raise an error
@@ -82,7 +84,7 @@ def prompt_builder(
     # create new WorkflowState with cleared prompt_ids for next node run
     updated_workflow_state = WorkflowState(
         prompt_ids=[],
-        output_uri=state.workflow_state.output_uri,
+        working_target_uri=state.workflow_state.working_target_uri,
     )
 
     return {
