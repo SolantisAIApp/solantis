@@ -10,6 +10,16 @@ from horizon_mvp.app.schemas.state import GraphState
 
 
 def confidence_scorer(state: GraphState) -> dict:
+    # type guards: workflow_state and raw_state guaranteed by earlier nodes
+    assert state.workflow_state is not None
+    assert state.raw_state is not None
+
+    # raise if required fields are missing
+    if state.raw_state.dataset_profile is None:
+        raise ValueError('dataset_profile required for confidence_scorer')
+    if state.workflow_state.final_response is None:
+        raise ValueError('final_response required for confidence_scorer')
+
     # check if planner signaled error (working_target_uri is None)
     if state.workflow_state.working_target_uri is None:
         # planner already set error in final_response.postprocess and set
