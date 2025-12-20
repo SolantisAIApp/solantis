@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, Union
@@ -6,7 +7,10 @@ import pandas as pd
 import polars as pl
 
 from horizon_mvp.app.exceptions import DataWriteError
+from horizon_mvp.app.schemas.state import DatasetProfile
 from horizon_mvp.config import settings
+
+log = logging.getLogger(__name__)
 
 
 def generate_tmp_path(
@@ -100,3 +104,73 @@ def write_dataframe_to_tmp(
                 raise ValueError(f'Unsupported format: {format}')
     except Exception as e:
         raise DataWriteError(f'Failed to write {format} to {path}: {e}') from e
+
+
+def _profile_dtype_to_polars(profile_dtype: str) -> pl.DataType | None:
+    """Convert profile dtype string to Polars dtype.
+
+    Args:
+        profile_dtype: Profile dtype string
+
+    Returns:
+        Polars dtype or None if not found
+    """
+    dtype_norm = str(profile_dtype).lower()
+    if 'datetime' in dtype_norm:
+        return pl.Datetime
+    if 'date' in dtype_norm:
+        return pl.Date
+    if 'time' in dtype_norm:
+        return pl.Time
+    if 'int' in dtype_norm:
+        return pl.Int64
+    if 'float' in dtype_norm or 'decimal' in dtype_norm:
+        return pl.Float64
+    if 'string' in dtype_norm or 'utf8' in dtype_norm:
+        return pl.Utf8
+    if 'bool' in dtype_norm:
+        return pl.Boolean
+    return None
+
+
+def align_df_to_profile(
+    df: pl.DataFrame,
+    profile: DatasetProfile,
+    *,
+    exclude_columns: set[str] | None = None,
+) -> pl.DataFrame:
+    """Cast DataFrame columns to profile dtypes when possible.
+
+    Skips columns not present in the profile or explicitly excluded. If a cast
+    fails, logs a warning and leaves the column unchanged.
+    """
+    if not profile.columns:
+        log.warning('Profile columns missing; skipping dtype alignment.')
+        return df
+
+    exclude = exclude_columns or set()
+    # get all columns with metadata dict from the profile (created by profiler)
+    for col, meta in profile.columns.items():
+        if col in exclude or col not in df.columns:
+            continue
+        profile_dtype = meta.get('dtype') if meta else None
+        if not profile_dtype:
+            log.warning(f'Missing dtype for column {col}; skipping cast.')
+            continue
+        # get the Polars dtype which corresponds to the profile dtype
+        target_dtype = _profile_dtype_to_polars(profile_dtype)
+        if target_dtype is None:
+            log.warning(f'Unknown dtype {profile_dtype} for column {col}.')
+            continue
+        # if the column already has the target dtype, no need to cast
+        if df.schema.get(col) == target_dtype:
+            continue
+        # if the datatype in the dataframe is not the same as the profile dtype,
+        # cast the column to the target dtype
+        try:
+            df = df.with_columns(pl.col(col).cast(target_dtype, strict=True))
+        except Exception as e:
+            # in case of an uncastable value, log a warning and leave the column
+            # unchanged
+            log.warning(f'Failed to cast column {col} to {target_dtype}: {e}')
+    return df

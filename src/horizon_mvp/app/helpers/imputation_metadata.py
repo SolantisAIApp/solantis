@@ -12,15 +12,17 @@ from horizon_mvp.app.schemas.state import DatasetProfile
 log = logging.getLogger(__name__)
 
 
-def build_source_metadata_df(
+def build_imputation_metadata_dfs(
     target_imputed_path: str,
     target_raw_path: str,
     target_profile: DatasetProfile,
 ) -> pl.DataFrame:
     """
-    Processes the LLM-imputed dataset to extract metadata about which values
-    were imputed and from which sources. This metadata feeds into confidence
-    scoring to verify imputed values against their claimed sources.
+    Analyzes imputed dataset to extract comprehensive imputation metadata.
+
+    Compares raw and imputed datasets to identify all changed cells, then
+    extracts imputation data with optional source annotations for confidence
+    scoring.
 
     Args:
         target_imputed_path: Path to imputed dataset (CSV or Parquet)
@@ -28,22 +30,22 @@ def build_source_metadata_df(
         target_profile: Dataset profile with column characteristics
 
     Returns:
-        DataFrame with columns:
+        DataFrame with ALL imputed cells and columns:
         - horizon_id: Row identifier
         - column: Column name that was imputed
-        - value: Imputed value
+        - value: Imputed value (cast to string for consistency)
         - dtype: Expected data type from profile
         - source_path: Source file/API the LLM claimed to use
-        - source_type: Type of source (csv, api, web, or null)
+        - source_type: Type of source - csv, api, web
 
     Raises:
         ValueError: If imputed df file format is unsupported
 
     Note:
         If 'source' column or profile columns are missing, logs warning but
-        continues processing. Confidence scoring can still proceed using
-        available signals (type, range, domain, code quality, source
-        verification).
+        continues processing. Source columns will be NULL for all cells.
+        Confidence scoring can still proceed using available signals
+        (type, range, domain, code quality).
     """
     # Check if profile has column metadata
     # If missing, log warning but continue without dtype signal
@@ -65,42 +67,6 @@ def build_source_metadata_df(
     # load original target dataset for comparison
     df_raw = pl.read_parquet(target_raw_path)
 
-    # check if source column exists in imputed dataset - if not log a warning
-    if 'source' not in df_imputed.columns:
-        log.warning(
-            "'source' column missing - confidence scoring will proceed "
-            'without source signal'
-        )
-        # return empty metadata DataFrame with expected schema to caller -
-        # confidence scoring will proceed without the source signal
-        return pl.DataFrame(
-            schema={
-                'horizon_id': pl.Int64,
-                'column': pl.Utf8,
-                'value': pl.Utf8,
-                'dtype': pl.Utf8,
-                'source_path': pl.Utf8,
-                'source_type': pl.Utf8,
-            }
-        )
-
-    # define schema of new `source` column to add to imputed dataset
-    schema = pl.List(
-        pl.Struct(
-            [
-                pl.Field('column', pl.Utf8),
-                pl.Field('provenance', pl.Utf8),
-            ]
-        )
-    )
-    # add source structure if source exists, otherwise empty list
-    # this is a list of structs with column and provenance
-    df_imputed = df_imputed.with_columns(
-        source=pl.coalesce([pl.col('source'), pl.lit('[]')]).str.json_decode(
-            schema
-        )  # convert JSON string to Polars List(Struct)
-    )
-
     # create a Polars DataFrame from the profile struct to lookup data types
     # this maps datatypes from profile to columns in imputed dataset
     if target_profile.columns:
@@ -117,6 +83,97 @@ def build_source_metadata_df(
     else:
         # empty profile - create empty lookup df
         profile_df = pl.DataFrame(schema={'column': pl.Utf8, 'dtype': pl.Utf8})
+
+    # get columns that exist in both raw and imputed datasets
+    common_cols = [
+        c
+        for c in df_raw.columns
+        if c in df_imputed.columns and c != 'horizon_id'
+    ]
+
+    # find ALL cells that changed from raw to imputed
+    # this identifies all imputed cells, even if LLM didn't annotate them
+    actual_imputed_cells = set()
+    for col in common_cols:
+        # detect changes: values differ OR null status differs
+        changed_mask = (df_raw[col] != df_imputed[col]) | (
+            df_raw[col].is_null() != df_imputed[col].is_null()
+        )
+        changed_rows = (
+            df_imputed.filter(changed_mask)
+            .select('horizon_id')
+            .to_series()
+            .to_list()
+        )
+        for horizon_id in changed_rows:
+            actual_imputed_cells.add((horizon_id, col))
+
+    # if no cells were imputed, return early with empty DataFrame
+    if not actual_imputed_cells:
+        return pl.DataFrame(
+            schema={
+                'horizon_id': pl.Int64,
+                'column': pl.Utf8,
+                'value': pl.Utf8,
+                'dtype': pl.Utf8,
+                'source_path': pl.Utf8,
+                'source_type': pl.Utf8,
+            }
+        )
+
+    # build DataFrame of ALL imputed cells with values and dtypes
+    imputed_cols_all = list(set(col for _, col in actual_imputed_cells))
+    values_all_imputed = df_imputed.select(
+        ['horizon_id'] + imputed_cols_all
+    ).unpivot(
+        index='horizon_id',
+        on=imputed_cols_all,
+        variable_name='column',
+        value_name='value',
+    )
+
+    all_imputed_cells_df = (
+        pl.DataFrame(
+            [
+                {'horizon_id': hid, 'column': col}
+                for hid, col in actual_imputed_cells
+            ]
+        )
+        .join(values_all_imputed, on=['horizon_id', 'column'], how='left')
+        .join(profile_df, on='column', how='left')
+        .select('horizon_id', 'column', 'value', 'dtype')
+        .with_columns(pl.col('value').cast(pl.Utf8))
+    )
+
+    # check if source column exists in imputed dataset - if not log a warning
+    if 'source' not in df_imputed.columns:
+        log.warning(
+            "'source' column missing - confidence scoring will proceed "
+            'without source signal'
+        )
+        # return all_imputed_cells_df with NULL source columns
+        return all_imputed_cells_df.with_columns(
+            source_path=pl.lit(None, dtype=pl.Utf8),
+            source_type=pl.lit(None, dtype=pl.Utf8),
+        )
+
+    # if the source column exists, define schema of new `source` column
+    # to add to imputed dataset
+    schema = pl.List(
+        pl.Struct(
+            [
+                pl.Field('column', pl.Utf8),
+                pl.Field('provenance', pl.Utf8),
+            ]
+        )
+    )
+    # add source structure if source exists, otherwise empty list
+    # this is a list of structs with column and provenance
+    df_imputed = df_imputed.with_columns(
+        source=pl.coalesce([pl.col('source'), pl.lit('[]')]).str.json_decode(
+            schema
+        )  # convert JSON string to Polars List(Struct)
+    )
 
     # extract (horizon_id, column, source_path) from imputed df source column
     # into a dataframe with these fields as columns
@@ -141,45 +198,25 @@ def build_source_metadata_df(
     if not imputed_cols:
         log.warning(
             'No source annotations found in imputed dataset - returning '
-            'empty metadata DataFrame'
+            'all imputed cells with NULL source columns'
         )
-        return pl.DataFrame(
-            schema={
-                'horizon_id': pl.Int64,
-                'column': pl.Utf8,
-                'value': pl.Utf8,
-                'dtype': pl.Utf8,
-                'source_path': pl.Utf8,
-                'source_type': pl.Utf8,
-            }
+        # return all_imputed_cells_df with NULL source columns
+        return all_imputed_cells_df.with_columns(
+            source_path=pl.lit(None, dtype=pl.Utf8),
+            source_type=pl.lit(None, dtype=pl.Utf8),
         )
 
-    # create a flat table where each row represents one column and imputed value
-    # combination indexed by horizon_id -> horizon_id| column| imputed_value
-    values_long = (
-        df_imputed.filter(pl.col('source').list.len() > 0)
-        .select(['horizon_id'] + imputed_cols)  # prune to needed cols
-        .unpivot(
-            index='horizon_id',
-            on=imputed_cols,  # flatten the table
-            variable_name='column',  # column name
-            value_name='value',  # imputed value for the column
-        )
+    # join all_imputed_cells_df with source annotations
+    # LEFT JOIN ensures all imputed cells are included, with NULL source columns
+    # for cells without annotations
+    metadata_df = all_imputed_cells_df.join(
+        imputed_source_data, on=['horizon_id', 'column'], how='left'
     )
 
-    # add dtype from profile_df and assemble full metadata df
-    source_alignment_signals = (
-        imputed_source_data.join(
-            values_long, on=['horizon_id', 'column'], how='left'
-        )
-        .join(profile_df, on='column', how='left')
-        .select('horizon_id', 'column', 'value', 'dtype', 'source_path')
-    )
-
-    # add source type column - infer from source_path using regex
+    # add source_type column - infer from source_path using regex
     # NOTE: in the MVP the agent will annotate this, for core version use regex
     src = pl.col('source_path').cast(pl.Utf8, strict=False)
-    source_alignment_signals = source_alignment_signals.with_columns(
+    metadata_df = metadata_df.with_columns(
         source_type=pl.when(src.str.ends_with('.csv'))
         .then(pl.lit('csv'))
         .when(src.str.contains('/api/') | src.str.contains('api.'))
@@ -189,56 +226,23 @@ def build_source_metadata_df(
         .otherwise(None)
     )
 
-    # get columns that exist in both raw and imputed datasets
-    common_cols = [
-        c
-        for c in df_raw.columns
-        if c in df_imputed.columns and c != 'horizon_id'
-    ]
-
-    # find cells that changed from raw to imputed
-    # this identifies ALL imputed cells, even if LLM didn't annotate them in
-    # the source column
-    actual_imputed_cells = set()
-    # loop through each column that exists in both raw and imputed datasets
-    for col in common_cols:
-        # detect changes: values differ OR null status differs
-        # catches: null->value, value->null, value->different_value
-        changed_mask = (df_raw[col] != df_imputed[col]) | (
-            df_raw[col].is_null() != df_imputed[col].is_null()
-        )
-        # get list of horizon_ids where the values changed per column
-        changed_rows = (
-            df_imputed.filter(changed_mask)
-            .select('horizon_id')
-            .to_series()
-            .to_list()
-        )
-        # add each horizon_id and column combination to the set of
-        # actual imputed cells
-        for horizon_id in changed_rows:
-            actual_imputed_cells.add((horizon_id, col))
-
-    # get all rows in source_alignment_signals - this contains only rows
-    # with a source annotation, get unique rows since at least one annotation
-    # is enough to be considered as annotated
+    # compare actual imputed cells to source-annotated cells
     annotated_cells = set(
-        source_alignment_signals.select('horizon_id', 'column')
+        metadata_df.filter(pl.col('source_path').is_not_null())
+        .select('horizon_id', 'column')
         .unique()  # if several sources were annotated for one imputed cell
         .iter_rows()
     )
-    # compare ground truth to LLM annotation in source column
     missing_annotations = actual_imputed_cells - annotated_cells
 
-    # emit a warning but continue execution since source alignment is only a
-    # soft signal without which confidence scoring is still possible
+    # emit a warning if LLM missed annotating some imputations
     if missing_annotations:
         log.warning(
             f'Found {len(missing_annotations)} imputed cells without source '
             f'annotations. LLM may have missed annotating some imputations.'
         )
 
-    return source_alignment_signals
+    return metadata_df
 
 
 def _check_castability(val: Any, profile_dtype: str) -> tuple[bool, bool]:
@@ -312,12 +316,14 @@ def _check_castability(val: Any, profile_dtype: str) -> tuple[bool, bool]:
 
 
 def build_signals_and_postprocess_struct(
-    sources_metadata_df: pl.DataFrame,
+    imputation_metadata_df: pl.DataFrame,
     target_profile: DatasetProfile,
 ) -> tuple[dict, dict]:
     """Compute confidence signals for imputed values.
 
-    Expects source_metadata_df from build_source_metadata_df().
+    Expects imputation_metadata_df from build_imputation_metadata_dfs() with
+    columns: horizon_id, column, value, dtype, source_path, source_type.
+    Source columns may be NULL for cells without source annotations.
 
     Returns:
         Tuple of (signal_scores, postprocess) where signal_scores contains
@@ -331,6 +337,30 @@ def build_signals_and_postprocess_struct(
         'dtype_incompat': [],
     }
 
+    # define required columns for the imputation_metadata_df, if these columns
+    # are missing no signals can be computed
+    required_cols = {'horizon_id', 'column', 'value'}
+    df_cols = set(imputation_metadata_df.columns)
+    missing_required = required_cols - df_cols
+    if missing_required:
+        raise ValueError(
+            'imputation_metadata_df missing required columns: '
+            f'{sorted(missing_required)}'
+        )
+
+    has_dtype = 'dtype' in df_cols
+    if not has_dtype:
+        log.warning(
+            'Missing dtype column in imputation_metadata_df; '
+            'skipping dtype checks and using score 0.0.'
+        )
+    has_source_cols = {'source_path', 'source_type'}.issubset(df_cols)
+    if not has_source_cols:
+        log.warning(
+            'Missing source_path/source_type columns in '
+            'imputation_metadata_df; skipping source checks.'
+        )
+
     # get string names of Polars datatypes
     _numeric_names = {str(t).lower() for t in NUMERIC_TYPES}
     _string_names = {str(t).lower() for t in STRING_TYPES}
@@ -343,138 +373,159 @@ def build_signals_and_postprocess_struct(
     signal_scores: dict[str, dict[int, dict[str, list[float]]]] = {}
 
     # compute dataset characteristics and source-alignment signals
-    for rec in sources_metadata_df.to_dicts():  # one loop = one imputed cell
-        score = 0.0
-        # in case of CSV source read the source as lazy frame
-        if rec['source_type'] == 'csv':
-            try:
-                lf = pl.scan_csv(rec['source_path'])
-                schema_lf = lf.collect_schema()
-                # get the datatype for the column based on dataset profile
-                dtype_norm = str(rec['dtype']).lower()
-                # return list of numeric cols in source data
-                try:
-                    v: float | str
-                    if dtype_norm in _numeric_names:
-                        # cast to float to preserve precision for numeric types
-                        # types; avoids losing fractional values like 0.75 -> 0
-                        v = float(rec['value'])
-                        # get all numeric columns in the source data
-                        cand_cols = [
-                            column_name
-                            for column_name, dtype in schema_lf.items()
-                            if str(dtype).lower() in _numeric_names
-                        ]
-                    else:
-                        # cast imputed value to string
-                        v = str(rec['value'])
-                        # get all string columns in the source data
-                        cand_cols = [
-                            n
-                            for n, dt in schema_lf.items()
-                            if str(dt).lower() in _string_names
-                        ]
-                except (ValueError, TypeError):
-                    # conversion failed, skip source verification for this cell
-                    score = 0.0
-                    continue
+    for rec in imputation_metadata_df.to_dicts():  # one loop = one imputed cell
+        # check if source annotation exists for this cell
+        if has_source_cols:
+            source_path = rec['source_path']
+            source_type = rec['source_type']
+        else:
+            source_path = None
+            source_type = None
 
-                # check one source column at a time; stop on first hit
-                # if found set score to 0.9 and break the loop
-                for name in cand_cols:
-                    if (
-                        # check if imputed value exists in the source column
-                        lf.filter(pl.col(name) == v)
-                        # create new column with True value
-                        .select(pl.lit(True))
-                        .limit(1)  # limit to first row if several rows match
-                        .collect()
-                        .height
-                        > 0
-                    ):
-                        score = 0.9
-                        break
-                if score == 0.0:
-                    # warn if value not found in source candidate columns
-                    log.warning(
-                        f'No match in source for {rec["column"]}'
-                        f'[{rec["horizon_id"]}]={rec["value"]} '
-                        f'from {rec["source_path"]}'
-                    )
-            except Exception as e:
-                log.warning(f'Failed to read source {rec["source_path"]}: {e}')
-        # TODO: dummy for v0.0.0, real logic to check these
-        # sources needs to be added here!
-        elif rec['source_type'] in ('web', 'api'):
-            # for now set score 0.0 since no testing with these sources
-            # yet in v0.0.0!
+        if source_path is not None and source_type is not None:
             score = 0.0
+            # in case of CSV source read the source as lazy frame
+            if source_type == 'csv':
+                try:
+                    lf = pl.scan_csv(source_path)
+                    schema_lf = lf.collect_schema()
+                    # get the datatype for the column based on dataset profile
+                    dtype_norm = str(rec['dtype']).lower() if has_dtype else ''
+                    # return list of numeric cols in source data
+                    try:
+                        v: float | str
+                        if dtype_norm in _numeric_names:
+                            # cast to float to preserve precision for numeric
+                            # types; avoids losing fractional values
+                            v = float(rec['value'])
+                            # get all numeric columns in the source data
+                            cand_cols = [
+                                column_name
+                                for column_name, dtype in schema_lf.items()
+                                if str(dtype).lower() in _numeric_names
+                            ]
+                        else:
+                            # cast imputed value to string
+                            v = str(rec['value'])
+                            # get all string columns in the source data
+                            cand_cols = [
+                                n
+                                for n, dt in schema_lf.items()
+                                if str(dt).lower() in _string_names
+                            ]
+                    except (ValueError, TypeError):
+                        # conversion failed, skip source verification
+                        score = 0.0
+                        continue
 
-        # for each imputed cell in the metadata dataframe, create a
-        # signal_scores structure
+                    # check one source column at a time; stop on first hit
+                    # if found set score to 0.9 and break the loop
+                    for name in cand_cols:
+                        if (
+                            # check if imputed value exists in the source column
+                            lf.filter(pl.col(name) == v)
+                            # create new column with True value
+                            .select(pl.lit(True))
+                            # limit to first row if several rows match
+                            .limit(1)
+                            .collect()
+                            .height
+                            > 0
+                        ):
+                            score = 0.9
+                            break
+                    if score == 0.0:
+                        # warn if value not found in source candidate columns
+                        log.warning(
+                            f'No match in source for {rec["column"]}'
+                            f'[{rec["horizon_id"]}]={rec["value"]} '
+                            f'from {rec["source_path"]}'
+                        )
+                except Exception as e:
+                    log.warning(
+                        f'Failed to read source {rec["source_path"]}: {e}'
+                    )
+            # TODO: dummy for v0.0.0, real logic to check these sources!
+            elif source_type in ('web', 'api'):
+                # for now set score 0.0 since no testing with these sources
+                # yet in v0.0.0!
+                score = 0.0
+
+            # for each imputed cell with source, create signal_scores entry
+            col = rec['column']
+            rid = int(rec['horizon_id'])
+            # create a cell level dictionary with soft signals
+            cell_scores = signal_scores.setdefault(col, {}).setdefault(
+                rid, {'soft': []}
+            )
+            cell_scores['soft'].append(
+                float(score)
+            )  # add the source verification score to soft signals
+
+        # initialize cell_scores for ALL imputed cells (with or without source)
         col = rec['column']
         rid = int(rec['horizon_id'])
-        # create a cell level dictionary with soft signals
         cell_scores = signal_scores.setdefault(col, {}).setdefault(
             rid, {'soft': []}
         )
-        cell_scores['soft'].append(
-            float(score)
-        )  # add the score to soft signals
 
         # add a dtype-match soft signal for all imputed cells;
         # exact_match=0.9, castable=0.8, else=0.1
-        profile_dtype = str(rec['dtype']).lower()  # get dtype from profile
         val = rec['value']  # get the imputed value
 
-        try:
-            # initialize to ensure they're defined for postprocess logic below
-            exact = False
-            castable = False
-            # check if imputed value matches profile dtype exactly or
-            # is castable to it, returns a boolean tuple (exact, castable)
-            exact, castable = _check_castability(val, profile_dtype)
-            score_dtype = 0.9 if exact else (0.8 if castable else 0.1)
-        # for any unexpected error during datatype check set score to 0.1
-        except Exception:
-            score_dtype = 0.1
+        exact = False
+        castable = False
+        if has_dtype:
+            profile_dtype = str(rec['dtype']).lower()  # get dtype from profile
+            try:
+                # check if imputed value matches profile dtype exactly or
+                # is castable to it, returns a boolean tuple (exact, castable)
+                exact, castable = _check_castability(val, profile_dtype)
+                score_dtype = 0.9 if exact else (0.8 if castable else 0.1)
+            # for any unexpected error during datatype check set score to 0.1
+            except Exception:
+                score_dtype = 0.1
+        else:
+            score_dtype = 0.0
 
         cell_scores['soft'].append(float(score_dtype))
 
-        # construct postprocess entry for the next node, so it can handle
-        # issues before a response is returned to the user
-        entry = {
-            'column': col,  # each column in the metadata dataframe
-            'horizon_id': rid,
-            'target_dtype': str(rec['dtype']),  # dtype from profile
-            'value': val,  # imputed value
-        }
-        # add entries for imputed values that don't match profile dtype:
-        # castable → needs type conversion, not castable → incompatible
-        # check for duplicates: if LLM states multiple sources for one cell,
-        # only track the dtype issue once (per column + horizon_id)
-        if not exact and castable:
-            if not any(
-                existing_entry['column'] == entry['column']
-                and existing_entry['horizon_id'] == entry['horizon_id']
-                and existing_entry['target_dtype'] == entry['target_dtype']
-                and existing_entry['value'] == entry['value']
-                for existing_entry in postprocess['dtype_casts']
-            ):
-                postprocess['dtype_casts'].append(entry)
-        elif not castable:
-            # add an entry with error information not castable, if values are
-            # not castable different handling is needed
-            entry_err = {**entry, 'reason': 'not_castable'}
-            if not any(
-                existing_entry['column'] == entry_err['column']
-                and existing_entry['horizon_id'] == entry_err['horizon_id']
-                and existing_entry['target_dtype'] == entry_err['target_dtype']
-                and existing_entry['value'] == entry_err['value']
-                and existing_entry.get('reason') == 'not_castable'
-                for existing_entry in postprocess['dtype_incompat']
-            ):
-                postprocess['dtype_incompat'].append(entry_err)
+        if has_dtype:
+            # construct postprocess entry for the next node, so it can handle
+            # issues before a response is returned to the user
+            entry = {
+                'column': col,  # each column in the metadata dataframe
+                'horizon_id': rid,
+                'target_dtype': str(rec['dtype']),  # dtype from profile
+                'value': val,  # imputed value
+            }
+            # add entries for imputed values that don't match profile dtype:
+            # castable → needs type conversion, not castable → incompatible
+            # check for duplicates: if LLM states multiple sources for one cell,
+            # only track the dtype issue once (per column + horizon_id)
+            if not exact and castable:
+                if not any(
+                    existing_entry['column'] == entry['column']
+                    and existing_entry['horizon_id'] == entry['horizon_id']
+                    and existing_entry['target_dtype'] == entry['target_dtype']
+                    and existing_entry['value'] == entry['value']
+                    for existing_entry in postprocess['dtype_casts']
+                ):
+                    postprocess['dtype_casts'].append(entry)
+            elif not castable:
+                # add an entry with error information since if values are
+                # not castable different handling is needed
+                entry_err = {**entry, 'reason': 'not_castable'}
+                if not any(
+                    existing_entry['column'] == entry_err['column']
+                    and existing_entry['horizon_id'] == entry_err['horizon_id']
+                    and existing_entry['target_dtype']
+                    == entry_err['target_dtype']
+                    and existing_entry['value'] == entry_err['value']
+                    and existing_entry.get('reason') == 'not_castable'
+                    for existing_entry in postprocess['dtype_incompat']
+                ):
+                    postprocess['dtype_incompat'].append(entry_err)
 
         # for numeric columns additionally get a in robust range signal
         # this is based on observed data, imputed values may be out of that
