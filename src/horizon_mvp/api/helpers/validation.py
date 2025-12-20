@@ -31,8 +31,9 @@ def validate_uploaded_file(
         raise HTTPException(
             status_code=400,  # bad request
             detail=(
-                f"Invalid file extension for '{upload_file.filename}'."
-                f'Allowed: {sorted(allowed_exts)}'
+                f"Invalid file extension for '{upload_file.filename}'. "
+                f'Please convert your file to one of the allowed formats '
+                f'and try again. Allowed: {sorted(allowed_exts)}'
             ),
         )
 
@@ -44,7 +45,10 @@ def validate_uploaded_file(
     if size == 0:
         raise HTTPException(
             status_code=400,
-            detail=f"Uploaded file '{upload_file.filename}' is empty.",
+            detail=(
+                f"Uploaded file '{upload_file.filename}' is empty. "
+                f'Please ensure the file contains data and try again.'
+            ),
         )
     # raise error if file size exceeds max allowed size, if max_size is provided
     if max_size is not None and size > max_size:
@@ -54,7 +58,8 @@ def validate_uploaded_file(
             status_code=400,  # bad request
             detail=(
                 f"Target file '{upload_file.filename}' exceeds max allowed "
-                f'size of {max_size_mb:.1f} MB.'
+                f'size of {max_size_mb:.1f} MB. Please reduce the file size '
+                f'and try again.'
             ),
         )
 
