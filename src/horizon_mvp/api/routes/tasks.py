@@ -1,3 +1,4 @@
+import json
 import logging
 import uuid
 from datetime import datetime
@@ -145,12 +146,21 @@ def get_result(task_id: str) -> ResultResponse:
             return ResultResponse(state='SUCCESS', result=res.result)
 
         if res.state == 'FAILURE':
-            # NOTE: error can be handled here in the future
+            # parse structured error from exception if available
+            error_message = 'Task failed'
+            try:
+                # res.info is the exception, try to parse JSON payload
+                error_str = str(res.info)
+                error_payload = json.loads(error_str)
+                error_message = error_payload.get('message', error_message)
+            except (json.JSONDecodeError, AttributeError, TypeError):
+                # if parsing fails, use generic message
+                pass
+
             logger.error(f'Task {task_id} failed: {res.state}: {res.info}')
-            # return generic error for client
             return ResultResponse(
                 state='FAILURE',
-                error='Task failed',  # generic error for client
+                error=error_message,
             )
 
         if res.state == 'PENDING':

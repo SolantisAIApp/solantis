@@ -79,7 +79,8 @@ def load_null_profiler(
             # overwrite with horizon_id added
             write_dataframe_to_tmp(df, tmp_path, format='parquet')
     except Exception as e:
-        # surface the original error in custom error
+        # surface the original error in custom error, this will stop the graph
+        # execution
         raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
 
     # download and process user-supplied sources

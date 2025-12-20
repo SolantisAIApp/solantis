@@ -146,14 +146,16 @@ def stream_graph(
         except (NameError, AttributeError):
             logs_uri = None  # logger not initialized yet
 
-        # return error information back to the orchestrator
+        # return error information back to the FastAPI
         payload = {
             'type': 'GraphError',
             'code': 'NODE_EXCEPTION',
-            'message': 'Graph execution failed.',
+            'message': str(e),  # contains error message a node raised
             'trace_id': graph_state.input_state.run_id,
             'logs_uri': logs_uri,
         }
+        # raise a structured error, caught in the result backend (Redis)
+        # error can be accessed by task id in info field of the result
         raise RuntimeError(dumps(payload)) from e
     finally:
         # upload log file to S3 and cleanup local file
