@@ -4,6 +4,7 @@ from langchain_core.runnables import Runnable
 from langgraph.graph import END, StateGraph
 from langgraph.prebuilt import tools_condition
 
+from horizon_mvp.app.nodes.confidence_scorer import confidence_scorer
 from horizon_mvp.app.nodes.executor import executor
 from horizon_mvp.app.nodes.load_null_profiler import load_null_profiler
 from horizon_mvp.app.nodes.planner import planner
@@ -41,6 +42,7 @@ def build_graph(
         builder.add_node('prompt_builder', prompt_builder)
         builder.add_node('planner', planner)
         builder.add_node('executor', executor)
+        builder.add_node('confidence_scorer', confidence_scorer)
 
         # set entry point
         builder.set_entry_point('load_null_profiler')
@@ -67,13 +69,14 @@ def build_graph(
             tools_condition,
             {
                 'tools': 'executor',  # tools_condition returns 'tools'
-                END: END,  # tools_condition returns END
+                END: 'confidence_scorer',  # tools_condition returns END
             },
         )
 
         # add an edge from the executor to the planner to return the results
         # back to the planner
         builder.add_edge('executor', 'planner')
+        builder.add_edge('confidence_scorer', END)
 
         checkpointer = get_checkpointer(redis_settings)
         _graph = builder.compile(checkpointer=checkpointer, debug=debug)
