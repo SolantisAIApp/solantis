@@ -106,7 +106,7 @@ def write_dataframe_to_tmp(
         raise DataWriteError(f'Failed to write {format} to {path}: {e}') from e
 
 
-def _profile_dtype_to_polars(profile_dtype: str) -> pl.DataType | None:
+def _profile_dtype_to_polars(profile_dtype: str) -> type[pl.DataType] | None:
     """Convert profile dtype string to Polars dtype.
 
     Args:

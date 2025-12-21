@@ -254,60 +254,64 @@ def create_dataset_profile(
         # remove missing rows for this column
         cleaned = df[col].filter(~missing_mask)
 
-        # check if column contains postal codes (validates against
-        # postal code formats for US, UK, Canada, Germany, France)
+        # check if column contains postal codes BEFORE dtype inference
+        # validates against postal code formats for US, UK, Canada, Germany,
+        # France. This catches ZIP codes even if they're stored as Int64.
         looks_like_zip = _looks_like_zip_code(cleaned, col)
 
         # infer a simple 'real' dtype after removal of missing rows
         if cleaned.len() == 0:
             # keep original dtype if no rows left
             inferred_dtype = df[col].dtype
-        elif looks_like_zip:
-            # postal codes are treated as string type for dtype inference
-            inferred_dtype = pl.Utf8  # type: ignore[assignment]
-        elif cleaned.dtype != pl.Utf8:
-            # Polars already inferred a concrete dtype
-            inferred_dtype = cleaned.dtype
         else:
-            # try casting to integer (lossless)
-            int_candidate = cleaned.cast(pl.Int64, strict=False)
-            trimmed_str = cleaned.cast(pl.Utf8, strict=False).str.strip_chars()
-            has_leading_zero = (
-                (trimmed_str.str.starts_with('0'))
-                & (trimmed_str.str.len_chars() > 1)
-            ).any()
-
-            # Keep as string if has leading zeros (e.g., "01234", IDs,
-            # phone numbers). ZIP codes already handled above.
-            if has_leading_zero:
+            if looks_like_zip:
+                # postal codes are treated as string type for dtype inference
                 inferred_dtype = pl.Utf8  # type: ignore[assignment]
-            elif int_candidate.null_count() == 0:
-                inferred_dtype = pl.Int64  # type: ignore[assignment]
+            elif cleaned.dtype != pl.Utf8:
+                # Polars already inferred a concrete dtype
+                inferred_dtype = cleaned.dtype
             else:
-                # try float (lossless)
-                float_candidate = cleaned.cast(pl.Float64, strict=False)
-                if float_candidate.null_count() == 0:
-                    inferred_dtype = pl.Float64  # type: ignore[assignment]
+                # try casting to integer (lossless)
+                int_candidate = cleaned.cast(pl.Int64, strict=False)
+                trimmed_str = cleaned.cast(
+                    pl.Utf8, strict=False
+                ).str.strip_chars()
+                has_leading_zero = (
+                    (trimmed_str.str.starts_with('0'))
+                    & (trimmed_str.str.len_chars() > 1)
+                ).any()
+
+                # Keep as string if has leading zeros (e.g., "01234", IDs,
+                # phone numbers). ZIP codes already handled above.
+                if has_leading_zero:
+                    inferred_dtype = pl.Utf8  # type: ignore[assignment]
+                elif int_candidate.null_count() == 0:
+                    inferred_dtype = pl.Int64  # type: ignore[assignment]
                 else:
-                    # try date parse (lossless)
-                    date_candidate = cleaned.str.strptime(
-                        pl.Date, strict=False, format='%Y-%m-%d'
-                    )
-                    if date_candidate.null_count() == 0:
-                        inferred_dtype = pl.Date  # type: ignore[assignment]
+                    # try float (lossless)
+                    float_candidate = cleaned.cast(pl.Float64, strict=False)
+                    if float_candidate.null_count() == 0:
+                        inferred_dtype = pl.Float64  # type: ignore[assignment]
                     else:
-                        # try datetime parse (lossless) & keep string type
-                        # if this fails
-                        datetime_candidate = cleaned.str.strptime(
-                            pl.Datetime,
-                            format='%Y-%m-%d %H:%M:%S',
-                            strict=False,
+                        # try date parse (lossless)
+                        date_candidate = cleaned.str.strptime(
+                            pl.Date, strict=False, format='%Y-%m-%d'
                         )
-                        inferred_dtype = (
-                            pl.Datetime  # type: ignore[assignment]
-                            if datetime_candidate.null_count() == 0
-                            else pl.Utf8  # type: ignore[assignment]
-                        )
+                        if date_candidate.null_count() == 0:
+                            inferred_dtype = pl.Date  # type: ignore[assignment]
+                        else:
+                            # try datetime parse (lossless) & keep string type
+                            # if this fails
+                            datetime_candidate = cleaned.str.strptime(
+                                pl.Datetime,
+                                format='%Y-%m-%d %H:%M:%S',
+                                strict=False,
+                            )
+                            inferred_dtype = (
+                                pl.Datetime  # type: ignore[assignment]
+                                if datetime_candidate.null_count() == 0
+                                else pl.Utf8  # type: ignore[assignment]
+                            )
 
         # get base data type if parametized one
         # (like Decimal(0,2) becomes Decimal)

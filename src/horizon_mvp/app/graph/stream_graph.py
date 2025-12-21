@@ -116,16 +116,16 @@ def stream_graph(
                 logger.values(outputs)
 
         # return final response if available, otherwise full message history
-        workflow_state_dict = (
-            outputs.get('workflow_state', {}) if outputs else {}
+        # workflow_state is a Pydantic model from nodes
+        workflow_state = outputs.get('workflow_state') if outputs else None  # type: ignore[assignment]
+        final_response = (
+            workflow_state.final_response if workflow_state else None
         )
-        # None if outputs is None
-        final_response = workflow_state_dict.get('final_response')
 
         # if final_response is populated, return structured output for API
         if final_response:
             return {
-                'final_response': final_response,
+                'final_response': final_response.model_dump(),
                 'run_id': graph_state.input_state.run_id,
             }
 

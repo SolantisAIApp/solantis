@@ -7,10 +7,20 @@ from langgraph.runtime import Runtime
 
 from horizon_mvp.app.helpers.llm_config import get_planner_llm
 from horizon_mvp.app.schemas.context import ContextSchema
-from horizon_mvp.app.schemas.state import GraphState
+from horizon_mvp.app.schemas.state import (
+    FinalResponse,
+    GraphState,
+    WorkflowState,
+)
 
 # initialize the configured LLM without tools as module level variable
 _planner_llm = get_planner_llm()  # Claude Sonnet 4.5
+
+# DEV ONLY: reuse a previously generated imputed file and bypass LLM.
+# pass the string to the confidence scorer tmp output path here.
+REUSE_IMPUTED_PATH = ''
+# REUSE_IMPUTED_PATH = None
+# TODO: DEV end here remove this if no testing without planner required.
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -64,6 +74,25 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     Returns:
     - LLM response with tool calls or final answer
     """
+    # DEV ONLY: bypass planner LLM and reuse an existing imputed file.
+    if REUSE_IMPUTED_PATH:
+        if not Path(REUSE_IMPUTED_PATH).exists():
+            raise ValueError(f'Reuse path does not exist: {REUSE_IMPUTED_PATH}')
+        return {
+            'workflow_state': WorkflowState(
+                prompt_ids=[],
+                working_target_uri=REUSE_IMPUTED_PATH,
+                final_response=FinalResponse(
+                    json_output=None,
+                    text_output=None,
+                    result_dataset_uri=None,
+                    postprocess=None,
+                ),
+            )
+        }
+    # TODO: remove the above DEV ONLY code once the planner needs to be tested
+    # again, LLM 'turned off' to save costs.
+
     messages = state.messages  # access messages from state
     tools = runtime.context.tools  # get list of all tools from context
 
@@ -111,31 +140,31 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
 
             return {
                 'messages': [response],
-                'workflow_state': {
-                    'prompt_ids': [],
-                    'working_target_uri': None,  # signal no output
-                    'final_response': {
-                        'json_output': json_output,
-                        'text_output': text_output,
-                        'result_dataset_uri': None,
-                        'postprocess': error_postprocess,
-                    },
-                },
+                'workflow_state': WorkflowState(
+                    prompt_ids=[],
+                    working_target_uri=None,  # signal no output
+                    final_response=FinalResponse(
+                        json_output=json_output,
+                        text_output=text_output,
+                        result_dataset_uri=None,
+                        postprocess=error_postprocess,
+                    ),
+                ),
             }
 
         # file exists - normal success path
         return {
             'messages': [response],
-            'workflow_state': {
-                'prompt_ids': [],
-                'working_target_uri': working_target_uri,
-                'final_response': {
-                    'json_output': json_output,
-                    'text_output': text_output,
+            'workflow_state': WorkflowState(
+                prompt_ids=[],
+                working_target_uri=working_target_uri,
+                final_response=FinalResponse(
+                    json_output=json_output,
+                    text_output=text_output,
                     # result_dataset_uri set by confidence_scorer
                     # postprocess set by confidence_scorer
-                },
-            },
+                ),
+            ),
         }
 
     # agentic loop flow: LLM has tool calls, continue planner→executor cycle

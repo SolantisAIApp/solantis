@@ -48,6 +48,7 @@ def confidence_scorer(state: GraphState) -> dict:
     signals_struct, postprocess_struct = build_signals_and_postprocess_struct(
         imputation_metadata_df=imputation_metadata_df,
         target_profile=dataset_profile,
+        sources_metadata=state.raw_state.sources_metadata,
     )
 
     # compute confidence scores and add `confidence_evidence` col to imputed df
@@ -66,9 +67,12 @@ def confidence_scorer(state: GraphState) -> dict:
         ext='parquet',
     )
 
+    # align datatypes to schema data types before potential
+    #  CSV to Parquet conversion
     imputed_df = align_df_to_profile(imputed_df, dataset_profile)
 
-    # write updated imputed df to the new path
+    # write updated imputed df to the new path as parquet file, for both parquet
+    # and csv files
     write_dataframe_to_tmp(imputed_df, out_path, format='parquet')
 
     # update final_response with result_dataset_uri and postprocess

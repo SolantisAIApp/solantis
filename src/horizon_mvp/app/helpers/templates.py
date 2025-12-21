@@ -23,6 +23,9 @@ You have two files on disk:
 - {target_path} (target)
 - {source_path} (source)
 
+Source file handles:
+{source_list}
+
 Backend policy:
 - Prefer pandas for all data operations. If Pandas is unsuitable,
   use Polars.
@@ -105,12 +108,12 @@ Tasks (use a dataframe library; prefer Pandas, then Polars):
 7) Add a new column to the working copy named 'source'. For rows
    where you imputed any cells, set this to a JSON array of objects,
    one per imputed column, each with:
-   {{"column": "COLNAME", "provenance": "IDENTIFIER"}}.
-   Use a concise, canonical identifier appropriate to this
-   environment (e.g., dataset/table name, file path, or the target
-   dataset name if imputed from dataset context). If multiple
-   sources contributed to the same row or column, include multiple
-   objects. For rows with no imputations, leave this column blank.
+   {{"column": "COLNAME", "provenance": "SOURCE_HANDLE"}}.
+   Use the exact handle from the source file handles list above.
+   Use "target" if imputed from the target
+   dataset itself. If multiple sources contributed to the same row
+   or column, include multiple objects. For rows with no imputations,
+   leave this column blank.
 
 8) Write the working copy to: {output_path}
 

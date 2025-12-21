@@ -31,9 +31,16 @@ def _build_prompt_values(state: GraphState, prompt_id: str) -> dict:
                 'working_target_uri required for planner V0 user prompt'
             )
 
+        # build handle → path mapping for provenance annotation
+        source_list_lines = []
+        for src in state.raw_state.sources_metadata:
+            source_list_lines.append(f'- "{src.source_handle}" → {src.uri}')
+        source_list = '\n'.join(source_list_lines)
+
         return {
             'target_path': state.raw_state.local_target_uri,
             'source_path': state.raw_state.sources_metadata[0].uri,
+            'source_list': source_list,
             'output_path': state.workflow_state.working_target_uri,
         }
 

@@ -7,6 +7,7 @@ from typing import Any
 import polars as pl
 
 from horizon_mvp.app.constants import NUMERIC_TYPES, STRING_TYPES
+from horizon_mvp.app.helpers.tmp_storage_utils import align_df_to_profile
 from horizon_mvp.app.schemas.state import DatasetProfile
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ def build_imputation_metadata_dfs(
         - horizon_id: Row identifier
         - column: Column name that was imputed
         - value: Imputed value (cast to string for consistency)
+        - imputed_dtype: Dtype from imputed dataset schema
         - dtype: Expected data type from profile
         - source_path: Source file/API the LLM claimed to use
         - source_type: Type of source - csv, api, web
@@ -64,6 +66,17 @@ def build_imputation_metadata_dfs(
     else:
         raise ValueError(f'Unsupported file format: {ext}')
 
+    # capture original dtypes BEFORE alignment for postprocess tracking
+    original_imputed_dtypes = {
+        col: str(dtype)
+        for col, dtype in zip(df_imputed.columns, df_imputed.dtypes)
+    }
+
+    # align imputed dataset types to profile before comparison with raw
+    # this prevents type mismatch errors when comparing CSV (inferred types)
+    # with Parquet (schema types)
+    df_imputed = align_df_to_profile(df_imputed, target_profile)
+
     # load original target dataset for comparison
     df_raw = pl.read_parquet(target_raw_path)
 
@@ -84,6 +97,17 @@ def build_imputation_metadata_dfs(
         # empty profile - create empty lookup df
         profile_df = pl.DataFrame(schema={'column': pl.Utf8, 'dtype': pl.Utf8})
 
+    # map imputed dataset dtypes by column using ORIGINAL dtypes before
+    # alignment - this shows what the LLM actually output, not aligned types
+    imputed_schema_df = pl.DataFrame(
+        {
+            'column': df_imputed.columns,
+            'imputed_dtype': [
+                original_imputed_dtypes[col] for col in df_imputed.columns
+            ],
+        }
+    )
+
     # get columns that exist in both raw and imputed datasets
     common_cols = [
         c
@@ -95,10 +119,28 @@ def build_imputation_metadata_dfs(
     # this identifies all imputed cells, even if LLM didn't annotate them
     actual_imputed_cells = set()
     for col in common_cols:
-        # detect changes: values differ OR null status differs
-        changed_mask = (df_raw[col] != df_imputed[col]) | (
-            df_raw[col].is_null() != df_imputed[col].is_null()
-        )
+        # log type mismatch for debugging (alignment should prevent this)
+        raw_dtype = df_raw[col].dtype
+        imputed_dtype = df_imputed[col].dtype
+
+        if raw_dtype != imputed_dtype:
+            log.error(
+                f"[confidence_scorer] Column '{col}' type mismatch after "
+                f'alignment: raw={raw_dtype}, imputed={imputed_dtype}.'
+            )
+            # Cast both to string for comparison - LLM might change column
+            # types when imputing strings into columns with other data types
+            raw_as_string = df_raw[col].cast(pl.Utf8)
+            imputed_as_string = df_imputed[col].cast(pl.Utf8)
+            changed_mask = (raw_as_string != imputed_as_string) | (
+                raw_as_string.is_null() != imputed_as_string.is_null()
+            )
+        else:
+            # Types match, normal comparison
+            changed_mask = (df_raw[col] != df_imputed[col]) | (
+                df_raw[col].is_null() != df_imputed[col].is_null()
+            )
+
         changed_rows = (
             df_imputed.filter(changed_mask)
             .select('horizon_id')
@@ -115,6 +157,7 @@ def build_imputation_metadata_dfs(
                 'horizon_id': pl.Int64,
                 'column': pl.Utf8,
                 'value': pl.Utf8,
+                'imputed_dtype': pl.Utf8,
                 'dtype': pl.Utf8,
                 'source_path': pl.Utf8,
                 'source_type': pl.Utf8,
@@ -140,16 +183,24 @@ def build_imputation_metadata_dfs(
             ]
         )
         .join(values_all_imputed, on=['horizon_id', 'column'], how='left')
+        .join(imputed_schema_df, on='column', how='left')
         .join(profile_df, on='column', how='left')
-        .select('horizon_id', 'column', 'value', 'dtype')
+        .select('horizon_id', 'column', 'value', 'imputed_dtype', 'dtype')
         .with_columns(pl.col('value').cast(pl.Utf8))
     )
 
     # check if source column exists in imputed dataset - if not log a warning
+    log.warning(f'📋 Imputed columns: {df_imputed.columns}')
     if 'source' not in df_imputed.columns:
         log.warning(
-            "'source' column missing - confidence scoring will proceed "
+            "🚨 'source' column MISSING - confidence scoring will proceed "
             'without source signal'
+        )
+    else:
+        # count non-null source annotations
+        source_count = df_imputed.filter(pl.col('source').is_not_null()).height
+        log.warning(
+            f'✓ Found "source" column with {source_count} non-null annotations'
         )
         # return all_imputed_cells_df with NULL source columns
         return all_imputed_cells_df.with_columns(
@@ -175,19 +226,45 @@ def build_imputation_metadata_dfs(
         )  # convert JSON string to Polars List(Struct)
     )
 
+    # DEBUG: check source column before processing
+    source_before = df_imputed.select('horizon_id', 'source').head(3)
+    log.warning(f'🔍 Source column before parsing:\n{source_before}')
+
     # extract (horizon_id, column, source_path) from imputed df source column
     # into a dataframe with these fields as columns
     # contains only columns that were actually imputed
-    imputed_source_data = (
-        df_imputed.select('horizon_id', 'source')
-        .explode('source')
-        .drop_nulls('source')
-        .select(
-            'horizon_id',
-            pl.col('source').struct.field('column').alias('column'),
-            pl.col('source').struct.field('provenance').alias('source_path'),
+    try:
+        imputed_source_data = (
+            df_imputed.select('horizon_id', 'source')
+            .explode('source')
+            .drop_nulls('source')
+            .select(
+                'horizon_id',
+                pl.col('source').struct.field('column').alias('column'),
+                pl.col('source')
+                .struct.field('provenance')
+                .alias('source_path'),
+            )
         )
-    )
+
+        # DEBUG: log parsed source data
+        log.warning(
+            f'📊 Parsed source data ({imputed_source_data.height} rows):'
+        )
+        if imputed_source_data.height > 0:
+            log.warning(f'{imputed_source_data.head(5)}')
+        else:
+            log.warning('⚠️ Parsed source data is EMPTY!')
+    except Exception as e:
+        log.error(f'❌ JSON parsing failed: {e}')
+        # Return empty dataframe to continue
+        imputed_source_data = pl.DataFrame(
+            schema={
+                'horizon_id': pl.Int64,
+                'column': pl.Utf8,
+                'source_path': pl.Utf8,
+            }
+        )
 
     # get unique list of columns imputed
     imputed_cols = (
@@ -213,17 +290,10 @@ def build_imputation_metadata_dfs(
         imputed_source_data, on=['horizon_id', 'column'], how='left'
     )
 
-    # add source_type column - infer from source_path using regex
-    # NOTE: in the MVP the agent will annotate this, for core version use regex
-    src = pl.col('source_path').cast(pl.Utf8, strict=False)
+    # source_type will be inferred AFTER handle resolution in signal detection
+    # (handles like "surveyor_rent_log" don't have file extensions)
     metadata_df = metadata_df.with_columns(
-        source_type=pl.when(src.str.ends_with('.csv'))
-        .then(pl.lit('csv'))
-        .when(src.str.contains('/api/') | src.str.contains('api.'))
-        .then(pl.lit('api'))
-        .when(src.str.starts_with('http'))
-        .then(pl.lit('web'))
-        .otherwise(None)
+        source_type=pl.lit(None, dtype=pl.Utf8)
     )
 
     # compare actual imputed cells to source-annotated cells
@@ -315,14 +385,42 @@ def _check_castability(val: Any, profile_dtype: str) -> tuple[bool, bool]:
     return exact, castable
 
 
+def _resolve_source_handle(
+    handle_or_path: str, sources_metadata: list
+) -> str | None:
+    """Resolve source handle to actual file path.
+
+    Args:
+        handle_or_path: Handle from LLM annotation (e.g., "sales_data")
+        sources_metadata: List of available sources with handles and URIs
+
+    Returns:
+        Resolved URI if found, None otherwise (logs error)
+    """
+    # try exact handle match
+    for src in sources_metadata:
+        if src.source_handle == handle_or_path:
+            return src.uri
+
+    # handle not found
+    available_handles = [src.source_handle for src in sources_metadata]
+    log.error(
+        f"Source handle '{handle_or_path}' not found. "
+        f'Available handles: {available_handles}'
+    )
+    return None
+
+
 def build_signals_and_postprocess_struct(
     imputation_metadata_df: pl.DataFrame,
     target_profile: DatasetProfile,
+    sources_metadata: list,
 ) -> tuple[dict, dict]:
     """Compute confidence signals for imputed values.
 
     Expects imputation_metadata_df from build_imputation_metadata_dfs() with
-    columns: horizon_id, column, value, dtype, source_path, source_type.
+    columns: horizon_id, column, value, imputed_dtype, dtype, source_path,
+    source_type.
     Source columns may be NULL for cells without source annotations.
 
     Returns:
@@ -349,6 +447,7 @@ def build_signals_and_postprocess_struct(
         )
 
     has_dtype = 'dtype' in df_cols
+    has_imputed_dtype = 'imputed_dtype' in df_cols
     if not has_dtype:
         log.warning(
             'Missing dtype column in imputation_metadata_df; '
@@ -382,12 +481,56 @@ def build_signals_and_postprocess_struct(
             source_path = None
             source_type = None
 
-        if source_path is not None and source_type is not None:
+        # DEBUG: log every iteration to see if loop is entered
+        log.warning(
+            f'🔍 Processing {rec["column"]}[{rec["horizon_id"]}]: '
+            f'source_path={source_path}, source_type={source_type}'
+        )
+
+        if source_path is None:
+            log.warning(
+                '[confidence_scorer] 🚫 Source info missing for '
+                f'{rec["column"]}[{rec["horizon_id"]}] '
+                f'source_path={source_path}'
+            )
+            continue
+        else:
             score = 0.0
+
+            # resolve handle to actual URI
+            resolved_uri = _resolve_source_handle(source_path, sources_metadata)
+            if resolved_uri is None:
+                log.warning(
+                    '[confidence_scorer] 🚫 No source match for '
+                    f'{rec["column"]}[{rec["horizon_id"]}] '
+                    f'handle={source_path}'
+                )
+                # handle not found - skip source verification for this cell
+                continue
+            # log successful resolution showing handle → URI mapping
+            log.warning(
+                f'[confidence_scorer] ✅ '
+                'Resolved "{source_path}" → {resolved_uri} '
+                f'for {rec["column"]}[{rec["horizon_id"]}]'
+            )
+
+            # infer source_type from resolved_uri if missing, source_type is
+            # always None here since the LLM annotates with handle not uri.
+            if source_type is None:
+                if resolved_uri.endswith('.csv'):
+                    source_type = 'csv'
+                # NOTE: below are dummy branches, later different file types
+                # need to be resolved here to be handled below.
+                elif '/api/' in resolved_uri or 'api.' in resolved_uri:
+                    source_type = 'api'
+                elif resolved_uri.startswith('http'):
+                    source_type = 'web'
+
             # in case of CSV source read the source as lazy frame
             if source_type == 'csv':
                 try:
-                    lf = pl.scan_csv(source_path)
+                    # inspect sources by their validated uris
+                    lf = pl.scan_csv(resolved_uri)
                     schema_lf = lf.collect_schema()
                     # get the datatype for the column based on dataset profile
                     dtype_norm = str(rec['dtype']).lower() if has_dtype else ''
@@ -495,20 +638,27 @@ def build_signals_and_postprocess_struct(
             # issues before a response is returned to the user
             entry = {
                 'column': col,  # each column in the metadata dataframe
-                'horizon_id': rid,
                 'target_dtype': str(rec['dtype']),  # dtype from profile
-                'value': val,  # imputed value
             }
+            if has_imputed_dtype:
+                entry['imputed_dtype'] = rec.get('imputed_dtype')
+
+            # check if imputed schema already matches profile schema
+            # if schemas match, no cast needed (skip adding to dtype_casts)
+            imputed_dtype = (
+                rec.get('imputed_dtype') if has_imputed_dtype else None
+            )
+            profile_dtype_str = str(rec['dtype'])
+            schemas_match = imputed_dtype == profile_dtype_str
+
             # add entries for imputed values that don't match profile dtype:
             # castable → needs type conversion, not castable → incompatible
-            # check for duplicates: if LLM states multiple sources for one cell,
-            # only track the dtype issue once (per column + horizon_id)
-            if not exact and castable:
+            # track per column + dtype only
+            # ONLY add if schemas don't match AND value is castable
+            if not schemas_match and not exact and castable:
                 if not any(
                     existing_entry['column'] == entry['column']
-                    and existing_entry['horizon_id'] == entry['horizon_id']
                     and existing_entry['target_dtype'] == entry['target_dtype']
-                    and existing_entry['value'] == entry['value']
                     for existing_entry in postprocess['dtype_casts']
                 ):
                     postprocess['dtype_casts'].append(entry)
@@ -518,10 +668,8 @@ def build_signals_and_postprocess_struct(
                 entry_err = {**entry, 'reason': 'not_castable'}
                 if not any(
                     existing_entry['column'] == entry_err['column']
-                    and existing_entry['horizon_id'] == entry_err['horizon_id']
                     and existing_entry['target_dtype']
                     == entry_err['target_dtype']
-                    and existing_entry['value'] == entry_err['value']
                     and existing_entry.get('reason') == 'not_castable'
                     for existing_entry in postprocess['dtype_incompat']
                 ):
