@@ -190,22 +190,21 @@ def build_imputation_metadata_dfs(
     )
 
     # check if source column exists in imputed dataset - if not log a warning
-    log.warning(f'📋 Imputed columns: {df_imputed.columns}')
     if 'source' not in df_imputed.columns:
         log.warning(
             "🚨 'source' column MISSING - confidence scoring will proceed "
             'without source signal'
+        )
+        # return all_imputed_cells_df with NULL source columns
+        return all_imputed_cells_df.with_columns(
+            source_path=pl.lit(None, dtype=pl.Utf8),
+            source_type=pl.lit(None, dtype=pl.Utf8),
         )
     else:
         # count non-null source annotations
         source_count = df_imputed.filter(pl.col('source').is_not_null()).height
         log.warning(
             f'✓ Found "source" column with {source_count} non-null annotations'
-        )
-        # return all_imputed_cells_df with NULL source columns
-        return all_imputed_cells_df.with_columns(
-            source_path=pl.lit(None, dtype=pl.Utf8),
-            source_type=pl.lit(None, dtype=pl.Utf8),
         )
 
     # if the source column exists, define schema of new `source` column
@@ -226,10 +225,6 @@ def build_imputation_metadata_dfs(
         )  # convert JSON string to Polars List(Struct)
     )
 
-    # DEBUG: check source column before processing
-    source_before = df_imputed.select('horizon_id', 'source').head(3)
-    log.warning(f'🔍 Source column before parsing:\n{source_before}')
-
     # extract (horizon_id, column, source_path) from imputed df source column
     # into a dataframe with these fields as columns
     # contains only columns that were actually imputed
@@ -246,15 +241,6 @@ def build_imputation_metadata_dfs(
                 .alias('source_path'),
             )
         )
-
-        # DEBUG: log parsed source data
-        log.warning(
-            f'📊 Parsed source data ({imputed_source_data.height} rows):'
-        )
-        if imputed_source_data.height > 0:
-            log.warning(f'{imputed_source_data.head(5)}')
-        else:
-            log.warning('⚠️ Parsed source data is EMPTY!')
     except Exception as e:
         log.error(f'❌ JSON parsing failed: {e}')
         # Return empty dataframe to continue
@@ -481,12 +467,6 @@ def build_signals_and_postprocess_struct(
             source_path = None
             source_type = None
 
-        # DEBUG: log every iteration to see if loop is entered
-        log.warning(
-            f'🔍 Processing {rec["column"]}[{rec["horizon_id"]}]: '
-            f'source_path={source_path}, source_type={source_type}'
-        )
-
         if source_path is None:
             log.warning(
                 '[confidence_scorer] 🚫 Source info missing for '
@@ -507,18 +487,14 @@ def build_signals_and_postprocess_struct(
                 )
                 # handle not found - skip source verification for this cell
                 continue
-            # log successful resolution showing handle → URI mapping
-            log.warning(
-                f'[confidence_scorer] ✅ '
-                'Resolved "{source_path}" → {resolved_uri} '
-                f'for {rec["column"]}[{rec["horizon_id"]}]'
-            )
 
             # infer source_type from resolved_uri if missing, source_type is
             # always None here since the LLM annotates with handle not uri.
             if source_type is None:
                 if resolved_uri.endswith('.csv'):
                     source_type = 'csv'
+                elif resolved_uri.endswith('.parquet'):
+                    source_type = 'parquet'
                 # NOTE: below are dummy branches, later different file types
                 # need to be resolved here to be handled below.
                 elif '/api/' in resolved_uri or 'api.' in resolved_uri:
@@ -526,11 +502,14 @@ def build_signals_and_postprocess_struct(
                 elif resolved_uri.startswith('http'):
                     source_type = 'web'
 
-            # in case of CSV source read the source as lazy frame
-            if source_type == 'csv':
+            # in case of CSV or Parquet source read the source as lazy frame
+            if source_type in ('csv', 'parquet'):
                 try:
                     # inspect sources by their validated uris
-                    lf = pl.scan_csv(resolved_uri)
+                    if source_type == 'csv':
+                        lf = pl.scan_csv(resolved_uri)
+                    else:  # parquet
+                        lf = pl.scan_parquet(resolved_uri)
                     schema_lf = lf.collect_schema()
                     # get the datatype for the column based on dataset profile
                     dtype_norm = str(rec['dtype']).lower() if has_dtype else ''
@@ -732,6 +711,13 @@ def build_signals_and_postprocess_struct(
                         cell_scores['soft'].append(0.0)
                 except Exception:
                     cell_scores['soft'].append(0.0)
+
+    # Log signal scores summary
+    total_cells = sum(len(rows) for rows in signal_scores.values())
+    log.info(
+        f'📊 Signal scores computed for {len(signal_scores)} columns, '
+        f'{total_cells} cells total'
+    )
 
     return signal_scores, postprocess
 

@@ -122,6 +122,12 @@ def load_null_profiler(
                 f'Error loading source {idx} from S3: {e}'
             ) from e
 
+    # Add target dataset itself as a source with handle "target"
+    # This allows the LLM to reference values imputed from the target dataset
+    sources_metadata.append(
+        SourceMetadata(uri=str(tmp_path), source_handle='target')
+    )
+
     # Define null markers, passed in at runtime
     marker_list = runtime.context.missing_value_markers
 

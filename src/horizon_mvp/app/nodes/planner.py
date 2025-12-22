@@ -18,7 +18,10 @@ _planner_llm = get_planner_llm()  # Claude Sonnet 4.5
 
 # DEV ONLY: reuse a previously generated imputed file and bypass LLM.
 # pass the string to the confidence scorer tmp output path here.
-REUSE_IMPUTED_PATH = ''
+REUSE_IMPUTED_PATH = (
+    '/tmp/horizon_mvp/420/509296b8-abad-43bf-8077-66dc5d5cee66/target/'
+    'v000_confidence_scorer_add_confidence_20251222212239.parquet'
+)
 # REUSE_IMPUTED_PATH = None
 # TODO: DEV end here remove this if no testing without planner required.
 
