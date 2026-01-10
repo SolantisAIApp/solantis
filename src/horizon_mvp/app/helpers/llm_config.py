@@ -24,13 +24,6 @@ def get_planner_llm() -> ChatAnthropic:
         api_key=SecretStr(settings.anthropic_api_key),
     )
 
-    # Best config so far:
-    # return ChatAnthropic(
-    #     model='claude-sonnet-4-5-20250929',  # type: ignore[call-arg]
-    #     temperature=0.0,
-    #     api_key=SecretStr(settings.anthropic_api_key),
-    # )
-
     # Previous Opus 4.5 config (had recursion issues):
     # return ChatAnthropic(
     #     model='claude-opus-4-5-20251101',
