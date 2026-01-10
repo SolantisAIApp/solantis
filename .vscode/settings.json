@@ -13,7 +13,6 @@
       "source.organizeImports.ruff": true
     },
     "python.formatting.provider": "none",
-    "python.defaultInterpreterPath": "/Users/alex/Library/Caches/pypoetry/virtualenvs/horizon-mvp-c6yLADIx-py3.13/bin/python",
     "postman.settings.dotenv-detection-notification-visibility": false,
     "files.trimTrailingWhitespace": true,
     "files.insertFinalNewline": true,
