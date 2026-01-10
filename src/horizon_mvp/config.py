@@ -64,5 +64,8 @@ class Settings(BaseSettings):
     openai_api_key: str = Field(alias='OPENAI_API_KEY')
     anthropic_api_key: str = Field(alias='ANTHROPIC_API_KEY')
 
+    # Not used but might helpful for future use of open source models
+    openrouter_api_key: str = Field(alias='OPENROUTER_API_KEY')
+
 
 settings = Settings()  # type: ignore[call-arg]
