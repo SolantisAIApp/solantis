@@ -11,5 +11,17 @@ app = Celery(
     ],  # import task when worker starts
 )
 
-# results expire after 24 hours for automatic cleanup
-app.conf.result_expires = 86400
+# set custom keys for Redis broker and result backend for easy querying and
+# to eliminate (unlikely) namespace collisions.
+# will look like: horizon:local:celery:broker: and horizon:local:celery:result:
+_prefix_base = f'{settings.app_env.value}:celery:'
+
+app.conf.broker_transport_options = {
+    'global_keyprefix': f'{_prefix_base}broker:',
+}
+app.conf.result_backend_transport_options = {
+    'global_keyprefix': f'{_prefix_base}result:',
+}
+
+# results expire after configured TTL for automatic cleanup
+app.conf.result_expires = settings.celery_result_ttl_seconds

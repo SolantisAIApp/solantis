@@ -67,5 +67,15 @@ class Settings(BaseSettings):
     # Not used but might helpful for future use of open source models
     openrouter_api_key: str = Field(alias='OPENROUTER_API_KEY')
 
+    # TTL configuration, defaults apply unless overridden by env variables.
+    celery_result_ttl_seconds: int = Field(
+        default=86400,  # 24 hours
+        alias='CELERY_RESULT_TTL_SECONDS',
+    )
+    checkpoint_ttl_seconds: int = Field(
+        default=86400,  # 24 hours
+        alias='CHECKPOINT_TTL_SECONDS',
+    )
+
 
 settings = Settings()  # type: ignore[call-arg]

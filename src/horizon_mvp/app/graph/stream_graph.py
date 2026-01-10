@@ -74,13 +74,19 @@ def stream_graph(
     ctx.tools = [python_repl_tool]
 
     # build the graph
-    redis_settings = RedisSettings(redis_url=app_settings.redis_checkpoint_url)
+    redis_settings = RedisSettings(
+        redis_url=app_settings.redis_checkpoint_url,
+        # ttl passed through the environment variable CHECKPOINT_TTL_SECONDS
+        ttl_seconds=app_settings.checkpoint_ttl_seconds,
+    )
     graph = build_graph(redis_settings)
 
     # build checkpointer runtime config
     if run_cfg is None:
         run_cfg = RunCfg(
             thread_id=graph_state.input_state.run_id,
+            # NOTE: this doesn't show up in Redis namespace, there is not much
+            # documentation on it, when there's time investigate further.
             checkpoint_ns=f'true-impute-graph-{app_settings.app_env.value}',
         )
     # cast to RunnableConfig to meet graph.stream signature
