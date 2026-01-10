@@ -74,7 +74,11 @@ def stream_graph(
     ctx.tools = [python_repl_tool]
 
     # build the graph
-    redis_settings = RedisSettings(redis_url=app_settings.redis_checkpoint_url)
+    redis_settings = RedisSettings(
+        redis_url=app_settings.redis_checkpoint_url,
+        # ttl passed through the environment variable CHECKPOINT_TTL_SECONDS
+        ttl_seconds=app_settings.checkpoint_ttl_seconds,
+    )
     graph = build_graph(redis_settings)
 
     # build checkpointer runtime config

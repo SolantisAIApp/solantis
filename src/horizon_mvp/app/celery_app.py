@@ -23,5 +23,5 @@ app.conf.result_backend_transport_options = {
     'global_keyprefix': f'{_prefix_base}result:',
 }
 
-# results expire after 24 hours for automatic cleanup
-app.conf.result_expires = 86400
+# results expire after configured TTL for automatic cleanup
+app.conf.result_expires = settings.celery_result_ttl_seconds
