@@ -32,7 +32,8 @@ def get_planner_llm() -> ChatAnthropic:
     # )
 
     # Previous OpenAI config proprietary:
-    # doesn't return correct results reliably, sometimes modifies
+    # doesn't return correct results reliably, sometimes modifies non missing
+    # values.
     # second best option after Claude Sonnet 4.5
     # return ChatOpenAI(
     #     model='gpt-5.1',
