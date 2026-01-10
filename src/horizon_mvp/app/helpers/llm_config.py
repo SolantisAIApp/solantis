@@ -1,8 +1,7 @@
 """LLM configuration helpers for different nodes."""
 
-from langchain_anthropic import ChatAnthropic
-
 # from langchain_openai import ChatOpenAI  # Kept for easy rollback
+from langchain_anthropic import ChatAnthropic
 from pydantic import SecretStr
 
 from horizon_mvp.config import settings
@@ -25,6 +24,13 @@ def get_planner_llm() -> ChatAnthropic:
         api_key=SecretStr(settings.anthropic_api_key),
     )
 
+    # Best config so far:
+    # return ChatAnthropic(
+    #     model='claude-sonnet-4-5-20250929',  # type: ignore[call-arg]
+    #     temperature=0.0,
+    #     api_key=SecretStr(settings.anthropic_api_key),
+    # )
+
     # Previous Opus 4.5 config (had recursion issues):
     # return ChatAnthropic(
     #     model='claude-opus-4-5-20251101',
@@ -32,12 +38,40 @@ def get_planner_llm() -> ChatAnthropic:
     #     api_key=SecretStr(settings.anthropic_api_key),
     # )
 
-    # Previous OpenAI config:
+    # Previous OpenAI config proprietary:
+    # doesn't return correct results reliably, sometimes modifies
+    # second best option after Claude Sonnet 4.5
     # return ChatOpenAI(
     #     model='gpt-5.1',
     #     temperature=0.0,
     #     output_version='responses/v1',
     #     api_key=SecretStr(settings.openai_api_key),
+    # )
+
+    # Previous OpenAI config hosted via OpenRouter:
+    # both models don't perform well with v0.0.0 since they stop tool calling
+    # before the task is complete. Can also try it's reasoning version, but
+    # reasoning model did perform worse in initial testing.
+    # return ChatOpenAI(
+    #     model='openai/gpt-oss-20b',  # hosted via OpenRouter
+    #     temperature=0.0,
+    #     base_url='https://openrouter.ai/api/v1',
+    #     output_version='responses/v1',
+    #     api_key=SecretStr(settings.openrouter_api_key),
+    # )
+
+    # GLM 4.7 config
+    # detected a test data issue I missed. faster than
+    # Claude Sonnet 4.5 and doesn't run into rate limits but often submits
+    # malformed tool calls, so not reliable.
+    # Submits malformed tool calls sometimes but generally on one rank with
+    # GPT 5.2 and much cheaper.
+    # return ChatOpenAI(
+    #     model='z-ai/glm-4.7',  # hosted via OpenRouter
+    #     temperature=0.0,
+    #     base_url='https://openrouter.ai/api/v1',
+    #     # output_version='responses/v1',
+    #     api_key=SecretStr(settings.openrouter_api_key),
     # )
 
 
