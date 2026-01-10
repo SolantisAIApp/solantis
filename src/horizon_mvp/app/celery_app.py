@@ -10,3 +10,6 @@ app = Celery(
         'horizon_mvp.app.tasks.run_graph'
     ],  # import task when worker starts
 )
+
+# results expire after 24 hours for automatic cleanup
+app.conf.result_expires = 86400
