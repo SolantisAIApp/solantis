@@ -1,7 +1,9 @@
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, field_validator, model_validator
+from langchain_core.messages import AnyMessage
+from langgraph.graph import add_messages
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from horizon_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 
@@ -9,28 +11,31 @@ from horizon_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 class InputState(BaseModel):
     """Input state for the graph."""
 
-    source_uri: str
+    target_uri: str
+    # list of source file URIs, required in this version, later will be optional
+    source_uris: list[str]
     run_id: str
 
-    # use simple non-io checks here
-    @field_validator('source_uri')
+    # use simple non-io checks here, don't validate the source URIs here,
+    # as this structure will be changed in the next version
+    @field_validator('target_uri')
     @classmethod
-    def must_be_parquet_or_csv_and_gcs(cls, v: str) -> str:
-        if not v.startswith('gs://'):
-            raise ValueError('source_uri must start with gs://')
+    def must_be_parquet_or_csv_and_s3(cls, v: str) -> str:
+        if not v.startswith('s3://'):
+            raise ValueError('target_uri must start with s3://')
         if not v.lower().endswith(('.csv', '.parquet')):
-            raise ValueError('source_uri must end in .csv or .parquet')
+            raise ValueError('target_uri must end in .csv or .parquet')
         return v
 
 
-ColRLE = List[Tuple[int, int]]
+ColRLE = list[tuple[int, int]]
 
 
 # Define columns dict structure
 class ColMissingReport(BaseModel):
     """Per-column missing values profile."""
 
-    dtype: str
+    raw_dtype: str
     null_count: int
     null_pct: float
     first_null_row: Optional[int] = None
@@ -39,7 +44,7 @@ class ColMissingReport(BaseModel):
 
 
 # Define RLE structure for per dataset null rows
-DatasetRLE = List[Tuple[int, int]]
+DatasetRLE = list[tuple[int, int]]
 
 
 # Define missing value report structure with columns dict and RLE added
@@ -48,9 +53,9 @@ class MissingValueReport(BaseModel):
 
     n_rows: int
     n_cols: int
-    markers_used: List[str]
-    safe_markers: List[str]
-    maybe_markers: List[str]
+    markers_used: list[str]
+    safe_markers: list[str]
+    maybe_markers: list[str]
     null_count: int
     null_pct: float
     rows_with_nulls: DatasetRLE
@@ -63,11 +68,50 @@ class MissingValueReport(BaseModel):
         return self
 
 
+class ColumnProfile(BaseModel):
+    """Characteristics profile for a single column."""
+
+    dtype: str
+    kind: Literal['numeric', 'categorical', 'string', 'other']
+
+    # Numeric-specific (optional)
+    lower_bound: Optional[float] = None
+    upper_bound: Optional[float] = None
+
+    # Categorical-specific (optional)
+    domain: Optional[List[Any]] = None
+
+    # String-specific (optional)
+    max_length: Optional[int] = None
+
+
+class DatasetProfile(BaseModel):
+    """Dataset characteristics profile from cleaned data."""
+
+    columns: Dict[str, Dict[str, Any]]
+
+
+# create schema for a user-supplied source with metadata
+class SourceMetadata(BaseModel):
+    """Metadata for a source dataset."""
+
+    uri: str  # /tmp path, will be written to by the load_null_profiler node
+    source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
+    # in the future add more properties like type, size_kb, etc.
+
+
 class RawState(BaseModel):
-    tmp_parquet_path: str
+    local_target_uri: str
     missing_value_report: MissingValueReport
 
-    @field_validator('tmp_parquet_path')
+    # list of metadata for user-supplied sources, will be written to by the
+    # load_null_profiler node, mandatory for V0, then optional in V1
+    sources_metadata: list[SourceMetadata]
+
+    # dataset characteristics profile, populated by profiler node
+    dataset_profile: Optional[DatasetProfile] = None
+
+    @field_validator('local_target_uri')
     def tmp_parquet_exists(cls, v: str) -> str:
         p = Path(v)
         if not p.as_posix().startswith('/tmp/'):
@@ -87,15 +131,38 @@ class RawState(BaseModel):
         return v
 
 
-class OverallState(BaseModel):
+class FinalResponse(BaseModel):
+    """Final structured response for UI rendering."""
+
+    json_output: Optional[Dict] = None  # parsed JSON from LLM response
+    text_output: Optional[str] = None  # prose text without JSON
+    result_dataset_uri: Optional[str] = None  # path to final result dataset
+    postprocess: Optional[Dict[str, Any]] = (
+        None  # processing metadata and errors
+    )
+
+
+class WorkflowState(BaseModel):
+    """State for the core imputation workflow
+    in the data transformation stage.
+    """
+
+    # prompt_ids are used by the prompt_builder to associate prompt templates
+    # and values from state with LLM node invocations
+    prompt_ids: list[str]
+    # current working target dataset URI - updated as nodes process the dataset
+    working_target_uri: Optional[str] = None
+    # final structured response for UI
+    final_response: Optional[FinalResponse] = None
+
+
+class GraphState(BaseModel):
     input_state: InputState
-    raw_state: Optional[dict] = None
-
-
-class ContextSchema(BaseModel):
-    """Context to pass to nodes."""
-
-    missing_value_markers: List[str]
+    raw_state: Optional[RawState] = None
+    workflow_state: Optional[WorkflowState] = None
+    messages: Annotated[list[AnyMessage], add_messages] = Field(
+        default_factory=list
+    )
 
 
 class RunCfg(BaseModel):

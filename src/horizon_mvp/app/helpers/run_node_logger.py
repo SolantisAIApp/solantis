@@ -1,28 +1,39 @@
 import datetime
 import json
 import logging
-import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-import gcsfs  # type: ignore[import-untyped]
+import boto3  # type: ignore[import-untyped]
 
 # define node type map
 NODE_TYPES: dict[str, str] = {
-    'load_null_report': 'preprocessing',
+    'load_null_profiler': 'preprocessing',
     # later: add more node types here
 }
 
 
 # define log extractor for first node
-def _extract_load_null_report(outputs: dict[str, Any]) -> dict[str, Any]:
+def _extract_load_null_profiler(outputs: dict[str, Any]) -> dict[str, Any]:
     """
     Input: values stream output - updated state dictionary
     Output: dictionary with relevant fields for logging
     """
-    raw_state = outputs.get('raw_state') or {}
+    raw_state = outputs.get('raw_state')
+    if raw_state is None:
+        return {}
+
+    # Convert Pydantic model to dict if needed
+    if hasattr(raw_state, 'model_dump'):
+        raw_state = raw_state.model_dump()
+
     report = raw_state.get('missing_value_report') or {}
+
+    # Convert report to dict if it's a Pydantic model
+    if hasattr(report, 'model_dump'):
+        report = report.model_dump()
+
     return {
         'n_rows': report.get('n_rows'),
         'n_cols': report.get('n_cols'),
@@ -33,7 +44,7 @@ def _extract_load_null_report(outputs: dict[str, Any]) -> dict[str, Any]:
 
 # per-node extra fields to attach on node_end
 NODE_EXTRA_LOG: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
-    'load_null_report': _extract_load_null_report,
+    'load_null_profiler': _extract_load_null_profiler,
 }
 
 
@@ -54,16 +65,20 @@ class RunLogger:
     Minimal per-run JSONL logger that uploads to GCS at the end.
 
     Usage:
-      logger = RunLogger(run_id, logs_bucket)
+      logger = RunLogger(run_id, logs_bucket, user_id)
       logger.write({...})
       logger.upload_and_cleanup()
     """
 
-    def __init__(self, run_id: str, logs_bucket: Optional[str]) -> None:
+    def __init__(
+        self, run_id: str, logs_bucket: Optional[str], user_id: str
+    ) -> None:
         self.run_id = run_id
         self.logs_bucket = logs_bucket
-        ts = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
-        self.log_filename = f'lg_{run_id}_{ts}.jsonl'
+        self.user_id = user_id
+        self.ts = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+        # construct filename from run_id and timestamp
+        self.log_filename = f'lg_{run_id}_{self.ts}.jsonl'
         self.tmp_path = Path(tempfile.gettempdir()) / self.log_filename
 
         # initialize dictionaries to store node logs
@@ -204,16 +219,19 @@ class RunLogger:
             )
             return None
 
-        dest = f'{self.logs_bucket.rstrip("/")}/{self.log_filename}'
+        # get logs bucket from S3
+        bucket = self.logs_bucket.replace('s3://', '').rstrip('/')
+
+        # like s3://{logs_bucket}/logs/{user_id}/runs/{run_id}/lg_{run_id}_{timestamp}.jsonl # noqa: E501
+        key = f'logs/{self.user_id}/runs/{self.run_id}/{self.log_filename}'
+
         try:
-            fs = gcsfs.GCSFileSystem()
-            with (
-                fs.open(dest, 'wb') as gcs,
-                self.tmp_path.open('rb') as local,
-            ):
-                shutil.copyfileobj(local, gcs)
-            self._log.info('[lg] ✅ uploaded log to %s', dest)
-            return dest
+            s3 = boto3.client('s3')
+            # upload file from tmp path to S3
+            s3.upload_file(str(self.tmp_path), bucket, key)
+            s3_uri = f's3://{bucket}/{key}'
+            self._log.info('[lg] ✅ uploaded log to %s', s3_uri)
+            return s3_uri
         except Exception as e:
             self._log.error('[lg] ❌ upload failed: %s', e)
             return None

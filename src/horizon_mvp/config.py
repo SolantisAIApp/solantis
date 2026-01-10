@@ -9,7 +9,7 @@ PARQUET_MAGIC_BYTE = b'PAR1'
 
 class Env(StrEnum):
     local = 'local'
-    dev = 'dev'
+    staging = 'staging'
     prod = 'prod'
 
 
@@ -18,6 +18,7 @@ class Settings(BaseSettings):
         env_file='.env', env_file_encoding='utf-8'
     )
     app_env: Env = Field(default=Env.local, alias='APP_ENV')
+    app_version: str = Field(default='0.0.0', alias='APP_VERSION')
     # all redis urls are required, can not be None
     redis_broker_url: str = Field(
         default='redis://localhost:6379/0',  # default to local redis
@@ -30,13 +31,6 @@ class Settings(BaseSettings):
     redis_checkpoint_url: str = Field(
         default='redis://localhost:6380/0',  # default to local redis
         alias='REDIS_CHECKPOINT_URL',
-    )
-    # load credentials to authenticate with GCS
-    google_application_credentials: str | None = Field(
-        default=None, alias='GOOGLE_APPLICATION_CREDENTIALS'
-    )
-    gcs_logs_bucket: str = Field(
-        default='horizon-461119-logs', alias='GCS_LOGS_BUCKET'
     )
 
     @property
@@ -56,6 +50,19 @@ class Settings(BaseSettings):
         if self.redis_checkpoint_url:
             return self.redis_checkpoint_url
         raise ValueError('REDIS_CHECKPOINT_URL is not set')
+
+    # AWS S3 configuration
+    aws_region: str = Field(default='us-east-1', alias='AWS_REGION')
+    aws_data_bucket: str = Field(
+        default='horizonapp-dev-data-us-east-1', alias='AWS_DATA_BUCKET'
+    )
+    aws_logs_bucket: str = Field(
+        default='horizonapp-dev-logs-us-east-1', alias='AWS_LOGS_BUCKET'
+    )
+
+    # LLM API keys
+    openai_api_key: str = Field(alias='OPENAI_API_KEY')
+    anthropic_api_key: str = Field(alias='ANTHROPIC_API_KEY')
 
 
 settings = Settings()  # type: ignore[call-arg]

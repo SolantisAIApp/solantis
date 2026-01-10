@@ -1,10 +1,17 @@
 from typing import Optional
 
 from langchain_core.runnables import Runnable
-from langgraph.graph import StateGraph
+from langgraph.graph import END, StateGraph
+from langgraph.prebuilt import tools_condition
 
-from horizon_mvp.app.nodes.load_null_report import load_null_report
-from horizon_mvp.app.schemas.state import ContextSchema, OverallState
+from horizon_mvp.app.nodes.confidence_scorer import confidence_scorer
+from horizon_mvp.app.nodes.executor import executor
+from horizon_mvp.app.nodes.load_null_profiler import load_null_profiler
+from horizon_mvp.app.nodes.planner import planner
+from horizon_mvp.app.nodes.profiler import profiler
+from horizon_mvp.app.nodes.prompt_builder import prompt_builder
+from horizon_mvp.app.schemas.context import ContextSchema
+from horizon_mvp.app.schemas.state import GraphState
 from horizon_mvp.redis.checkpointer import (
     get_checkpointer,  # configures checkpointer
 )
@@ -27,10 +34,49 @@ def build_graph(
     # if graph is already built, return it
     if _graph is None:
         # build the graph if it's not already built
-        builder = StateGraph(OverallState, context_schema=ContextSchema)
-        builder.add_node('load_null_report', load_null_report)
-        builder.set_entry_point('load_null_report')
-        builder.set_finish_point('load_null_report')
+        builder = StateGraph(GraphState, context_schema=ContextSchema)
+
+        # add nodes to the graph
+        builder.add_node('load_null_profiler', load_null_profiler)
+        builder.add_node('profiler', profiler)
+        builder.add_node('prompt_builder', prompt_builder)
+        builder.add_node('planner', planner)
+        builder.add_node('executor', executor)
+        builder.add_node('confidence_scorer', confidence_scorer)
+
+        # set entry point
+        builder.set_entry_point('load_null_profiler')
+
+        # Commented to save costs/time while testing profiling node
+        # Remove when testing confidence_scorer node
+        builder.add_edge('load_null_profiler', 'profiler')
+
+        # for now connect the profiler to the prompt_builder
+        # will be changed in V1 when more nodes are added for now use a
+        # direct edge, so profiler always routes to prompt_builder
+        builder.add_edge('profiler', 'prompt_builder')
+
+        # add an edge from the prompt_builder to the planner so it can prepare
+        # the prompts for the planner
+        builder.add_edge('prompt_builder', 'planner')
+
+        # for now add a conditional edge from the planner to the executor so
+        # the planner will route to the executor only in case of tool calls
+        # if there are no tool calls, the planner will end the graph run
+
+        builder.add_conditional_edges(
+            'planner',
+            tools_condition,
+            {
+                'tools': 'executor',  # tools_condition returns 'tools'
+                END: 'confidence_scorer',  # tools_condition returns END
+            },
+        )
+
+        # add an edge from the executor to the planner to return the results
+        # back to the planner
+        builder.add_edge('executor', 'planner')
+        builder.add_edge('confidence_scorer', END)
 
         checkpointer = get_checkpointer(redis_settings)
         _graph = builder.compile(checkpointer=checkpointer, debug=debug)

@@ -1,4 +1,5 @@
 from horizon_mvp.app.celery_app import app as celery_app
+from horizon_mvp.app.graph.stream_graph import stream_graph
 from horizon_mvp.app.schemas.state import InputState
 
 
@@ -7,12 +8,11 @@ from horizon_mvp.app.schemas.state import InputState
 def run_true_impute_graph(input_state: dict) -> dict:
     run_id = celery_app.current_task.request.id
     model_input = InputState(
-        run_id=run_id, source_uri=input_state['source_uri']
+        run_id=run_id,
+        target_uri=input_state['target_uri'],
+        source_uris=input_state['source_uris'],
     )
 
-    from horizon_mvp.app.graph.stream_graph import stream_graph
-
-    # stream the graph
-    output_state = stream_graph(model_input)
-    # return the graph output state as a dictionary
-    return output_state.model_dump()
+    # stream the graph and return the output directly
+    output = stream_graph(model_input)
+    return output
