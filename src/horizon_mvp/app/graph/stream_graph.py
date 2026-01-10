@@ -81,6 +81,8 @@ def stream_graph(
     if run_cfg is None:
         run_cfg = RunCfg(
             thread_id=graph_state.input_state.run_id,
+            # NOTE: this doesn't show up in Redis namespace, there is not much
+            # documentation on it, when there's time investigate further.
             checkpoint_ns=f'true-impute-graph-{app_settings.app_env.value}',
         )
     # cast to RunnableConfig to meet graph.stream signature
