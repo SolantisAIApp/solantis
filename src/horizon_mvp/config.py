@@ -53,12 +53,35 @@ class Settings(BaseSettings):
 
     # AWS S3 configuration
     aws_region: str = Field(default='us-east-1', alias='AWS_REGION')
-    aws_data_bucket: str = Field(
-        default='horizonapp-dev-data-us-east-1', alias='AWS_DATA_BUCKET'
-    )
-    aws_logs_bucket: str = Field(
-        default='horizonapp-dev-logs-us-east-1', alias='AWS_LOGS_BUCKET'
-    )
+    aws_account_id: str = Field(default='', alias='AWS_ACCOUNT_ID')
+
+    @property
+    def aws_data_bucket(self) -> str:
+        """Build data bucket name from environment and AWS account ID.
+
+        Format: horizonapp-{env}-data-{account_id}
+        Example: horizonapp-dev-data-879753557329
+
+        Note: 'local' env uses 'dev' bucket naming because S3 buckets
+        are cloud resources (not local), even when accessed by local
+        FastAPI/Celery instances during development.
+        """
+        env = 'dev' if self.app_env == Env.local else self.app_env.value
+        return f'horizonapp-{env}-data-{self.aws_account_id}'
+
+    @property
+    def aws_logs_bucket(self) -> str:
+        """Build logs bucket name from environment and AWS account ID.
+
+        Format: horizonapp-{env}-logs-{account_id}
+        Example: horizonapp-dev-logs-879753557329
+
+        Note: 'local' env uses 'dev' bucket naming because S3 buckets
+        are cloud resources (not local), even when accessed by local
+        FastAPI/Celery instances during development.
+        """
+        env = 'dev' if self.app_env == Env.local else self.app_env.value
+        return f'horizonapp-{env}-logs-{self.aws_account_id}'
 
     # LLM API keys
     openai_api_key: str = Field(alias='OPENAI_API_KEY')

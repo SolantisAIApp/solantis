@@ -50,16 +50,16 @@ def _build_s3_key(
     Construct the full S3 object key for a file upload.
 
     Folder layout:
-        raw/{user_id}/primary/...      (for target datasets)
-        raw/{user_id}/references/...   (for all source datasets)
+        raw/{user_id}/targets/...    (for target datasets)
+        raw/{user_id}/sources/...    (for source datasets)
 
     Filename pattern:
         {sanitized_raw_name}_{timestamp}_{run_id}{ext}
 
     Args:
         kind (str): Either 'target' or 'source'.
-                    Controls whether the file goes into 'primary'
-                    or 'references'.
+                    Controls whether the file goes into 'targets'
+                    or 'sources'.
         original_filename (str): The original uploaded file name.
         run_id (str): Unique ID for the imputation run.
         timestamp (str): UTC timestamp in ISO-like compact format.
@@ -67,14 +67,14 @@ def _build_s3_key(
 
     Returns:
         str: The full S3 key (key inside the bucket), e.g.:
-             'raw/420/primary/dataset_20251128T193000Z_abcd1234.csv'
+             'raw/420/targets/dataset_20251128T193000Z_abcd1234.csv'
     """
     path = Path(original_filename)
     stem = _sanitize_name(path.stem)
     ext = path.suffix or ''  # if file has no extension, use empty string
 
     # determine the folder to upload the file to, based on kind param
-    folder = 'primary' if kind == 'target' else 'references'
+    folder = 'targets' if kind == 'target' else 'sources'
 
     # build the full S3 key and return as string
     return f'raw/{user_id}/{folder}/{stem}_{timestamp}_{run_id}{ext}'
@@ -104,7 +104,7 @@ def upload_file_to_s3(
 
     Returns:
         str: A canonical S3 URI of the uploaded file, e.g.:
-             's3://horizonapp-dev-data-us-east-1/raw/420/primary/...'
+             's3://horizonapp-dev-data-879753557329/raw/420/targets/...'
 
     Raises:
         StorageError: If S3 upload fails due to any underlying issue.
@@ -126,3 +126,147 @@ def upload_file_to_s3(
         raise StorageError('Storage unavailable') from exc
 
     return f's3://{bucket}/{key}'
+
+
+def _ensure_bucket_exists(bucket: str, region: str) -> None:
+    """Ensure S3 bucket exists, create if it doesn't.
+
+    Args:
+        bucket: Bucket name
+        region: AWS region
+
+    Note: Logs warnings but doesn't raise on failure.
+    """
+    try:
+        s3.head_bucket(Bucket=bucket)
+        logger.debug(f'Bucket {bucket} exists')
+    except s3.exceptions.ClientError as e:
+        error_code = e.response['Error']['Code']
+        if error_code == '404':
+            # Bucket doesn't exist, create it
+            try:
+                if region == 'us-east-1':
+                    # us-east-1 doesn't accept LocationConstraint
+                    s3.create_bucket(Bucket=bucket)
+                else:
+                    s3.create_bucket(
+                        Bucket=bucket,
+                        CreateBucketConfiguration={
+                            'LocationConstraint': region
+                        },
+                    )
+                logger.info(f'Created S3 bucket: {bucket}')
+            except Exception as create_err:
+                logger.warning(
+                    f'Failed to create bucket {bucket}: {create_err}'
+                )
+        else:
+            logger.warning(f'Error checking bucket {bucket}: {e}')
+
+
+def upload_intermediary_to_s3(
+    local_path: str,
+    bucket: str,
+    region: str,
+) -> str | None:
+    """Upload intermediary file from tmp to S3.
+
+    Path structure:
+    - Tmp: /tmp/horizon_mvp/{user_id}/{run_id}/{file_type}/{filename}
+    - S3:  s3://{bucket}/intermediary/{user_id}/{run_id}/{filename}
+
+    The 'intermediary' prefix groups all processing target files,
+    similar to how 'raw' groups uploaded files.
+
+    Args:
+        local_path: Path to local tmp file
+        bucket: S3 data bucket (e.g., horizonapp-dev-data-{account})
+        region: AWS region for bucket creation if needed
+
+    Returns:
+        S3 URI on success, None on failure (logs warning, no raise).
+    """
+    try:
+        path = Path(local_path)
+        if not path.exists():
+            return None
+
+        # Parse path components
+        # Expected: /tmp/horizon_mvp/{user_id}/{run_id}/{file_type}/{filename}
+        parts = path.parts
+        if len(parts) < 7 or parts[1:3] != ('tmp', 'horizon_mvp'):
+            return None
+
+        user_id = parts[3]
+        run_id = parts[4]
+        # NOTE: parts[5] is file_type ('target' or 'source').
+        # We intentionally SKIP it for S3 intermediary keys because
+        # ALL intermediary files are transforms of the same target
+        # file - they don't need target/source categorization.
+        # Only raw uploads use folder structure (targets/sources).
+        filename = parts[6]
+
+        # Build S3 key with intermediary prefix
+        key = f'intermediary/{user_id}/{run_id}/{filename}'
+
+        # Ensure bucket exists
+        _ensure_bucket_exists(bucket, region)
+
+        # Upload
+        s3.upload_file(str(path), bucket, key)
+        s3_uri = f's3://{bucket}/{key}'
+        logger.info(f'☁️  Uploaded {filename} to {s3_uri}')
+        return s3_uri
+
+    except Exception as exc:
+        logger.warning(f'❌ Failed to upload intermediary to S3: {exc}')
+        return None
+
+
+# TODO: DEV ONLY - Remove before production.
+# This function is a temporary hack to avoid LLM calls during development
+# by reusing the most recent planner output from S3. Bypasses the actual
+# planner node execution.
+def get_latest_planner_output_from_s3(
+    bucket: str,
+    user_id: str,
+) -> str | None:
+    """Fetch most recent planner output from S3. Dev hack only.
+
+    Args:
+        bucket: S3 data bucket
+        user_id: User ID
+
+    Returns:
+        Local tmp path to downloaded file, or None if not found.
+    """
+    try:
+        prefix = f'intermediary/{user_id}/'
+        response = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
+
+        if 'Contents' not in response:
+            return None
+
+        # Filter for planner files
+        planner_files = [
+            obj for obj in response['Contents'] if 'planner' in obj['Key']
+        ]
+        if not planner_files:
+            return None
+
+        # Get most recent file by LastModified timestamp
+        latest = max(planner_files, key=lambda x: x['LastModified'])
+
+        # Download to separate dev reuse location (not mixed with app data)
+        filename = latest['Key'].split('/')[-1]
+        local_dir = Path('/tmp/horizon_dev_reuse')
+        local_dir.mkdir(parents=True, exist_ok=True)
+        local_path = local_dir / filename
+
+        s3.download_file(bucket, latest['Key'], str(local_path))
+        logger.info(f'📥 Downloaded latest planner output: {filename}')
+        return str(local_path)
+
+    except Exception as exc:
+        logger.warning(f'❌ Failed to fetch planner output: {exc}')
+        return None

@@ -9,6 +9,8 @@ from horizon_mvp.app.helpers.tmp_storage_utils import (
     write_dataframe_to_tmp,
 )
 from horizon_mvp.app.schemas.state import GraphState
+from horizon_mvp.config import settings as app_settings
+from horizon_mvp.helpers.file_storage import upload_intermediary_to_s3
 
 
 def confidence_scorer(state: GraphState) -> dict:
@@ -74,6 +76,13 @@ def confidence_scorer(state: GraphState) -> dict:
     # write updated imputed df to the new path as parquet file, for both parquet
     # and csv files
     write_dataframe_to_tmp(imputed_df, out_path, format='parquet')
+
+    # Upload intermediary file to S3 for persistence
+    upload_intermediary_to_s3(
+        local_path=str(out_path),
+        bucket=app_settings.aws_data_bucket,
+        region=app_settings.aws_region,
+    )
 
     # update final_response with result_dataset_uri and postprocess
     # keep other fields added by previous nodes untouched by copying
