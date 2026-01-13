@@ -1,4 +1,5 @@
 import logging
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -80,7 +81,7 @@ def _build_s3_key(
     return f'raw/{user_id}/{folder}/{stem}_{timestamp}_{run_id}{ext}'
 
 
-def upload_file_to_s3(
+def upload_raw_to_s3(
     upload_file: UploadFile,
     bucket: str,
     kind: Literal['target', 'source'],
@@ -89,6 +90,8 @@ def upload_file_to_s3(
     user_id: str,
 ) -> str:
     """
+    Upload raw file from FastAPI to S3 in raw/ folder.
+
     Takes a file object from FastAPI (UploadFile) and stores the file
     in S3 under a predictable, structured, user-scoped location.
     Returns a S3 URI for the uploaded file.
@@ -164,24 +167,27 @@ def _ensure_bucket_exists(bucket: str, region: str) -> None:
             logger.warning(f'Error checking bucket {bucket}: {e}')
 
 
-def upload_intermediary_to_s3(
+def upload_to_s3(
     local_path: str,
     bucket: str,
     region: str,
+    folder: str,
+    max_retries: int = 3,
 ) -> str | None:
-    """Upload intermediary file from tmp to S3.
+    """Upload tmp file to S3 in specified folder with retry logic.
+
+    Supports multiple upload destinations: 'raw', 'intermediary', 'outputs'.
 
     Path structure:
     - Tmp: /tmp/horizon_mvp/{user_id}/{run_id}/{file_type}/{filename}
-    - S3:  s3://{bucket}/intermediary/{user_id}/{run_id}/{filename}
-
-    The 'intermediary' prefix groups all processing target files,
-    similar to how 'raw' groups uploaded files.
+    - S3:  s3://{bucket}/{folder}/{user_id}/{run_id}/{filename}
 
     Args:
         local_path: Path to local tmp file
-        bucket: S3 data bucket (e.g., horizonapp-dev-data-{account})
+        bucket: S3 data bucket
         region: AWS region for bucket creation if needed
+        folder: S3 folder ('raw', 'intermediary', 'outputs', etc.)
+        max_retries: Maximum number of upload attempts (default: 3)
 
     Returns:
         S3 URI on success, None on failure (logs warning, no raise).
@@ -192,34 +198,46 @@ def upload_intermediary_to_s3(
             return None
 
         # Parse path components
-        # Expected: /tmp/horizon_mvp/{user_id}/{run_id}/{file_type}/{filename}
         parts = path.parts
         if len(parts) < 7 or parts[1:3] != ('tmp', 'horizon_mvp'):
             return None
 
         user_id = parts[3]
         run_id = parts[4]
-        # NOTE: parts[5] is file_type ('target' or 'source').
-        # We intentionally SKIP it for S3 intermediary keys because
-        # ALL intermediary files are transforms of the same target
-        # file - they don't need target/source categorization.
-        # Only raw uploads use folder structure (targets/sources).
+        # parts[5] is file_type - skipped for S3 key
         filename = parts[6]
 
-        # Build S3 key with intermediary prefix
-        key = f'intermediary/{user_id}/{run_id}/{filename}'
+        # Build S3 key with specified folder
+        key = f'{folder}/{user_id}/{run_id}/{filename}'
 
         # Ensure bucket exists
         _ensure_bucket_exists(bucket, region)
 
-        # Upload
-        s3.upload_file(str(path), bucket, key)
-        s3_uri = f's3://{bucket}/{key}'
-        logger.info(f'☁️  Uploaded {filename} to {s3_uri}')
-        return s3_uri
+        # Upload with retry logic
+        for attempt in range(1, max_retries + 1):
+            try:
+                s3.upload_file(str(path), bucket, key)
+                s3_uri = f's3://{bucket}/{key}'
+                logger.info(f'☁️  Uploaded {filename} to {s3_uri}')
+                return s3_uri
+            except Exception as exc:
+                if attempt < max_retries:
+                    wait_time = 2 ** (attempt - 1)  # 1s, 2s, 4s
+                    logger.warning(
+                        f'Upload attempt {attempt}/{max_retries} failed, '
+                        f'retrying in {wait_time}s: {exc}'
+                    )
+                    time.sleep(wait_time)
+                else:
+                    logger.warning(
+                        f'❌ Failed to upload to {folder} after '
+                        f'{max_retries} attempts: {exc}'
+                    )
+
+        return None
 
     except Exception as exc:
-        logger.warning(f'❌ Failed to upload intermediary to S3: {exc}')
+        logger.warning(f'❌ Failed to upload to {folder}: {exc}')
         return None
 
 

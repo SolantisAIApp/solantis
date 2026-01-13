@@ -15,7 +15,7 @@ from horizon_mvp.app.schemas.state import (
 from horizon_mvp.config import settings as app_settings
 from horizon_mvp.helpers.file_storage import (
     get_latest_planner_output_from_s3,
-    upload_intermediary_to_s3,
+    upload_to_s3,
 )
 
 # initialize the configured LLM without tools as module level variable
@@ -24,7 +24,7 @@ _planner_llm = get_planner_llm()  # Claude Sonnet 4.5
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
-REUSE_PLANNER_OUTPUT = False
+REUSE_PLANNER_OUTPUT = True
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -161,10 +161,12 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         # file exists - normal success path
 
         # Upload intermediary file to S3 for persistence
-        upload_intermediary_to_s3(
+        upload_to_s3(
             local_path=working_target_uri,
             bucket=app_settings.aws_data_bucket,
             region=app_settings.aws_region,
+            folder='intermediary',
+            max_retries=1,  # No retry - intermediary is non-critical
         )
 
         return {
