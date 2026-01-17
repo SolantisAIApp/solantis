@@ -17,7 +17,15 @@ def get_planner_llm() -> ChatAnthropic:
 
     Returns:
         Configured ChatAnthropic instance ready for tool binding.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
     """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the planner LLM but not set'
+        )
+
     return ChatAnthropic(
         model='claude-sonnet-4-5-20250929',  # type: ignore[call-arg]
         temperature=0.0,

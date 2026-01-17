@@ -83,12 +83,14 @@ class Settings(BaseSettings):
         env = 'dev' if self.app_env == Env.local else self.app_env.value
         return f'horizonapp-{env}-logs-{self.aws_account_id}'
 
-    # LLM API keys
-    openai_api_key: str = Field(alias='OPENAI_API_KEY')
-    anthropic_api_key: str = Field(alias='ANTHROPIC_API_KEY')
-
-    # Not used but might helpful for future use of open source models
-    openrouter_api_key: str = Field(alias='OPENROUTER_API_KEY')
+    # LLM API keys - all optional, validated at usage time
+    anthropic_api_key: str | None = Field(
+        default=None, alias='ANTHROPIC_API_KEY'
+    )
+    openai_api_key: str | None = Field(default=None, alias='OPENAI_API_KEY')
+    openrouter_api_key: str | None = Field(
+        default=None, alias='OPENROUTER_API_KEY'
+    )
 
     # TTL configuration, defaults apply unless overridden by env variables.
     celery_result_ttl_seconds: int = Field(
