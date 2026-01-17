@@ -3,7 +3,9 @@ repos:
     rev: v0.12.8
     hooks:
       - id: ruff
+        files: ^backend/
       - id: ruff-format
+        files: ^backend/
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:

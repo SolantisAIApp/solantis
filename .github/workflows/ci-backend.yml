@@ -1,4 +1,4 @@
-name: ci
+name: Backend CI
 on:
   push: { branches: ["**"] }
   pull_request:
@@ -6,6 +6,9 @@ on:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

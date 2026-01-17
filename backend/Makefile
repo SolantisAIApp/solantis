@@ -19,8 +19,7 @@ start_celery_worker:
 		exit 1; \
 	}
 
-# start celery worker without .env file
-	.PHONY: start_celery_worker_clean
+# start celery worker without .env file (uses code defaults)
 start_celery_worker_clean:
 	@echo 'Starting without .env (using code defaults)'
 	PYTHONPATH=src poetry run celery -A horizon_mvp.app.celery_app:app worker -l info --concurrency=1
