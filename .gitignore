@@ -1,4 +1,4 @@
-.env
+# Environment
 .env
 .env.local
 .env.development.local
@@ -7,9 +7,22 @@
 .env.development
 .env.test
 .env.production
-src/horizon_mvp/app/secrets/
+
+# Python
+backend/src/horizon_mvp/app/secrets/
 __pycache__/
 **/__pycache__/
+backend/.venv/
+backend/.mypy_cache/
+backend/.ruff_cache/
+backend/.pytest_cache/
+
+# Frontend (future)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+frontend/.env.local
 
 # macOS
 .DS_Store
