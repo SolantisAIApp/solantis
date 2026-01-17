@@ -1,9 +1,9 @@
 from langchain_core.messages import BaseMessage
 from langgraph.runtime import Runtime
 
-from horizon_mvp.app.helpers.templates import PROMPT_TEMPLATES
-from horizon_mvp.app.schemas.context import ContextSchema
-from horizon_mvp.app.schemas.state import GraphState, WorkflowState
+from horizon_mvp.worker.helpers.templates import PROMPT_TEMPLATES
+from horizon_mvp.worker.schemas.context import ContextSchema
+from horizon_mvp.worker.schemas.state import GraphState, WorkflowState
 
 
 def _build_prompt_values(state: GraphState, prompt_id: str) -> dict:

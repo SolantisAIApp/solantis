@@ -4,18 +4,18 @@ from langchain_core.runnables import Runnable
 from langgraph.graph import END, StateGraph
 from langgraph.prebuilt import tools_condition
 
-from horizon_mvp.app.nodes.confidence_scorer import confidence_scorer
-from horizon_mvp.app.nodes.executor import executor
-from horizon_mvp.app.nodes.load_null_profiler import load_null_profiler
-from horizon_mvp.app.nodes.planner import planner
-from horizon_mvp.app.nodes.profiler import profiler
-from horizon_mvp.app.nodes.prompt_builder import prompt_builder
-from horizon_mvp.app.schemas.context import ContextSchema
-from horizon_mvp.app.schemas.state import GraphState
 from horizon_mvp.redis.checkpointer import (
     get_checkpointer,  # configures checkpointer
 )
 from horizon_mvp.redis.config import RedisSettings
+from horizon_mvp.worker.nodes.confidence_scorer import confidence_scorer
+from horizon_mvp.worker.nodes.executor import executor
+from horizon_mvp.worker.nodes.load_null_profiler import load_null_profiler
+from horizon_mvp.worker.nodes.planner import planner
+from horizon_mvp.worker.nodes.profiler import profiler
+from horizon_mvp.worker.nodes.prompt_builder import prompt_builder
+from horizon_mvp.worker.schemas.context import ContextSchema
+from horizon_mvp.worker.schemas.state import GraphState
 
 # create module level cache to reuse graph if already built in process
 _graph: Optional[Runnable] = None

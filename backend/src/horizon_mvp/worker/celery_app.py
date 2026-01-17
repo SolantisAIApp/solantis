@@ -7,7 +7,7 @@ app = Celery(
     broker=settings.broker_url,
     backend=settings.result_backend_url,
     include=[
-        'horizon_mvp.app.tasks.run_graph'
+        'horizon_mvp.worker.tasks.run_graph'
     ],  # import task when worker starts
 )
 

@@ -6,9 +6,9 @@ from typing import Any
 
 import polars as pl
 
-from horizon_mvp.app.constants import NUMERIC_TYPES, STRING_TYPES
-from horizon_mvp.app.helpers.tmp_storage_utils import align_df_to_profile
-from horizon_mvp.app.schemas.state import DatasetProfile
+from horizon_mvp.worker.constants import NUMERIC_TYPES, STRING_TYPES
+from horizon_mvp.worker.helpers.tmp_storage_utils import align_df_to_profile
+from horizon_mvp.worker.schemas.state import DatasetProfile
 
 log = logging.getLogger(__name__)
 

@@ -1,9 +1,9 @@
 import polars as pl
 from langgraph.runtime import Runtime
 
-from horizon_mvp.app.helpers.dataset_profile import create_dataset_profile
-from horizon_mvp.app.schemas.context import ContextSchema
-from horizon_mvp.app.schemas.state import GraphState, RawState
+from horizon_mvp.worker.helpers.dataset_profile import create_dataset_profile
+from horizon_mvp.worker.schemas.context import ContextSchema
+from horizon_mvp.worker.schemas.state import GraphState, RawState
 
 
 def profiler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:

@@ -6,9 +6,9 @@ from typing import Literal, Union
 import pandas as pd
 import polars as pl
 
-from horizon_mvp.app.exceptions import DataWriteError
-from horizon_mvp.app.schemas.state import DatasetProfile
 from horizon_mvp.config import settings
+from horizon_mvp.worker.exceptions import DataWriteError
+from horizon_mvp.worker.schemas.state import DatasetProfile
 
 log = logging.getLogger(__name__)
 
