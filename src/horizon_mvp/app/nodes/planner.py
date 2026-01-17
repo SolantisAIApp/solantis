@@ -161,13 +161,14 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         # file exists - normal success path
 
         # Upload intermediary file to S3 for persistence
-        upload_to_s3(
-            local_path=working_target_uri,
-            bucket=app_settings.aws_data_bucket,
-            region=app_settings.aws_region,
-            folder='intermediary',
-            max_retries=1,  # No retry - intermediary is non-critical
-        )
+        if working_target_uri:
+            upload_to_s3(
+                local_path=working_target_uri,
+                bucket=app_settings.aws_data_bucket,
+                region=app_settings.aws_region,
+                folder='intermediary',
+                max_retries=1,  # No retry - intermediary is non-critical
+            )
 
         return {
             'messages': [response],
