@@ -11,13 +11,13 @@ from pydantic import BaseModel
 
 from horizon_mvp.api.constants import (
     MAX_TARGET_SIZE_BYTES,
-    S3_DEV_BUCKET,
     SOURCE_EXTENSIONS,
     TARGET_EXTENSIONS,
 )
 from horizon_mvp.api.helpers.validation import validate_uploaded_file
 from horizon_mvp.app.celery_app import app as celery_app
-from horizon_mvp.helpers.file_storage import StorageError, upload_file_to_s3
+from horizon_mvp.config import settings as app_settings
+from horizon_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
 
 # groups endpoints under /tasks prefix
 router = APIRouter(prefix='/tasks', tags=['tasks'])
@@ -72,10 +72,10 @@ def enqueue_task(
 
     try:
         # upload target file to S3
-        target_uri = upload_file_to_s3(
+        target_uri = upload_raw_to_s3(
             upload_file=target_file,
-            bucket=S3_DEV_BUCKET,
-            kind='target',  # used to apply correct validation
+            bucket=app_settings.aws_data_bucket,
+            kind='target',
             run_id=run_id,
             timestamp=timestamp,
             user_id='420',  # mock, later this needs to be the actual user id
@@ -90,9 +90,9 @@ def enqueue_task(
     try:
         # upload source files to S3
         source_uris = [
-            upload_file_to_s3(
+            upload_raw_to_s3(
                 upload_file=src,
-                bucket=S3_DEV_BUCKET,
+                bucket=app_settings.aws_data_bucket,
                 kind='source',
                 run_id=run_id,
                 timestamp=timestamp,

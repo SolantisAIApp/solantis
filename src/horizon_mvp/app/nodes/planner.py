@@ -12,20 +12,19 @@ from horizon_mvp.app.schemas.state import (
     GraphState,
     WorkflowState,
 )
+from horizon_mvp.config import settings as app_settings
+from horizon_mvp.helpers.file_storage import (
+    get_latest_planner_output_from_s3,
+    upload_to_s3,
+)
 
 # initialize the configured LLM without tools as module level variable
 _planner_llm = get_planner_llm()  # Claude Sonnet 4.5
 
-# DEV ONLY: reuse a previously generated imputed file and bypass LLM.
-# pass the string to the confidence scorer tmp output path here.
-# NOTE: this needs to be updated when tmp was cleared by OS.
-REUSE_IMPUTED_PATH = (
-    '/tmp/horizon_mvp/420/7813327b-6910-4fe9-be8e-a807702b6e1e/target/'
-    'v000_confidence_scorer_add_confidence_20260110170613.parquet'
-)
-
-# REUSE_IMPUTED_PATH = None
-# TODO: DEV end here remove this if no testing without planner required.
+# TODO: DEV ONLY - Remove before production.
+# Set to True to bypass planner LLM and reuse latest planner output from S3.
+# Fetches most recent file dynamically, no manual path updates needed.
+REUSE_PLANNER_OUTPUT = True
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -79,14 +78,18 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     Returns:
     - LLM response with tool calls or final answer
     """
-    # DEV ONLY: bypass planner LLM and reuse an existing imputed file.
-    if REUSE_IMPUTED_PATH:
-        if not Path(REUSE_IMPUTED_PATH).exists():
-            raise ValueError(f'Reuse path does not exist: {REUSE_IMPUTED_PATH}')
+    # DEV ONLY: bypass planner LLM and reuse latest planner output from S3
+    if REUSE_PLANNER_OUTPUT:
+        reuse_path = get_latest_planner_output_from_s3(
+            bucket=app_settings.aws_data_bucket,
+            user_id='420',
+        )
+        if not reuse_path:
+            raise ValueError('No planner output found in S3 to reuse')
         return {
             'workflow_state': WorkflowState(
                 prompt_ids=[],
-                working_target_uri=REUSE_IMPUTED_PATH,
+                working_target_uri=reuse_path,
                 final_response=FinalResponse(
                     json_output=None,
                     text_output=None,
@@ -95,8 +98,6 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
                 ),
             )
         }
-    # TODO: remove the above DEV ONLY code once the planner needs to be tested
-    # again, LLM 'turned off' to save costs.
 
     messages = state.messages  # access messages from state
     tools = runtime.context.tools  # get list of all tools from context
@@ -158,6 +159,17 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
             }
 
         # file exists - normal success path
+
+        # Upload intermediary file to S3 for persistence
+        if working_target_uri:
+            upload_to_s3(
+                local_path=working_target_uri,
+                bucket=app_settings.aws_data_bucket,
+                region=app_settings.aws_region,
+                folder='intermediary',
+                max_retries=1,  # No retry - intermediary is non-critical
+            )
+
         return {
             'messages': [response],
             'workflow_state': WorkflowState(

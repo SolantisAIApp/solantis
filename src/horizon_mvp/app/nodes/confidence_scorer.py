@@ -9,6 +9,8 @@ from horizon_mvp.app.helpers.tmp_storage_utils import (
     write_dataframe_to_tmp,
 )
 from horizon_mvp.app.schemas.state import GraphState
+from horizon_mvp.config import settings as app_settings
+from horizon_mvp.helpers.file_storage import upload_to_s3
 
 
 def confidence_scorer(state: GraphState) -> dict:
@@ -75,11 +77,29 @@ def confidence_scorer(state: GraphState) -> dict:
     # and csv files
     write_dataframe_to_tmp(imputed_df, out_path, format='parquet')
 
+    # Upload intermediary file to S3 for persistence (no retry - non-critical)
+    upload_to_s3(
+        local_path=str(out_path),
+        bucket=app_settings.aws_data_bucket,
+        region=app_settings.aws_region,
+        folder='intermediary',
+        max_retries=1,  # No retry - intermediary is non-critical
+    )
+
+    # Upload output file to S3 for user delivery (with retry - critical)
+    outputs_s3_uri = upload_to_s3(
+        local_path=str(out_path),
+        bucket=app_settings.aws_data_bucket,
+        region=app_settings.aws_region,
+        folder='outputs',
+        # max_retries defaults to 3 - outputs upload is critical
+    )
+
     # update final_response with result_dataset_uri and postprocess
     # keep other fields added by previous nodes untouched by copying
     updated_final_response = state.workflow_state.final_response.model_copy(
         update={
-            'result_dataset_uri': str(out_path),
+            'result_dataset_uri': outputs_s3_uri,  # S3 URI or None on failure
             # NOTE: this overwrites the postprocess struct, must be changed
             # if this behaviour is not desired in the future
             'postprocess': postprocess_struct,

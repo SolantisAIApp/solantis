@@ -10,10 +10,16 @@ import boto3  # type: ignore[import-untyped]
 # define node type map
 NODE_TYPES: dict[str, str] = {
     'load_null_profiler': 'preprocessing',
+    'profiler': 'preprocessing',
+    'prompt_builder': 'preprocessing',
+    'planner': 'core',
+    'confidence_scorer': 'postprocessing',
+    'executor': 'core',
     # later: add more node types here
 }
 
 
+# TODO: add logging for all other nodes
 # define log extractor for first node
 def _extract_load_null_profiler(outputs: dict[str, Any]) -> dict[str, Any]:
     """
@@ -48,16 +54,17 @@ NODE_EXTRA_LOG: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
 }
 
 
-def _truncate_input(val: Any, limit: int = 500) -> Any:
-    """
-    Truncate values larger than 500 chars from input state dictionary
-    """
+def _truncate_field(val: Any, limit: int = 8000) -> Any:
+    """Truncate values larger than limit from log fields."""
     # if the value is a Pydantic model, use model_dump() to get a dict
     if hasattr(val, 'model_dump'):
         val = val.model_dump()
-    # JSON‑encode with a default fallback for non‑serializable types
+    # JSON-encode with a default fallback for non-serializable types
     s = json.dumps(val, default=str)
-    return val if len(s) <= limit else s[: limit - 3] + '...'
+    if len(s) <= limit:
+        return val
+    # Truncate with ellipsis indicator
+    return s[: limit - 3] + '...'
 
 
 class RunLogger:
@@ -92,20 +99,9 @@ class RunLogger:
         self._log = logging.getLogger('horizon.graph')
 
     def _write_log(self, record: dict[str, Any]) -> None:
-        """
-        Input: Node start or node end record
-        Output: None, writes file
-        """
-        # when invoked append the record to the logfile to tmp
+        """Write log record to JSONL file."""
         with self.tmp_path.open('a', encoding='utf-8') as f:
             f.write(json.dumps(record, default=str) + '\n')
-        # echo to Celery console on every write
-        self._log.info(
-            '✏️ [lg] wrote: event=%s node=%s file=%s',
-            record.get('event'),
-            record.get('node_id'),
-            self.tmp_path,
-        )
 
     # append node logs to log file per run
     def debug(self, event: dict[str, Any]) -> None:
@@ -147,10 +143,18 @@ class RunLogger:
                 'node_id': node_name_task,
                 'node_type': NODE_TYPES.get(node_name_task, node_name_task),
                 'event': 'on_node_start',
-                'input': _truncate_input(payload.get('input')) or {},
+                'log_source': 'debug',
+                'input': _truncate_field(payload.get('input')) or {},
             }
             # write record to log file
             self._write_log(node_start_event[(run_id, node_name_task)])
+
+            # console status: node started
+            self._log.info(
+                '⚡ [Step %d] %s started',
+                superstep_counter,
+                node_name_task,
+            )
 
             # persist counters back to the instance
             self.last_superstep = last_superstep
@@ -170,7 +174,7 @@ class RunLogger:
             duration = (ts - start_rec['timestamp']).total_seconds()
             error = payload.get('error')  # none or has a value in case of error
             status = 'error' if error else 'success'
-            exception = str(error) if error else None
+            exception = _truncate_field(error) if error else None
 
             node_end_event[(run_id, node_name)] = {
                 'timestamp': ts,
@@ -181,11 +185,11 @@ class RunLogger:
                 'node_id': node_name,
                 'node_type': NODE_TYPES.get(node_name, node_name),
                 'event': 'on_node_end',
+                'log_source': 'debug',
                 'duration_seconds': duration,
                 'status': status,
                 'exception': exception,
             }
-            self._write_log(node_end_event[(run_id, node_name)])
 
     def values(self, outputs: dict[str, Any]) -> None:
         """Take the most recent end record and enrich with per-node extras"""
@@ -194,6 +198,9 @@ class RunLogger:
             return  # skip if no end records
         # get the most recent end record
         (run_id, node_name), end_rec = node_end_event.popitem()
+
+        # update log_source to 'values' since this is enriched
+        end_rec['log_source'] = 'values'
 
         # attach per-node extras
         extractor = NODE_EXTRA_LOG.get(node_name)
@@ -206,7 +213,16 @@ class RunLogger:
         # write updated record to the log
         node_end_event[(run_id, node_name)] = end_rec
         self._write_log(end_rec)
-        self._log.info('[lg] writing JSONL to %s', self.tmp_path)
+
+        # console status: node completed
+        duration = end_rec.get('duration_seconds', 0)
+        step_no = end_rec.get('step_no', '?')
+        self._log.info(
+            '✅ [Step %s] %s completed in %.1fs',
+            step_no,
+            node_name,
+            duration,
+        )
 
     def upload_and_cleanup(self) -> Optional[str]:
         if not self.logs_bucket:
@@ -230,7 +246,7 @@ class RunLogger:
             # upload file from tmp path to S3
             s3.upload_file(str(self.tmp_path), bucket, key)
             s3_uri = f's3://{bucket}/{key}'
-            self._log.info('[lg] ✅ uploaded log to %s', s3_uri)
+            self._log.info('[lg] ☁️  uploaded log to %s', s3_uri)
             return s3_uri
         except Exception as e:
             self._log.error('[lg] ❌ upload failed: %s', e)
@@ -238,6 +254,6 @@ class RunLogger:
         finally:
             try:
                 self.tmp_path.unlink(missing_ok=True)
-                self._log.info('[lg] ✅ removed local log %s', self.tmp_path)
+                self._log.info('[lg] removed local log %s', self.tmp_path)
             except Exception as e:
                 self._log.warning('[lg] failed to remove local log: %s', e)
