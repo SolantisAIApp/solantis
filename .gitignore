@@ -27,3 +27,4 @@ frontend/.env.local
 # macOS
 .DS_Store
 **/.DS_Store
+backend/src/horizon_mvp/worker/secrets/horizon-sa.json
