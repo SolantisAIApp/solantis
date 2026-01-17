@@ -17,6 +17,7 @@ mypy = "^1.17.1"
 types-redis = "^4.6.0.20241004"
 pre-commit = "^4.3.0"
 flower = "^2.0.1"
+pandas-stubs = "^2.0.0"
 
 
 [tool.poetry.dependencies]
@@ -39,7 +40,6 @@ langchain-anthropic = "^1.2.0"
 
 # Data manipulation libraries (LLM can use either Polars or Pandas)
 pandas = "^2.0.0"
-pandas-stubs = "^2.0.0"
 pyarrow = "^18.0.0"
 python-stdnum = "^2.1"
 
