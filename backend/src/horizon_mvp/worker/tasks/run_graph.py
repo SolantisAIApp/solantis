@@ -1,6 +1,6 @@
-from horizon_mvp.app.celery_app import app as celery_app
-from horizon_mvp.app.graph.stream_graph import stream_graph
-from horizon_mvp.app.schemas.state import InputState
+from horizon_mvp.worker.celery_app import app as celery_app
+from horizon_mvp.worker.graph.stream_graph import stream_graph
+from horizon_mvp.worker.schemas.state import InputState
 
 
 # register task

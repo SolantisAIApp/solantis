@@ -13,7 +13,7 @@ start_celery_worker:
 	else \
 		echo 'No .env found — using code defaults. To customize, copy .env.example -> .env'; \
 	fi; \
-	PYTHONPATH=src poetry run celery -A horizon_mvp.app.celery_app:app worker -l info --concurrency=1 || { \
+	PYTHONPATH=src poetry run celery -A horizon_mvp.worker.celery_app:app worker -l info --concurrency=1 || { \
 		echo; \
 		echo 'Celery exited. If you saw Redis errors, start Redis or set REDIS_* in .env (see .env.example).'; \
 		exit 1; \
@@ -22,4 +22,4 @@ start_celery_worker:
 # start celery worker without .env file (uses code defaults)
 start_celery_worker_clean:
 	@echo 'Starting without .env (using code defaults)'
-	PYTHONPATH=src poetry run celery -A horizon_mvp.app.celery_app:app worker -l info --concurrency=1
+	PYTHONPATH=src poetry run celery -A horizon_mvp.worker.celery_app:app worker -l info --concurrency=1

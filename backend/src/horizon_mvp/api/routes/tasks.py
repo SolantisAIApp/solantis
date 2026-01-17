@@ -15,9 +15,9 @@ from horizon_mvp.api.constants import (
     TARGET_EXTENSIONS,
 )
 from horizon_mvp.api.helpers.validation import validate_uploaded_file
-from horizon_mvp.app.celery_app import app as celery_app
 from horizon_mvp.config import settings as app_settings
 from horizon_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
+from horizon_mvp.worker.celery_app import app as celery_app
 
 # groups endpoints under /tasks prefix
 router = APIRouter(prefix='/tasks', tags=['tasks'])

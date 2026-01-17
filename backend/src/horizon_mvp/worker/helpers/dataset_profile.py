@@ -2,12 +2,12 @@ from typing import Any, cast
 
 import polars as pl
 
-from horizon_mvp.app.constants import (
+from horizon_mvp.worker.constants import (
     CATEGORY_TYPES,
     NUMERIC_TYPES,
     STRING_TYPES,
 )
-from horizon_mvp.app.schemas.state import ColumnProfile, DatasetProfile
+from horizon_mvp.worker.schemas.state import ColumnProfile, DatasetProfile
 
 
 def _looks_like_zip_code(

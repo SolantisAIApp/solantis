@@ -8,20 +8,20 @@ from langchain_core.messages import AIMessage
 # NOTE: DEBUG ONLY - remove later on
 from langchain_core.runnables import RunnableConfig
 
-from horizon_mvp.app.constants import MISSING_VALUE_MARKERS
-from horizon_mvp.app.graph.build_graph import build_graph
-from horizon_mvp.app.helpers.run_node_logger import RunLogger
-from horizon_mvp.app.helpers.tmp_storage_utils import generate_tmp_path
-from horizon_mvp.app.schemas.context import ContextSchema
-from horizon_mvp.app.schemas.state import (
+from horizon_mvp.config import settings as app_settings
+from horizon_mvp.redis.config import RedisSettings
+from horizon_mvp.worker.constants import MISSING_VALUE_MARKERS
+from horizon_mvp.worker.graph.build_graph import build_graph
+from horizon_mvp.worker.helpers.run_node_logger import RunLogger
+from horizon_mvp.worker.helpers.tmp_storage_utils import generate_tmp_path
+from horizon_mvp.worker.schemas.context import ContextSchema
+from horizon_mvp.worker.schemas.state import (
     GraphState,
     InputState,
     RunCfg,
     WorkflowState,
 )
-from horizon_mvp.app.tools.isolated_repl import create_isolated_repl_tool
-from horizon_mvp.config import settings as app_settings
-from horizon_mvp.redis.config import RedisSettings
+from horizon_mvp.worker.tools.isolated_repl import create_isolated_repl_tool
 
 
 def stream_graph(

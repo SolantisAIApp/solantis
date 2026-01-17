@@ -24,4 +24,4 @@ ENV PYTHONPATH=/app/src
 # Switch to non-root user
 USER celery
 
-CMD ["celery", "-A", "horizon_mvp.app.celery_app:app", "worker", "-l", "debug", "--concurrency=1"]
+CMD ["celery", "-A", "horizon_mvp.worker.celery_app:app", "worker", "-l", "debug", "--concurrency=1"]
