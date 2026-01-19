@@ -1,6 +1,20 @@
 dev:
 	poetry run uvicorn horizon_mvp.api.main:app --reload --env-file .env
 
+# Run FastAPI as if it were in staging (uses staging Redis, S3, account ID)
+# Useful for testing ECS worker without changing local .env
+dev_as_staging:
+	@if [ -f .env ]; then \
+		set -a; . ./.env; set +a; \
+	fi; \
+	APP_ENV=staging \
+	AWS_ACCOUNT_ID=158040762597 \
+	REDIS_BROKER_URL=redis://default:eMvgsUaVjoPgS8fGugQ4JlVs69iwHsPJ@redis-18341.c15.us-east-1-4.ec2.cloud.redislabs.com:18341/0 \
+	REDIS_RESULT_BACKEND_URL=redis://default:eMvgsUaVjoPgS8fGugQ4JlVs69iwHsPJ@redis-18341.c15.us-east-1-4.ec2.cloud.redislabs.com:18341/0 \
+	REDIS_CHECKPOINT_URL=redis://default:eMvgsUaVjoPgS8fGugQ4JlVs69iwHsPJ@redis-18341.c15.us-east-1-4.ec2.cloud.redislabs.com:18341/0 \
+	AWS_PROFILE=staging \
+	poetry run uvicorn horizon_mvp.api.main:app --reload
+
 # start the celery worker with the app instance in celery_app.py
 # also make env variables available
 

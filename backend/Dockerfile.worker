@@ -25,3 +25,5 @@ ENV PYTHONPATH=/app/src
 USER celery
 
 CMD ["celery", "-A", "horizon_mvp.worker.celery_app:app", "worker", "-l", "debug", "--concurrency=1"]
+
+# TEST IF THIS TRIGGERS THE DEPLOYMENT TO STAGING
