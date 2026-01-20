@@ -1,0 +1,180 @@
+name: Deploy Worker to ECS (Production)
+
+# deploy to production only manually through GitHub Actions
+on:
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  STAGING_ECR_REPOSITORY: 'horizonapp-staging/worker'
+  PROD_ECR_REPOSITORY: 'horizonapp-prod/worker'
+  PROD_ECS_CLUSTER: horizonapp-prod
+  PROD_ECS_TASK_DEFINITION: horizonapp-prod-worker
+  PROD_ECS_SERVICE: horizonapp-prod-worker-service
+  CONTAINER_NAME: worker
+  STAGING_WORKFLOW_FILE: 'deploy-worker-staging.yml'
+
+jobs:
+  promote-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+
+    steps:
+      - name: Get latest successful staging deployment tag
+        id: pick-tag
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner
+            const repo = context.repo.repo
+
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: process.env.STAGING_WORKFLOW_FILE,
+              branch: 'main',
+              status: 'success',
+              per_page: 1
+            })
+
+            if (!runs.data.workflow_runs.length) {
+              core.setFailed('No successful staging runs found on main')
+              return
+            }
+
+            const tag = runs.data.workflow_runs[0].head_sha
+            core.setOutput('image_tag', tag)
+
+      - name: Configure AWS credentials (staging)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to staging ECR
+        id: login-ecr-staging
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Pull staging image by latest tag
+        env:
+          STAGING_ECR_REGISTRY: ${{ steps.login-ecr-staging.outputs.registry }}
+          IMAGE_TAG: ${{ steps.pick-tag.outputs.image_tag }} # get latest tag from staging deployment
+        run: |
+          set -euo pipefail
+          STAGING_IMAGE="$STAGING_ECR_REGISTRY/${{ env.STAGING_ECR_REPOSITORY }}:$IMAGE_TAG"
+          echo "Pulling from staging: $STAGING_IMAGE"
+          docker pull "$STAGING_IMAGE"
+
+      - name: Configure AWS credentials (production)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.PROD_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.PROD_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to production ECR
+        id: login-ecr-prod
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Tag and push to production
+        env:
+          STAGING_ECR_REGISTRY: ${{ steps.login-ecr-staging.outputs.registry }}
+          PROD_ECR_REGISTRY: ${{ steps.login-ecr-prod.outputs.registry }}
+          IMAGE_TAG: ${{ steps.pick-tag.outputs.image_tag }} # same tag as staging deployment
+        run: |
+          set -euo pipefail
+          STAGING_IMAGE="$STAGING_ECR_REGISTRY/${{ env.STAGING_ECR_REPOSITORY }}:$IMAGE_TAG"
+          PROD_IMAGE="$PROD_ECR_REGISTRY/${{ env.PROD_ECR_REPOSITORY }}:$IMAGE_TAG"
+
+          docker tag "$STAGING_IMAGE" "$PROD_IMAGE"
+          docker push "$PROD_IMAGE"
+
+          echo "PROD_IMAGE=$PROD_IMAGE" >> "$GITHUB_ENV"
+
+      - name: Download task definition
+        run: |
+          set -euo pipefail
+          aws ecs describe-task-definition \
+            --task-definition ${{ env.PROD_ECS_TASK_DEFINITION }} \
+            --query taskDefinition > task-definition.json
+
+      - name: Update task definition with new image
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ env.PROD_IMAGE }}
+
+      - name: Deploy to production ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ${{ env.PROD_ECS_SERVICE }}
+          cluster: ${{ env.PROD_ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+      - name: Smoke test production deployment
+        run: |
+          set -euo pipefail
+          sleep 30
+
+          status=$(aws ecs describe-services \
+            --cluster '${{ env.PROD_ECS_CLUSTER }}' \
+            --services '${{ env.PROD_ECS_SERVICE }}' \
+            --query 'services[0].status' \
+            --output text)
+
+          running=$(aws ecs describe-services \
+            --cluster '${{ env.PROD_ECS_CLUSTER }}' \
+            --services '${{ env.PROD_ECS_SERVICE }}' \
+            --query 'services[0].runningCount' \
+            --output text)
+
+          if [ "$status" != 'ACTIVE' ] || [ "$running" = '0' ]; then
+            echo "Production deployment health check failed"
+            exit 1
+          fi
+
+          echo "✅ Production deployment is healthy"
+
+      - name: Notify success
+        if: success()
+        uses: actions/github-script@v7
+        env:
+          IMAGE_TAG: ${{ steps.pick-tag.outputs.image_tag }}
+        with:
+          script: |
+            const imageTag = process.env.IMAGE_TAG
+
+            // Find the approval issue
+            const issues = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              labels: 'prod-approval-pending',
+              state: 'open'
+            })
+
+            // Comment and close the issue
+            if (issues.data.length > 0) {
+              const issue = issues.data[0]
+
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: `✅ Production deployment completed successfully.\n\nDeployed SHA: \`${imageTag}\``
+              })
+
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                state: 'closed',
+                labels: ['deployment', 'deployed-to-prod']
+              })
+            }
