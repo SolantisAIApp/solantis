@@ -90,3 +90,65 @@ jobs:
           service: ${{ env.ECS_SERVICE }}
           cluster: ${{ env.ECS_CLUSTER }}
           wait-for-service-stability: true
+
+  smoke-tests-staging:
+    needs: deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      - run: |
+          set -euo pipefail
+          sleep 30
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - run: |
+          set -euo pipefail
+          status=$(aws ecs describe-services \
+            --cluster '${{ env.ECS_CLUSTER }}' \
+            --services '${{ env.ECS_SERVICE }}' \
+            --query 'services[0].status' \
+            --output text)
+
+          running=$(aws ecs describe-services \
+            --cluster '${{ env.ECS_CLUSTER }}' \
+            --services '${{ env.ECS_SERVICE }}' \
+            --query 'services[0].runningCount' \
+            --output text)
+
+          if [ "$status" != 'ACTIVE' ] || [ "$running" = '0' ]; then
+            exit 1
+          fi
+
+  notify-ready-for-prod:
+    needs: [smoke-tests-staging]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.sha
+            const owner = context.repo.owner
+            const repo = context.repo.repo
+
+            const stagingUrl = `https://console.aws.amazon.com/ecs/home?region=${{ env.AWS_REGION }}#/clusters/${{ env.ECS_CLUSTER }}/services/${{ env.ECS_SERVICE }}/details`
+
+            await github.rest.issues.create({
+              owner,
+              repo,
+              title: `Approve production deploy (worker) ${sha.substring(0, 7)}`,
+              assignees: ['alexahepburn'],
+              labels: ['deployment', 'prod-approval-pending'],
+              body: [
+                `@alexahepburn Staging smoke tests passed for \`${sha}\`.`,
+                ``,
+                `**Staging ECS:** ${stagingUrl}`
+              ].join('\n')
+            })
