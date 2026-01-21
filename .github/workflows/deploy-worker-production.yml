@@ -1,4 +1,4 @@
-name: Deploy Worker to ECS (Production)
+name: Deploy Worker to ECS Production
 
 # deploy to production only manually through GitHub Actions
 on:
