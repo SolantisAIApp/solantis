@@ -169,7 +169,7 @@ jobs:
             const taskId = process.env.TASK_ID
             const taskUrl = `https://console.aws.amazon.com/ecs/home?region=${{ env.AWS_REGION }}#/clusters/${{ env.PROD_ECS_CLUSTER }}/tasks/${taskId}/details`
 
-            // Find the approval issue
+            // Find open approval issue
             const issues = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -177,8 +177,8 @@ jobs:
               state: 'open'
             })
 
-            // Comment and close the issue
             if (issues.data.length > 0) {
+              // Approval issue exists - comment and close it
               const issue = issues.data[0]
 
               await github.rest.issues.createComment({
@@ -194,5 +194,23 @@ jobs:
                 issue_number: issue.number,
                 state: 'closed',
                 labels: ['deployment', 'deployed-to-prod']
+              })
+            } else {
+              // No approval issue - create new notification issue
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `Production deployed (worker) ${imageTag.substring(0, 7)}`,
+                assignees: ['alexahepburn'],
+                labels: ['deployment', 'deployed-to-prod'],
+                body: [
+                  `@alexahepburn Production deployment completed.`,
+                  ``,
+                  `Deployed SHA: \`${imageTag}\``,
+                  ``,
+                  `**Production Task:** ${taskUrl}`,
+                  ``,
+                  `_Note: This deployment was triggered manually without a staging approval._`
+                ].join('\n')
               })
             }
