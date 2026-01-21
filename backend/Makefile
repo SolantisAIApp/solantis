@@ -15,6 +15,18 @@ dev_as_staging:
 	AWS_PROFILE=staging \
 	poetry run uvicorn horizon_mvp.api.main:app --reload
 
+dev_as_prod:
+	@if [ -f .env ]; then \
+		set -a; . ./.env; set +a; \
+	fi; \
+	APP_ENV=prod \
+	AWS_ACCOUNT_ID=840368272386 \
+	REDIS_BROKER_URL=redis://default:sSlmtUvOIr8UKKbcLqABRVJ21n2pkVN2@redis-12528.c11.us-east-1-2.ec2.cloud.redislabs.com:12528/0 \
+	REDIS_RESULT_BACKEND_URL=redis://default:sSlmtUvOIr8UKKbcLqABRVJ21n2pkVN2@redis-12528.c11.us-east-1-2.ec2.cloud.redislabs.com:12528/0 \
+	REDIS_CHECKPOINT_URL=redis://default:sSlmtUvOIr8UKKbcLqABRVJ21n2pkVN2@redis-12528.c11.us-east-1-2.ec2.cloud.redislabs.com:12528/0 \
+	AWS_PROFILE=prod \
+	poetry run uvicorn horizon_mvp.api.main:app --reload
+
 # start the celery worker with the app instance in celery_app.py
 # also make env variables available
 

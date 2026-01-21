@@ -140,6 +140,8 @@ jobs:
 
             const stagingUrl = `https://console.aws.amazon.com/ecs/home?region=${{ env.AWS_REGION }}#/clusters/${{ env.ECS_CLUSTER }}/services/${{ env.ECS_SERVICE }}/details`
 
+            const prodWorkflowUrl = `https://github.com/${owner}/${repo}/actions/workflows/deploy-worker-production.yml`
+
             await github.rest.issues.create({
               owner,
               repo,
@@ -149,6 +151,7 @@ jobs:
               body: [
                 `@alexahepburn Staging smoke tests passed for \`${sha}\`.`,
                 ``,
-                `**Staging ECS:** ${stagingUrl}`
+                `**Staging ECS:** ${stagingUrl}`,
+                `**Run production deployment:** ${prodWorkflowUrl}`
               ].join('\n')
             })
