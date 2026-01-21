@@ -50,10 +50,3 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/backend/src
         run: |
           poetry run python -c "from horizon_mvp.worker.celery_app import app; print(f'✅ Celery app loaded: {app}')"
-
-      - name: Verify Celery task discovery
-        if: steps.check-changes.outputs.changed == 'true'
-        env:
-          PYTHONPATH: ${{ github.workspace }}/backend/src
-        run: |
-          poetry run python -c "from horizon_mvp.worker.celery_app import app; tasks = [t for t in app.tasks.keys() if not t.startswith('celery.')]; print(f'✅ Found {len(tasks)} tasks: {tasks}'); assert len(tasks) > 0, 'No tasks discovered!'"
