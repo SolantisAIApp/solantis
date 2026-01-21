@@ -25,5 +25,3 @@ app.conf.result_backend_transport_options = {
 
 # results expire after configured TTL for automatic cleanup
 app.conf.result_expires = settings.celery_result_ttl_seconds
-
-# TODO: REMOVE THIS, added some change to test the deployment
