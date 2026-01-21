@@ -25,3 +25,5 @@ app.conf.result_backend_transport_options = {
 
 # results expire after configured TTL for automatic cleanup
 app.conf.result_expires = settings.celery_result_ttl_seconds
+
+# TODO: TEST IF THIS TRIGGERS CI FOR CELERY CODE
