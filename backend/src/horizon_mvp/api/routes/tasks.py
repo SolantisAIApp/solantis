@@ -178,3 +178,6 @@ def get_result(task_id: str) -> ResultResponse:
     except Exception:
         # for everything else, raise 500
         raise HTTPException(status_code=500, detail='internal error')
+
+
+# add a comment here, this should trigger backend CI but not Celery CI
