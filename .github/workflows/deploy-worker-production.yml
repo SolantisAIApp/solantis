@@ -23,6 +23,13 @@ jobs:
       issues: write
 
     steps:
+      - name: Verify running from main branch
+        # only allow production deployments from main branch!
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Production deployments can only be triggered from the main branch"
+          echo "Current branch: ${{ github.ref }}"
+          exit 1
       - name: Get latest successful staging deployment tag
         id: pick-tag
         uses: actions/github-script@v7
@@ -144,6 +151,7 @@ jobs:
 
       - name: Get running task ARN
         id: get-task
+        continue-on-error: true
         run: |
           set -euo pipefail
           task_arn=$(aws ecs list-tasks \
@@ -153,12 +161,18 @@ jobs:
             --query 'taskArns[0]' \
             --output text)
 
+          if [ "$task_arn" = "None" ] || [ -z "$task_arn" ]; then
+            echo "::warning::No running tasks found for notification"
+            exit 1
+          fi
+
           # Extract task ID from ARN (format: arn:aws:ecs:region:account:task/cluster/task-id)
           task_id=$(echo "$task_arn" | awk -F'/' '{print $NF}')
           echo "task_id=$task_id" >> "$GITHUB_OUTPUT"
 
       - name: Notify success
         if: success()
+        continue-on-error: true
         uses: actions/github-script@v7
         env:
           IMAGE_TAG: ${{ steps.pick-tag.outputs.image_tag }}

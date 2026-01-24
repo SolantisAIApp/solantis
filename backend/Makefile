@@ -49,3 +49,16 @@ start_celery_worker:
 start_celery_worker_clean:
 	@echo 'Starting without .env (using code defaults)'
 	PYTHONPATH=src poetry run celery -A horizon_mvp.worker.celery_app:app worker -l info --concurrency=1
+
+# ECS Worker Scaling Commands
+scale_down_staging:
+	aws ecs update-service --profile staging --cluster horizonapp-staging --service horizonapp-staging-worker-service --desired-count 0
+
+scale_up_staging:
+	aws ecs update-service --profile staging --cluster horizonapp-staging --service horizonapp-staging-worker-service --desired-count 1
+
+scale_down_prod:
+	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-worker-service --desired-count 0
+
+scale-up-prod:
+	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-worker-service --desired-count 1
