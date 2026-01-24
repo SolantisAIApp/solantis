@@ -83,34 +83,13 @@ jobs:
           container-name: ${{ env.CONTAINER_NAME }}
           image: ${{ needs.build-and-push.outputs.image }}
 
-      - name: Register new task definition
-        id: register-task-def
-        run: |
-          # Register the new task definition and capture the revision
-          TASK_DEF_ARN=$(aws ecs register-task-definition \
-            --cli-input-json file://${{ steps.task-def.outputs.task-definition }} \
-            --query 'taskDefinition.taskDefinitionArn' \
-            --output text)
-          echo "task_definition_arn=$TASK_DEF_ARN" >> $GITHUB_OUTPUT
-          echo "Registered task definition: $TASK_DEF_ARN"
-
-      # scale up to 1 task before deploying new task definition
-      - name: Update service with new task definition and scale to 1
-        run: |
-          echo "Deploying new task definition and scaling to 1 task"
-          aws ecs update-service \
-            --cluster ${{ env.ECS_CLUSTER }} \
-            --service ${{ env.ECS_SERVICE }} \
-            --task-definition ${{ steps.register-task-def.outputs.task_definition_arn }} \
-            --desired-count 1
-
-      - name: Wait for service stability
-        run: |
-          echo "Waiting for service to reach stable state..."
-          aws ecs wait services-stable \
-            --cluster ${{ env.ECS_CLUSTER }} \
-            --services ${{ env.ECS_SERVICE }}
-          echo "✅ Service is stable"
+      - name: Deploy Amazon ECS task definition
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
 
   smoke-tests-staging:
     needs: deploy
@@ -176,33 +155,3 @@ jobs:
                 `**Run production deployment:** ${prodWorkflowUrl}`
               ].join('\n')
             })
-
-  schedule-scale-down:
-    needs: smoke-tests-staging
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Schedule scale-down in 5 days
-        run: |
-          # Calculate timestamp for 5 days from now
-          SCALE_DOWN_TIME=$(date -u -d "+5 days" "+%Y-%m-%dT%H:%M:%S")
-
-          echo "Scheduling scale-down for: $SCALE_DOWN_TIME"
-
-          # Create/update scheduled action to scale down to 0 in 5 days
-          aws application-autoscaling put-scheduled-action \
-            --service-namespace ecs \
-            --scalable-dimension ecs:service:DesiredCount \
-            --resource-id service/${{ env.ECS_CLUSTER }}/${{ env.ECS_SERVICE }} \
-            --scheduled-action-name auto-scale-down-after-deployment \
-            --schedule "at($SCALE_DOWN_TIME)" \
-            --scalable-target-action MinCapacity=0,MaxCapacity=0
-
-          echo "✅ Worker will automatically scale down to 0 on $SCALE_DOWN_TIME"
