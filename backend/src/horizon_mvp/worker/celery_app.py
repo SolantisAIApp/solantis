@@ -2,9 +2,6 @@ from celery import Celery
 
 from horizon_mvp.config import settings
 
-# TESTING: Break CI with runtime error
-_ = 1 / 0  # noqa: B018
-
 app = Celery(
     'horizon_mvp',
     broker=settings.broker_url,
