@@ -18,9 +18,6 @@ from horizon_mvp.worker.schemas.state import (
     WorkflowState,
 )
 
-# initialize the configured LLM without tools as module level variable
-_planner_llm = get_planner_llm()  # Claude Sonnet 4.5
-
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
@@ -105,8 +102,11 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     # bind the sandboxed repl tool to the planner LLM
     planner_tools = [tool for tool in tools if tool.name == 'python_repl']
 
+    # initialize LLM only when actually needed (lazy initialization)
+    planner_llm = get_planner_llm()  # Claude Sonnet 4.5
+
     # bind planner tools to the planner LLM
-    llm_with_tools = _planner_llm.bind_tools(planner_tools)
+    llm_with_tools = planner_llm.bind_tools(planner_tools)
 
     # invoke the LLM with tools with the messages from state
     # V1: consider streaming this LLM call for better performance
