@@ -2,12 +2,6 @@ name: Worker CI
 
 on:
   pull_request:
-    paths:
-      - 'backend/src/horizon_mvp/worker/**'
-      - 'backend/Dockerfile.worker'
-      - 'backend/pyproject.toml'
-      - 'backend/poetry.lock'
-      - '!backend/tests/**' # Exclude test file changes
 
 jobs:
   ci-worker:
