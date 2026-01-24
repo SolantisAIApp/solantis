@@ -142,16 +142,34 @@ jobs:
 
           echo "✅ Production deployment is healthy"
 
+      - name: Get running task ARN
+        id: get-task
+        run: |
+          set -euo pipefail
+          task_arn=$(aws ecs list-tasks \
+            --cluster '${{ env.PROD_ECS_CLUSTER }}' \
+            --service-name '${{ env.PROD_ECS_SERVICE }}' \
+            --desired-status RUNNING \
+            --query 'taskArns[0]' \
+            --output text)
+
+          # Extract task ID from ARN (format: arn:aws:ecs:region:account:task/cluster/task-id)
+          task_id=$(echo "$task_arn" | awk -F'/' '{print $NF}')
+          echo "task_id=$task_id" >> "$GITHUB_OUTPUT"
+
       - name: Notify success
         if: success()
         uses: actions/github-script@v7
         env:
           IMAGE_TAG: ${{ steps.pick-tag.outputs.image_tag }}
+          TASK_ID: ${{ steps.get-task.outputs.task_id }}
         with:
           script: |
             const imageTag = process.env.IMAGE_TAG
+            const taskId = process.env.TASK_ID
+            const taskUrl = `https://console.aws.amazon.com/ecs/home?region=${{ env.AWS_REGION }}#/clusters/${{ env.PROD_ECS_CLUSTER }}/tasks/${taskId}/details`
 
-            // Find the approval issue
+            // Find open approval issue
             const issues = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -159,15 +177,15 @@ jobs:
               state: 'open'
             })
 
-            // Comment and close the issue
             if (issues.data.length > 0) {
+              // Approval issue exists - comment and close it
               const issue = issues.data[0]
 
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: issue.number,
-                body: `✅ Production deployment completed successfully.\n\nDeployed SHA: \`${imageTag}\``
+                body: `✅ Production deployment completed successfully.\n\nDeployed SHA: \`${imageTag}\`\n\n**Production Task:** ${taskUrl}`
               })
 
               await github.rest.issues.update({
@@ -176,5 +194,23 @@ jobs:
                 issue_number: issue.number,
                 state: 'closed',
                 labels: ['deployment', 'deployed-to-prod']
+              })
+            } else {
+              // No approval issue - create new notification issue
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `Production deployed (worker) ${imageTag.substring(0, 7)}`,
+                assignees: ['alexahepburn'],
+                labels: ['deployment', 'deployed-to-prod'],
+                body: [
+                  `@alexahepburn Production deployment completed.`,
+                  ``,
+                  `Deployed SHA: \`${imageTag}\``,
+                  ``,
+                  `**Production Task:** ${taskUrl}`,
+                  ``,
+                  `_Note: This deployment was triggered manually without a staging approval._`
+                ].join('\n')
               })
             }

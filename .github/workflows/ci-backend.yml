@@ -1,25 +1,31 @@
 name: Backend CI
 on:
-  push: { branches: ["**"] }
+  push: { branches: ['**'] }
   pull_request:
 
 jobs:
-  quality:
+  ci-backend:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with: { python-version: '3.13' }
+
       - uses: abatilo/actions-poetry@v2
-        with: { poetry-version: "2.0.0" }
+        with: { poetry-version: '2.0.0' }
+
       - name: Install dependencies (incl. dev tools)
         run: poetry install --no-interaction --no-root --with dev
+
       - name: Check formatting
         run: poetry run ruff format --check src
+
       - name: Lint
         run: poetry run ruff check .
+
       - name: Type-check
         run: poetry run mypy src
