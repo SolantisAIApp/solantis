@@ -1,3 +1,5 @@
+# ruff: noqa: I001
+
 from celery import Celery
 
 from horizon_mvp.config import settings
