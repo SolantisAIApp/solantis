@@ -1,16 +1,6 @@
 name: Worker CI
 
 on:
-  # Run on push to any branch when worker code changes
-  push:
-    branches: ['**']
-    paths:
-      - 'backend/src/horizon_mvp/worker/**'
-      - 'backend/Dockerfile.worker'
-      - 'backend/pyproject.toml'
-      - 'backend/poetry.lock'
-      - '!backend/tests/**' # Exclude test file changes
-  # Run on PRs when worker code changes
   pull_request:
     paths:
       - 'backend/src/horizon_mvp/worker/**'
