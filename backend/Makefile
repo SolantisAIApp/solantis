@@ -1,6 +1,10 @@
 dev:
 	poetry run uvicorn horizon_mvp.api.main:app --reload --env-file .env
 
+# Run FastAPI in Docker container
+dev_docker:
+	docker run -p 8000:8000 --env-file .env -e AWS_PROFILE=dev -e REDIS_BROKER_URL=redis://host.docker.internal:6379/0 -e REDIS_RESULT_BACKEND_URL=redis://host.docker.internal:6379/1 -e REDIS_CHECKPOINT_URL=redis://host.docker.internal:6380/0 -v ~/.aws:/home/fastapi/.aws:ro horizonapp-api:local
+
 # Run FastAPI as if it were in staging (uses staging Redis, S3, account ID)
 # Useful for testing ECS worker without changing local .env
 dev_as_staging:
