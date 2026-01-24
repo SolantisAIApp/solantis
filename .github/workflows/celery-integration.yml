@@ -2,23 +2,23 @@ name: Celery Integration Test
 
 on:
   push:
-    branches: ["**"]
+    branches: ['**']
     paths:
       - 'backend/src/horizon_mvp/worker/**'
       - 'backend/Dockerfile.worker'
       - 'backend/pyproject.toml'
       - 'backend/poetry.lock'
-      - '!backend/tests/**'  # Exclude test file changes
+      - '!backend/tests/**' # Exclude test file changes
   pull_request:
     paths:
       - 'backend/src/horizon_mvp/worker/**'
       - 'backend/Dockerfile.worker'
       - 'backend/pyproject.toml'
       - 'backend/poetry.lock'
-      - '!backend/tests/**'  # Exclude test file changes
+      - '!backend/tests/**' # Exclude test file changes
 
 jobs:
-  integration-test:
+  celery-redis-integration-test:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -40,10 +40,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
-        with: { python-version: "3.13" }
+        with: { python-version: '3.13' }
 
       - uses: abatilo/actions-poetry@v2
-        with: { poetry-version: "2.0.0" }
+        with: { poetry-version: '2.0.0' }
 
       - name: Install dependencies
         run: poetry install --no-interaction --no-root --only main
