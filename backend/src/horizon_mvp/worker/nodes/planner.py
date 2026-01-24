@@ -21,7 +21,7 @@ from horizon_mvp.worker.schemas.state import (
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
-REUSE_PLANNER_OUTPUT = True
+REUSE_PLANNER_OUTPUT = False
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
