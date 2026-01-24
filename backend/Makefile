@@ -62,3 +62,5 @@ scale_down_prod:
 
 scale-up-prod:
 	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-worker-service --desired-count 1
+
+# ADD A COMMENT - THIS SHOULD NOT TRIGGER WORKER CI!!
