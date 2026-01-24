@@ -129,6 +129,7 @@ jobs:
           echo "task_definition_arn=$TASK_DEF_ARN" >> $GITHUB_OUTPUT
           echo "Registered task definition: $TASK_DEF_ARN"
 
+      # TODO: remove the scaling logic once prod is live permanently
       - name: Update service with new task definition and scale to 1
         run: |
           set -euo pipefail
@@ -251,7 +252,7 @@ jobs:
                 ].join('\n')
               })
             }
-
+  # TODO: remove the scale down logic once prod is live permanently
   schedule-scale-down:
     needs: promote-and-deploy
     runs-on: ubuntu-latest
