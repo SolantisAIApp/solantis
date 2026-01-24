@@ -82,3 +82,6 @@ def build_graph(
         _graph = builder.compile(checkpointer=checkpointer, debug=debug)
 
     return _graph
+
+
+# adding a comment to test CI for celery code
