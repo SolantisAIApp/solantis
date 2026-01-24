@@ -3,7 +3,7 @@ name: Worker CI
 on:
   # Run after Backend CI completes (orchestration)
   workflow_run:
-    workflows: ["Backend CI"]
+    workflows: ['Backend CI']
     types: [completed]
   # Run on push to any branch when worker code changes
   push:
@@ -24,7 +24,7 @@ on:
       - '!backend/tests/**' # Exclude test file changes
 
 jobs:
-  celery-redis-integration-test:
+  worker-ci:
     # Skip if triggered by workflow_run and Backend CI failed
     if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'push' || github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
