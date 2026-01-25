@@ -1,0 +1,181 @@
+name: Deploy API to ECS Staging
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/Dockerfile.api'
+      - 'backend/pyproject.toml'
+      - 'backend/poetry.lock'
+      - 'backend/src/horizon_mvp/**'
+      - 'backend/src/horizon_mvp/api/**'
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: 'horizonapp-staging/api'
+  ECS_CLUSTER: horizonapp-staging
+  ECS_TASK_DEFINITION: horizonapp-staging-api
+  ECS_SERVICE: horizonapp-staging-api-service
+  CONTAINER_NAME: api
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    outputs:
+      image: ${{ steps.build-image.outputs.image }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, tag, and push image to Amazon ECR
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          # Build Docker image
+          docker build -f Dockerfile.api -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
+
+          # Push image to ECR
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Download task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition ${{ env.ECS_TASK_DEFINITION }} \
+            --query taskDefinition > task-definition.json
+
+      - name: Fill in the new image ID in the Amazon ECS task definition
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ needs.build-and-push.outputs.image }}
+
+      - name: Deploy Amazon ECS task definition
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+  smoke-tests-staging:
+    needs: deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Wait for deployment
+        run: sleep 30
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # validate ECS service is running and has at least one task
+      - name: Check ECS service status
+        run: |
+          set -euo pipefail
+          status=$(aws ecs describe-services \
+            --cluster '${{ env.ECS_CLUSTER }}' \
+            --services '${{ env.ECS_SERVICE }}' \
+            --query 'services[0].status' \
+            --output text)
+
+          running=$(aws ecs describe-services \
+            --cluster '${{ env.ECS_CLUSTER }}' \
+            --services '${{ env.ECS_SERVICE }}' \
+            --query 'services[0].runningCount' \
+            --output text)
+
+          if [ "$status" != 'ACTIVE' ] || [ "$running" = '0' ]; then
+            echo "❌ Service not healthy: status=$status, running=$running"
+            exit 1
+          fi
+
+      # get ALB DNS name to test the API endpoint
+      - name: Get ALB DNS name
+        id: get-alb
+        run: |
+          alb_dns=$(aws elbv2 describe-load-balancers \
+            --names horizonapp-staging-api-alb \
+            --query 'LoadBalancers[0].DNSName' \
+            --output text)
+          echo "alb_dns=$alb_dns" >> $GITHUB_OUTPUT
+
+      # validate FastAPI is running correctly by testing the /ping endpoint
+      - name: Test /ping endpoint
+        run: |
+          response=$(curl -s -o /dev/null -w "%{http_code}" http://${{ steps.get-alb.outputs.alb_dns }}/ping)
+
+          if [ "$response" != "200" ]; then
+            echo "❌ /ping endpoint returned $response"
+            exit 1
+          fi
+
+          echo "✅ API health check passed"
+
+  notify-ready-for-prod:
+    needs: [smoke-tests-staging]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.sha
+            const owner = context.repo.owner
+            const repo = context.repo.repo
+
+            const stagingUrl = `https://console.aws.amazon.com/ecs/home?region=${{ env.AWS_REGION }}#/clusters/${{ env.ECS_CLUSTER }}/services/${{ env.ECS_SERVICE }}/details`
+
+            const prodWorkflowUrl = `https://github.com/${owner}/${repo}/actions/workflows/deploy-api-production.yml`
+
+            await github.rest.issues.create({
+              owner,
+              repo,
+              title: `Approve production deploy (api) ${sha.substring(0, 7)}`,
+              assignees: ['alexahepburn'],
+              labels: ['deployment', 'prod-approval-pending'],
+              body: [
+                `@alexahepburn Staging smoke tests passed for \`${sha}\`.`,
+                ``,
+                `**Staging ECS:** ${stagingUrl}`,
+                `**Run production deployment:** ${prodWorkflowUrl}`
+              ].join('\n')
+            })
