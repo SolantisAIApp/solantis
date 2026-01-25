@@ -146,7 +146,7 @@ def get_result(task_id: str) -> ResultResponse:
             return ResultResponse(state='SUCCESS', result=res.result)
 
         if res.state == 'FAILURE':
-            # parse structured error from exception if available
+            # parse structured error from exception if available...
             error_message = 'Task failed'
             try:
                 # res.info is the exception, try to parse JSON payload
