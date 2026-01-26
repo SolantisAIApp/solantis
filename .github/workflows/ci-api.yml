@@ -1,4 +1,4 @@
-name: CI - FastAPI
+name: FastAPI CI
 
 on:
   pull_request:
