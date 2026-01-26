@@ -55,14 +55,42 @@ start_celery_worker_clean:
 	PYTHONPATH=src poetry run celery -A horizon_mvp.worker.celery_app:app worker -l info --concurrency=1
 
 # ECS Worker Scaling Commands
-scale_down_staging:
+scale_down_worker_staging:
 	aws ecs update-service --profile staging --cluster horizonapp-staging --service horizonapp-staging-worker-service --desired-count 0
 
-scale_up_staging:
+scale_up_worker_staging:
 	aws ecs update-service --profile staging --cluster horizonapp-staging --service horizonapp-staging-worker-service --desired-count 1
 
-scale_down_prod:
+scale_down_worker_prod:
 	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-worker-service --desired-count 0
 
-scale-up-prod:
+scale_up_worker_prod:
 	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-worker-service --desired-count 1
+
+# ECS API Scaling Commands
+scale_down_api_staging:
+	aws ecs update-service --profile staging --cluster horizonapp-staging --service horizonapp-staging-api-service --desired-count 0
+
+scale_up_api_staging:
+	aws ecs update-service --profile staging --cluster horizonapp-staging --service horizonapp-staging-api-service --desired-count 1
+
+scale_down_api_prod:
+	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-api-service --desired-count 0
+
+scale-up-api-prod:
+	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-api-service --desired-count 1
+
+# only show command output
+check_api_task_count_staging:
+	@aws ecs describe-services --profile staging --cluster horizonapp-staging --services horizonapp-staging-api-service --query 'services[0].[runningCount,desiredCount]' --output text | awk '{print "Running: " $$1 " | Desired: " $$2}'
+
+# only show command output
+check_api_task_count_prod:
+	@aws ecs describe-services --profile prod --cluster horizonapp-prod --services horizonapp-prod-api-service --query 'services[0].[runningCount,desiredCount]' --output text | awk '{print "Running: " $$1 " | Desired: " $$2}'
+
+# only show command output
+check_worker_task_count_staging:
+	@aws ecs describe-services --profile staging --cluster horizonapp-staging --services horizonapp-staging-worker-service --query 'services[0].[runningCount,desiredCount]' --output text | awk '{print "Running: " $$1 " | Desired: " $$2}'
+# only show command output
+check_worker_task_count_prod:
+	@aws ecs describe-services --profile prod --cluster horizonapp-prod --services horizonapp-prod-worker-service --query 'services[0].[runningCount,desiredCount]' --output text | awk '{print "Running: " $$1 " | Desired: " $$2}'
