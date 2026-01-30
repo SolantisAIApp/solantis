@@ -1,0 +1,111 @@
+'use client';
+
+import { useForm } from '@tanstack/react-form';
+import { useMutation } from '@tanstack/react-query';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import FileInputField from '@/components/file-input-field';
+import { enqueueFormSchema } from '@/lib/validation/enqueue-form-schema';
+
+const EnqueueForm = () => {
+  const enqueueMutation = useMutation({
+    // define the mutation function to send the files to the backend
+    // and manage the state of the mutation
+    mutationFn: async (formData: FormData) => {
+      const response = await fetch('http://localhost:8000/tasks/enqueue', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Upload failed');
+      }
+
+      return response.json();
+    },
+  });
+
+  const form = useForm({
+    // define initial state when the form first renders
+    defaultValues: {
+      target_file: null as FileList | null,
+      source_files: null as FileList | null,
+    },
+    // define validators for the form, this is a Zod schema
+    validators: {
+      onChange: enqueueFormSchema,
+    },
+    onSubmit: async ({ value }) => {
+      // create a new empty FormData object to send the files to the backend
+      const formData = new FormData();
+      // add files to the FormData object
+      formData.append('target_file', value.target_file![0]); // gets the target file after submit button is clicked
+      formData.append('source_files', value.source_files![0]); // gets the source files after submit button is clicked
+
+      enqueueMutation.mutate(formData); // pass form data to the mutation function to send POST request to the backend
+    },
+  });
+
+  return (
+    <div className='flex min-h-screen items-center justify-center p-8'>
+      <Card className='w-full max-w-2xl p-6'>
+        <h1 className='mb-6 text-2xl font-bold'>File Upload</h1>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.handleSubmit();
+          }}
+          className='space-y-6'
+        >
+          {/* target file input field */}
+          <form.Field name='target_file'>
+            {(field) => (
+              <FileInputField
+                field={field}
+                label='Target File'
+                accept='.csv,.parquet'
+                description='Upload CSV or Parquet file (max 200MB)'
+              />
+            )}
+          </form.Field>
+
+          {/* source files input field */}
+          <form.Field name='source_files'>
+            {(field) => (
+              <FileInputField
+                field={field}
+                label='Source Files'
+                accept='.csv,.parquet,.xlsx,.xls,.json,.txt'
+                description='Upload CSV, Parquet, XLSX, XLS, JSON, or TXT file'
+              />
+            )}
+          </form.Field>
+
+          <Button type='submit' disabled={form.state.isSubmitting}>
+            {form.state.isSubmitting ? 'Uploading...' : 'Submit'}
+          </Button>
+
+          {/* show success message if the mutation is successful */}
+          {enqueueMutation.isSuccess && (
+            <div className='rounded-lg bg-green-50 p-4 text-green-800'>
+              <p className='font-semibold'>Success!</p>
+              <p className='text-sm'>Task ID: {enqueueMutation.data.task_id}</p>
+            </div>
+          )}
+
+          {/* show error message if the mutation is unsuccessful */}
+          {enqueueMutation.isError && (
+            <div className='rounded-lg bg-red-50 p-4 text-red-800'>
+              <p className='font-semibold'>Error</p>
+              <p className='text-sm'>{enqueueMutation.error.message}</p>
+            </div>
+          )}
+        </form>
+      </Card>
+    </div>
+  );
+};
+
+export default EnqueueForm;

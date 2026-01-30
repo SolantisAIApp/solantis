@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
-import { use, useState } from 'react';
+import { useState } from 'react';
 
 // this component is a wrapper for the entire app, so it wraps children as props
 // type React.ReactNode is any type React can render
