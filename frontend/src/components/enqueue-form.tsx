@@ -33,10 +33,12 @@ const EnqueueForm = () => {
       source_files: null as FileList | null,
     },
     // define validators for the form, this is a Zod schema
+    // only validate on submit, not on every change
     validators: {
-      onChange: enqueueFormSchema,
+      onSubmit: enqueueFormSchema,
     },
     onSubmit: async ({ value }) => {
+      // Schema validation runs before this, so files are guaranteed to be valid here
       // create a new empty FormData object to send the files to the backend
       const formData = new FormData();
       // add files to the FormData object
@@ -76,20 +78,21 @@ const EnqueueForm = () => {
               <FileInputField
                 field={field}
                 label='Target File'
-                accept='.csv,.parquet'
-                description='Upload CSV or Parquet file (max 200MB)'
+                accept='.csv' // TODO: Add .parquet when backend supports
+                description='Upload CSV file (max 200MB)'
               />
             )}
           </form.Field>
 
-          {/* source files input field */}
+          {/* source file input field */}
+          {/* TODO: Change label to "Source Files" when multi-file is supported */}
           <form.Field name='source_files'>
             {(field) => (
               <FileInputField
                 field={field}
-                label='Source Files'
-                accept='.csv,.parquet,.xlsx,.xls,.json,.txt'
-                description='Upload CSV, Parquet, XLSX, XLS, JSON, or TXT file'
+                label='Source File'
+                accept='.csv' // TODO: Add .parquet,.xlsx,.xls,.json,.txt when backend supports
+                description='Upload CSV file'
               />
             )}
           </form.Field>
