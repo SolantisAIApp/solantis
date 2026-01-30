@@ -48,9 +48,20 @@ const EnqueueForm = () => {
   });
 
   return (
-    <div className='flex min-h-screen items-center justify-center p-8'>
+    <div className='flex min-h-screen flex-col items-center justify-center gap-12 p-8'>
+      <h1 className='text-5xl font-bold'>Horizon</h1>
+
       <Card className='w-full max-w-2xl p-6'>
-        <h1 className='mb-6 text-2xl font-bold'>File Upload</h1>
+        <h2 className='text-2xl font-bold'>
+          Recover True Missing Values in Your Dataset
+        </h2>
+        <p className='mb-6 text-sm text-muted-foreground'>
+          Upload your <strong>target dataset</strong> (the one with missing
+          values) and a <strong>source dataset</strong> (reference data to fill
+          the gaps). You&apos;ll get back your target dataset with missing
+          values filled and a confidence score for each imputed value showing
+          how likely it is to be correct.
+        </p>
 
         <form
           onSubmit={(e) => {
