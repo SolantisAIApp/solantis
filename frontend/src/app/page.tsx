@@ -1,7 +1,7 @@
-import EnqueueForm from '@/components/enqueue-form';
+import TrueImputationFlow from '@/components/true-imputation-flow';
 
 const Home = () => {
-  return <EnqueueForm />;
+  return <TrueImputationFlow />;
 };
 
 export default Home;

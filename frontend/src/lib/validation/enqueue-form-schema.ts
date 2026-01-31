@@ -17,7 +17,7 @@ const targetFileSchema = fileListSchema.superRefine((files, ctx) => {
   const file = files[0];
   if (!file || !file.name) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       message: 'File is required',
     });
     return;
@@ -25,7 +25,7 @@ const targetFileSchema = fileListSchema.superRefine((files, ctx) => {
   if (!file.name.endsWith('.csv')) {
     // TODO: Re-enable when backend supports: || file.name.endsWith('.parquet')
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       message: 'Target file must be CSV',
     });
   }
@@ -35,7 +35,7 @@ const sourceFilesSchema = fileListSchema.superRefine((files, ctx) => {
   const file = files[0];
   if (!file || !file.name) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       message: 'File is required',
     });
     return;
@@ -51,7 +51,7 @@ const sourceFilesSchema = fileListSchema.superRefine((files, ctx) => {
   ];
   if (!validExtensions.some((ext) => file.name.endsWith(ext))) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       message: 'Source file must be CSV',
     });
   }
