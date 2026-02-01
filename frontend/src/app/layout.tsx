@@ -30,12 +30,12 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <QueryProvider>
-          <div className='flex min-h-screen flex-col items-center justify-center gap-12 p-8'>
+          <div className='flex min-h-screen flex-col items-center justify-start gap-12 p-8 pt-16'>
             <Image
-              src='/HorizonLogoV0.svg'
+              src='/horizon_text_logo.svg'
               alt='Horizon'
-              width={200}
-              height={80}
+              width={240}
+              height={96}
               priority
             />
             {children}
