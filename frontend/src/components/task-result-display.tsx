@@ -96,7 +96,7 @@ const TaskResultDisplay = ({
         {children?.(data)}{' '}
         {/* render the children prop with the task result data */}
         <Button onClick={onReset} className='w-full'>
-          Submit a New Task
+          Enrich New Dataset
         </Button>
       </motion.div>
     );

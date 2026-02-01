@@ -57,16 +57,15 @@ const EnqueueForm = ({ onTaskEnqueued }: EnqueueFormProps) => {
   });
 
   return (
-    <Card className='w-full max-w-2xl p-6'>
-      <h2 className='text-2xl font-bold'>
-        Recover True Missing Values in Your Dataset
+    <Card className='glass-card w-full max-w-2xl p-8'>
+      <h2 className='mb-3 text-2xl font-bold'>
+        Recover true values from external sources
       </h2>
-      <p className='mb-6 text-sm text-muted-foreground'>
-        Upload your <strong>target dataset</strong> (the one with missing
-        values) and a <strong>source dataset</strong> (reference data to fill
-        the gaps). You&apos;ll get back your target dataset with missing values
-        filled and a confidence score for each imputed value showing how likely
-        it is to be correct.
+      <p className='mb-4 text-sm leading-relaxed text-muted-foreground'>
+        Upload your target dataset and a source dataset you believe may contain
+        the missing values. Horizon finds matching rows between them, formats
+        recovered values, and fills missing cells where possible. You&apos;ll
+        receive an updated dataset with a fill summary and confidence scores.
       </p>
 
       <form
@@ -74,14 +73,14 @@ const EnqueueForm = ({ onTaskEnqueued }: EnqueueFormProps) => {
           e.preventDefault();
           form.handleSubmit();
         }}
-        className='space-y-6'
+        className='space-y-4'
       >
         {/* target file input field */}
         <form.Field name='target_file'>
           {(field) => (
             <FileInputField
               field={field}
-              label='Target File'
+              label='Target dataset (has missing values)'
               accept='.csv' // TODO: Add .parquet when backend supports
               description='Upload CSV file (max 200MB)'
             />
@@ -94,19 +93,21 @@ const EnqueueForm = ({ onTaskEnqueued }: EnqueueFormProps) => {
           {(field) => (
             <FileInputField
               field={field}
-              label='Source File'
+              label='Source dataset (reference values)'
               accept='.csv' // TODO: Add .parquet,.xlsx,.xls,.json,.txt when backend supports
               description='Upload CSV file'
             />
           )}
         </form.Field>
         {/* disable button if form is submitting or POST request is pending */}
-        <Button
-          type='submit'
-          disabled={form.state.isSubmitting || enqueueMutation.isPending}
-        >
-          {form.state.isSubmitting ? 'Uploading...' : 'Submit'}
-        </Button>
+        <div className='flex justify-end'>
+          <Button
+            type='submit'
+            disabled={form.state.isSubmitting || enqueueMutation.isPending}
+          >
+            {form.state.isSubmitting ? 'Uploading...' : 'Submit'}
+          </Button>
+        </div>
 
         {/* show error message if the mutation is unsuccessful */}
         {enqueueMutation.isError && (
