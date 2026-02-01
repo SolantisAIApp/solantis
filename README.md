@@ -16,14 +16,15 @@ For backend setup and development instructions, see [backend/README.md](./backen
 ## 🚀 Project Overview
 
 Horizon is structured around four core proof-of-concept (PoC) epics:
+### 1. **True Missing Value Imputation with Confidence Score**
 
-### 1. **Automated Dataset Quality Profiling & Fix Strategy Recommendation**
+A system that imputes missing values using external data sources, offering confidence scores and source information to indicate the reliability of the imputations.
+**This is the only PoC in the initial MVP.**
+
+### 2. **Automated Dataset Quality Profiling & Fix Strategy Recommendation**
 
 An agentic system that evaluates datasets, providing semantic summaries, quality scores, detected issues, and actionable improvement plans.
 
-### 2. **True Missing Value Imputation with Confidence Score**
-
-A system that imputes missing values using external data sources, offering confidence scores and source information to indicate the reliability of the imputations.
 
 ### 3. **Automated Join & Append Detection with Table Repair and Scripts**
 
