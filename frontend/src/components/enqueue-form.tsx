@@ -63,7 +63,7 @@ const EnqueueForm = ({ onTaskEnqueued }: EnqueueFormProps) => {
       </h2>
       <p className='mb-4 text-sm leading-relaxed text-muted-foreground'>
         Upload your target dataset and a source dataset you believe may contain
-        the missing values. Horizon finds matching rows between them, formats
+        the missing values. Horizon finds matching values between them, formats
         recovered values, and fills missing cells where possible. You&apos;ll
         receive an updated dataset with a fill summary and confidence scores.
       </p>

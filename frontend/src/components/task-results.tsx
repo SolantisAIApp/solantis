@@ -23,7 +23,7 @@ const TaskResults = forwardRef<HTMLDivElement, TaskResultsProps>(
       <motion.div ref={ref} {...slideUp} className='w-full max-w-2xl'>
         <Separator className='my-8' />
         <Card className='p-6'>
-          <h3 className='mb-4 text-xl font-semibold'>Task Results</h3>
+          <h3 className='mb-4 text-xl font-semibold'>Result</h3>
           <TaskResultDisplay taskId={taskId} onReset={onReset}>
             {(data) => (
               <Card>
