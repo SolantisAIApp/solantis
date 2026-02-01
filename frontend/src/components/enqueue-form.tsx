@@ -59,13 +59,13 @@ const EnqueueForm = ({ onTaskEnqueued }: EnqueueFormProps) => {
   return (
     <Card className='glass-card w-full max-w-2xl p-8'>
       <h2 className='mb-3 text-2xl font-bold'>
-        Recover true values from external sources
+        Recover missing values from external sources
       </h2>
       <p className='mb-4 text-sm leading-relaxed text-muted-foreground'>
         Upload your target dataset and a source dataset you believe may contain
-        the missing values. Horizon finds matching values between them, formats
-        recovered values, and fills missing cells where possible. You&apos;ll
-        receive an updated dataset with a fill summary and confidence scores.
+        the missing values. Horizon finds matching true values from the source
+        dataset and fills them into the target dataset. You&apos;ll receive an
+        updated dataset with a fill summary and confidence scores.
       </p>
 
       <form
