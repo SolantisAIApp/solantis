@@ -1,11 +1,44 @@
 repos:
+  # Backend linting and formatting (Python)
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.12.8
+    rev: v0.14.14
     hooks:
       - id: ruff
-        files: ^backend/
+        files: ^backend/.*\.py$
       - id: ruff-format
-        files: ^backend/
+        files: ^backend/.*\.py$
+
+  # Frontend linting (ESLint for Next.js)
+  - repo: local
+    hooks:
+      - id: eslint
+        name: ESLint (frontend)
+        entry: bash -c 'cd frontend && pnpm exec eslint'
+        language: system
+        files: ^frontend/.*\.[jt]sx?$
+        types: [file]
+
+  # Frontend formatting (Prettier)
+  - repo: local
+    hooks:
+      - id: prettier
+        name: Prettier (frontend)
+        entry: bash -c 'cd frontend && pnpm exec prettier --write .'
+        language: system
+        files: ^frontend/.*\.(js|jsx|ts|tsx|json|css)$
+        types: [file]
+
+  # TypeScript type checking
+  - repo: local
+    hooks:
+      - id: tsc
+        name: TypeScript type check (frontend)
+        entry: bash -c 'cd frontend && pnpm exec tsc --noEmit'
+        language: system
+        files: ^frontend/.*\.tsx?$
+        pass_filenames: false
+
+  # General hooks (all files)
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
