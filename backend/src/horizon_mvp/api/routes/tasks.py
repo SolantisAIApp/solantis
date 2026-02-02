@@ -10,6 +10,7 @@ from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
 from pydantic import BaseModel
 
 from horizon_mvp.api.constants import (
+    MAX_SOURCE_SIZE_BYTES,
     MAX_TARGET_SIZE_BYTES,
     SOURCE_EXTENSIONS,
     TARGET_EXTENSIONS,
@@ -30,11 +31,18 @@ class EnqueueResponse(BaseModel):
 
 
 class ResultResponse(BaseModel):
-    state: Literal['PENDING', 'STARTED', 'RETRY', 'SUCCESS', 'FAILURE']
+    state: Literal[
+        'PENDING', 'STARTED', 'RETRY', 'SUCCESS', 'FAILURE', 'REVOKED'
+    ]
     # TODO: make result type stricter once dev is complete
     # currently Any to allow intermediary results during development
     result: Any | None = None
     error: str | None = None
+
+
+class CancelResponse(BaseModel):
+    task_id: str
+    message: str
 
 
 @router.post(
@@ -62,12 +70,12 @@ def enqueue_task(
         allowed_exts=TARGET_EXTENSIONS,
         max_size=MAX_TARGET_SIZE_BYTES,
     )
-    # validate uploaded source files, for now there's no size limit
+    # validate uploaded source files
     for source_file in source_files:
         validate_uploaded_file(
             upload_file=source_file,
             allowed_exts=SOURCE_EXTENSIONS,
-            max_size=None,
+            max_size=MAX_SOURCE_SIZE_BYTES,
         )
 
     try:
@@ -129,10 +137,10 @@ def enqueue_task(
         return EnqueueResponse(task_id=r.task_id)
     # Redis down, tell caller to try again, temporarily unavailable
     except OperationalError:
-        raise HTTPException(status_code=503, detail='broker unavailable')
+        raise HTTPException(status_code=503, detail='Broker unavailable')
     # for everything else, raise 500
     except Exception:
-        raise HTTPException(status_code=500, detail='internal error')
+        raise HTTPException(status_code=500, detail='Internal server error')
 
 
 @router.get('/result/{task_id}', status_code=200)
@@ -169,6 +177,12 @@ def get_result(task_id: str) -> ResultResponse:
         if res.state == 'STARTED':
             return ResultResponse(state='STARTED')
 
+        if res.state == 'REVOKED':
+            logger.info(f'Task {task_id} was cancelled')
+            return ResultResponse(
+                state='REVOKED', error='Task was cancelled by user'
+            )
+
         return ResultResponse(state=res.state)
     except OperationalError:
         # Redis result backend error, tell caller to try again
@@ -178,3 +192,49 @@ def get_result(task_id: str) -> ResultResponse:
     except Exception:
         # for everything else, raise 500
         raise HTTPException(status_code=500, detail='internal error')
+
+
+@router.post('/cancel/{task_id}', status_code=202)
+def cancel_task(task_id: str) -> CancelResponse:
+    """
+    Cancel a running Celery task by revoking it with termination.
+
+    This sends a SIGTERM signal to the worker process executing the task.
+    If the task has already completed or failed, this will have no effect.
+
+    Args:
+        task_id: The Celery task ID to cancel
+
+    Returns:
+        CancelResponse with cancellation status
+    """
+    try:
+        # Get the task result to check current state
+        res = AsyncResult(task_id, app=celery_app)
+
+        # If task is already in terminal state, return early
+        if res.state in ('SUCCESS', 'FAILURE'):
+            return CancelResponse(
+                task_id=task_id,
+                message=f'Task already completed with state: {res.state}',
+            )
+
+        # Revoke the task with termination
+        # terminate=True sends SIGTERM to worker
+        # signal='SIGTERM' is the graceful shutdown signal
+        celery_app.control.revoke(task_id, terminate=True, signal='SIGTERM')
+
+        logger.info(f'Task {task_id} cancellation requested')
+
+        return CancelResponse(
+            task_id=task_id, message='Task cancellation requested'
+        )
+
+    except OperationalError:
+        # Redis/broker unavailable
+        raise HTTPException(
+            status_code=503, detail='Broker unavailable, cannot cancel task'
+        )
+    except Exception as e:
+        logger.error(f'Error cancelling task {task_id}: {str(e)}')
+        raise HTTPException(status_code=500, detail='Failed to cancel task')

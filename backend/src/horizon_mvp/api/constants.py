@@ -4,6 +4,9 @@ TARGET_EXTENSIONS = {'.csv', '.parquet'}
 # define max size for target file in bytes
 MAX_TARGET_SIZE_BYTES = 200 * 1024 * 1024  # 200 MB
 
+# define max size for source files in bytes
+MAX_SOURCE_SIZE_BYTES = 200 * 1024 * 1024  # 200 MB
+
 # define allowed file extentions for source files to use for imputation
 SOURCE_EXTENSIONS = {
     '.csv',
