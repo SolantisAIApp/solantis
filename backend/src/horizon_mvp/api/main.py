@@ -50,7 +50,7 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
                 # for the same user across routes
                 path='/',
                 httponly=True,
-                samesite='Lax',
+                samesite='lax',
             )
             # log the new user id set as cookie
             logger.info(f'New user: {user_id}')
