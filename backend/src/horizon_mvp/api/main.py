@@ -3,8 +3,12 @@ import uuid
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import (
+    BaseHTTPMiddleware,
+    RequestResponseEndpoint,
+)
 from starlette.requests import Request
+from starlette.responses import Response
 
 from horizon_mvp.api.routes.tasks import router as tasks_router
 from horizon_mvp.config import settings
@@ -25,7 +29,11 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
     The user_id (new or existing) is logged on every request.
     """
 
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(
+        self,
+        request: Request,
+        call_next: RequestResponseEndpoint,
+    ) -> Response:
         # pass control to the next middleware, in this case there is no more
         # middleware to call, so it will call the route handler
         response = await call_next(request)
