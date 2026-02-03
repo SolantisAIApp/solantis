@@ -5,7 +5,14 @@ from datetime import datetime
 from typing import Any, Literal
 
 from celery.result import AsyncResult
-from fastapi import APIRouter, File, HTTPException, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    File,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
 from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
 from pydantic import BaseModel
 
@@ -49,6 +56,7 @@ class CancelResponse(BaseModel):
     '/enqueue', status_code=202
 )  # 202: request is valid, async work will be done
 def enqueue_task(
+    request: Request,
     response: Response,
     target_file: UploadFile = File(...),
     source_files: list[UploadFile] = File(...),
@@ -57,6 +65,8 @@ def enqueue_task(
     Receives uploaded files from the user (multipart/form-data),
     validates them, uploads them to S3, and enqueues the Celery run.
     """
+    # user_id set by UserCookieMiddleware on every request
+    user_id = request.state.user_id
 
     # generate a unique run id before sending the task for tracability
     run_id = str(uuid.uuid4())
@@ -86,7 +96,7 @@ def enqueue_task(
             kind='target',
             run_id=run_id,
             timestamp=timestamp,
-            user_id='420',  # mock, later this needs to be the actual user id
+            user_id=user_id,
         )
     except StorageError:
         raise HTTPException(
@@ -104,7 +114,7 @@ def enqueue_task(
                 kind='source',
                 run_id=run_id,
                 timestamp=timestamp,
-                user_id='420',  # mock, later the actual user id
+                user_id=user_id,
             )
             for src in source_files
         ]
@@ -121,6 +131,7 @@ def enqueue_task(
             # build the input state to pass to the graph
             kwargs={
                 'input_state': {
+                    'user_id': user_id,  # from horizon_user cookie
                     'target_uri': target_uri,  # target file URI
                     'source_uris': source_uris,  # list of source file URIs
                 }

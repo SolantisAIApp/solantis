@@ -11,6 +11,7 @@ from horizon_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 class InputState(BaseModel):
     """Input state for the graph."""
 
+    user_id: str
     target_uri: str
     # list of source file URIs, required in this version, later will be optional
     source_uris: list[str]
