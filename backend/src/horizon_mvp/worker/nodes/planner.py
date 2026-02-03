@@ -21,7 +21,7 @@ from horizon_mvp.worker.schemas.state import (
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
-REUSE_PLANNER_OUTPUT = True
+REUSE_PLANNER_OUTPUT = False
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -79,7 +79,7 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     if REUSE_PLANNER_OUTPUT:
         reuse_path = get_latest_planner_output_from_s3(
             bucket=app_settings.aws_data_bucket,
-            user_id='420',
+            user_id=state.input_state.user_id,
         )
         if not reuse_path:
             raise ValueError('No planner output found in S3 to reuse')

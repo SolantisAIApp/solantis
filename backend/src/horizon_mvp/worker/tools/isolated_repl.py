@@ -212,7 +212,7 @@ def create_isolated_repl_tool(
 
     Example:
         tool, repl_instance = create_isolated_repl_tool(
-            user_id='420',
+            user_id='<user_uuid>',
             run_id='abc-123'
         )
 
