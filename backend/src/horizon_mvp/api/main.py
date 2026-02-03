@@ -34,8 +34,11 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
         request: Request,
         call_next: RequestResponseEndpoint,
     ) -> Response:
-        # pass control to the next middleware, in this case there is no more
-        # middleware to call, so it will call the route handler
+        # skip cookie logic for health check endpoint
+        # this will never be called by users, only aws
+        if request.url.path == '/ping':
+            return await call_next(request)
+
         response = await call_next(request)
 
         if 'horizon_user' not in request.cookies:
