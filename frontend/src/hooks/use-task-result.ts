@@ -9,7 +9,8 @@ export const useTaskResult = (taskId: string | null) => {
     queryKey: ['taskResult', taskId],
     queryFn: async () => {
       const response = await fetch(
-        `http://localhost:8000/tasks/result/${taskId}`
+        `http://localhost:8000/tasks/result/${taskId}`,
+        { credentials: 'include' }
       );
       if (!response.ok) {
         throw new Error('Failed to fetch result');

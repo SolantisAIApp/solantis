@@ -18,6 +18,7 @@ const EnqueueForm = ({ onTaskEnqueued }: EnqueueFormProps) => {
     mutationFn: async (formData: FormData) => {
       const response = await fetch('http://localhost:8000/tasks/enqueue', {
         method: 'POST',
+        credentials: 'include',
         body: formData,
       });
 
