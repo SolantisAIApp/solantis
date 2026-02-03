@@ -60,8 +60,8 @@ def confidence_scorer(state: GraphState) -> dict:
     )
 
     # build standardized tmp output path for updated dataset
-    out_path = generate_tmp_path(
-        user_id='420',
+    output_path = generate_tmp_path(
+        user_id=state.input_state.user_id,
         run_id=state.input_state.run_id,
         file_type='target',
         node_name='confidence_scorer',
@@ -75,11 +75,11 @@ def confidence_scorer(state: GraphState) -> dict:
 
     # write updated imputed df to the new path as parquet file, for both parquet
     # and csv files
-    write_dataframe_to_tmp(imputed_df, out_path, format='parquet')
+    write_dataframe_to_tmp(imputed_df, output_path, format='parquet')
 
     # Upload intermediary file to S3 for persistence (no retry - non-critical)
     upload_to_s3(
-        local_path=str(out_path),
+        local_path=str(output_path),
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
@@ -88,7 +88,7 @@ def confidence_scorer(state: GraphState) -> dict:
 
     # Upload output file to S3 for user delivery (with retry - critical)
     outputs_s3_uri = upload_to_s3(
-        local_path=str(out_path),
+        local_path=str(output_path),
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
@@ -109,7 +109,7 @@ def confidence_scorer(state: GraphState) -> dict:
     # update workflow_state with both URIs
     updated_workflow_state = state.workflow_state.model_copy(
         update={
-            'working_target_uri': str(out_path),
+            'working_target_uri': str(output_path),
             'final_response': updated_final_response,
         }
     )

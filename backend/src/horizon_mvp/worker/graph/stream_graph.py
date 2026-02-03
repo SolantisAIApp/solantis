@@ -42,7 +42,7 @@ def stream_graph(
     # write output file to, this is the path the LLM will write to,
     # the LLM will create the file, it doesn't exist yet.
     working_target_uri = generate_tmp_path(
-        user_id='420',
+        user_id=input_state.user_id,
         run_id=input_state.run_id,
         file_type='target',
         node_name='planner',
@@ -66,7 +66,7 @@ def stream_graph(
 
     # initialize tools that require cleanup after use
     python_repl_tool, python_repl_instance = create_isolated_repl_tool(
-        user_id='420',  # TODO: replace with actual user_id from auth context
+        user_id=graph_state.input_state.user_id,
         run_id=graph_state.input_state.run_id,
     )
 
@@ -103,7 +103,7 @@ def stream_graph(
     logger = RunLogger(
         run_id=graph_state.input_state.run_id,
         logs_bucket=app_settings.aws_logs_bucket,  # logs in S3 bucket
-        user_id='420',  # mock, later the actual user id
+        user_id=graph_state.input_state.user_id,
     )
     outputs = None  # Initialize outputs to None before the loop
     logs_uri = None  # track if cleanup already happened

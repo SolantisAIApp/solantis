@@ -51,8 +51,8 @@ def _build_s3_key(
     Construct the full S3 object key for a file upload.
 
     Folder layout:
-        raw/{user_id}/targets/...    (for target datasets)
-        raw/{user_id}/sources/...    (for source datasets)
+        {user_id}/{run_id}/raw/targets/...    (for target datasets)
+        {user_id}/{run_id}/raw/sources/...    (for source datasets)
 
     Filename pattern:
         {sanitized_raw_name}_{timestamp}_{run_id}{ext}
@@ -68,7 +68,7 @@ def _build_s3_key(
 
     Returns:
         str: The full S3 key (key inside the bucket), e.g.:
-             'raw/420/targets/dataset_20251128T193000Z_abcd1234.csv'
+             '<user_uuid>/<run_id>/raw/targets/dataset_20251128T193000Z_abcd1234.csv'
     """
     path = Path(original_filename)
     stem = _sanitize_name(path.stem)
@@ -78,7 +78,7 @@ def _build_s3_key(
     folder = 'targets' if kind == 'target' else 'sources'
 
     # build the full S3 key and return as string
-    return f'raw/{user_id}/{folder}/{stem}_{timestamp}_{run_id}{ext}'
+    return f'{user_id}/{run_id}/raw/{folder}/{stem}_{timestamp}_{run_id}{ext}'
 
 
 def upload_raw_to_s3(
@@ -107,7 +107,7 @@ def upload_raw_to_s3(
 
     Returns:
         str: A canonical S3 URI of the uploaded file, e.g.:
-             's3://horizonapp-dev-data-879753557329/raw/420/targets/...'
+             's3://horizonapp-dev-data-879753557329/<user_uuid>/<run_id>/raw/targets/...'
 
     Raises:
         StorageError: If S3 upload fails due to any underlying issue.
@@ -180,7 +180,7 @@ def upload_to_s3(
 
     Path structure:
     - Tmp: /tmp/horizon_mvp/{user_id}/{run_id}/{file_type}/{filename}
-    - S3:  s3://{bucket}/{folder}/{user_id}/{run_id}/{filename}
+    - S3:  s3://{bucket}/{user_id}/{run_id}/{folder}/{filename}
 
     Args:
         local_path: Path to local tmp file
@@ -208,7 +208,7 @@ def upload_to_s3(
         filename = parts[6]
 
         # Build S3 key with specified folder
-        key = f'{folder}/{user_id}/{run_id}/{filename}'
+        key = f'{user_id}/{run_id}/{folder}/{filename}'
 
         # Ensure bucket exists
         _ensure_bucket_exists(bucket, region)
@@ -259,15 +259,17 @@ def get_latest_planner_output_from_s3(
         Local tmp path to downloaded file, or None if not found.
     """
     try:
-        prefix = f'intermediary/{user_id}/'
+        prefix = f'{user_id}/'
         response = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
 
         if 'Contents' not in response:
             return None
 
-        # Filter for planner files
+        # Filter for intermediary planner files
         planner_files = [
-            obj for obj in response['Contents'] if 'planner' in obj['Key']
+            obj
+            for obj in response['Contents']
+            if '/intermediary/' in obj['Key'] and 'planner' in obj['Key']
         ]
         if not planner_files:
             return None

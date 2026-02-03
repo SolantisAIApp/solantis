@@ -39,27 +39,27 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
         if request.url.path == '/ping':
             return await call_next(request)
 
+        # resolve user_id BEFORE the route handler runs so that
+        # request.state.user_id is available inside route handlers
+        if 'horizon_user' in request.cookies:
+            request.state.user_id = request.cookies['horizon_user']
+            logger.info(f'Existing user: {request.state.user_id}')
+        else:
+            request.state.user_id = str(uuid.uuid4())
+            logger.info(f'New user: {request.state.user_id}')
+
         response = await call_next(request)
 
+        # set cookie on response only for new users
         if 'horizon_user' not in request.cookies:
-            user_id = str(uuid.uuid4())  # random UUID
-            # Add a horizon_user cookie to the response if it didn't yet exist
-            # on the request
             response.set_cookie(
                 key='horizon_user',
-                value=user_id,  # set the cookie value to the random UUID
-                max_age=TEN_YEARS_SECONDS,  # expires in 10 years
-                # set the cookie for all routes, the cookie will be the same
-                # for the same user across routes
+                value=request.state.user_id,
+                max_age=TEN_YEARS_SECONDS,
                 path='/',
                 httponly=True,
                 samesite='lax',
             )
-            # log the new user id set as cookie
-            logger.info(f'New user: {user_id}')
-        else:
-            # log the existing user id from the cookie
-            logger.info(f'Existing user: {request.cookies["horizon_user"]}')
 
         return response
 

@@ -30,6 +30,7 @@ def load_null_profiler(
     Downloads target and sources to /tmp, adds horizon_id to target,
     profiles nulls in target, returns metadata for all datasets.
     """
+    user_id = state.input_state.user_id
     target_uri = state.input_state.target_uri
     source_uris = state.input_state.source_uris
     run_id = state.input_state.run_id
@@ -42,7 +43,7 @@ def load_null_profiler(
 
     # generate standardized tmp path for target file
     tmp_path = generate_tmp_path(
-        user_id='420',
+        user_id=user_id,
         run_id=run_id,
         file_type='target',
         node_name='load_null_profiler',
@@ -95,7 +96,7 @@ def load_null_profiler(
 
         # generate standardized tmp path for source file
         src_tmp_path = generate_tmp_path(
-            user_id='420',
+            user_id=user_id,
             run_id=run_id,
             file_type='source',
             node_name='load_null_profiler',
