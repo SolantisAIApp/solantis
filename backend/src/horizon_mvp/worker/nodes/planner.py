@@ -21,19 +21,19 @@ from horizon_mvp.worker.schemas.state import (
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
-REUSE_PLANNER_OUTPUT = False
+REUSE_PLANNER_OUTPUT = True
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
     """Extract JSON block and response text from LLM response.
+    w
+        Args:
+            content: LLM response text containing optional JSON block and prose
 
-    Args:
-        content: LLM response text containing optional JSON block and prose
-
-    Returns:
-        Tuple of (json_dict, text_without_json)
-        - json_dict: Parsed JSON object if found, None otherwise
-        - text_without_json: Response text with JSON block removed
+        Returns:
+            Tuple of (json_dict, text_without_json)
+            - json_dict: Parsed JSON object if found, None otherwise
+            - text_without_json: Response text with JSON block removed
     """
     # matches markdown code fence with flexible whitespace and case
     # ```json or ```JSON, captures entire JSON object between fences

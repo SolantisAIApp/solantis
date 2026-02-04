@@ -14,6 +14,13 @@ export const slideUp = {
   transition: { duration: 0.5, ease: 'easeOut' },
 };
 
+export const pageTransition = {
+  initial: { opacity: 0, y: 12 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: -8 },
+  transition: { duration: 0.3, ease: 'easeOut' },
+};
+
 export const scaleSpring = {
   initial: { opacity: 0, scale: 0.95 },
   animate: { opacity: 1, scale: 1 },

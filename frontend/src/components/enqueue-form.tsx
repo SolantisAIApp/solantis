@@ -2,25 +2,27 @@
 
 import { useForm } from '@tanstack/react-form';
 import { useMutation } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import FileInputField from '@/components/file-input-field';
 import { enqueueFormSchema } from '@/lib/validation/enqueue-form-schema';
 
-interface EnqueueFormProps {
-  onTaskEnqueued?: (taskId: string) => void;
-}
+const EnqueueForm = () => {
+  const router = useRouter();
 
-const EnqueueForm = ({ onTaskEnqueued }: EnqueueFormProps) => {
   const enqueueMutation = useMutation({
     // define the mutation function to send the files to the backend
     // and manage the state of the mutation
     mutationFn: async (formData: FormData) => {
-      const response = await fetch('http://localhost:8000/tasks/enqueue', {
-        method: 'POST',
-        credentials: 'include',
-        body: formData,
-      });
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL}/tasks/enqueue`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          body: formData,
+        }
+      );
 
       if (!response.ok) {
         const error = await response.json();
@@ -30,7 +32,9 @@ const EnqueueForm = ({ onTaskEnqueued }: EnqueueFormProps) => {
       return response.json();
     },
     onSuccess: (data) => {
-      onTaskEnqueued?.(data.task_id);
+      // redirect to the results page with the task id
+      // as soon as the task is available
+      router.push(`/results/${data.task_id}`);
     },
   });
 
@@ -97,6 +101,7 @@ const EnqueueForm = ({ onTaskEnqueued }: EnqueueFormProps) => {
               label='Source dataset (reference values)'
               accept='.csv' // TODO: Add .parquet,.xlsx,.xls,.json,.txt when backend supports
               description='Upload CSV file'
+              // TODO: Set multiple={true} when multi-file upload is supported
             />
           )}
         </form.Field>

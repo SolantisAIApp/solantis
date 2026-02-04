@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import Image from 'next/image';
 import './globals.css';
 import { QueryProvider } from '@/components/providers/query-provider';
+import PageTransition from '@/components/page-transition';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -38,7 +39,7 @@ export default function RootLayout({
               height={96}
               priority
             />
-            {children}
+            <PageTransition>{children}</PageTransition>
           </div>
         </QueryProvider>
       </body>

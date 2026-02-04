@@ -25,13 +25,21 @@ const TaskResultDisplay = ({
   const [messageElapsed, setMessageElapsed] = useState(0);
 
   // Update message state every 10 seconds to update user on the progress of the task
+  // stops once a terminal state is reached
   useEffect(() => {
+    if (
+      data?.state === 'SUCCESS' ||
+      data?.state === 'FAILURE' ||
+      data?.state === 'REVOKED'
+    )
+      return;
+
     const timer = setInterval(() => {
       setMessageElapsed((prev) => prev + 10);
     }, 10000); // every 10 seconds
 
     return () => clearInterval(timer);
-  }, []);
+  }, [data?.state]);
 
   // Determine message based on elapsed time
   const getProgressMessage = () => {

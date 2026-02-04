@@ -14,6 +14,7 @@ type FileInputFieldProps = {
   label: string;
   accept: string;
   description?: string;
+  multiple?: boolean;
 };
 
 const FileInputField = ({
@@ -21,6 +22,7 @@ const FileInputField = ({
   label,
   accept,
   description,
+  multiple = false,
 }: FileInputFieldProps) => {
   const isInvalid =
     field.state.meta.isTouched && field.state.meta.errors.length > 0;
@@ -32,7 +34,7 @@ const FileInputField = ({
         id={field.name}
         name={field.name}
         type='file'
-        multiple // HTML5 multiple file support (extensible)
+        multiple={multiple}
         accept={accept}
         onChange={(e) => field.handleChange(e.target.files)}
         onBlur={field.handleBlur}
