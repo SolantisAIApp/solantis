@@ -3,7 +3,8 @@ export type TaskStatus =
   | 'STARTED'
   | 'RETRY'
   | 'SUCCESS'
-  | 'FAILURE';
+  | 'FAILURE'
+  | 'REVOKED';
 
 export interface TaskResultResponse {
   state: TaskStatus;

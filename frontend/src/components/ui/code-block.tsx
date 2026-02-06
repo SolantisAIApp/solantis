@@ -11,7 +11,7 @@ const CodeBlock = ({
 }: CodeBlockProps) => {
   return (
     <pre
-      className={`overflow-auto rounded bg-gray-50 p-4 text-xs font-mono ${className}`}
+      className={`overflow-auto whitespace-pre-wrap break-words rounded bg-gray-50 p-4 text-xs font-mono ${className}`}
       data-language={language}
     >
       {children}

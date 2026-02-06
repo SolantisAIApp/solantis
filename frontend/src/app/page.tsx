@@ -1,7 +1,8 @@
-import TrueImputationFlow from '@/components/true-imputation-flow';
+import EnqueueForm from '@/components/enqueue-form';
 
 const Home = () => {
-  return <TrueImputationFlow />;
+  // render the input form, this will redirect to the results page when the task is completed
+  return <EnqueueForm />;
 };
 
 export default Home;
