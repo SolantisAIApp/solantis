@@ -2,8 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import JsonView from '@uiw/react-json-view';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import TaskResultDisplay from '@/components/task-result-display';
+import { slideUp } from '@/lib/animations/motion-variants';
+import { motion } from 'framer-motion';
 
 interface ResultsPageProps {
   taskId: string;
@@ -13,18 +15,20 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
   const router = useRouter();
 
   return (
-    <Card className='w-full max-w-2xl p-6'>
-      <h3 className='mb-4 text-xl font-semibold'>Result</h3>
-      <TaskResultDisplay taskId={taskId} onReset={() => router.push('/')}>
-        {(data) => (
-          <Card>
-            <CardHeader>
-              <CardTitle className='text-lg'>
-                Task Result (Debug View)
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className='overflow-x-auto'>
+    // @ts-expect-error
+    <motion.div
+      {...slideUp}
+      className='flex h-[36rem] w-full max-w-2xl flex-col p-6'
+    >
+      <Card className='flex h-[36rem] w-full max-w-2xl flex-col p-6'>
+        <h3 className='mb-4 text-xl font-semibold'>Your Results</h3>
+        <TaskResultDisplay taskId={taskId} onReset={() => router.push('/')}>
+          {(data) => (
+            <>
+              <p className='mb-2 text-sm text-muted-foreground'>
+                Click the arrows to expand and inspect each property.
+              </p>
+              <div className='flex min-h-0 flex-1 items-center overflow-auto rounded border p-4'>
                 <JsonView
                   value={data}
                   collapsed={1}
@@ -52,11 +56,11 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
                   }
                 />
               </div>
-            </CardContent>
-          </Card>
-        )}
-      </TaskResultDisplay>
-    </Card>
+            </>
+          )}
+        </TaskResultDisplay>
+      </Card>
+    </motion.div>
   );
 };
 

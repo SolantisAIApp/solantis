@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { useTaskResult } from '@/hooks/use-task-result';
 import { TaskResultResponse } from '@/lib/types/task-result';
 import { fadeIn, scaleSpring } from '@/lib/animations/motion-variants';
@@ -55,7 +55,10 @@ const TaskResultDisplay = ({
   // Initial loading or no data yet
   if (isLoading || !data) {
     return (
-      <motion.div {...fadeIn} className='flex flex-col items-center gap-4 py-8'>
+      <motion.div
+        {...fadeIn}
+        className='flex flex-1 flex-col items-center justify-center gap-4'
+      >
         <Spinner className='h-8 w-8' />
         <p className='text-muted-foreground'>{getProgressMessage()}</p>
       </motion.div>
@@ -85,7 +88,10 @@ const TaskResultDisplay = ({
     data.state === 'RETRY'
   ) {
     return (
-      <motion.div {...fadeIn} className='flex flex-col items-center gap-4 py-8'>
+      <motion.div
+        {...fadeIn}
+        className='flex flex-1 flex-col items-center justify-center gap-4'
+      >
         <Spinner className='h-8 w-8' />
         <p className='text-muted-foreground'>{getProgressMessage()}</p>
       </motion.div>
@@ -96,13 +102,11 @@ const TaskResultDisplay = ({
   if (data.state === 'SUCCESS') {
     return (
       // @ts-expect-error
-      <motion.div {...scaleSpring} className='space-y-4'>
-        <Alert>
-          <CheckCircle2 className='h-4 w-4' />
-          <AlertTitle>Task Completed Successfully!</AlertTitle>
-        </Alert>
-        {children?.(data)}{' '}
-        {/* render the children prop with the task result data */}
+      <motion.div
+        {...scaleSpring}
+        className='flex min-h-0 flex-1 flex-col gap-4'
+      >
+        {children?.(data)}
         <Button onClick={onReset} className='w-full'>
           Enrich New Dataset
         </Button>

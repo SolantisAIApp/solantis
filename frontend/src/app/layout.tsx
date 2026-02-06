@@ -33,7 +33,7 @@ export default function RootLayout({
         <ThemeProvider attribute='class' defaultTheme='system' enableSystem>
           <QueryProvider>
             <div className='flex min-h-screen flex-col items-center p-6'>
-              <div className='flex flex-1 items-center'>
+              <div className='flex items-center py-12'>
                 <Image
                   src='/horizon_text_logo.svg'
                   alt='Horizon'
@@ -42,7 +42,7 @@ export default function RootLayout({
                   priority
                 />
               </div>
-              <div className='flex w-full max-w-2xl flex-1 items-start pb-8'>
+              <div className='flex w-full max-w-2xl items-start pb-8'>
                 {children}
               </div>
             </div>

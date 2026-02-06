@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import FileInputField from '@/components/file-input-field';
 import { enqueueFormSchema } from '@/lib/validation/enqueue-form-schema';
+import { slideUp } from '@/lib/animations/motion-variants';
+import { motion } from 'framer-motion';
 
 const EnqueueForm = () => {
   const router = useRouter();
@@ -62,68 +64,74 @@ const EnqueueForm = () => {
   });
 
   return (
-    <Card className='glass-card w-full max-w-2xl p-8'>
-      <h2 className='mb-3 text-2xl font-bold'>
-        Recover missing values from external sources
-      </h2>
-      <p className='mb-4 text-sm leading-relaxed text-muted-foreground'>
-        Upload your target dataset and a source dataset you believe may contain
-        the missing values. Horizon finds matching true values from the source
-        dataset and fills them into the target dataset. You&apos;ll receive an
-        updated dataset with a fill summary and confidence scores.
-      </p>
+    // @ts-expect-error
+    <motion.div
+      {...slideUp}
+      className='flex h-[32rem] w-full max-w-2xl flex-col p-6'
+    >
+      <Card className='glass-card flex h-[34rem] w-full max-w-2xl flex-col p-8'>
+        <h2 className='mb-3 text-2xl font-bold'>
+          Recover missing values from external sources
+        </h2>
+        <p className='mb-4 text-sm leading-relaxed text-muted-foreground'>
+          Upload your target dataset and a source dataset you believe may
+          contain the missing values. Horizon finds matching true values from
+          the source dataset and fills them into the target dataset. You&apos;ll
+          receive an updated dataset with a fill summary and confidence scores.
+        </p>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          form.handleSubmit();
-        }}
-        className='space-y-4'
-      >
-        {/* target file input field */}
-        <form.Field name='target_file'>
-          {(field) => (
-            <FileInputField
-              field={field}
-              label='Target dataset (has missing values)'
-              accept='.csv' // TODO: Add .parquet when backend supports
-              description='Upload CSV file (max 200MB)'
-            />
-          )}
-        </form.Field>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.handleSubmit();
+          }}
+          className='space-y-4'
+        >
+          {/* target file input field */}
+          <form.Field name='target_file'>
+            {(field) => (
+              <FileInputField
+                field={field}
+                label='Target dataset (has missing values)'
+                accept='.csv' // TODO: Add .parquet when backend supports
+                description='Upload CSV file (max 200MB)'
+              />
+            )}
+          </form.Field>
 
-        {/* source file input field */}
-        {/* TODO: Change label to "Source Files" when multi-file is supported */}
-        <form.Field name='source_files'>
-          {(field) => (
-            <FileInputField
-              field={field}
-              label='Source dataset (reference values)'
-              accept='.csv' // TODO: Add .parquet,.xlsx,.xls,.json,.txt when backend supports
-              description='Upload CSV file'
-              // TODO: Set multiple={true} when multi-file upload is supported
-            />
-          )}
-        </form.Field>
-        {/* disable button if form is submitting or POST request is pending */}
-        <div className='flex justify-end'>
-          <Button
-            type='submit'
-            disabled={form.state.isSubmitting || enqueueMutation.isPending}
-          >
-            {form.state.isSubmitting ? 'Uploading...' : 'Submit'}
-          </Button>
-        </div>
-
-        {/* show error message if the mutation is unsuccessful */}
-        {enqueueMutation.isError && (
-          <div className='rounded-lg bg-destructive/10 p-4 text-destructive'>
-            <p className='font-semibold'>Error</p>
-            <p className='text-sm'>{enqueueMutation.error.message}</p>
+          {/* source file input field */}
+          {/* TODO: Change label to "Source Files" when multi-file is supported */}
+          <form.Field name='source_files'>
+            {(field) => (
+              <FileInputField
+                field={field}
+                label='Source dataset (reference values)'
+                accept='.csv' // TODO: Add .parquet,.xlsx,.xls,.json,.txt when backend supports
+                description='Upload CSV file'
+                // TODO: Set multiple={true} when multi-file upload is supported
+              />
+            )}
+          </form.Field>
+          {/* disable button if form is submitting or POST request is pending */}
+          <div className='flex justify-end'>
+            <Button
+              type='submit'
+              disabled={form.state.isSubmitting || enqueueMutation.isPending}
+            >
+              {form.state.isSubmitting ? 'Uploading...' : 'Submit'}
+            </Button>
           </div>
-        )}
-      </form>
-    </Card>
+
+          {/* show error message if the mutation is unsuccessful */}
+          {enqueueMutation.isError && (
+            <div className='rounded-lg bg-destructive/10 p-4 text-destructive'>
+              <p className='font-semibold'>Error</p>
+              <p className='text-sm'>{enqueueMutation.error.message}</p>
+            </div>
+          )}
+        </form>
+      </Card>
+    </motion.div>
   );
 };
 
