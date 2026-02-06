@@ -117,7 +117,7 @@ const EnqueueForm = () => {
 
         {/* show error message if the mutation is unsuccessful */}
         {enqueueMutation.isError && (
-          <div className='rounded-lg bg-red-50 p-4 text-red-800'>
+          <div className='rounded-lg bg-destructive/10 p-4 text-destructive'>
             <p className='font-semibold'>Error</p>
             <p className='text-sm'>{enqueueMutation.error.message}</p>
           </div>
