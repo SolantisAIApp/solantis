@@ -28,8 +28,28 @@ IMPUTED_CAP = 120
 RANDOM_CAP = 70
 
 
-def _build_sample(df: pl.DataFrame) -> pl.DataFrame:
-    """Build a representative sample of the imputed dataset."""
+def _build_imputed_cell_mask(
+    sample_df: pl.DataFrame,
+    data_columns: list[str],
+) -> list[list[bool]]:
+    """Build 2D boolean mask aligned to data.rows × data.columns.
+
+    True means the cell was imputed. Derived from confidence_evidence
+    which carries per-row [{column, score}] structs from the
+    confidence scorer.
+    """
+    mask = []
+    for row in sample_df.iter_rows(named=True):
+        evidence = row.get('confidence_evidence') or []
+        imputed_cols = {entry['column'] for entry in evidence}
+        mask.append([col in imputed_cols for col in data_columns])
+    return mask
+
+
+def _build_preview_data(
+    df: pl.DataFrame,
+) -> tuple[pl.DataFrame, list[list[bool]]]:
+    """Build a representative sample and its imputed cell mask."""
     df = df.with_columns(
         pl.col('confidence_evidence').list.len().alias('_n_imputations'),
     )
@@ -80,12 +100,23 @@ def _build_sample(df: pl.DataFrame) -> pl.DataFrame:
     # drop all Horizon metadata columns
     # TODO: Before the dropping create the metadata JSON used by frontend
     drop = HORIZON_COLS | {'_n_imputations'}
-    return sample.drop(
+    # compute clean column list and build imputed cell mask BEFORE
+    # dropping horizon cols (confidence_evidence is needed for the mask)
+    data_columns = [c for c in sample.columns if c not in drop]
+    imputed_cell_mask = _build_imputed_cell_mask(
+        sample,
+        data_columns,
+    )
+    clean_sample = sample.drop(
         [c for c in drop if c in sample.columns],
     )
+    return clean_sample, imputed_cell_mask
 
 
-def _sample_to_preview(sample_df: pl.DataFrame) -> dict:
+def _sample_to_preview(
+    sample_df: pl.DataFrame,
+    imputed_cell_mask: list[list[bool]],
+) -> dict:
     """Convert sample DataFrame to preview JSON structure."""
     # capture original dtypes before casting temporals
     original_dtypes = [str(d) for d in sample_df.dtypes]
@@ -100,16 +131,22 @@ def _sample_to_preview(sample_df: pl.DataFrame) -> dict:
         sample_df = sample_df.with_columns(
             pl.col(col).cast(pl.Utf8) for col in temporal_cols
         )
-    # return preview json structure, this contains the data and metadata
+    # return preview json structure: data (renderable table) + meta
+    # (metadata for frontend formatting and display)
     return {
         'data': {
             'columns': sample_df.columns,
             'rows': sample_df.rows(),
         },
-        # persist original datatypes to be able to show them in the frontend
-        'dtypes': dict(
-            zip(sample_df.columns, original_dtypes),
-        ),
+        'meta': {
+            # persist original datatypes to show them in the frontend
+            'dtypes': dict(
+                zip(sample_df.columns, original_dtypes),
+            ),
+            # 2D boolean mask aligned to rows × columns,
+            # true = cell was imputed by the planner
+            'imputed_cell_mask': imputed_cell_mask,
+        },
     }
 
 
@@ -171,14 +208,17 @@ def graph_response_builder(state: GraphState) -> dict:
     print(f'{tag} clean result: {result_s3_uri}')
 
     # --- generate and store preview JSON from sampled data ---
-    sample_df = _build_sample(full_df)
-    preview_dict = _sample_to_preview(sample_df)
+    sample_df, imputed_cell_mask = _build_preview_data(full_df)
+    preview_dict = _sample_to_preview(
+        sample_df,
+        imputed_cell_mask,
+    )
     preview_json_path = generate_tmp_path(
         user_id=user_id,
         run_id=run_id,
         file_type='target',
         node_name='graph_response_builder',
-        step_name='preview_json',
+        step_name='preview',
         ext='json',  # creates a json file in the tmp directory
     )
     Path(preview_json_path).parent.mkdir(
