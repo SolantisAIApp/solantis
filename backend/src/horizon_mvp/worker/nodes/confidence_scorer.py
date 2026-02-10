@@ -59,6 +59,16 @@ def confidence_scorer(state: GraphState) -> dict:
         imputed_file_path=working_target_uri,
     )
 
+    # the planner LLM adds a `confidence` column with its self-reported
+    # confidence. rename to `planner_confidence` to make clear this is
+    # the LLM's subjective estimate, not the objective confidence score.
+    # only rename if not already present in the raw dataset
+    raw_cols = set(dataset_profile.columns.keys())
+    if 'confidence' in imputed_df.columns and 'confidence' not in raw_cols:
+        imputed_df = imputed_df.rename(
+            {'confidence': 'planner_confidence'},
+        )
+
     # build standardized tmp output path for updated dataset
     output_path = generate_tmp_path(
         user_id=state.input_state.user_id,
@@ -86,20 +96,10 @@ def confidence_scorer(state: GraphState) -> dict:
         max_retries=1,  # No retry - intermediary is non-critical
     )
 
-    # Upload output file to S3 for user delivery (with retry - critical)
-    outputs_s3_uri = upload_to_s3(
-        local_path=str(output_path),
-        bucket=app_settings.aws_data_bucket,
-        region=app_settings.aws_region,
-        folder='outputs',
-        # max_retries defaults to 3 - outputs upload is critical
-    )
-
     # update final_response with result_dataset_uri and postprocess
     # keep other fields added by previous nodes untouched by copying
     updated_final_response = state.workflow_state.final_response.model_copy(
         update={
-            'result_dataset_uri': outputs_s3_uri,  # S3 URI or None on failure
             # NOTE: this overwrites the postprocess struct, must be changed
             # if this behaviour is not desired in the future
             'postprocess': postprocess_struct,

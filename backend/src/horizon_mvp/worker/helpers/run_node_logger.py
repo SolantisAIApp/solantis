@@ -7,16 +7,7 @@ from typing import Any, Callable, Optional
 
 import boto3  # type: ignore[import-untyped]
 
-# define node type map
-NODE_TYPES: dict[str, str] = {
-    'load_null_profiler': 'preprocessing',
-    'profiler': 'preprocessing',
-    'prompt_builder': 'preprocessing',
-    'planner': 'core',
-    'confidence_scorer': 'postprocessing',
-    'executor': 'core',
-    # later: add more node types here
-}
+from horizon_mvp.worker.constants import NODE_TYPES
 
 
 # TODO: add logging for all other nodes

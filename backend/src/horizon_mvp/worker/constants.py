@@ -68,3 +68,16 @@ NUMERIC_TYPES = frozenset(
 CATEGORY_TYPES = frozenset({pl.Categorical, pl.Enum})
 
 STRING_TYPES = frozenset({pl.Utf8, pl.String})
+
+TEMPORAL_TYPES = (pl.Date, pl.Datetime, pl.Time)
+
+# node name → type classification for logging
+NODE_TYPES: dict[str, str] = {
+    'load_null_profiler': 'preprocessing',
+    'profiler': 'preprocessing',
+    'prompt_builder': 'preprocessing',
+    'planner': 'core',
+    'confidence_scorer': 'postprocessing',
+    'graph_response_builder': 'postprocessing',
+    'executor': 'core',
+}
