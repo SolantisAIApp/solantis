@@ -40,16 +40,87 @@ def _build_imputed_cell_mask(
     """
     mask = []
     for row in sample_df.iter_rows(named=True):
-        evidence = row.get('confidence_evidence') or []
-        imputed_cols = {entry['column'] for entry in evidence}
+        confidence_evidence = row.get('confidence_evidence') or []
+        imputed_cols = {entry['column'] for entry in confidence_evidence}
         mask.append([col in imputed_cols for col in data_columns])
     return mask
 
 
+def _build_not_imputed_cell_mask(
+    sample_df: pl.DataFrame,
+    data_columns: list[str],
+) -> list[list[bool]]:
+    """Build 2D boolean mask: True for missing-but-not-imputed cells.
+
+    A cell is missing-but-not-imputed when its value is still null
+    after the planner ran and it has no confidence_evidence entry
+    (meaning it was never imputed).
+    """
+    mask = []
+    for row in sample_df.iter_rows(named=True):
+        confidence_evidence = row.get('confidence_evidence') or []
+        imputed_cols = {entry['column'] for entry in confidence_evidence}
+        # true when the cell is null AND was not imputed
+        mask.append(
+            [
+                row.get(col) is None and col not in imputed_cols
+                for col in data_columns
+            ]
+        )
+    return mask
+
+
+def _build_imputed_cells(
+    sample_df: pl.DataFrame,
+    data_columns: list[str],
+) -> list[dict]:
+    """Build per-cell imputation metadata for imputed cells only.
+
+    For each row, produces an object keyed by column name with
+    confidence_score and provenance. Only columns that were actually
+    imputed get an entry. Rows without imputations get empty {}.
+    """
+    imputed_cells = []
+    for row in sample_df.iter_rows(named=True):
+        # extract confidence scores per imputed column from the
+        # confidence_evidence column (List[Struct{column, score}])
+        confidence_evidence = row.get('confidence_evidence') or []
+        confidence_by_column = {
+            entry['column']: entry['score'] for entry in confidence_evidence
+        }
+
+        # extract provenance per imputed column from the source
+        # column — a JSON string written by the planner like:
+        # [{"column": "price", "provenance": "sales_data"}]
+        source_json = row.get('source')
+        provenance_by_column: dict[str, str | None] = {}
+        if source_json:
+            try:
+                source_annotations = json.loads(source_json)
+                provenance_by_column = {
+                    entry['column']: entry.get('provenance')
+                    for entry in source_annotations
+                }
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        # build metadata object for this row — only imputed columns
+        # get an entry, non-imputed columns are omitted
+        row_metadata: dict = {}
+        for col in data_columns:
+            if col in confidence_by_column:
+                row_metadata[col] = {
+                    'confidence_score': (confidence_by_column[col]),
+                    'provenance': (provenance_by_column.get(col)),
+                }
+        imputed_cells.append(row_metadata)
+    return imputed_cells
+
+
 def _build_preview_data(
     df: pl.DataFrame,
-) -> tuple[pl.DataFrame, list[list[bool]]]:
-    """Build a representative sample and its imputed cell mask."""
+) -> tuple[pl.DataFrame, list[list[bool]], list[list[bool]], list[dict]]:
+    """Build a representative sample with imputation metadata."""
     df = df.with_columns(
         pl.col('confidence_evidence').list.len().alias('_n_imputations'),
     )
@@ -100,22 +171,37 @@ def _build_preview_data(
     # drop all Horizon metadata columns
     # TODO: Before the dropping create the metadata JSON used by frontend
     drop = HORIZON_COLS | {'_n_imputations'}
-    # compute clean column list and build imputed cell mask BEFORE
-    # dropping horizon cols (confidence_evidence is needed for the mask)
+    # compute clean column list and build all preview metadata BEFORE
+    # dropping horizon cols (confidence_evidence + source are needed)
     data_columns = [c for c in sample.columns if c not in drop]
     imputed_cell_mask = _build_imputed_cell_mask(
+        sample,
+        data_columns,
+    )
+    not_imputed_cell_mask = _build_not_imputed_cell_mask(
+        sample,
+        data_columns,
+    )
+    imputed_cells = _build_imputed_cells(
         sample,
         data_columns,
     )
     clean_sample = sample.drop(
         [c for c in drop if c in sample.columns],
     )
-    return clean_sample, imputed_cell_mask
+    return (
+        clean_sample,
+        imputed_cell_mask,
+        not_imputed_cell_mask,
+        imputed_cells,
+    )
 
 
 def _sample_to_preview(
     sample_df: pl.DataFrame,
     imputed_cell_mask: list[list[bool]],
+    not_imputed_cell_mask: list[list[bool]],
+    imputed_cells: list[dict],
 ) -> dict:
     """Convert sample DataFrame to preview JSON structure."""
     # capture original dtypes before casting temporals
@@ -134,6 +220,7 @@ def _sample_to_preview(
     # return preview json structure: data (renderable table) + meta
     # (metadata for frontend formatting and display)
     return {
+        'preview_row_count': sample_df.height,
         'data': {
             'columns': sample_df.columns,
             'rows': sample_df.rows(),
@@ -146,6 +233,12 @@ def _sample_to_preview(
             # 2D boolean mask aligned to rows × columns,
             # true = cell was imputed by the planner
             'imputed_cell_mask': imputed_cell_mask,
+            # 2D boolean mask aligned to rows × columns,
+            # true = cell was missing and not imputed
+            'not_imputed_cell_mask': not_imputed_cell_mask,
+            # per-row objects keyed by column name, only for
+            # imputed cells: {confidence_score, provenance}
+            'imputed_cells': imputed_cells,
         },
     }
 
@@ -208,10 +301,14 @@ def graph_response_builder(state: GraphState) -> dict:
     print(f'{tag} clean result: {result_s3_uri}')
 
     # --- generate and store preview JSON from sampled data ---
-    sample_df, imputed_cell_mask = _build_preview_data(full_df)
+    (sample_df, imputed_cell_mask, not_imputed_cell_mask, imputed_cells) = (
+        _build_preview_data(full_df)
+    )
     preview_dict = _sample_to_preview(
         sample_df,
         imputed_cell_mask,
+        not_imputed_cell_mask,
+        imputed_cells,
     )
     preview_json_path = generate_tmp_path(
         user_id=user_id,
