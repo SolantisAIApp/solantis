@@ -74,9 +74,10 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     Returns:
     - LLM response with tool calls or final answer
     """
-    # DEV ONLY: bypass planner LLM and reuse latest planner output from S3
+    # TODO: DEV ONLY — Set REUSE_PLANNER_OUTPUT to False before production.
+    # Bypasses the planner LLM and reuses latest outputs from S3.
     if REUSE_PLANNER_OUTPUT:
-        reuse_path = get_latest_planner_output_from_s3(
+        reuse_path, text_summary_md = get_latest_planner_output_from_s3(
             bucket=app_settings.aws_data_bucket,
             user_id=state.input_state.user_id,
         )
@@ -89,6 +90,7 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
                 final_response=FinalResponse(
                     json_output=None,
                     text_output=None,
+                    text_summary_md=text_summary_md,
                     result_dataset_uri=None,
                     postprocess=None,
                 ),

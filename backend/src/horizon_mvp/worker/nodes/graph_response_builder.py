@@ -6,11 +6,19 @@ import polars as pl
 from horizon_mvp.config import settings as app_settings
 from horizon_mvp.helpers.file_storage import upload_to_s3
 from horizon_mvp.worker.constants import TEMPORAL_TYPES
+from horizon_mvp.worker.helpers.text_formatting import (
+    format_text_summary_md,
+)
 from horizon_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
     write_dataframe_to_tmp,
 )
 from horizon_mvp.worker.schemas.state import GraphState
+
+# TODO: DEV ONLY — Set to False before production.
+# When True, falls back to text_summary_md from a previous run
+# if the current run has no text_output (planner was skipped).
+REUSE_PLANNER_OUTPUT = True
 
 # columns added by the graph during processing (not part of the
 # original user dataset). removed from the preview data rows but
@@ -333,13 +341,46 @@ def graph_response_builder(state: GraphState) -> dict:
     )
     print(f'{tag} preview: {preview_s3_uri}')
 
+    # --- format and store text summary markdown ---
+    raw_text = state.workflow_state.final_response.text_output
+    text_summary_md = format_text_summary_md(raw_text)
+    # TODO: DEV ONLY start — remove when REUSE_PLANNER_OUTPUT is removed
+    if not text_summary_md and REUSE_PLANNER_OUTPUT:
+        text_summary_md = state.workflow_state.final_response.text_summary_md
+    # TODO: DEV ONLY end
+    text_summary_uri = None
+
+    if text_summary_md:
+        summary_path = generate_tmp_path(
+            user_id=user_id,
+            run_id=run_id,
+            file_type='target',
+            node_name='graph_response_builder',
+            step_name='text_summary',
+            ext='md',
+        )
+        Path(summary_path).parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+        Path(summary_path).write_text(text_summary_md)
+        text_summary_uri = upload_to_s3(
+            local_path=summary_path,
+            bucket=app_settings.aws_data_bucket,
+            region=app_settings.aws_region,
+            folder='outputs',
+        )
+        print(f'{tag} text summary: {text_summary_uri}')
+
     # update final_response with new URIs, preserving all
     # fields set by previous nodes (json_output, text_output,
     # postprocess)
     updated_final_response = state.workflow_state.final_response.model_copy(
         update={
-            'result_dataset_uri': result_s3_uri,  # add
-            'preview_uri': preview_s3_uri,  # add
+            'result_dataset_uri': result_s3_uri,
+            'preview_uri': preview_s3_uri,
+            'text_summary_md': text_summary_md or None,
+            'text_summary_uri': text_summary_uri,
         },
     )
     updated_workflow_state = state.workflow_state.model_copy(

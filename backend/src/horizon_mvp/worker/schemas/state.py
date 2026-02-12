@@ -139,6 +139,8 @@ class FinalResponse(BaseModel):
     text_output: Optional[str] = None  # prose text without JSON
     result_dataset_uri: Optional[str] = None  # path to final result dataset
     preview_uri: Optional[str] = None  # S3 URI to preview.json
+    text_summary_md: Optional[str] = None  # cleaned markdown summary
+    text_summary_uri: Optional[str] = None  # S3 URI to text_summary.md
     postprocess: Optional[Dict[str, Any]] = (
         None  # processing metadata and errors
     )
