@@ -96,7 +96,6 @@ def confidence_scorer(state: GraphState) -> dict:
         max_retries=1,  # No retry - intermediary is non-critical
     )
 
-    # update final_response with result_dataset_uri and postprocess
     # keep other fields added by previous nodes untouched by copying
     updated_final_response = state.workflow_state.final_response.model_copy(
         update={

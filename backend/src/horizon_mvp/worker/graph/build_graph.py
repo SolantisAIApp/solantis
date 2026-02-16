@@ -10,8 +10,8 @@ from horizon_mvp.redis.checkpointer import (
 from horizon_mvp.redis.config import RedisSettings
 from horizon_mvp.worker.nodes.confidence_scorer import confidence_scorer
 from horizon_mvp.worker.nodes.executor import executor
-from horizon_mvp.worker.nodes.graph_response_builder import (
-    graph_response_builder,
+from horizon_mvp.worker.nodes.graph_output_handler import (
+    graph_output_handler,
 )
 from horizon_mvp.worker.nodes.load_null_profiler import load_null_profiler
 from horizon_mvp.worker.nodes.planner import planner
@@ -47,8 +47,8 @@ def build_graph(
         builder.add_node('executor', executor)
         builder.add_node('confidence_scorer', confidence_scorer)
         builder.add_node(
-            'graph_response_builder',
-            graph_response_builder,
+            'graph_output_handler',
+            graph_output_handler,
         )
 
         # set entry point
@@ -83,8 +83,8 @@ def build_graph(
         # add an edge from the executor to the planner to return the results
         # back to the planner
         builder.add_edge('executor', 'planner')
-        builder.add_edge('confidence_scorer', 'graph_response_builder')
-        builder.add_edge('graph_response_builder', END)
+        builder.add_edge('confidence_scorer', 'graph_output_handler')
+        builder.add_edge('graph_output_handler', END)
 
         checkpointer = get_checkpointer(redis_settings)
         _graph = builder.compile(checkpointer=checkpointer, debug=debug)

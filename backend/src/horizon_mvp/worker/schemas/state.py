@@ -137,7 +137,8 @@ class FinalResponse(BaseModel):
 
     json_output: Optional[Dict] = None  # parsed JSON from LLM response
     text_output: Optional[str] = None  # prose text without JSON
-    result_dataset_uri: Optional[str] = None  # path to final result dataset
+    result_dataset_parquet_uri: Optional[str] = None  # S3 URI to result Parquet
+    result_dataset_csv_uri: Optional[str] = None  # S3 URI to result CSV
     preview_uri: Optional[str] = None  # S3 URI to preview.json
     text_summary_md: Optional[str] = None  # cleaned markdown summary
     text_summary_uri: Optional[str] = None  # S3 URI to text_summary.md

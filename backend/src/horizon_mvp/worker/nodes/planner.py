@@ -76,6 +76,7 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     """
     # TODO: DEV ONLY — Set REUSE_PLANNER_OUTPUT to False before production.
     # Bypasses the planner LLM and reuses latest outputs from S3.
+    # Downloads the latest planner output from S3 and writes it to tmp
     if REUSE_PLANNER_OUTPUT:
         reuse_path, text_summary_md = get_latest_planner_output_from_s3(
             bucket=app_settings.aws_data_bucket,
@@ -86,12 +87,12 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         return {
             'workflow_state': WorkflowState(
                 prompt_ids=[],
-                working_target_uri=reuse_path,
+                working_target_uri=reuse_path,  # set to tmp reuse path
                 final_response=FinalResponse(
                     json_output=None,
                     text_output=None,
                     text_summary_md=text_summary_md,
-                    result_dataset_uri=None,
+                    result_dataset_parquet_uri=None,
                     postprocess=None,
                 ),
             )
@@ -153,7 +154,7 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
                     final_response=FinalResponse(
                         json_output=json_output,
                         text_output=text_output,
-                        result_dataset_uri=None,
+                        result_dataset_parquet_uri=None,
                         postprocess=error_postprocess,
                     ),
                 ),
@@ -179,8 +180,6 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
                 final_response=FinalResponse(
                     json_output=json_output,
                     text_output=text_output,
-                    # result_dataset_uri set by confidence_scorer
-                    # postprocess set by confidence_scorer
                 ),
             ),
         }

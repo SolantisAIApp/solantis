@@ -78,6 +78,6 @@ NODE_TYPES: dict[str, str] = {
     'prompt_builder': 'preprocessing',
     'planner': 'core',
     'confidence_scorer': 'postprocessing',
-    'graph_response_builder': 'postprocessing',
+    'graph_output_handler': 'postprocessing',
     'executor': 'core',
 }
