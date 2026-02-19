@@ -21,7 +21,7 @@ from horizon_mvp.worker.schemas.state import (
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
-REUSE_PLANNER_OUTPUT = True
+REUSE_PLANNER_OUTPUT = False
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -87,13 +87,9 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         return {
             'workflow_state': WorkflowState(
                 prompt_ids=[],
-                working_target_uri=reuse_path,  # set to tmp reuse path
+                working_target_uri=reuse_path,
                 final_response=FinalResponse(
-                    json_output=None,
-                    text_output=None,
                     text_summary_md=text_summary_md,
-                    result_dataset_parquet_uri=None,
-                    postprocess=None,
                 ),
             )
         }
@@ -129,33 +125,31 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         )
 
         # check if file was actually created by tool execution
+        # TODO: planner should not surface errors on FinalResponse
+        # directly. Future: evaluator node inspects planner output,
+        # retries up to max attempts, and only the evaluator sets
+        # errors on FinalResponse when all retries are exhausted.
         if working_target_uri and not Path(working_target_uri).exists():
             # file not created - tool execution failed
-            error_postprocess = {
-                'dtype_casts': [],
-                'dtype_incompat': [],
-                'errors': [
-                    {
-                        'node': 'planner',
-                        'type': 'file_not_created',
-                        'message': (
-                            f'Output file not created at {working_target_uri}'
-                        ),
-                        'severity': 'critical',
-                    }
-                ],
-            }
-
             return {
                 'messages': [response],
                 'workflow_state': WorkflowState(
                     prompt_ids=[],
                     working_target_uri=None,  # signal no output
+                    json_output=json_output,
+                    text_output=text_output,
                     final_response=FinalResponse(
-                        json_output=json_output,
-                        text_output=text_output,
-                        result_dataset_parquet_uri=None,
-                        postprocess=error_postprocess,
+                        errors=[
+                            {
+                                'node': 'planner',
+                                'type': 'file_not_created',
+                                'message': (
+                                    f'Output file not created at'
+                                    f' {working_target_uri}'
+                                ),
+                                'severity': 'critical',
+                            }
+                        ],
                     ),
                 ),
             }
@@ -177,10 +171,8 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
             'workflow_state': WorkflowState(
                 prompt_ids=[],
                 working_target_uri=working_target_uri,
-                final_response=FinalResponse(
-                    json_output=json_output,
-                    text_output=text_output,
-                ),
+                json_output=json_output,
+                text_output=text_output,
             ),
         }
 

@@ -1,10 +1,10 @@
-"""Build preview data and metadata for the graph output handler."""
-
 import json
+from pathlib import Path
 
 import polars as pl
 
 from horizon_mvp.worker.constants import TEMPORAL_TYPES
+from horizon_mvp.worker.schemas.state import SourceMetadata
 
 # columns added by the graph during processing (not part of the
 # original user dataset). removed from the preview data rows but
@@ -242,3 +242,127 @@ def drop_horizon_cols(df: pl.DataFrame) -> pl.DataFrame:
     return df.drop(
         [col for col in HORIZON_COLS if col in df.columns],
     )
+
+
+def _compute_source_stats(src: SourceMetadata) -> dict:
+    """Compute stats for a single source file."""
+    file_type = Path(src.uri).suffix.lstrip('.').lower()
+
+    if file_type == 'csv':
+        df = pl.read_csv(src.uri)
+    elif file_type == 'parquet':
+        df = pl.read_parquet(src.uri)
+    else:
+        return {
+            'name': src.source_handle,
+            'type': file_type,
+        }
+
+    total_cells = df.height * df.width
+    # null_count() produces a 1×N DF where each column holds its null count,
+    # sum_horizontal() adds them into one Series, .item() extracts the int
+    null_count = df.null_count().sum_horizontal().item()
+    missing_pct = (null_count / total_cells * 100) if total_cells > 0 else 0.0
+
+    return {
+        'name': src.source_handle,
+        'type': file_type,
+        'total_rows': df.height,
+        'total_columns': df.width,
+        'missing_pct': round(missing_pct, 2),
+    }
+
+
+def build_run_stats(
+    full_df: pl.DataFrame,
+    target_uri: str,
+    sources_metadata: list[SourceMetadata],
+) -> dict:
+    """Compute deterministic run statistics from graph state.
+
+    Args:
+        full_df: Imputed dataset with horizon metadata columns
+            (confidence_evidence, source, horizon_id, planner_confidence).
+        target_uri: S3 URI of the original target file, used to extract
+            file type (csv or parquet).
+        sources_metadata: List of source file metadata from load_null_profiler,
+            each with a local /tmp URI and source handle name.
+    """
+    data_cols = [c for c in full_df.columns if c not in HORIZON_COLS]
+
+    # --- imputation stats ---
+
+    # confidence_evidence is List[Struct{column, score}] per row.
+    # list.len() gives the number of imputed cells per row,
+    # .sum() totals across all rows into a single scalar
+    imputed_cells_count = full_df.select(
+        pl.col('confidence_evidence').list.len().sum()
+    ).item()
+
+    # count remaining nulls in data columns only (exclude horizon metadata).
+    # null_count() produces a 1×N DF where each column holds its null count,
+    # sum_horizontal() adds them into one Series, .item() extracts the int
+    missing_cells_after = (
+        full_df.select(data_cols).null_count().sum_horizontal().item()
+    )
+
+    # total missing before imputation = cells that were imputed + cells
+    # that are still null after imputation
+    missing_cells_before = imputed_cells_count + missing_cells_after
+
+    imputed_cells_pct = (
+        (imputed_cells_count / missing_cells_before * 100)
+        if missing_cells_before > 0
+        else 0.0
+    )
+
+    # explode the per-row lists into individual rows, then extract
+    # the 'score' field from each struct to get a flat Series of
+    # all confidence scores across the entire dataset
+    scores = full_df.select(
+        pl.col('confidence_evidence')
+        .explode()
+        .struct.field('score')
+        .alias('score')
+    )['score']
+    average_confidence = scores.mean() if imputed_cells_count > 0 else 0.0
+
+    # --- target stats ---
+    n_rows = full_df.height
+    n_cols = len(data_cols)
+    total_target_cells = n_rows * n_cols
+    target_missing_pct = (
+        (missing_cells_before / total_target_cells * 100)
+        if total_target_cells > 0
+        else 0.0
+    )
+
+    # count rows that had any missing values: either imputed (non-empty
+    # confidence_evidence) or still null in any data column
+    has_imputation = pl.col('confidence_evidence').list.len() > 0
+    has_remaining_null = pl.any_horizontal(
+        pl.col(col).is_null() for col in data_cols
+    )
+    rows_with_missing = full_df.filter(
+        has_imputation | has_remaining_null
+    ).height
+
+    return {
+        'imputation_stats': {
+            'missing_cells_before': missing_cells_before,
+            'missing_cells_after': missing_cells_after,
+            'imputed_cells_count': imputed_cells_count,
+            'imputed_cells_pct': round(imputed_cells_pct, 2),
+            'average_confidence': round(average_confidence, 2),
+        },
+        'target_stats': {
+            'type': Path(target_uri).suffix.lstrip('.').lower(),
+            'total_rows': n_rows,
+            'total_columns': n_cols,
+            'rows_with_missing': rows_with_missing,
+            'missing_pct': round(target_missing_pct, 2),
+        },
+        'source_stats': [
+            _compute_source_stats(src) for src in sources_metadata
+        ],
+    }

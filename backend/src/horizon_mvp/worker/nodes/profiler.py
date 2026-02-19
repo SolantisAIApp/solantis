@@ -5,6 +5,12 @@ from horizon_mvp.worker.helpers.dataset_profile import create_dataset_profile
 from horizon_mvp.worker.schemas.context import ContextSchema
 from horizon_mvp.worker.schemas.state import GraphState, RawState
 
+# TODO: Ensure this node defines actual missing values using the
+# MissingValueReport from the last node; this includes some 'maybe nulls' which
+# need to be handled in the profiler. If this is not done the MissingValueReport
+# is misleading and has nulls that are not actually missing.
+# should update the MissingValueReport with only actual missing values.
+
 
 def profiler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     """Build dataset profile from the local target parquet.

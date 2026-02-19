@@ -135,16 +135,12 @@ class RawState(BaseModel):
 class FinalResponse(BaseModel):
     """Final structured response for UI rendering."""
 
-    json_output: Optional[Dict] = None  # parsed JSON from LLM response
-    text_output: Optional[str] = None  # prose text without JSON
     result_dataset_parquet_uri: Optional[str] = None  # S3 URI to result Parquet
     result_dataset_csv_uri: Optional[str] = None  # S3 URI to result CSV
-    preview_uri: Optional[str] = None  # S3 URI to preview.json
+    preview: Optional[Dict[str, Any]] = None  # preview data for table rendering
     text_summary_md: Optional[str] = None  # cleaned markdown summary
-    text_summary_uri: Optional[str] = None  # S3 URI to text_summary.md
-    postprocess: Optional[Dict[str, Any]] = (
-        None  # processing metadata and errors
-    )
+    run_stats: Optional[Dict[str, Any]] = None  # deterministic run statistics
+    errors: Optional[List[Dict[str, Any]]] = None  # error state for API
 
 
 class WorkflowState(BaseModel):
@@ -157,6 +153,11 @@ class WorkflowState(BaseModel):
     prompt_ids: list[str]
     # current working target dataset URI - updated as nodes process the dataset
     working_target_uri: Optional[str] = None
+    # raw LLM output from planner — persisted to S3, not sent to API
+    json_output: Optional[Dict] = None
+    text_output: Optional[str] = None
+    # processing metadata from confidence scorer — consumed by output handler
+    postprocess: Optional[Dict[str, Any]] = None
     # final structured response for UI
     final_response: Optional[FinalResponse] = None
 
