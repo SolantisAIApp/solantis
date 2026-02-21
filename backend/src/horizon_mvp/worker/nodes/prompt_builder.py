@@ -1,9 +1,15 @@
+import logging
+from pathlib import Path
+
 from langchain_core.messages import BaseMessage
 from langgraph.runtime import Runtime
 
 from horizon_mvp.worker.helpers.templates import PROMPT_TEMPLATES
+from horizon_mvp.worker.helpers.tmp_storage_utils import generate_tmp_path
 from horizon_mvp.worker.schemas.context import ContextSchema
 from horizon_mvp.worker.schemas.state import GraphState, WorkflowState
+
+log = logging.getLogger('horizon.graph')
 
 
 def _build_prompt_values(state: GraphState, prompt_id: str) -> dict:
@@ -37,11 +43,39 @@ def _build_prompt_values(state: GraphState, prompt_id: str) -> dict:
             source_list_lines.append(f'- "{src.source_handle}" → {src.uri}')
         source_list = '\n'.join(source_list_lines)
 
+        # working_target_uri holds the profiler's dtype-cast parquet —
+        # the planner LLM reads from this file (target_path).
+        # output_path is a separate fresh tmp file so the planner
+        # writes its imputed result without overwriting the profiler's
+        # output, keeping each node's artifact intact for traceability.
+        planner_output_path = generate_tmp_path(
+            user_id=state.input_state.user_id,
+            run_id=state.input_state.run_id,
+            file_type='target',
+            node_name='planner',
+            step_name='imputed_output',
+            # the planner LLM infers output format from the file
+            # extension — changing this changes the format it writes
+            ext='csv',  # TODO: change this to parquet for more reliability and
+            # efficiency in the next version!w
+        )
+        Path(planner_output_path).parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        # DEBUG ONLY — remove before committing
+        log.warning(
+            'DEBUG prompt_builder target_path=%s | output_path=%s',
+            state.workflow_state.working_target_uri,
+            str(planner_output_path),
+        )
+
         return {
-            'target_path': state.raw_state.local_target_uri,
+            'target_path': state.workflow_state.working_target_uri,
             'source_path': state.raw_state.sources_metadata[0].uri,
             'source_list': source_list,
-            'output_path': state.workflow_state.working_target_uri,
+            'output_path': str(planner_output_path),
         }
 
     # if the prompt_id is not found, raise an error
@@ -88,10 +122,11 @@ def prompt_builder(
             template.format_messages(**values)
         )
 
-    # create new WorkflowState with cleared prompt_ids for next node run
+    # advance working_target_uri to the planner output path so
+    # downstream nodes track the planner's result file
     updated_workflow_state = WorkflowState(
         prompt_ids=[],
-        working_target_uri=state.workflow_state.working_target_uri,
+        working_target_uri=values.get('output_path'),
     )
 
     return {
