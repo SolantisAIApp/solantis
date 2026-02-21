@@ -158,6 +158,8 @@ class WorkflowState(BaseModel):
     text_output: Optional[str] = None
     # processing metadata from confidence scorer — consumed by output handler
     postprocess: Optional[Dict[str, Any]] = None
+    # retry feedback for planner — contains rationale text for retry prompt
+    retry: Optional[Dict[str, Any]] = None
     # final structured response for UI
     final_response: Optional[FinalResponse] = None
 
