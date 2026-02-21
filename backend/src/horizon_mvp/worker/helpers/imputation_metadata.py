@@ -7,10 +7,9 @@ from typing import Any
 import polars as pl
 
 from horizon_mvp.worker.constants import NUMERIC_TYPES, STRING_TYPES
-from horizon_mvp.worker.helpers.tmp_storage_utils import align_df_to_profile
 from horizon_mvp.worker.schemas.state import DatasetProfile
 
-log = logging.getLogger(__name__)
+log = logging.getLogger('horizon.graph')
 
 
 def build_imputation_metadata_dfs(
@@ -72,13 +71,13 @@ def build_imputation_metadata_dfs(
         for col, dtype in zip(df_imputed.columns, df_imputed.dtypes)
     }
 
-    # align imputed dataset types to profile before comparison with raw
-    # this prevents type mismatch errors when comparing CSV (inferred types)
-    # with Parquet (schema types)
-    df_imputed = align_df_to_profile(df_imputed, target_profile)
-
-    # load original target dataset for comparison
+    # load original target dataset for comparison — add horizon_id
+    # on-the-fly since the raw parquet doesn't include it
     df_raw = pl.read_parquet(target_raw_path)
+    if 'horizon_id' not in df_raw.columns:
+        df_raw = df_raw.with_columns(
+            pl.arange(0, df_raw.height).alias('horizon_id'),
+        )
 
     # create a Polars DataFrame from the profile struct to lookup data types
     # this maps datatypes from profile to columns in imputed dataset
@@ -119,24 +118,19 @@ def build_imputation_metadata_dfs(
     # this identifies all imputed cells, even if LLM didn't annotate them
     actual_imputed_cells = set()
     for col in common_cols:
-        # log type mismatch for debugging (alignment should prevent this)
+        # raw df has the user's original dtypes, imputed df has
+        # profile dtypes from the planner — mismatches are expected.
+        # when types differ, cast both to string for safe comparison.
         raw_dtype = df_raw[col].dtype
         imputed_dtype = df_imputed[col].dtype
 
         if raw_dtype != imputed_dtype:
-            log.error(
-                f"[confidence_scorer] Column '{col}' type mismatch after "
-                f'alignment: raw={raw_dtype}, imputed={imputed_dtype}.'
-            )
-            # Cast both to string for comparison - LLM might change column
-            # types when imputing strings into columns with other data types
             raw_as_string = df_raw[col].cast(pl.Utf8)
             imputed_as_string = df_imputed[col].cast(pl.Utf8)
             changed_mask = (raw_as_string != imputed_as_string) | (
                 raw_as_string.is_null() != imputed_as_string.is_null()
             )
         else:
-            # Types match, normal comparison
             changed_mask = (df_raw[col] != df_imputed[col]) | (
                 df_raw[col].is_null() != df_imputed[col].is_null()
             )
