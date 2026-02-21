@@ -11,8 +11,7 @@ from horizon_mvp.worker.schemas.state import (
     MissingValueReport,
 )
 
-# get a logger instance
-log = logging.getLogger(__name__)  # tags the log with module name
+log = logging.getLogger('horizon.graph')
 
 
 # define helper functions
