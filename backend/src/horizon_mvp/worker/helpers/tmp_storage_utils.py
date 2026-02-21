@@ -10,7 +10,7 @@ from horizon_mvp.config import settings
 from horizon_mvp.worker.exceptions import DataWriteError
 from horizon_mvp.worker.schemas.state import DatasetProfile
 
-log = logging.getLogger(__name__)
+log = logging.getLogger('horizon.graph')
 
 
 def generate_tmp_path(
