@@ -81,21 +81,13 @@ def confidence_scorer(state: GraphState) -> dict:
     # and csv files
     write_dataframe_to_tmp(imputed_df, output_path, format='parquet')
 
-    # Upload intermediary file to S3 for persistence (no retry - non-critical)
+    # Upload intermediary file to S3 for persistence
     upload_to_s3(
         local_path=str(output_path),
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
         max_retries=1,  # No retry - intermediary is non-critical
-    )
-
-    n_casts = len(postprocess_struct.get('dtype_casts', []))
-    n_incompat = len(postprocess_struct.get('dtype_incompat', []))
-    log.warning(
-        'postprocess: %d dtype casts, %d incompatible',
-        n_casts,
-        n_incompat,
     )
 
     updated_workflow_state = state.workflow_state.model_copy(
