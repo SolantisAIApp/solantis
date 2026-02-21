@@ -275,7 +275,9 @@ def get_latest_planner_output_from_s3(
         planner_files = [
             obj
             for obj in response['Contents']
-            if '/intermediary/' in obj['Key'] and 'planner' in obj['Key']
+            if '/intermediary/' in obj['Key']
+            and 'planner' in obj['Key']
+            and obj['Key'].endswith(('.parquet', '.csv'))
         ]
         if planner_files:
             latest = max(planner_files, key=lambda x: x['LastModified'])
