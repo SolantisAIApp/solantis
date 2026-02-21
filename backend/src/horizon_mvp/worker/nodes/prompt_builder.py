@@ -64,13 +64,6 @@ def _build_prompt_values(state: GraphState, prompt_id: str) -> dict:
             exist_ok=True,
         )
 
-        # DEBUG ONLY — remove before committing
-        log.warning(
-            'DEBUG prompt_builder target_path=%s | output_path=%s',
-            state.workflow_state.working_target_uri,
-            str(planner_output_path),
-        )
-
         return {
             'target_path': state.workflow_state.working_target_uri,
             'source_path': state.raw_state.sources_metadata[0].uri,
