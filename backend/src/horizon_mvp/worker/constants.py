@@ -71,6 +71,9 @@ STRING_TYPES = frozenset({pl.Utf8, pl.String})
 
 TEMPORAL_TYPES = (pl.Date, pl.Datetime, pl.Time)
 
+# minimum acceptable average confidence across all imputed cells
+MIN_IMPUTATION_CONFIDENCE = 0.4
+
 # node name → type classification for logging
 NODE_TYPES: dict[str, str] = {
     'load_null_profiler': 'preprocessing',
