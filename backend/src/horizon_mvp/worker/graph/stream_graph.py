@@ -1,6 +1,5 @@
 import logging
 from json import dumps
-from pathlib import Path
 from typing import Any, Optional, cast
 
 from langchain_core.messages import AIMessage
@@ -13,7 +12,6 @@ from horizon_mvp.redis.config import RedisSettings
 from horizon_mvp.worker.constants import MISSING_VALUE_MARKERS
 from horizon_mvp.worker.graph.build_graph import build_graph
 from horizon_mvp.worker.helpers.run_node_logger import RunLogger
-from horizon_mvp.worker.helpers.tmp_storage_utils import generate_tmp_path
 from horizon_mvp.worker.schemas.context import ContextSchema
 from horizon_mvp.worker.schemas.state import (
     GraphState,
@@ -38,21 +36,10 @@ def stream_graph(
             tools=[],  # will be set below after tool creation
         )
 
-    # create workflow state with V0 planner initial prompt_ids and path to
-    # write output file to, this is the path the LLM will write to,
-    # the LLM will create the file, it doesn't exist yet.
-    working_target_uri = generate_tmp_path(
-        user_id=input_state.user_id,
-        run_id=input_state.run_id,
-        file_type='target',
-        node_name='planner',
-        step_name='final_imputed',
-        ext='csv',  # CSV for v0, later will be parquet
-    )
-    Path(working_target_uri).parent.mkdir(parents=True, exist_ok=True)
+    # prompt_ids tell prompt_builder which templates to render
+    # into LangChain messages for the first planner invocation
     workflow_state = WorkflowState(
         prompt_ids=['planner_v0_system', 'planner_v0_user'],
-        working_target_uri=working_target_uri,
     )
 
     # build full GraphState with InputState and WorkflowState populated with
