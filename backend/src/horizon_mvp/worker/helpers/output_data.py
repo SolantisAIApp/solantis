@@ -1,10 +1,17 @@
 import json
+import logging
 from pathlib import Path
+from typing import Any, Optional
 
 import polars as pl
 
-from horizon_mvp.worker.constants import TEMPORAL_TYPES
+from horizon_mvp.worker.constants import (
+    MIN_IMPUTATION_CONFIDENCE,
+    TEMPORAL_TYPES,
+)
 from horizon_mvp.worker.schemas.state import SourceMetadata
+
+log = logging.getLogger('horizon.graph')
 
 # columns added by the graph during processing (not part of the
 # original user dataset). removed from the preview data rows but
@@ -365,4 +372,97 @@ def build_run_stats(
         'source_stats': [
             _compute_source_stats(src) for src in sources_metadata
         ],
+    }
+
+
+def _build_retry_rationale(
+    run_stats: dict,
+    postprocess: Optional[dict[str, Any]],
+) -> str:
+    """Compose retry rationale from detected quality issues.
+
+    Output is structured for insertion into a planner retry
+    prompt — lists each issue with actionable detail.
+    """
+    lines: list[str] = [
+        'The previous imputation attempt had the'
+        ' following data quality issues:',
+        '',
+    ]
+    issue_no = 0
+
+    # dtype incompatibilities
+    incompat = postprocess.get('dtype_incompat', []) if postprocess else []
+    if incompat:
+        issue_no += 1
+        n = len(incompat)
+        lines.append(
+            f'{issue_no}. {n} column(s) have values with'
+            ' incompatible data types that cannot be'
+            ' cast to the expected type:'
+        )
+        for entry in incompat:
+            col = entry['column']
+            target = entry['target_dtype']
+            actual = entry.get('imputed_dtype', 'unknown')
+            lines.append(
+                f"   - Column '{col}': expected {target}, received {actual}"
+            )
+        lines.append('')
+
+    # low average confidence
+    avg = run_stats.get('imputation_stats', {}).get('average_confidence', 0.0)
+    if avg <= MIN_IMPUTATION_CONFIDENCE:
+        issue_no += 1
+        lines.append(
+            f'{issue_no}. Average imputation confidence'
+            f' is {avg}'
+            f' (minimum: >{MIN_IMPUTATION_CONFIDENCE}).'
+            ' Imputed values are not well-supported by'
+            ' source data and column constraints.'
+        )
+        lines.append('')
+
+    lines.append(
+        "Don't guess or approximate. Only fill when"
+        ' the value is explicitly stated in a source'
+        ' that plausibly refers to the correct'
+        ' real-world item; fuzzy matches are fine,'
+        ' but require multiple consistent signals'
+        ' and no competing candidates. If it is not'
+        ' clear, leave missing.\n'
+        '\n'
+        'Pick the right source for the field: prefer'
+        ' primary/closest-to-origin sources and the'
+        ' most specific record/page/endpoint over'
+        ' secondary summaries or loosely related'
+        ' pages.\n'
+        '\n'
+        'Enforce schema: every imputed value must'
+        " match the column's dtype and constraints"
+        " and cast cleanly, or don't fill."
+    )
+    return '\n'.join(lines)
+
+
+def validate_imputation_quality(
+    run_stats: dict,
+    postprocess: Optional[dict[str, Any]],
+) -> Optional[dict[str, Any]]:
+    """Check imputed dataset against core quality requirements.
+
+    Returns None if all checks pass, or a dict with a
+    'rationale' string if any check fails.
+    """
+    has_dtype_incompat = bool(postprocess and postprocess.get('dtype_incompat'))
+    avg_confidence = run_stats.get('imputation_stats', {}).get(
+        'average_confidence', 0.0
+    )
+    has_low_confidence = avg_confidence <= MIN_IMPUTATION_CONFIDENCE
+
+    if not has_dtype_incompat and not has_low_confidence:
+        return None
+
+    return {
+        'rationale': _build_retry_rationale(run_stats, postprocess),
     }
