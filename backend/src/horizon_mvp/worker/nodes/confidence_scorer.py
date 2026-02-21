@@ -1,3 +1,5 @@
+import logging
+
 from horizon_mvp.config import settings as app_settings
 from horizon_mvp.helpers.file_storage import upload_to_s3
 from horizon_mvp.worker.helpers.imputation_metadata import (
@@ -6,11 +8,12 @@ from horizon_mvp.worker.helpers.imputation_metadata import (
     build_signals_and_postprocess_struct,
 )
 from horizon_mvp.worker.helpers.tmp_storage_utils import (
-    align_df_to_profile,
     generate_tmp_path,
     write_dataframe_to_tmp,
 )
 from horizon_mvp.worker.schemas.state import GraphState
+
+log = logging.getLogger('horizon.graph')
 
 
 def confidence_scorer(state: GraphState) -> dict:
@@ -74,10 +77,6 @@ def confidence_scorer(state: GraphState) -> dict:
         ext='parquet',
     )
 
-    # align datatypes to schema data types before potential
-    #  CSV to Parquet conversion
-    imputed_df = align_df_to_profile(imputed_df, dataset_profile)
-
     # write updated imputed df to the new path as parquet file, for both parquet
     # and csv files
     write_dataframe_to_tmp(imputed_df, output_path, format='parquet')
@@ -89,6 +88,14 @@ def confidence_scorer(state: GraphState) -> dict:
         region=app_settings.aws_region,
         folder='intermediary',
         max_retries=1,  # No retry - intermediary is non-critical
+    )
+
+    n_casts = len(postprocess_struct.get('dtype_casts', []))
+    n_incompat = len(postprocess_struct.get('dtype_incompat', []))
+    log.warning(
+        'postprocess: %d dtype casts, %d incompatible',
+        n_casts,
+        n_incompat,
     )
 
     updated_workflow_state = state.workflow_state.model_copy(
