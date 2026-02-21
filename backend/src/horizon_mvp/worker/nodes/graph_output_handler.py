@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 
 import polars as pl
@@ -10,6 +11,7 @@ from horizon_mvp.worker.helpers.output_data import (
     build_run_stats,
     drop_horizon_cols,
     sample_to_preview,
+    validate_imputation_quality,
 )
 from horizon_mvp.worker.helpers.text_formatting import (
     format_text_summary_md,
@@ -18,7 +20,12 @@ from horizon_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
     write_dataframe_to_tmp,
 )
-from horizon_mvp.worker.schemas.state import FinalResponse, GraphState
+from horizon_mvp.worker.schemas.state import (
+    FinalResponse,
+    GraphState,
+)
+
+log = logging.getLogger('horizon.graph')
 
 # TODO: DEV ONLY — Set to False before production.
 # When True, falls back to text_summary_md from a previous run
@@ -51,8 +58,68 @@ def graph_output_handler(state: GraphState) -> dict:
         state.workflow_state.working_target_uri,
     )
 
-    # --- create and store clean full dataset (no horizon metadata) ---
+    # Compute run stats
+    run_stats = build_run_stats(
+        full_df=full_df,
+        target_uri=state.input_state.target_uri,
+        sources_metadata=state.raw_state.sources_metadata,
+    )
+
+    # Validate imputation quality
+    # TODO: V0 — log issues and continue regardless. Future: conditional
+    # edge uses retry object with rationale to route back to prompt_builder for
+    # planner re-imputation.
+    retry_result = validate_imputation_quality(
+        run_stats=run_stats,
+        postprocess=state.workflow_state.postprocess,
+    )
+    # Construct rationale string for planner retry prompt
+    if retry_result is not None:
+        log.error(
+            '\n'
+            + '=' * 72
+            + '\n'
+            + '  DATA QUALITY VALIDATION FAILED\n'
+            + '=' * 72
+            + '\n'
+            + retry_result['rationale']
+            + '\n'
+            + '=' * 72,
+        )
+    else:
+        log.info('Quality validation passed — no issues')
+
+    # Remove horizon metadata columns from output dataset
     clean_df = drop_horizon_cols(full_df)
+
+    # cast back to the user's original dtypes so the output schema
+    # matches exactly what was uploaded. the pipeline works with
+    # profile dtypes internally but the user expects their schema back.
+    raw_schema = pl.read_parquet_schema(
+        state.raw_state.local_target_uri,
+    )
+
+    # after dropping horizon cols, the output must have exactly the
+    # same columns as the raw upload — if not throw and error
+    raw_cols = set(raw_schema.keys())
+    output_cols = set(clean_df.columns)
+    missing = raw_cols - output_cols
+    extra = output_cols - raw_cols
+    if missing or extra:
+        raise ValueError(
+            f'Column mismatch between raw and output dataset: '
+            f'missing={sorted(missing)}, extra={sorted(extra)}'
+        )
+    # Cast datatypes back to the user's original dtypes
+    for col, raw_dtype in raw_schema.items():
+        if clean_df.schema.get(col) == raw_dtype:
+            continue
+        clean_df = clean_df.with_columns(
+            # If a cast fails, throw an error, the user needs to receive the
+            # dataset with the same schema as the raw upload.
+            pl.col(col).cast(raw_dtype, strict=True),
+        )
+
     clean_result_path = generate_tmp_path(
         user_id=user_id,
         run_id=run_id,
@@ -61,7 +128,7 @@ def graph_output_handler(state: GraphState) -> dict:
         step_name='result_dataset',
         ext='parquet',
     )
-    # write the cleaned result dataset to tmp, then upload to S3
+    # write the cleaned result dataset to tmp as Parquet, then upload to S3
     write_dataframe_to_tmp(
         clean_df,
         clean_result_path,
@@ -74,7 +141,7 @@ def graph_output_handler(state: GraphState) -> dict:
         folder='outputs',
     )
 
-    # --- create and store clean CSV dataset ---
+    # write the cleaned result dataset to tmp as CSV, then upload to S3
     clean_csv_path = generate_tmp_path(
         user_id=user_id,
         run_id=run_id,
@@ -91,7 +158,7 @@ def graph_output_handler(state: GraphState) -> dict:
         folder='outputs',
     )
 
-    # --- generate and store preview JSON from sampled data ---
+    # Generate and store preview JSON for UI dataset preview from sampled data
     (sample_df, imputed_cell_mask, not_imputed_cell_mask, imputed_cells) = (
         build_preview_data(full_df)
     )
@@ -123,14 +190,16 @@ def graph_output_handler(state: GraphState) -> dict:
         folder='outputs',
     )
 
-    # --- format and store text summary markdown ---
+    # Format and store text summary markdown for UI
     raw_text = state.workflow_state.text_output
     text_summary_md = format_text_summary_md(raw_text)
     # TODO: DEV ONLY start — remove when REUSE_PLANNER_OUTPUT is removed
+    # this adds the previous planner output text summary to the final response
     if not text_summary_md and REUSE_PLANNER_OUTPUT:
         text_summary_md = state.workflow_state.final_response.text_summary_md
     # TODO: DEV ONLY end
 
+    # Persist text summary markdown to S3
     if text_summary_md:
         summary_path = generate_tmp_path(
             user_id=user_id,
@@ -152,12 +221,7 @@ def graph_output_handler(state: GraphState) -> dict:
             folder='outputs',
         )
 
-    # --- compute and store run stats ---
-    run_stats = build_run_stats(
-        full_df=full_df,
-        target_uri=state.input_state.target_uri,
-        sources_metadata=state.raw_state.sources_metadata,
-    )
+    # Persist run stats to S3 for analysis and debugging
     run_stats_path = generate_tmp_path(
         user_id=user_id,
         run_id=run_id,
@@ -175,7 +239,7 @@ def graph_output_handler(state: GraphState) -> dict:
         folder='outputs',
     )
 
-    # --- persist raw planner JSON output to S3 for analysis ---
+    # Persist raw planner JSON output to S3 for analysis and debugging
     json_output = state.workflow_state.json_output
     if json_output:
         json_output_path = generate_tmp_path(
@@ -196,8 +260,10 @@ def graph_output_handler(state: GraphState) -> dict:
             max_retries=1,
         )
 
+    # Update workflow state with final response
     updated_workflow_state = state.workflow_state.model_copy(
         update={
+            'retry': retry_result,
             'final_response': FinalResponse(
                 result_dataset_parquet_uri=result_parquet_s3_uri,
                 result_dataset_csv_uri=result_csv_s3_uri,
