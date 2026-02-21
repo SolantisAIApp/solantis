@@ -11,10 +11,7 @@ from horizon_mvp.worker.exceptions import DataWriteError
 from horizon_mvp.worker.helpers.missing_value_report import (
     create_missing_value_report,
 )
-from horizon_mvp.worker.helpers.tmp_storage_utils import (
-    generate_tmp_path,
-    write_dataframe_to_tmp,
-)
+from horizon_mvp.worker.helpers.tmp_storage_utils import generate_tmp_path
 from horizon_mvp.worker.schemas.context import ContextSchema
 from horizon_mvp.worker.schemas.state import (
     GraphState,
@@ -69,16 +66,6 @@ def load_null_profiler(
             s3.download_file(bucket, key, str(csv_tmp))
             pl.read_csv(csv_tmp).write_parquet(tmp_path)
             csv_tmp.unlink()  # clean up temp CSV
-        # add a horizon id column as stable row identifier
-        df = pl.read_parquet(tmp_path)
-
-        if 'horizon_id' not in df.columns:
-            # add a horizon_id column, keep it simple for now, simple index is
-            # also easier to understand by an LLM, make a more unique id later
-            # but only if needed
-            df = df.with_columns(pl.arange(0, df.height).alias('horizon_id'))
-            # overwrite with horizon_id added
-            write_dataframe_to_tmp(df, tmp_path, format='parquet')
     except Exception as e:
         # surface the original error in custom error, this will stop the graph
         # execution
