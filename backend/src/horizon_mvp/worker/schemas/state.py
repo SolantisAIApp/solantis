@@ -113,22 +113,24 @@ class RawState(BaseModel):
     dataset_profile: Optional[DatasetProfile] = None
 
     @field_validator('local_target_uri')
-    def tmp_parquet_exists(cls, v: str) -> str:
+    def tmp_file_exists(cls, v: str) -> str:
         p = Path(v)
         if not p.as_posix().startswith('/tmp/'):
             raise ValueError('file must live under /tmp')
-        if p.suffix.lower() != '.parquet':
-            raise ValueError(f'{v} does not end in .parquet')
-        if p.stat().st_size < 8:
-            raise ValueError('file is too small to be valid Parquet')
-        with p.open('rb') as f:
-            head = f.read(4)
-            f.seek(-4, 2)
-            tail = f.read(4)
-        if head != MAGIC_BYTE or tail != MAGIC_BYTE:
-            raise ValueError(
-                f'{v} is not a valid Parquet file (magic bytes missing)'
-            )
+        suffix = p.suffix.lower()
+        if suffix not in ('.parquet', '.csv'):
+            raise ValueError(f'{v} must end in .parquet or .csv')
+        if p.stat().st_size < 4:
+            raise ValueError('file is too small to be valid')
+        if suffix == '.parquet':
+            with p.open('rb') as f:
+                head = f.read(4)
+                f.seek(-4, 2)
+                tail = f.read(4)
+            if head != MAGIC_BYTE or tail != MAGIC_BYTE:
+                raise ValueError(
+                    f'{v} is not a valid Parquet file (magic bytes missing)'
+                )
         return v
 
 

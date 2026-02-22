@@ -159,15 +159,8 @@ def graph_output_handler(state: GraphState) -> dict:
     )
 
     # Generate and store preview JSON for UI dataset preview from sampled data
-    (sample_df, imputed_cell_mask, not_imputed_cell_mask, imputed_cells) = (
-        build_preview_data(full_df)
-    )
-    preview_dict = sample_to_preview(
-        sample_df,
-        imputed_cell_mask,
-        not_imputed_cell_mask,
-        imputed_cells,
-    )
+    sample_df, cell_meta = build_preview_data(full_df)
+    preview_dict = sample_to_preview(sample_df, cell_meta)
     preview_json_path = generate_tmp_path(
         user_id=user_id,
         run_id=run_id,

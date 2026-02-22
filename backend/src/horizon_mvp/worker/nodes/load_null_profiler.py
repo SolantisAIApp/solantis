@@ -2,7 +2,6 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import boto3  # type: ignore[import-untyped]
-import polars as pl
 from langgraph.runtime import Runtime
 from pydantic import ValidationError
 
@@ -38,37 +37,24 @@ def load_null_profiler(
     key = parsed_target_uri.path.lstrip('/')
     ext = Path(key).suffix.lower()
 
-    # generate standardized tmp path for target file
+    # generate standardized tmp path for target file, preserving original format
     tmp_path = generate_tmp_path(
         user_id=user_id,
         run_id=run_id,
         file_type='target',
         node_name='load_null_profiler',
         step_name='download_raw',
-        ext='parquet',
+        ext=ext.lstrip('.'),
     )
     Path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
-
-    # temp directory for intermediate files during download/conversion
-    tmp_dir = Path('/tmp/horizon_mvp')
 
     # initialize S3 client
     s3 = boto3.client('s3')
 
-    # download and process target dataset
+    # download target dataset to tmp, preserving original format
     try:
-        if ext == '.parquet':
-            # download parquet file directly from S3
-            s3.download_file(bucket, key, str(tmp_path))
-        else:
-            # download CSV to temp location, then convert to Parquet
-            csv_tmp = tmp_dir / f'{run_id}_temp.csv'
-            s3.download_file(bucket, key, str(csv_tmp))
-            pl.read_csv(csv_tmp).write_parquet(tmp_path)
-            csv_tmp.unlink()  # clean up temp CSV
+        s3.download_file(bucket, key, str(tmp_path))
     except Exception as e:
-        # surface the original error in custom error, this will stop the graph
-        # execution
         raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
 
     # download and process user-supplied sources

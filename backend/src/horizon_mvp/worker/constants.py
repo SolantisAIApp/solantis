@@ -71,6 +71,11 @@ STRING_TYPES = frozenset({pl.Utf8, pl.String})
 
 TEMPORAL_TYPES = (pl.Date, pl.Datetime, pl.Time)
 
+# Sampler thresholds — if the dataset exceeds either limit, sample before
+# passing to the planner prompt
+SAMPLER_MAX_CELL_COUNT = 50_000  # rows * cols
+SAMPLER_MAX_COL_COUNT = 75
+
 # minimum acceptable average confidence across all imputed cells
 MIN_IMPUTATION_CONFIDENCE = 0.4
 
@@ -78,6 +83,7 @@ MIN_IMPUTATION_CONFIDENCE = 0.4
 NODE_TYPES: dict[str, str] = {
     'load_null_profiler': 'preprocessing',
     'profiler': 'preprocessing',
+    'sampler': 'preprocessing',
     'prompt_builder': 'preprocessing',
     'planner': 'core',
     'confidence_scorer': 'postprocessing',

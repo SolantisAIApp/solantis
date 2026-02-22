@@ -29,63 +29,33 @@ IMPUTED_CAP = 120
 RANDOM_CAP = 70
 
 
-def _build_imputed_cell_mask(
+# TODO: V0 limitation — cell_meta only tracks imputed cells. "Missing but
+# not imputed" cells cannot be reliably detected because missing value
+# markers (e.g. "N/A", "unknown") are not replaced with true nulls in the
+# profiler. To support a "missing" status in cell_meta, the profiler must
+# first replace confirmed markers with nulls. Ambiguous markers ("maybe
+# nulls") require either improved preprocessing heuristics or an additional
+# LLM step to determine which markers are actual missing value indicators.
+
+
+def _build_cell_meta(
     sample_df: pl.DataFrame,
     data_columns: list[str],
-) -> list[list[bool]]:
-    """Build 2D boolean mask aligned to data.rows × data.columns.
+) -> dict[str, dict]:
+    """Build sparse per-cell imputation metadata keyed by row index.
 
-    True means the cell was imputed. Derived from confidence_evidence
-    which carries per-row [{column, score}] structs from the
-    confidence scorer.
+    Only rows with imputed cells get an entry. Each entry maps
+    column name → {confidence_score, provenance}. Rows without
+    imputations are omitted entirely.
     """
-    mask = []
-    for row in sample_df.iter_rows(named=True):
-        confidence_evidence = row.get('confidence_evidence') or []
-        imputed_cols = {entry['column'] for entry in confidence_evidence}
-        mask.append([col in imputed_cols for col in data_columns])
-    return mask
-
-
-def _build_not_imputed_cell_mask(
-    sample_df: pl.DataFrame,
-    data_columns: list[str],
-) -> list[list[bool]]:
-    """Build 2D boolean mask: True for missing-but-not-imputed cells.
-
-    A cell is missing-but-not-imputed when its value is still null
-    after the planner ran and it has no confidence_evidence entry
-    (meaning it was never imputed).
-    """
-    mask = []
-    for row in sample_df.iter_rows(named=True):
-        confidence_evidence = row.get('confidence_evidence') or []
-        imputed_cols = {entry['column'] for entry in confidence_evidence}
-        # true when the cell is null AND was not imputed
-        mask.append(
-            [
-                row.get(col) is None and col not in imputed_cols
-                for col in data_columns
-            ]
-        )
-    return mask
-
-
-def _build_imputed_cells(
-    sample_df: pl.DataFrame,
-    data_columns: list[str],
-) -> list[dict]:
-    """Build per-cell imputation metadata for imputed cells only.
-
-    For each row, produces an object keyed by column name with
-    confidence_score and provenance. Only columns that were actually
-    imputed get an entry. Rows without imputations get empty {}.
-    """
-    imputed_cells = []
-    for row in sample_df.iter_rows(named=True):
+    cell_meta: dict[str, dict] = {}
+    for row_idx, row in enumerate(sample_df.iter_rows(named=True)):
         # extract confidence scores per imputed column from the
         # confidence_evidence column (List[Struct{column, score}])
         confidence_evidence = row.get('confidence_evidence') or []
+        if not confidence_evidence:
+            continue
+
         confidence_by_column = {
             entry['column']: entry['score'] for entry in confidence_evidence
         }
@@ -111,16 +81,19 @@ def _build_imputed_cells(
         for col in data_columns:
             if col in confidence_by_column:
                 row_metadata[col] = {
-                    'confidence_score': (confidence_by_column[col]),
-                    'provenance': (provenance_by_column.get(col)),
+                    'confidence_score': confidence_by_column[col],
+                    'provenance': provenance_by_column.get(col),
                 }
-        imputed_cells.append(row_metadata)
-    return imputed_cells
+
+        if row_metadata:
+            cell_meta[str(row_idx)] = row_metadata
+
+    return cell_meta
 
 
 def build_preview_data(
     df: pl.DataFrame,
-) -> tuple[pl.DataFrame, list[list[bool]], list[list[bool]], list[dict]]:
+) -> tuple[pl.DataFrame, dict[str, dict]]:
     """Build a representative sample with imputation metadata."""
     df = df.with_columns(
         pl.col('confidence_evidence').list.len().alias('_n_imputations'),
@@ -175,34 +148,16 @@ def build_preview_data(
     # compute clean column list and build all preview metadata BEFORE
     # dropping horizon cols (confidence_evidence + source are needed)
     data_columns = [c for c in sample.columns if c not in drop]
-    imputed_cell_mask = _build_imputed_cell_mask(
-        sample,
-        data_columns,
-    )
-    not_imputed_cell_mask = _build_not_imputed_cell_mask(
-        sample,
-        data_columns,
-    )
-    imputed_cells = _build_imputed_cells(
-        sample,
-        data_columns,
-    )
+    cell_meta = _build_cell_meta(sample, data_columns)
     clean_sample = sample.drop(
         [c for c in drop if c in sample.columns],
     )
-    return (
-        clean_sample,
-        imputed_cell_mask,
-        not_imputed_cell_mask,
-        imputed_cells,
-    )
+    return (clean_sample, cell_meta)
 
 
 def sample_to_preview(
     sample_df: pl.DataFrame,
-    imputed_cell_mask: list[list[bool]],
-    not_imputed_cell_mask: list[list[bool]],
-    imputed_cells: list[dict],
+    cell_meta: dict[str, dict],
 ) -> dict:
     """Convert sample DataFrame to preview JSON structure."""
     # capture original dtypes before casting temporals
@@ -231,15 +186,10 @@ def sample_to_preview(
             'dtypes': dict(
                 zip(sample_df.columns, original_dtypes),
             ),
-            # 2D boolean mask aligned to rows × columns,
-            # true = cell was imputed by the planner
-            'imputed_cell_mask': imputed_cell_mask,
-            # 2D boolean mask aligned to rows × columns,
-            # true = cell was missing and not imputed
-            'not_imputed_cell_mask': not_imputed_cell_mask,
-            # per-row objects keyed by column name, only for
-            # imputed cells: {confidence_score, provenance}
-            'imputed_cells': imputed_cells,
+            # sparse dict keyed by row index — only rows with imputed
+            # cells have entries. each entry maps column name to
+            # {confidence_score, provenance} for UI highlighting
+            'cell_meta': cell_meta,
         },
     }
 
@@ -297,7 +247,7 @@ def build_run_stats(
     """
     data_cols = [c for c in full_df.columns if c not in HORIZON_COLS]
 
-    # --- imputation stats ---
+    # -- Construct imputation stats JSON section --
 
     # confidence_evidence is List[Struct{column, score}] per row.
     # list.len() gives the number of imputed cells per row,
@@ -383,6 +333,8 @@ def _build_retry_rationale(
 
     Output is structured for insertion into a planner retry
     prompt — lists each issue with actionable detail.
+
+    Issues considered in this version are datatype mismatches
     """
     lines: list[str] = [
         'The previous imputation attempt had the'
