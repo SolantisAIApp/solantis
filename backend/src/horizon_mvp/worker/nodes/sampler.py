@@ -1,5 +1,4 @@
 import logging
-from pathlib import Path
 
 import polars as pl
 from langgraph.runtime import Runtime
@@ -36,11 +35,7 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     dataset_profile = raw_state.dataset_profile
 
     # load local target
-    target_ext = Path(raw_state.local_target_uri).suffix.lower()
-    if target_ext == '.csv':
-        df = pl.read_csv(raw_state.local_target_uri)
-    else:
-        df = pl.read_parquet(raw_state.local_target_uri)
+    df = pl.read_parquet(raw_state.local_target_uri)
 
     # add horizon_id as stable row identifier for the pipeline
     if 'horizon_id' not in df.columns:

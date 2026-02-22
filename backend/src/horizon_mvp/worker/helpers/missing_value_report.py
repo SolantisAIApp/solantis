@@ -144,11 +144,8 @@ def create_missing_value_report(
     # standardize markers list into a set and lowercase
     marker_set = {m.lower() for m in marker_list}
 
-    # read in the raw data, supporting both CSV and Parquet
-    if tmp_path.suffix.lower() == '.csv':
-        df = pl.read_csv(tmp_path)
-    else:
-        df = pl.read_parquet(tmp_path)
+    # read in the raw data
+    df = pl.read_parquet(tmp_path)
     # get number of total rows
     n_rows = df.height
     n_cols = df.width

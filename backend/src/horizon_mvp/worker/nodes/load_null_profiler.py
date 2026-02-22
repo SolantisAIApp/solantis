@@ -2,6 +2,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import boto3  # type: ignore[import-untyped]
+import polars as pl
 from langgraph.runtime import Runtime
 from pydantic import ValidationError
 
@@ -10,7 +11,9 @@ from horizon_mvp.worker.exceptions import DataWriteError
 from horizon_mvp.worker.helpers.missing_value_report import (
     create_missing_value_report,
 )
-from horizon_mvp.worker.helpers.tmp_storage_utils import generate_tmp_path
+from horizon_mvp.worker.helpers.tmp_storage_utils import (
+    generate_tmp_path,
+)
 from horizon_mvp.worker.schemas.context import ContextSchema
 from horizon_mvp.worker.schemas.state import (
     GraphState,
@@ -37,23 +40,34 @@ def load_null_profiler(
     key = parsed_target_uri.path.lstrip('/')
     ext = Path(key).suffix.lower()
 
-    # generate standardized tmp path for target file, preserving original format
+    # generate standardized tmp path for target file
     tmp_path = generate_tmp_path(
         user_id=user_id,
         run_id=run_id,
         file_type='target',
         node_name='load_null_profiler',
         step_name='download_raw',
-        ext=ext.lstrip('.'),
+        ext='parquet',
     )
     Path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+
+    # temp directory for intermediate files during download
+    tmp_dir = Path('/tmp/horizon_mvp')
 
     # initialize S3 client
     s3 = boto3.client('s3')
 
-    # download target dataset to tmp, preserving original format
+    # download and convert target dataset to parquet
     try:
-        s3.download_file(bucket, key, str(tmp_path))
+        if ext == '.parquet':
+            s3.download_file(bucket, key, str(tmp_path))
+        else:
+            # download CSV, convert to parquet, clean up
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            csv_tmp = tmp_dir / f'{run_id}_temp.csv'
+            s3.download_file(bucket, key, str(csv_tmp))
+            pl.read_csv(csv_tmp).write_parquet(tmp_path)
+            csv_tmp.unlink()
     except Exception as e:
         raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
 

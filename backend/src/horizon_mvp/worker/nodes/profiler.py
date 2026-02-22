@@ -1,5 +1,4 @@
 import logging
-from pathlib import Path
 
 import polars as pl
 from langgraph.runtime import Runtime
@@ -38,11 +37,7 @@ def profiler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     markers_used = raw_state.missing_value_report.markers_used
 
     # load local target into memory for profiling
-    target_ext = Path(raw_state.local_target_uri).suffix.lower()
-    if target_ext == '.csv':
-        df = pl.read_csv(raw_state.local_target_uri)
-    else:
-        df = pl.read_parquet(raw_state.local_target_uri)
+    df = pl.read_parquet(raw_state.local_target_uri)
 
     dataset_profile = create_dataset_profile(df, markers_used)
 
