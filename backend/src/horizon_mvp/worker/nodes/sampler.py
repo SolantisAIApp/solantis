@@ -28,11 +28,14 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     """
     if state.raw_state is None:
         raise ValueError('raw_state required for sampler')
-    if state.raw_state.dataset_profile is None:
-        raise ValueError('dataset_profile required for sampler')
-
     raw_state = state.raw_state
+
+    if raw_state.dataset_profile is None:
+        raise ValueError('dataset_profile required for sampler')
     dataset_profile = raw_state.dataset_profile
+
+    if state.workflow_state is None:
+        raise ValueError('workflow_state required for sampler')
 
     # load local target
     df = pl.read_parquet(raw_state.local_target_uri)
