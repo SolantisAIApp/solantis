@@ -282,7 +282,8 @@ def build_run_stats(
         .struct.field('score')
         .alias('score')
     )['score']
-    average_confidence = scores.mean() if imputed_cells_count > 0 else 0.0
+    mean_value = scores.mean() if imputed_cells_count > 0 else 0.0
+    average_confidence = mean_value if isinstance(mean_value, float) else 0.0
 
     # --- target stats ---
     n_rows = full_df.height

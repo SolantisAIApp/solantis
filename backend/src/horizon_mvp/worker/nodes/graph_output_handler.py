@@ -189,7 +189,9 @@ def graph_output_handler(state: GraphState) -> dict:
     # TODO: DEV ONLY start — remove when REUSE_PLANNER_OUTPUT is removed
     # this adds the previous planner output text summary to the final response
     if not text_summary_md and REUSE_PLANNER_OUTPUT:
-        text_summary_md = state.workflow_state.final_response.text_summary_md
+        prev = state.workflow_state.final_response
+        if prev is not None and prev.text_summary_md:
+            text_summary_md = prev.text_summary_md
     # TODO: DEV ONLY end
 
     # Persist text summary markdown to S3
