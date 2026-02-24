@@ -13,7 +13,6 @@ from horizon_mvp.worker.helpers.missing_value_report import (
 )
 from horizon_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
-    write_dataframe_to_tmp,
 )
 from horizon_mvp.worker.schemas.context import ContextSchema
 from horizon_mvp.worker.schemas.state import (
@@ -52,36 +51,24 @@ def load_null_profiler(
     )
     Path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
 
-    # temp directory for intermediate files during download/conversion
+    # temp directory for intermediate files during download
     tmp_dir = Path('/tmp/horizon_mvp')
 
     # initialize S3 client
     s3 = boto3.client('s3')
 
-    # download and process target dataset
+    # download and convert target dataset to parquet
     try:
         if ext == '.parquet':
-            # download parquet file directly from S3
             s3.download_file(bucket, key, str(tmp_path))
         else:
-            # download CSV to temp location, then convert to Parquet
+            # download CSV, convert to parquet, clean up
+            tmp_dir.mkdir(parents=True, exist_ok=True)
             csv_tmp = tmp_dir / f'{run_id}_temp.csv'
             s3.download_file(bucket, key, str(csv_tmp))
             pl.read_csv(csv_tmp).write_parquet(tmp_path)
-            csv_tmp.unlink()  # clean up temp CSV
-        # add a horizon id column as stable row identifier
-        df = pl.read_parquet(tmp_path)
-
-        if 'horizon_id' not in df.columns:
-            # add a horizon_id column, keep it simple for now, simple index is
-            # also easier to understand by an LLM, make a more unique id later
-            # but only if needed
-            df = df.with_columns(pl.arange(0, df.height).alias('horizon_id'))
-            # overwrite with horizon_id added
-            write_dataframe_to_tmp(df, tmp_path, format='parquet')
+            csv_tmp.unlink()
     except Exception as e:
-        # surface the original error in custom error, this will stop the graph
-        # execution
         raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
 
     # download and process user-supplied sources

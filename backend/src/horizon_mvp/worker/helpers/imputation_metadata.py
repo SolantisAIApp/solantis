@@ -7,10 +7,9 @@ from typing import Any
 import polars as pl
 
 from horizon_mvp.worker.constants import NUMERIC_TYPES, STRING_TYPES
-from horizon_mvp.worker.helpers.tmp_storage_utils import align_df_to_profile
 from horizon_mvp.worker.schemas.state import DatasetProfile
 
-log = logging.getLogger(__name__)
+log = logging.getLogger('horizon.graph')
 
 
 def build_imputation_metadata_dfs(
@@ -72,13 +71,13 @@ def build_imputation_metadata_dfs(
         for col, dtype in zip(df_imputed.columns, df_imputed.dtypes)
     }
 
-    # align imputed dataset types to profile before comparison with raw
-    # this prevents type mismatch errors when comparing CSV (inferred types)
-    # with Parquet (schema types)
-    df_imputed = align_df_to_profile(df_imputed, target_profile)
-
-    # load original target dataset for comparison
+    # load original target dataset for comparison — add horizon_id
+    # on-the-fly since the raw parquet doesn't include it
     df_raw = pl.read_parquet(target_raw_path)
+    if 'horizon_id' not in df_raw.columns:
+        df_raw = df_raw.with_columns(
+            pl.arange(0, df_raw.height).alias('horizon_id'),
+        )
 
     # create a Polars DataFrame from the profile struct to lookup data types
     # this maps datatypes from profile to columns in imputed dataset
@@ -119,24 +118,19 @@ def build_imputation_metadata_dfs(
     # this identifies all imputed cells, even if LLM didn't annotate them
     actual_imputed_cells = set()
     for col in common_cols:
-        # log type mismatch for debugging (alignment should prevent this)
+        # raw df has the user's original dtypes, imputed df has
+        # profile dtypes from the planner — mismatches are expected.
+        # when types differ, cast both to string for safe comparison.
         raw_dtype = df_raw[col].dtype
         imputed_dtype = df_imputed[col].dtype
 
         if raw_dtype != imputed_dtype:
-            log.error(
-                f"[confidence_scorer] Column '{col}' type mismatch after "
-                f'alignment: raw={raw_dtype}, imputed={imputed_dtype}.'
-            )
-            # Cast both to string for comparison - LLM might change column
-            # types when imputing strings into columns with other data types
             raw_as_string = df_raw[col].cast(pl.Utf8)
             imputed_as_string = df_imputed[col].cast(pl.Utf8)
             changed_mask = (raw_as_string != imputed_as_string) | (
                 raw_as_string.is_null() != imputed_as_string.is_null()
             )
         else:
-            # Types match, normal comparison
             changed_mask = (df_raw[col] != df_imputed[col]) | (
                 df_raw[col].is_null() != df_imputed[col].is_null()
             )
@@ -299,6 +293,28 @@ def build_imputation_metadata_dfs(
         )
 
     return metadata_df
+
+
+def _parse_to_native(val: str, profile_dtype: str) -> Any:
+    """Parse a string value to its native Python type based on profile dtype."""
+    dt = profile_dtype.lower()
+    if 'int' in dt:
+        return int(val)
+    if 'float' in dt or 'decimal' in dt:
+        return float(val)
+    if 'bool' in dt:
+        if val.lower() in ('true', '1', 'yes'):
+            return True
+        if val.lower() in ('false', '0', 'no'):
+            return False
+        raise ValueError(f'Cannot parse {val!r} as bool')
+    if 'datetime' in dt:
+        return datetime.fromisoformat(val)
+    if 'date' in dt:
+        return date.fromisoformat(val)
+    if 'time' in dt:
+        return time.fromisoformat(val)
+    return val
 
 
 def _check_castability(val: Any, profile_dtype: str) -> tuple[bool, bool]:
@@ -467,15 +483,9 @@ def build_signals_and_postprocess_struct(
             source_path = None
             source_type = None
 
-        if source_path is None:
-            log.warning(
-                '[confidence_scorer] 🚫 Source info missing for '
-                f'{rec["column"]}[{rec["horizon_id"]}] '
-                f'source_path={source_path}'
-            )
-            continue
-        else:
-            score = 0.0
+        # --- Source verification signal (only when source available) ---
+        if source_path is not None:
+            source_score = 0.0
 
             # resolve handle to actual URI
             resolved_uri = _resolve_source_handle(source_path, sources_metadata)
@@ -485,104 +495,110 @@ def build_signals_and_postprocess_struct(
                     f'{rec["column"]}[{rec["horizon_id"]}] '
                     f'handle={source_path}'
                 )
-                # handle not found - skip source verification for this cell
-                continue
+            else:
+                # infer source_type from resolved_uri if missing, source_type
+                # is always None here since LLM annotates with handle not uri.
+                if source_type is None:
+                    if resolved_uri.endswith('.csv'):
+                        source_type = 'csv'
+                    elif resolved_uri.endswith('.parquet'):
+                        source_type = 'parquet'
+                    # NOTE: below are dummy branches, later different file
+                    # types need to be resolved here to be handled below.
+                    elif '/api/' in resolved_uri or 'api.' in resolved_uri:
+                        source_type = 'api'
+                    elif resolved_uri.startswith('http'):
+                        source_type = 'web'
 
-            # infer source_type from resolved_uri if missing, source_type is
-            # always None here since the LLM annotates with handle not uri.
-            if source_type is None:
-                if resolved_uri.endswith('.csv'):
-                    source_type = 'csv'
-                elif resolved_uri.endswith('.parquet'):
-                    source_type = 'parquet'
-                # NOTE: below are dummy branches, later different file types
-                # need to be resolved here to be handled below.
-                elif '/api/' in resolved_uri or 'api.' in resolved_uri:
-                    source_type = 'api'
-                elif resolved_uri.startswith('http'):
-                    source_type = 'web'
-
-            # in case of CSV or Parquet source read the source as lazy frame
-            if source_type in ('csv', 'parquet'):
-                try:
-                    # inspect sources by their validated uris
-                    if source_type == 'csv':
-                        lf = pl.scan_csv(resolved_uri)
-                    else:  # parquet
-                        lf = pl.scan_parquet(resolved_uri)
-                    schema_lf = lf.collect_schema()
-                    # get the datatype for the column based on dataset profile
-                    dtype_norm = str(rec['dtype']).lower() if has_dtype else ''
-                    # return list of numeric cols in source data
+                # in case of CSV or Parquet source read source as lazy frame
+                if source_type in ('csv', 'parquet'):
                     try:
-                        v: float | str
-                        if dtype_norm in _numeric_names:
-                            # cast to float to preserve precision for numeric
-                            # types; avoids losing fractional values
-                            v = float(rec['value'])
-                            # get all numeric columns in the source data
-                            cand_cols = [
-                                column_name
-                                for column_name, dtype in schema_lf.items()
-                                if str(dtype).lower() in _numeric_names
-                            ]
-                        else:
-                            # cast imputed value to string
-                            v = str(rec['value'])
-                            # get all string columns in the source data
-                            cand_cols = [
-                                n
-                                for n, dt in schema_lf.items()
-                                if str(dt).lower() in _string_names
-                            ]
-                    except (ValueError, TypeError):
-                        # conversion failed, skip source verification
-                        score = 0.0
-                        continue
-
-                    # check one source column at a time; stop on first hit
-                    # if found set score to 0.9 and break the loop
-                    for name in cand_cols:
-                        if (
-                            # check if imputed value exists in the source column
-                            lf.filter(pl.col(name) == v)
-                            # create new column with True value
-                            .select(pl.lit(True))
-                            # limit to first row if several rows match
-                            .limit(1)
-                            .collect()
-                            .height
-                            > 0
-                        ):
-                            score = 0.9
-                            break
-                    if score == 0.0:
-                        # warn if value not found in source candidate columns
-                        log.warning(
-                            f'No match in source for {rec["column"]}'
-                            f'[{rec["horizon_id"]}]={rec["value"]} '
-                            f'from {rec["source_path"]}'
+                        # inspect sources by their validated uris
+                        if source_type == 'csv':
+                            lf = pl.scan_csv(resolved_uri)
+                        else:  # parquet
+                            lf = pl.scan_parquet(resolved_uri)
+                        schema_lf = lf.collect_schema()
+                        # get the datatype for column based on dataset profile
+                        dtype_norm = (
+                            str(rec['dtype']).lower() if has_dtype else ''
                         )
-                except Exception as e:
-                    log.warning(
-                        f'Failed to read source {rec["source_path"]}: {e}'
-                    )
-            # TODO: dummy for v0.0.0, real logic to check these sources!
-            elif source_type in ('web', 'api'):
-                # for now set score 0.0 since no testing with these sources
-                # yet in v0.0.0!
-                score = 0.0
+                        # return list of numeric cols in source data
+                        cand_cols: list[str] = []
+                        try:
+                            v: float | str
+                            if dtype_norm in _numeric_names:
+                                # cast to float to preserve precision for
+                                # numeric types; avoids losing fractional
+                                # values
+                                v = float(rec['value'])
+                                # get all numeric columns in the source data
+                                cand_cols = [
+                                    column_name
+                                    for column_name, dtype in (
+                                        schema_lf.items()
+                                    )
+                                    if str(dtype).lower() in _numeric_names
+                                ]
+                            else:
+                                # cast imputed value to string
+                                v = str(rec['value'])
+                                # get all string columns in the source data
+                                cand_cols = [
+                                    n
+                                    for n, dt in schema_lf.items()
+                                    if str(dt).lower() in _string_names
+                                ]
+                        except (ValueError, TypeError):
+                            # conversion failed - leave source_score at 0.0
+                            pass
 
-            # for each imputed cell with source, create signal_scores entry
+                        # check one source column at a time; stop on first hit
+                        # if found set score to 0.9 and break the loop
+                        for name in cand_cols:
+                            if (
+                                # check if value exists in the source column
+                                lf.filter(pl.col(name) == v)
+                                # create new column with True value
+                                .select(pl.lit(True))
+                                # limit to first row if several rows match
+                                .limit(1)
+                                .collect()
+                                .height
+                                > 0
+                            ):
+                                source_score = 0.9
+                                break
+                        if source_score == 0.0 and cand_cols:
+                            # warn if value not found in source candidate cols
+                            log.warning(
+                                f'No match in source for {rec["column"]}'
+                                f'[{rec["horizon_id"]}]={rec["value"]} '
+                                f'from {rec["source_path"]}'
+                            )
+                    except Exception as e:
+                        log.warning(
+                            f'Failed to read source {rec["source_path"]}: {e}'
+                        )
+                # TODO: dummy for v0.0.0, real logic to check these sources!
+                elif source_type in ('web', 'api'):
+                    # for now set score 0.0 since no testing with these sources
+                    # yet in v0.0.0!
+                    source_score = 0.0
+
+            # append source verification score to soft signals
             col = rec['column']
             rid = int(rec['horizon_id'])
-            # create a cell level dictionary with soft signals
             cell_scores = signal_scores.setdefault(col, {}).setdefault(
                 rid, {'soft': []}
             )
-            cell_scores['soft'].append(
-                float(score)
-            )  # add the source verification score to soft signals
+            cell_scores['soft'].append(float(source_score))
+        else:
+            log.warning(
+                '[confidence_scorer] 🚫 Source info missing for '
+                f'{rec["column"]}[{rec["horizon_id"]}] '
+                f'source_path={source_path}'
+            )
 
         # initialize cell_scores for ALL imputed cells (with or without source)
         col = rec['column']
@@ -600,8 +616,13 @@ def build_signals_and_postprocess_struct(
         if has_dtype:
             profile_dtype = str(rec['dtype']).lower()  # get dtype from profile
             try:
-                # check if imputed value matches profile dtype exactly or
-                # is castable to it, returns a boolean tuple (exact, castable)
+                # parse string value to native type before checking castability
+                # (values are Utf8 in the metadata df due to unpivot)
+                if isinstance(val, str):
+                    try:
+                        val = _parse_to_native(val, profile_dtype)
+                    except (ValueError, TypeError):
+                        pass  # keep as string — _check_castability handles it
                 exact, castable = _check_castability(val, profile_dtype)
                 score_dtype = 0.9 if exact else (0.8 if castable else 0.1)
             # for any unexpected error during datatype check set score to 0.1

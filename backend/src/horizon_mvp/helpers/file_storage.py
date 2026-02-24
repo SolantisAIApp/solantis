@@ -248,45 +248,67 @@ def upload_to_s3(
 def get_latest_planner_output_from_s3(
     bucket: str,
     user_id: str,
-) -> str | None:
-    """Fetch most recent planner output from S3. Dev hack only.
+) -> tuple[str | None, str | None]:
+    """Download the latest planner dataset and text summary from S3.
 
     Args:
         bucket: S3 data bucket
         user_id: User ID
 
     Returns:
-        Local tmp path to downloaded file, or None if not found.
+        Tuple of (dataset_path, text_summary_md) where
+        dataset_path is a local tmp path and text_summary_md
+        is the markdown string content. Either may be None.
     """
     try:
         prefix = f'{user_id}/'
         response = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
 
         if 'Contents' not in response:
-            return None
+            return None, None
 
-        # Filter for intermediary planner files
+        local_dir = Path('/tmp/horizon_dev_reuse')
+        local_dir.mkdir(parents=True, exist_ok=True)
+
+        # --- dataset: latest intermediary planner file ---
+        dataset_path = None
         planner_files = [
             obj
             for obj in response['Contents']
-            if '/intermediary/' in obj['Key'] and 'planner' in obj['Key']
+            if '/intermediary/' in obj['Key']
+            and 'planner' in obj['Key']
+            and obj['Key'].endswith(('.parquet', '.csv'))
         ]
-        if not planner_files:
-            return None
+        if planner_files:
+            latest = max(planner_files, key=lambda x: x['LastModified'])
+            filename = latest['Key'].split('/')[-1]
+            local_path = local_dir / filename
+            s3.download_file(bucket, latest['Key'], str(local_path))
+            dataset_path = str(local_path)
+            logger.info(f'📥 Downloaded planner output: {filename}')
 
-        # Get most recent file by LastModified timestamp
-        latest = max(planner_files, key=lambda x: x['LastModified'])
+        # --- text summary: latest text_summary.md ---
+        text_summary_md = None
+        summary_files = [
+            obj
+            for obj in response['Contents']
+            if '/outputs/' in obj['Key']
+            and 'text_summary' in obj['Key']
+            and obj['Key'].endswith('.md')
+        ]
+        if summary_files:
+            latest_summary = max(summary_files, key=lambda x: x['LastModified'])
+            summary_path = local_dir / 'text_summary.md'
+            s3.download_file(
+                bucket,
+                latest_summary['Key'],
+                str(summary_path),
+            )
+            text_summary_md = summary_path.read_text()
+            logger.info('📥 Downloaded text_summary.md')
 
-        # Download to separate dev reuse location (not mixed with app data)
-        filename = latest['Key'].split('/')[-1]
-        local_dir = Path('/tmp/horizon_dev_reuse')
-        local_dir.mkdir(parents=True, exist_ok=True)
-        local_path = local_dir / filename
-
-        s3.download_file(bucket, latest['Key'], str(local_path))
-        logger.info(f'📥 Downloaded latest planner output: {filename}')
-        return str(local_path)
+        return dataset_path, text_summary_md
 
     except Exception as exc:
         logger.warning(f'❌ Failed to fetch planner output: {exc}')
-        return None
+        return None, None

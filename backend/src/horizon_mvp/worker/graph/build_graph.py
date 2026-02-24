@@ -10,10 +10,14 @@ from horizon_mvp.redis.checkpointer import (
 from horizon_mvp.redis.config import RedisSettings
 from horizon_mvp.worker.nodes.confidence_scorer import confidence_scorer
 from horizon_mvp.worker.nodes.executor import executor
+from horizon_mvp.worker.nodes.graph_output_handler import (
+    graph_output_handler,
+)
 from horizon_mvp.worker.nodes.load_null_profiler import load_null_profiler
 from horizon_mvp.worker.nodes.planner import planner
 from horizon_mvp.worker.nodes.profiler import profiler
 from horizon_mvp.worker.nodes.prompt_builder import prompt_builder
+from horizon_mvp.worker.nodes.sampler import sampler
 from horizon_mvp.worker.schemas.context import ContextSchema
 from horizon_mvp.worker.schemas.state import GraphState
 
@@ -39,10 +43,15 @@ def build_graph(
         # add nodes to the graph
         builder.add_node('load_null_profiler', load_null_profiler)
         builder.add_node('profiler', profiler)
+        builder.add_node('sampler', sampler)
         builder.add_node('prompt_builder', prompt_builder)
         builder.add_node('planner', planner)
         builder.add_node('executor', executor)
         builder.add_node('confidence_scorer', confidence_scorer)
+        builder.add_node(
+            'graph_output_handler',
+            graph_output_handler,
+        )
 
         # set entry point
         builder.set_entry_point('load_null_profiler')
@@ -51,10 +60,8 @@ def build_graph(
         # Remove when testing confidence_scorer node
         builder.add_edge('load_null_profiler', 'profiler')
 
-        # for now connect the profiler to the prompt_builder
-        # will be changed in V1 when more nodes are added for now use a
-        # direct edge, so profiler always routes to prompt_builder
-        builder.add_edge('profiler', 'prompt_builder')
+        builder.add_edge('profiler', 'sampler')
+        builder.add_edge('sampler', 'prompt_builder')
 
         # add an edge from the prompt_builder to the planner so it can prepare
         # the prompts for the planner
@@ -76,7 +83,8 @@ def build_graph(
         # add an edge from the executor to the planner to return the results
         # back to the planner
         builder.add_edge('executor', 'planner')
-        builder.add_edge('confidence_scorer', END)
+        builder.add_edge('confidence_scorer', 'graph_output_handler')
+        builder.add_edge('graph_output_handler', END)
 
         checkpointer = get_checkpointer(redis_settings)
         _graph = builder.compile(checkpointer=checkpointer, debug=debug)

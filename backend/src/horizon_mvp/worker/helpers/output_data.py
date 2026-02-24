@@ -1,0 +1,421 @@
+import json
+import logging
+from pathlib import Path
+from typing import Any, Optional
+
+import polars as pl
+
+from horizon_mvp.worker.constants import (
+    MIN_IMPUTATION_CONFIDENCE,
+    TEMPORAL_TYPES,
+)
+from horizon_mvp.worker.schemas.state import SourceMetadata
+
+log = logging.getLogger('horizon.graph')
+
+# columns added by the graph during processing (not part of the
+# original user dataset). removed from the preview data rows but
+# kept in the preview metadata so the frontend can use them for
+# formatting (e.g. confidence badges, imputation highlights)
+HORIZON_COLS = {
+    'horizon_id',
+    'source',
+    'confidence_evidence',
+    'planner_confidence',
+}
+SAMPLE_SIZE = 200  # sample size in rows
+FIRST_N = 10
+IMPUTED_CAP = 120
+RANDOM_CAP = 70
+
+
+# TODO: V0 limitation — cell_meta only tracks imputed cells. "Missing but
+# not imputed" cells cannot be reliably detected because missing value
+# markers (e.g. "N/A", "unknown") are not replaced with true nulls in the
+# profiler. To support a "missing" status in cell_meta, the profiler must
+# first replace confirmed markers with nulls. Ambiguous markers ("maybe
+# nulls") require either improved preprocessing heuristics or an additional
+# LLM step to determine which markers are actual missing value indicators.
+
+
+def _build_cell_meta(
+    sample_df: pl.DataFrame,
+    data_columns: list[str],
+) -> dict[str, dict]:
+    """Build sparse per-cell imputation metadata keyed by row index.
+
+    Only rows with imputed cells get an entry. Each entry maps
+    column name → {confidence_score, provenance}. Rows without
+    imputations are omitted entirely.
+    """
+    cell_meta: dict[str, dict] = {}
+    for row_idx, row in enumerate(sample_df.iter_rows(named=True)):
+        # extract confidence scores per imputed column from the
+        # confidence_evidence column (List[Struct{column, score}])
+        confidence_evidence = row.get('confidence_evidence') or []
+        if not confidence_evidence:
+            continue
+
+        confidence_by_column = {
+            entry['column']: entry['score'] for entry in confidence_evidence
+        }
+
+        # extract provenance per imputed column from the source
+        # column — a JSON string written by the planner like:
+        # [{"column": "price", "provenance": "sales_data"}]
+        source_json = row.get('source')
+        provenance_by_column: dict[str, str | None] = {}
+        if source_json:
+            try:
+                source_annotations = json.loads(source_json)
+                provenance_by_column = {
+                    entry['column']: entry.get('provenance')
+                    for entry in source_annotations
+                }
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        # build metadata object for this row — only imputed columns
+        # get an entry, non-imputed columns are omitted
+        row_metadata: dict = {}
+        for col in data_columns:
+            if col in confidence_by_column:
+                row_metadata[col] = {
+                    'confidence_score': confidence_by_column[col],
+                    'provenance': provenance_by_column.get(col),
+                }
+
+        if row_metadata:
+            cell_meta[str(row_idx)] = row_metadata
+
+    return cell_meta
+
+
+def build_preview_data(
+    df: pl.DataFrame,
+) -> tuple[pl.DataFrame, dict[str, dict]]:
+    """Build a representative sample with imputation metadata."""
+    df = df.with_columns(
+        pl.col('confidence_evidence').list.len().alias('_n_imputations'),
+    )
+
+    first_n = df.head(FIRST_N)
+    after_first_n = df.slice(FIRST_N)  # get rows starting after the first n
+
+    # get frist 10 rows out of all rows, imputed and not imputed, these will
+    # not be used in imputed rows or random rows
+    if df.height <= SAMPLE_SIZE:
+        imputed = after_first_n.filter(pl.col('_n_imputations') > 0).sort(
+            '_n_imputations', descending=True
+        )
+        # these are all rows where there is no confidence evidence annotation
+        # that means rows that were unchanged between raw and imputed
+        non_imputed = after_first_n.filter(
+            pl.col('_n_imputations') == 0,
+        )
+        sample = pl.concat([first_n, imputed, non_imputed])
+    # in case of 200 or more rows get the first 10 rows, add imputed rows in
+    # descending order by number of imputations, then add a random sample of
+    # 70 remaining rows to make the sample size 200
+    else:
+        imputed = (
+            after_first_n.filter(pl.col('_n_imputations') > 0)
+            .sort('_n_imputations', descending=True)
+            .head(IMPUTED_CAP)
+        )
+        used_ids = pl.concat(
+            [
+                first_n.select('horizon_id'),
+                imputed.select('horizon_id'),
+            ]
+        )['horizon_id']
+        remaining = after_first_n.filter(
+            ~pl.col('horizon_id').is_in(used_ids),
+        )
+        # fill remaining budget with random rows — if fewer than 120
+        # imputed rows exist, take more random rows to still reach 200
+        budget = SAMPLE_SIZE - first_n.height - imputed.height
+        n_random = min(budget, remaining.height)
+        # sample random rows from the remaining rows using df.shuffle() from
+        # polars
+        random_rows = remaining.sample(n=n_random, shuffle=True, seed=42)
+        # concat the first 10 rows, the imputed rows in descending order
+        # by number of imputations, and the random rows
+        sample = pl.concat([first_n, imputed, random_rows])
+    # drop all Horizon metadata columns
+    # TODO: Before the dropping create the metadata JSON used by frontend
+    drop = HORIZON_COLS | {'_n_imputations'}
+    # compute clean column list and build all preview metadata BEFORE
+    # dropping horizon cols (confidence_evidence + source are needed)
+    data_columns = [c for c in sample.columns if c not in drop]
+    cell_meta = _build_cell_meta(sample, data_columns)
+    clean_sample = sample.drop(
+        [c for c in drop if c in sample.columns],
+    )
+    return (clean_sample, cell_meta)
+
+
+def sample_to_preview(
+    sample_df: pl.DataFrame,
+    cell_meta: dict[str, dict],
+) -> dict:
+    """Convert sample DataFrame to preview JSON structure."""
+    # capture original dtypes before casting temporals
+    original_dtypes = [str(d) for d in sample_df.dtypes]
+
+    # cast temporal columns to ISO strings for JSON
+    temporal_cols = [
+        col
+        for col, dtype in zip(sample_df.columns, sample_df.dtypes)
+        if isinstance(dtype, TEMPORAL_TYPES)
+    ]
+    if temporal_cols:
+        sample_df = sample_df.with_columns(
+            pl.col(col).cast(pl.Utf8) for col in temporal_cols
+        )
+    # return preview json structure: data (renderable table) + meta
+    # (metadata for frontend formatting and display)
+    return {
+        'preview_row_count': sample_df.height,
+        'data': {
+            'columns': sample_df.columns,
+            'rows': sample_df.rows(),
+        },
+        'meta': {
+            # persist original datatypes to show them in the frontend
+            'dtypes': dict(
+                zip(sample_df.columns, original_dtypes),
+            ),
+            # sparse dict keyed by row index — only rows with imputed
+            # cells have entries. each entry maps column name to
+            # {confidence_score, provenance} for UI highlighting
+            'cell_meta': cell_meta,
+        },
+    }
+
+
+def drop_horizon_cols(df: pl.DataFrame) -> pl.DataFrame:
+    """Drop horizon metadata columns from full dataset."""
+    return df.drop(
+        [col for col in HORIZON_COLS if col in df.columns],
+    )
+
+
+def _compute_source_stats(src: SourceMetadata) -> dict:
+    """Compute stats for a single source file."""
+    file_type = Path(src.uri).suffix.lstrip('.').lower()
+
+    if file_type == 'csv':
+        df = pl.read_csv(src.uri)
+    elif file_type == 'parquet':
+        df = pl.read_parquet(src.uri)
+    else:
+        return {
+            'name': src.source_handle,
+            'type': file_type,
+        }
+
+    total_cells = df.height * df.width
+    # null_count() produces a 1×N DF where each column holds its null count,
+    # sum_horizontal() adds them into one Series, .item() extracts the int
+    null_count = df.null_count().sum_horizontal().item()
+    missing_pct = (null_count / total_cells * 100) if total_cells > 0 else 0.0
+
+    return {
+        'name': src.source_handle,
+        'type': file_type,
+        'total_rows': df.height,
+        'total_columns': df.width,
+        'missing_pct': round(missing_pct, 2),
+    }
+
+
+def build_run_stats(
+    full_df: pl.DataFrame,
+    target_uri: str,
+    sources_metadata: list[SourceMetadata],
+) -> dict:
+    """Compute deterministic run statistics from graph state.
+
+    Args:
+        full_df: Imputed dataset with horizon metadata columns
+            (confidence_evidence, source, horizon_id, planner_confidence).
+        target_uri: S3 URI of the original target file, used to extract
+            file type (csv or parquet).
+        sources_metadata: List of source file metadata from load_null_profiler,
+            each with a local /tmp URI and source handle name.
+    """
+    data_cols = [c for c in full_df.columns if c not in HORIZON_COLS]
+
+    # -- Construct imputation stats JSON section --
+
+    # confidence_evidence is List[Struct{column, score}] per row.
+    # list.len() gives the number of imputed cells per row,
+    # .sum() totals across all rows into a single scalar
+    imputed_cells_count = full_df.select(
+        pl.col('confidence_evidence').list.len().sum()
+    ).item()
+
+    # count remaining nulls in data columns only (exclude horizon metadata).
+    # null_count() produces a 1×N DF where each column holds its null count,
+    # sum_horizontal() adds them into one Series, .item() extracts the int
+    missing_cells_after = (
+        full_df.select(data_cols).null_count().sum_horizontal().item()
+    )
+
+    # total missing before imputation = cells that were imputed + cells
+    # that are still null after imputation
+    missing_cells_before = imputed_cells_count + missing_cells_after
+
+    imputed_cells_pct = (
+        (imputed_cells_count / missing_cells_before * 100)
+        if missing_cells_before > 0
+        else 0.0
+    )
+
+    # explode the per-row lists into individual rows, then extract
+    # the 'score' field from each struct to get a flat Series of
+    # all confidence scores across the entire dataset
+    scores = full_df.select(
+        pl.col('confidence_evidence')
+        .explode()
+        .struct.field('score')
+        .alias('score')
+    )['score']
+    mean_value = scores.mean() if imputed_cells_count > 0 else 0.0
+    average_confidence = mean_value if isinstance(mean_value, float) else 0.0
+
+    # --- target stats ---
+    n_rows = full_df.height
+    n_cols = len(data_cols)
+    total_target_cells = n_rows * n_cols
+    target_missing_pct = (
+        (missing_cells_before / total_target_cells * 100)
+        if total_target_cells > 0
+        else 0.0
+    )
+
+    # count rows that had any missing values: either imputed (non-empty
+    # confidence_evidence) or still null in any data column
+    has_imputation = pl.col('confidence_evidence').list.len() > 0
+    has_remaining_null = pl.any_horizontal(
+        pl.col(col).is_null() for col in data_cols
+    )
+    rows_with_missing = full_df.filter(
+        has_imputation | has_remaining_null
+    ).height
+
+    return {
+        'imputation_stats': {
+            'missing_cells_before': missing_cells_before,
+            'missing_cells_after': missing_cells_after,
+            'imputed_cells_count': imputed_cells_count,
+            'imputed_cells_pct': round(imputed_cells_pct, 2),
+            'average_confidence': round(average_confidence, 2),
+        },
+        'target_stats': {
+            'type': Path(target_uri).suffix.lstrip('.').lower(),
+            'total_rows': n_rows,
+            'total_columns': n_cols,
+            'rows_with_missing': rows_with_missing,
+            'missing_pct': round(target_missing_pct, 2),
+        },
+        'source_stats': [
+            _compute_source_stats(src) for src in sources_metadata
+        ],
+    }
+
+
+def _build_retry_rationale(
+    run_stats: dict,
+    postprocess: Optional[dict[str, Any]],
+) -> str:
+    """Compose retry rationale from detected quality issues.
+
+    Output is structured for insertion into a planner retry
+    prompt — lists each issue with actionable detail.
+
+    Issues considered in this version are datatype mismatches
+    """
+    lines: list[str] = [
+        'The previous imputation attempt had the'
+        ' following data quality issues:',
+        '',
+    ]
+    issue_no = 0
+
+    # dtype incompatibilities
+    incompat = postprocess.get('dtype_incompat', []) if postprocess else []
+    if incompat:
+        issue_no += 1
+        n = len(incompat)
+        lines.append(
+            f'{issue_no}. {n} column(s) have values with'
+            ' incompatible data types that cannot be'
+            ' cast to the expected type:'
+        )
+        for entry in incompat:
+            col = entry['column']
+            target = entry['target_dtype']
+            actual = entry.get('imputed_dtype', 'unknown')
+            lines.append(
+                f"   - Column '{col}': expected {target}, received {actual}"
+            )
+        lines.append('')
+
+    # low average confidence
+    avg = run_stats.get('imputation_stats', {}).get('average_confidence', 0.0)
+    if avg <= MIN_IMPUTATION_CONFIDENCE:
+        issue_no += 1
+        lines.append(
+            f'{issue_no}. Average imputation confidence'
+            f' is {avg}'
+            f' (minimum: >{MIN_IMPUTATION_CONFIDENCE}).'
+            ' Imputed values are not well-supported by'
+            ' source data and column constraints.'
+        )
+        lines.append('')
+
+    lines.append(
+        "Don't guess or approximate. Only fill when"
+        ' the value is explicitly stated in a source'
+        ' that plausibly refers to the correct'
+        ' real-world item; fuzzy matches are fine,'
+        ' but require multiple consistent signals'
+        ' and no competing candidates. If it is not'
+        ' clear, leave missing.\n'
+        '\n'
+        'Pick the right source for the field: prefer'
+        ' primary/closest-to-origin sources and the'
+        ' most specific record/page/endpoint over'
+        ' secondary summaries or loosely related'
+        ' pages.\n'
+        '\n'
+        'Enforce schema: every imputed value must'
+        " match the column's dtype and constraints"
+        " and cast cleanly, or don't fill."
+    )
+    return '\n'.join(lines)
+
+
+def validate_imputation_quality(
+    run_stats: dict,
+    postprocess: Optional[dict[str, Any]],
+) -> Optional[dict[str, Any]]:
+    """Check imputed dataset against core quality requirements.
+
+    Returns None if all checks pass, or a dict with a
+    'rationale' string if any check fails.
+    """
+    has_dtype_incompat = bool(postprocess and postprocess.get('dtype_incompat'))
+    avg_confidence = run_stats.get('imputation_stats', {}).get(
+        'average_confidence', 0.0
+    )
+    has_low_confidence = avg_confidence <= MIN_IMPUTATION_CONFIDENCE
+
+    if not has_dtype_incompat and not has_low_confidence:
+        return None
+
+    return {
+        'rationale': _build_retry_rationale(run_stats, postprocess),
+    }
