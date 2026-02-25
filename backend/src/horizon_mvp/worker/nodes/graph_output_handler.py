@@ -67,7 +67,7 @@ def graph_output_handler(state: GraphState) -> dict:
 
     # Validate imputation quality
     # TODO: V0 — log issues and continue regardless. Future: conditional
-    # edge uses retry object with rationale to route back to prompt_builder for
+    # edge uses retry object with rationale to route back to planner for
     # planner re-imputation.
     retry_result = validate_imputation_quality(
         run_stats=run_stats,
