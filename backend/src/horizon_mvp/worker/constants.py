@@ -84,7 +84,6 @@ NODE_TYPES: dict[str, str] = {
     'load_null_profiler': 'preprocessing',
     'profiler': 'preprocessing',
     'sampler': 'preprocessing',
-    'prompt_builder': 'preprocessing',
     'planner': 'core',
     'confidence_scorer': 'postprocessing',
     'graph_output_handler': 'postprocessing',
