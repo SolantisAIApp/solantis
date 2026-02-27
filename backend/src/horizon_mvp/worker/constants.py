@@ -4,10 +4,8 @@ import polars as pl
 
 # Define constants for LangGraph
 MAGIC_BYTE = b'PAR1'
-REDIS_URI = 'redis://default:7nwzStRb5LyjC6gox6U50oxWDNUSkyWy@redis-17672.c279.us-central1-1.gce.redns.redis-cloud.com:17672'
 MISSING_VALUE_MARKERS: list[str] = [
     '',
-    ' ',
     'null',
     'nan',
     '?',
@@ -26,9 +24,13 @@ MISSING_VALUE_MARKERS: list[str] = [
     'inf',
     '-inf',
     'none',
+    '\\n',
+    '<null>',
+    '<na>',
+    '(null)',
 ]
 # Define subsets of missing values that belong in safe nulls and maybe nulls
-SAFE_NULLS: Set[str] = {'', ' ', 'null', 'nan', '?'}
+SAFE_NULLS: Set[str] = {'', '\\n', '<null>', '<na>', '(null)'}
 MAYBE_NULLS: Set[str] = {
     'na',
     'n/a',
@@ -45,6 +47,9 @@ MAYBE_NULLS: Set[str] = {
     'inf',
     '-inf',
     'none',
+    'null',
+    'nan',
+    '?',
 }
 
 # Polars dtype classification
