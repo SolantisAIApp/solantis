@@ -28,10 +28,18 @@ MISSING_VALUE_MARKERS: list[str] = [
     '<null>',
     '<na>',
     '(null)',
+    'nat',
+    'nil',
+    'not applicable',
+    '#n/a',
+    'tbc',
+    'tbd',
+    '#value!',
+    '#div/0!',
 ]
 # Define subsets of missing values that belong in safe nulls and maybe nulls
-SAFE_NULLS: Set[str] = {'', '\\n', '<null>', '<na>', '(null)'}
-MAYBE_NULLS: Set[str] = {
+HIGH_CONFIDENCE_NULL_MARKERS: Set[str] = {'', '\\n', '<null>', '<na>', '(null)'}
+AMBIGUOUS_NULL_MARKERS: Set[str] = {
     'na',
     'n/a',
     '-',
@@ -50,6 +58,14 @@ MAYBE_NULLS: Set[str] = {
     'null',
     'nan',
     '?',
+    'nat',
+    'nil',
+    'not applicable',
+    '#n/a',
+    'tbc',
+    'tbd',
+    '#value!',
+    '#div/0!',
 }
 
 # Polars dtype classification

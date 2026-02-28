@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from langchain_core.messages import AIMessage
 from langgraph.runtime import Runtime
 
 from horizon_mvp.config import settings as app_settings
@@ -27,7 +28,7 @@ from horizon_mvp.worker.schemas.state import (
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
-REUSE_PLANNER_OUTPUT = False
+REUSE_PLANNER_OUTPUT = True
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -135,12 +136,15 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         if not reuse_path:
             raise ValueError('No planner output found in S3 to reuse')
         return {
+            # dummy message required so tools_condition can inspect
+            # state.messages and route to confidence_scorer (no tool calls)
+            'messages': [AIMessage(content='')],
             'workflow_state': WorkflowState(
                 working_target_uri=reuse_path,
                 final_response=FinalResponse(
                     text_summary_md=text_summary_md,
                 ),
-            )
+            ),
         }
 
     # first invocation: build prompts from templates and set
