@@ -29,44 +29,73 @@ class InputState(BaseModel):
         return v
 
 
+# (start_row, end_row) spans, both indices inclusive
 ColRLE = list[tuple[int, int]]
 
+# same (start_row, end_row) format, named separately for call-site clarity
+DatasetRLE = list[tuple[int, int]]
 
-# Define columns dict structure
-class ColMissingReport(BaseModel):
-    """Per-column missing values profile."""
+
+class TypedColMissingReport(BaseModel):
+    """Per-column profile for typed nulls (Polars null and float NaN)."""
 
     raw_dtype: str
     null_count: int
     null_pct: float
     first_null_row: Optional[int] = None
     last_null_row: Optional[int] = None
+    # keys: 'null' (from is_null()), 'nan' (from is_nan() on floats)
+    # spans are (start_row, end_row) inclusive
+    rle_by_type: Dict[str, ColRLE]
+
+
+class MarkerColMissingReport(BaseModel):
+    """Per-column profile for string marker nulls (e.g. 'N/A', 'unknown')."""
+
+    raw_dtype: str
+    null_count: int
+    null_pct: float
+    first_null_row: Optional[int] = None
+    last_null_row: Optional[int] = None
+    # keys: marker strings e.g. 'na', 'none', 'unknown'
+    # spans are (start_row, end_row) inclusive
     rle_by_marker: Dict[str, ColRLE]
 
 
-# Define RLE structure for per dataset null rows
-DatasetRLE = list[tuple[int, int]]
+class TypedNullReport(BaseModel):
+    """Dataset-level report for typed nulls (Polars null and float NaN)."""
 
-
-# Define missing value report structure with columns dict and RLE added
-class MissingValueReport(BaseModel):
-    """Dataset missing values profile."""
-
-    n_rows: int
-    n_cols: int
-    markers_used: list[str]
-    safe_markers: list[str]
-    maybe_markers: list[str]
     null_count: int
     null_pct: float
     rows_with_nulls: DatasetRLE
-    columns: Dict[str, ColMissingReport]
+    columns: Dict[str, TypedColMissingReport]
+
+
+class MarkerNullReport(BaseModel):
+    """Dataset-level report for string marker nulls."""
+
+    null_count: int
+    null_pct: float
+    markers_used: list[str]
+    high_confidence_markers: list[str]
+    ambiguous_markers: list[str]
+    rows_with_nulls: DatasetRLE
+    columns: Dict[str, MarkerColMissingReport]
 
     @model_validator(mode='after')
-    def ensure_unique_markers(self) -> 'MissingValueReport':
+    def ensure_unique_markers(self) -> 'MarkerNullReport':
         if len(self.markers_used) != len(set(self.markers_used)):
             raise ValueError('markers_used must be unique')
         return self
+
+
+class MissingValueReport(BaseModel):
+    """Dataset missing values profile, split by null type."""
+
+    n_rows: int
+    n_cols: int
+    typed_null_report: TypedNullReport
+    marker_null_report: MarkerNullReport
 
 
 class ColumnProfile(BaseModel):

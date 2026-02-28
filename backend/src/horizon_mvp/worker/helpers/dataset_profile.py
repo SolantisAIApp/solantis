@@ -224,9 +224,7 @@ def create_dataset_profile(
         DatasetProfile with column characteristics
     """
     profile_dict = {}
-    # '<NULL>' is a reference to real nulls, used in missing value report,
-    # not in the dataset (df)
-    token_markers = [m for m in markers_used if m != '<NULL>']
+    token_markers = markers_used
 
     # create a profile for all columns but row_id
     for col in df.columns:

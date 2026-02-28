@@ -34,7 +34,9 @@ def profiler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         raise ValueError('raw_state required for profiler')
 
     raw_state: RawState = state.raw_state
-    markers_used = raw_state.missing_value_report.markers_used
+    markers_used = (
+        raw_state.missing_value_report.marker_null_report.markers_used
+    )
 
     # load local target into memory for profiling
     df = pl.read_parquet(raw_state.local_target_uri)
