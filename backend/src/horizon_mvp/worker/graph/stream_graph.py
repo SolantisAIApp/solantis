@@ -17,7 +17,6 @@ from horizon_mvp.worker.schemas.state import (
     GraphState,
     InputState,
     RunCfg,
-    WorkflowState,
 )
 from horizon_mvp.worker.tools.isolated_repl import create_isolated_repl_tool
 
@@ -36,17 +35,10 @@ def stream_graph(
             tools=[],  # will be set below after tool creation
         )
 
-    # prompt_ids tell prompt_builder which templates to render
-    # into LangChain messages for the first planner invocation
-    workflow_state = WorkflowState(
-        prompt_ids=['planner_v0_system', 'planner_v0_user'],
-    )
-
-    # build full GraphState with InputState and WorkflowState populated with
-    # initial user-submitted S3 dataset paths and prompt_ids
+    # build full GraphState with InputState populated with
+    # initial user-submitted S3 dataset paths
     graph_state = GraphState(
         input_state=input_state,
-        workflow_state=workflow_state,
     )
 
     state = graph_state.model_dump()

@@ -148,9 +148,6 @@ class WorkflowState(BaseModel):
     in the data transformation stage.
     """
 
-    # prompt_ids are used by the prompt_builder to associate prompt templates
-    # and values from state with LLM node invocations
-    prompt_ids: list[str]
     # current working target dataset URI - updated as nodes process the dataset
     working_target_uri: Optional[str] = None
     # raw LLM output from planner — persisted to S3, not sent to API

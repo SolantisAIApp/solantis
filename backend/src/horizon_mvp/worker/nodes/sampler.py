@@ -13,7 +13,7 @@ from horizon_mvp.worker.helpers.tmp_storage_utils import (
     write_dataframe_to_tmp,
 )
 from horizon_mvp.worker.schemas.context import ContextSchema
-from horizon_mvp.worker.schemas.state import GraphState
+from horizon_mvp.worker.schemas.state import GraphState, WorkflowState
 
 log = logging.getLogger('horizon.graph')
 
@@ -33,9 +33,6 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     if raw_state.dataset_profile is None:
         raise ValueError('dataset_profile required for sampler')
     dataset_profile = raw_state.dataset_profile
-
-    if state.workflow_state is None:
-        raise ValueError('workflow_state required for sampler')
 
     # load local target
     df = pl.read_parquet(raw_state.local_target_uri)
@@ -79,8 +76,8 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     )
     write_dataframe_to_tmp(aligned_df, aligned_path, format='parquet')
 
-    updated_workflow_state = state.workflow_state.model_copy(
-        update={'working_target_uri': str(aligned_path)},
-    )
-
-    return {'workflow_state': updated_workflow_state}
+    return {
+        'workflow_state': WorkflowState(
+            working_target_uri=str(aligned_path),
+        ),
+    }
