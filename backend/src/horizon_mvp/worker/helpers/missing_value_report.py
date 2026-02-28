@@ -4,7 +4,11 @@ from typing import Dict, List, Set, Tuple
 
 import polars as pl
 
-from horizon_mvp.worker.constants import MAYBE_NULLS, SAFE_NULLS
+from horizon_mvp.worker.constants import (
+    AMBIGUOUS_NULL_MARKERS,
+    HIGH_CONFIDENCE_NULL_MARKERS,
+)
+from horizon_mvp.worker.helpers.sanitize import as_normalized_str_series
 from horizon_mvp.worker.schemas.state import (
     ColMissingReport,
     ColRLE,
@@ -108,11 +112,9 @@ def _compute_column_null_profile(
 
     # cast all columns to lowercase string for missing value check
     # works for all primitives, markers can be detected since also strings
-    str_col = (
-        col_series.cast(pl.Utf8, strict=False)
-        .str.strip_chars()
-        .str.to_lowercase()
-    )
+    # trims leading/trailing whitespace, lowercases, and replaces runs of
+    # whitespace (space, tab, newline, carriage return) with a single space
+    str_col = as_normalized_str_series(col_series)
 
     # fast exit if no marker at all and no true nulls at all
     if str_col.is_in(marker_set).sum() == 0 and total_nulls == 0:
@@ -141,8 +143,10 @@ def create_missing_value_report(
 ) -> MissingValueReport:
     """Scan Parquet file and create missing value report according to Pydantic
     structure."""
-    # standardize markers list into a set and lowercase
-    marker_set = {m.lower() for m in marker_list}
+    # standardize markers: lowercase, strip, collapse internal whitespace.
+    # markers in constants are already clean, but this guards against
+    # a badly formatted marker being added to the list in the future.
+    marker_set = {' '.join(m.lower().split()) for m in marker_list}
 
     # read in the raw data
     df = pl.read_parquet(tmp_path)
@@ -225,14 +229,14 @@ def create_missing_value_report(
     # and add <NULL> marker for true nulls
     safe_markers = sorted(
         (
-            dataset_markers & SAFE_NULLS
+            dataset_markers & HIGH_CONFIDENCE_NULL_MARKERS
         )  # keep markers in dataset and in safe nulls list
         | (
             {'<NULL>'} if '<NULL>' in dataset_markers else set()
         )  # add <NULL> marker if true nulls are present in dataset
     )
 
-    maybe_markers = sorted(dataset_markers & MAYBE_NULLS)
+    maybe_markers = sorted(dataset_markers & AMBIGUOUS_NULL_MARKERS)
 
     # build and return the missing values report
     return MissingValueReport(
