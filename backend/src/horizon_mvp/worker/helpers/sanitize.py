@@ -2,6 +2,33 @@
 
 from pathlib import Path
 
+import polars as pl
+
+
+def as_normalized_str_series(series: pl.Series) -> pl.Series:
+    """Normalize a Series to a comparable lowercase string form
+    for string comparison with marker strings.
+
+    Casts to string, trims leading/trailing whitespace, lowercases,
+    and replaces runs of whitespace (space, tab, newline, carriage
+    return) with a single space.
+
+    Args:
+        series: Any Polars Series
+
+    Returns:
+        Normalized Utf8 Series ready for string comparison
+        with marker strings.
+    """
+    return (
+        series.cast(pl.Utf8, strict=False)
+        .str.strip_chars()
+        .str.to_lowercase()
+        # replace runs of whitespace (space, tab, newline,
+        # carriage return) with a single space
+        .str.replace_all(r'\s+', ' ')
+    )
+
 
 def generate_handle(s3_key: str, max_length: int = 50) -> str:
     """Generate sanitized handle from S3 key.

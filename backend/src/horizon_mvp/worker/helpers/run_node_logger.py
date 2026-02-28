@@ -31,11 +31,16 @@ def _extract_load_null_profiler(outputs: dict[str, Any]) -> dict[str, Any]:
     if hasattr(report, 'model_dump'):
         report = report.model_dump()
 
+    typed = report.get('typed_null_report') or {}
+    marker = report.get('marker_null_report') or {}
+
     return {
         'n_rows': report.get('n_rows'),
         'n_cols': report.get('n_cols'),
-        'null_count': report.get('null_count'),
-        'null_pct': report.get('null_pct'),
+        'typed_null_count': typed.get('null_count'),
+        'typed_null_pct': typed.get('null_pct'),
+        'marker_null_count': marker.get('null_count'),
+        'marker_null_pct': marker.get('null_pct'),
     }
 
 

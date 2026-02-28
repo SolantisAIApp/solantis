@@ -4,7 +4,6 @@ import polars as pl
 
 # Define constants for LangGraph
 MAGIC_BYTE = b'PAR1'
-REDIS_URI = 'redis://default:7nwzStRb5LyjC6gox6U50oxWDNUSkyWy@redis-17672.c279.us-central1-1.gce.redns.redis-cloud.com:17672'
 MISSING_VALUE_MARKERS: list[str] = [
     '',
     'null',
@@ -29,10 +28,18 @@ MISSING_VALUE_MARKERS: list[str] = [
     '<null>',
     '<na>',
     '(null)',
+    'nat',
+    'nil',
+    'not applicable',
+    '#n/a',
+    'tbc',
+    'tbd',
+    '#value!',
+    '#div/0!',
 ]
 # Define subsets of missing values that belong in safe nulls and maybe nulls
-SAFE_NULLS: Set[str] = {'', '\\n', '<null>', '<na>', '(null)'}
-MAYBE_NULLS: Set[str] = {
+HIGH_CONFIDENCE_NULL_MARKERS: Set[str] = {'', '\\n', '<null>', '<na>', '(null)'}
+AMBIGUOUS_NULL_MARKERS: Set[str] = {
     'na',
     'n/a',
     '-',
@@ -51,6 +58,14 @@ MAYBE_NULLS: Set[str] = {
     'null',
     'nan',
     '?',
+    'nat',
+    'nil',
+    'not applicable',
+    '#n/a',
+    'tbc',
+    'tbd',
+    '#value!',
+    '#div/0!',
 }
 
 # Polars dtype classification
@@ -90,7 +105,6 @@ NODE_TYPES: dict[str, str] = {
     'load_null_profiler': 'preprocessing',
     'profiler': 'preprocessing',
     'sampler': 'preprocessing',
-    'prompt_builder': 'preprocessing',
     'planner': 'core',
     'confidence_scorer': 'postprocessing',
     'graph_output_handler': 'postprocessing',

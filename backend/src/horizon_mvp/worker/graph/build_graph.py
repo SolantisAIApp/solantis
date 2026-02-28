@@ -16,7 +16,6 @@ from horizon_mvp.worker.nodes.graph_output_handler import (
 from horizon_mvp.worker.nodes.load_null_profiler import load_null_profiler
 from horizon_mvp.worker.nodes.planner import planner
 from horizon_mvp.worker.nodes.profiler import profiler
-from horizon_mvp.worker.nodes.prompt_builder import prompt_builder
 from horizon_mvp.worker.nodes.sampler import sampler
 from horizon_mvp.worker.schemas.context import ContextSchema
 from horizon_mvp.worker.schemas.state import GraphState
@@ -44,7 +43,6 @@ def build_graph(
         builder.add_node('load_null_profiler', load_null_profiler)
         builder.add_node('profiler', profiler)
         builder.add_node('sampler', sampler)
-        builder.add_node('prompt_builder', prompt_builder)
         builder.add_node('planner', planner)
         builder.add_node('executor', executor)
         builder.add_node('confidence_scorer', confidence_scorer)
@@ -61,11 +59,7 @@ def build_graph(
         builder.add_edge('load_null_profiler', 'profiler')
 
         builder.add_edge('profiler', 'sampler')
-        builder.add_edge('sampler', 'prompt_builder')
-
-        # add an edge from the prompt_builder to the planner so it can prepare
-        # the prompts for the planner
-        builder.add_edge('prompt_builder', 'planner')
+        builder.add_edge('sampler', 'planner')
 
         # for now add a conditional edge from the planner to the executor so
         # the planner will route to the executor only in case of tool calls

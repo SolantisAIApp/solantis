@@ -30,7 +30,7 @@ log = logging.getLogger('horizon.graph')
 # TODO: DEV ONLY — Set to False before production.
 # When True, falls back to text_summary_md from a previous run
 # if the current run has no text_output (planner was skipped).
-REUSE_PLANNER_OUTPUT = False
+REUSE_PLANNER_OUTPUT = True
 
 
 def graph_output_handler(state: GraphState) -> dict:
@@ -67,7 +67,7 @@ def graph_output_handler(state: GraphState) -> dict:
 
     # Validate imputation quality
     # TODO: V0 — log issues and continue regardless. Future: conditional
-    # edge uses retry object with rationale to route back to prompt_builder for
+    # edge uses retry object with rationale to route back to planner for
     # planner re-imputation.
     retry_result = validate_imputation_quality(
         run_stats=run_stats,

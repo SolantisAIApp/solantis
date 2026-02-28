@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from langchain_core.messages import AIMessage
 from langgraph.runtime import Runtime
 
 from horizon_mvp.config import settings as app_settings
@@ -11,6 +12,12 @@ from horizon_mvp.helpers.file_storage import (
     upload_to_s3,
 )
 from horizon_mvp.worker.helpers.llm_config import get_planner_llm
+from horizon_mvp.worker.helpers.prompt_builder import (
+    build_prompt_messages,
+)
+from horizon_mvp.worker.helpers.tmp_storage_utils import (
+    generate_tmp_path,
+)
 from horizon_mvp.worker.schemas.context import ContextSchema
 from horizon_mvp.worker.schemas.state import (
     FinalResponse,
@@ -21,7 +28,7 @@ from horizon_mvp.worker.schemas.state import (
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
-REUSE_PLANNER_OUTPUT = False
+REUSE_PLANNER_OUTPUT = True
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -64,6 +71,47 @@ def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
     return json_output, text_output
 
 
+def _build_planner_prompts(
+    sources_metadata: list,
+    working_target_uri: str,
+    output_path: str,
+) -> list:
+    """Build planner prompt messages for one LLM invocation.
+
+    Args:
+        sources_metadata: list of SourceMetadata with uri and
+            source_handle for each user-supplied source
+        working_target_uri: local path to the target dataset
+            the LLM reads from
+        output_path: local path the LLM is instructed to
+            write its imputed result to
+
+    Returns:
+        List of formatted LangChain messages (system + user).
+    """
+    # build handle → path mapping for provenance annotation
+    source_list_lines = []
+    for src in sources_metadata:
+        source_list_lines.append(f'- "{src.source_handle}" → {src.uri}')
+    source_list = '\n'.join(source_list_lines)
+
+    return build_prompt_messages(
+        prompt_ids=[
+            'planner_v0_system',
+            'planner_v0_user',
+        ],
+        values_by_prompt={
+            'planner_v0_system': {},
+            'planner_v0_user': {
+                'target_path': working_target_uri,
+                'source_path': sources_metadata[0].uri,
+                'source_list': source_list,
+                'output_path': output_path,
+            },
+        },
+    )
+
+
 def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     """
     Planner node V0 - basic integration test
@@ -73,6 +121,9 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
 
     Returns:
     - LLM response with tool calls or final answer
+    Raises:
+    - ValueError if raw_state, workflow_state, or sources_metadata is missing
+    - ValueError if working_target_uri is missing
     """
     # TODO: DEV ONLY — Set REUSE_PLANNER_OUTPUT to False before production.
     # Bypasses the planner LLM and reuses latest outputs from S3.
@@ -85,16 +136,67 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         if not reuse_path:
             raise ValueError('No planner output found in S3 to reuse')
         return {
+            # dummy message required so tools_condition can inspect
+            # state.messages and route to confidence_scorer (no tool calls)
+            'messages': [AIMessage(content='')],
             'workflow_state': WorkflowState(
-                prompt_ids=[],
                 working_target_uri=reuse_path,
                 final_response=FinalResponse(
                     text_summary_md=text_summary_md,
                 ),
-            )
+            ),
         }
 
-    messages = state.messages  # access messages from state
+    # first invocation: build prompts from templates and set
+    # working_target_uri to the planner output path.
+    # re-entry from executor: use accumulated messages from
+    # state — prompts + prior LLM responses + tool results.
+    is_first_invocation = not state.messages
+
+    if is_first_invocation:
+        if state.raw_state is None:
+            raise ValueError('raw_state required for planner')
+        if state.workflow_state is None:
+            raise ValueError('workflow_state required for planner')
+        if not state.raw_state.sources_metadata:
+            raise ValueError('sources_metadata required for planner')
+        if state.workflow_state.working_target_uri is None:
+            raise ValueError('working_target_uri required for planner')
+
+        # generate output path — the planner LLM infers format
+        # from the extension, changing ext changes the format
+        planner_output_path = generate_tmp_path(
+            user_id=state.input_state.user_id,
+            run_id=state.input_state.run_id,
+            file_type='target',
+            node_name='planner',
+            step_name='imputed_output',
+            ext='csv',
+        )
+        Path(planner_output_path).parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        messages = _build_planner_prompts(
+            sources_metadata=(state.raw_state.sources_metadata),
+            working_target_uri=(state.workflow_state.working_target_uri),
+            output_path=str(planner_output_path),
+        )
+    else:
+        messages = state.messages
+        # planner output path already in state from first
+        # invocation — read it for the completion path
+        if (
+            state.workflow_state is None
+            or state.workflow_state.working_target_uri is None
+        ):
+            raise ValueError(
+                'working_target_uri must be set on '
+                'workflow_state by first invocation'
+            )
+        planner_output_path = state.workflow_state.working_target_uri
+
     tools = runtime.context.tools  # get list of all tools from context
 
     # bind the sandboxed repl tool to the planner LLM
@@ -110,6 +212,14 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     # V1: consider streaming this LLM call for better performance
     response = llm_with_tools.invoke(messages)
 
+    # first invocation: return prompt messages + LLM response
+    # so the full conversation is written to graph state.
+    # planner→executor loop: only return the new LLM response
+    # — prior messages are already in graph state.
+    return_messages = (
+        [*messages, response] if is_first_invocation else [response]
+    )
+
     # completion flow: LLM is done (no tool calls in response)
     if not response.tool_calls:
         # parse the final response to extract JSON and text
@@ -117,25 +227,17 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         content = response.content if isinstance(response.content, str) else ''
         json_output, text_output = _parse_final_llm_response(content)
 
-        # get working_target_uri from workflow_state
-        working_target_uri = (
-            state.workflow_state.working_target_uri
-            if state.workflow_state
-            else None
-        )
-
         # check if file was actually created by tool execution
         # TODO: planner should not surface errors on FinalResponse
         # directly. Future: evaluator node inspects planner output,
         # retries up to max attempts, and only the evaluator sets
         # errors on FinalResponse when all retries are exhausted.
-        if working_target_uri and not Path(working_target_uri).exists():
+        if planner_output_path and not Path(planner_output_path).exists():
             # file not created - tool execution failed
             return {
-                'messages': [response],
+                'messages': return_messages,
                 'workflow_state': WorkflowState(
-                    prompt_ids=[],
-                    working_target_uri=None,  # signal no output
+                    working_target_uri=None,
                     json_output=json_output,
                     text_output=text_output,
                     final_response=FinalResponse(
@@ -144,8 +246,9 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
                                 'node': 'planner',
                                 'type': 'file_not_created',
                                 'message': (
-                                    f'Output file not created at'
-                                    f' {working_target_uri}'
+                                    'Output file not created'
+                                    ' at'
+                                    f' {planner_output_path}'
                                 ),
                                 'severity': 'critical',
                             }
@@ -157,25 +260,37 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         # file exists - normal success path
 
         # Upload intermediary file to S3 for persistence
-        if working_target_uri:
+        if planner_output_path:
             upload_to_s3(
-                local_path=working_target_uri,
+                local_path=planner_output_path,
                 bucket=app_settings.aws_data_bucket,
                 region=app_settings.aws_region,
                 folder='intermediary',
-                max_retries=1,  # No retry - intermediary is non-critical
+                max_retries=1,
             )
 
         return {
-            'messages': [response],
+            'messages': return_messages,
             'workflow_state': WorkflowState(
-                prompt_ids=[],
-                working_target_uri=working_target_uri,
+                working_target_uri=planner_output_path,
                 json_output=json_output,
                 text_output=text_output,
             ),
         }
 
-    # agentic loop flow: LLM has tool calls, continue planner→executor cycle
-    # graph routes to executor, which returns results back to planner
-    return {'messages': [response]}
+    # agentic loop flow: LLM has tool calls, continue
+    # planner→executor cycle. graph routes to executor,
+    # which returns results back to planner.
+    result: dict = {'messages': return_messages}
+
+    # on first invocation, advance working_target_uri to the
+    # planner output path so downstream nodes (and re-entry)
+    # can track where the planner writes its result
+    if is_first_invocation and state.workflow_state:
+        result['workflow_state'] = state.workflow_state.model_copy(
+            update={
+                'working_target_uri': planner_output_path,
+            },
+        )
+
+    return result
