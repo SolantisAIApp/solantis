@@ -163,12 +163,32 @@ Failure policy:
 )
 
 
+# define system prompt template for profiler marker validator
+PROFILER_MARKER_VALIDATOR_SYSTEM = ChatPromptTemplate.from_messages(
+    [
+        (
+            'system',
+            '',
+        )
+    ]
+)
+
+# define user prompt template for profiler marker validator
+PROFILER_MARKER_VALIDATOR_USER = ChatPromptTemplate.from_messages(
+    [
+        (
+            'user',
+            '',
+        )
+    ]
+)
+
+
 # define a mapping dictionary that the prompt_builder node uses to map templates
 # to their corresponding prompt_ids
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'planner_v0_system': PLANNER_V0_SYSTEM,
     'planner_v0_user': PLANNER_V0_USER,
-    # later:
-    # 'evaluator_v0_system': EVALUATOR_V0_SYSTEM,
-    # 'evaluator_v0_user': EVALUATOR_V0_USER ... and more
+    'profiler_marker_validator_system': PROFILER_MARKER_VALIDATOR_SYSTEM,
+    'profiler_marker_validator_user': PROFILER_MARKER_VALIDATOR_USER,
 }
