@@ -86,7 +86,29 @@ jobs:
               --security-groups sg-096a49881a619cd65 \
               --scheme internet-facing --type application --ip-address-type ipv4 \
               --query 'LoadBalancers[0].LoadBalancerArn' --output text)
-            aws elbv2 wait load-balancer-available --load-balancer-arns "$alb_arn"
+
+            for attempt in 1 2 3 4 5 6; do
+              state=$(aws elbv2 describe-load-balancers \
+                --load-balancer-arns "$alb_arn" \
+                --query 'LoadBalancers[0].State.Code' \
+                --output text 2>/dev/null || echo 'unknown')
+              echo "ALB state: $state (attempt $attempt/6)"
+              if [ "$state" = 'active' ]; then
+                break
+              fi
+              sleep 5
+            done
+
+            # Safety fallback if ALB still not active after polling loop
+            state=$(aws elbv2 describe-load-balancers \
+              --load-balancer-arns "$alb_arn" \
+              --query 'LoadBalancers[0].State.Code' \
+              --output text 2>/dev/null || echo 'unknown')
+            if [ "$state" != 'active' ]; then
+              echo 'ALB still not active — falling back to aws waiter'
+              aws elbv2 wait load-balancer-available --load-balancer-arns "$alb_arn"
+            fi
+
             aws elbv2 create-listener \
               --load-balancer-arn "$alb_arn" \
               --protocol HTTP --port 80 \
@@ -228,6 +250,7 @@ jobs:
             })
 
   scale-down-after-deploy:
+    name: 'Shutdown staging after ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} min delay (scale ECS to 0 + delete ALB)'
     needs: [notify-ready-for-prod]
     runs-on: ubuntu-latest
 
@@ -245,8 +268,9 @@ jobs:
             echo "SHUTDOWN_RESOURCES_AFTER_DEPLOY is false — skipping"
             exit 0
           fi
-          echo "Waiting ${{ env.SHUTDOWN_RESOURCES_DELAY_MINUTES }} minutes before teardown..."
-          sleep $(( ${{ env.SHUTDOWN_RESOURCES_DELAY_MINUTES }} * 60 ))
+          echo "Waiting ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} minutes before teardown..."
+          sleep $(( ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} * 60 ))
+
           aws ecs update-service \
             --cluster ${{ env.ECS_CLUSTER }} \
             --service ${{ env.ECS_SERVICE }} \
