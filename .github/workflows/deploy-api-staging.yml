@@ -18,10 +18,9 @@ env:
   ECS_TASK_DEFINITION: horizonapp-staging-api
   ECS_SERVICE: horizonapp-staging-api-service
   CONTAINER_NAME: api
-  # Set to true to scale service to 0 after smoke tests pass.
-  # Set to false to keep the service running after deployment.
-  SCALE_TO_ZERO_AFTER_DEPLOY: true
-  SCALE_DOWN_DELAY_MINUTES: 15
+  # Set via GitHub repo variable STAGING_API_SHUTDOWN_AFTER_DEPLOY (true/false).
+  # Set to the number of minutes to wait before shutting down resources.
+  SHUTDOWN_RESOURCES_DELAY_MINUTES: 15
 
 jobs:
   build-and-push:
@@ -73,7 +72,31 @@ jobs:
           aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Scale up service if at 0 tasks
+      - name: Create ALB if not exists
+        run: |
+          alb_arn=$(aws elbv2 describe-load-balancers \
+            --names horizonapp-staging-api-alb \
+            --query 'LoadBalancers[0].LoadBalancerArn' \
+            --output text 2>/dev/null || echo "")
+          if [ -z "$alb_arn" ] || [ "$alb_arn" = "None" ]; then
+            echo "ALB not found — creating..."
+            alb_arn=$(aws elbv2 create-load-balancer \
+              --name horizonapp-staging-api-alb \
+              --subnets subnet-0c07968d943e795ee subnet-0e261ad1f8e9a12d5 \
+              --security-groups sg-096a49881a619cd65 \
+              --scheme internet-facing --type application --ip-address-type ipv4 \
+              --query 'LoadBalancers[0].LoadBalancerArn' --output text)
+            aws elbv2 wait load-balancer-available --load-balancer-arns "$alb_arn"
+            aws elbv2 create-listener \
+              --load-balancer-arn "$alb_arn" \
+              --protocol HTTP --port 80 \
+              --default-actions 'Type=forward,TargetGroupArn=arn:aws:elasticloadbalancing:us-east-1:158040762597:targetgroup/horizonapp-staging-api-tg/d75214d671bf3a7a'
+            echo "ALB created: $alb_arn"
+          else
+            echo "ALB already exists — skipping"
+          fi
+
+      - name: Scale up ECS service if at 0 tasks
         run: |
           desired=$(aws ecs describe-services \
             --cluster ${{ env.ECS_CLUSTER }} \
@@ -216,16 +239,33 @@ jobs:
           aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Wait and scale down to 0
+      - name: Scale down ECS service
         run: |
-          if [ "${{ env.SCALE_TO_ZERO_AFTER_DEPLOY }}" != "true" ]; then
-            echo "SCALE_TO_ZERO_AFTER_DEPLOY is false — skipping"
+          if [ "${{ vars.STAGING_API_SHUTDOWN_AFTER_DEPLOY }}" != "true" ]; then
+            echo "SHUTDOWN_RESOURCES_AFTER_DEPLOY is false — skipping"
             exit 0
           fi
-          echo "Waiting ${{ env.SCALE_DOWN_DELAY_MINUTES }} minutes before scaling down..."
-          sleep $(( ${{ env.SCALE_DOWN_DELAY_MINUTES }} * 60 ))
+          echo "Waiting ${{ env.SHUTDOWN_RESOURCES_DELAY_MINUTES }} minutes before teardown..."
+          sleep $(( ${{ env.SHUTDOWN_RESOURCES_DELAY_MINUTES }} * 60 ))
           aws ecs update-service \
             --cluster ${{ env.ECS_CLUSTER }} \
             --service ${{ env.ECS_SERVICE }} \
             --desired-count 0
           echo "Service scaled down to 0"
+
+      - name: Delete ALB
+        run: |
+          if [ "${{ vars.STAGING_API_SHUTDOWN_AFTER_DEPLOY }}" != "true" ]; then
+            echo "SHUTDOWN_RESOURCES_AFTER_DEPLOY is false — skipping"
+            exit 0
+          fi
+          alb_arn=$(aws elbv2 describe-load-balancers \
+            --names horizonapp-staging-api-alb \
+            --query 'LoadBalancers[0].LoadBalancerArn' \
+            --output text 2>/dev/null || echo "")
+          if [ -n "$alb_arn" ] && [ "$alb_arn" != "None" ]; then
+            aws elbv2 delete-load-balancer --load-balancer-arn "$alb_arn"
+            echo "ALB deleted"
+          else
+            echo "ALB not found — nothing to delete"
+          fi
