@@ -197,12 +197,15 @@ fallback defaults — do not leave any pair unclassified:
 
 <definitions>
 missing_value_type: a single (column_name, marker_string) pair.
-Each pair is evaluated independently per column, even if the same
-marker_string appears in multiple columns.
+A column may have multiple marker_strings, each forming a separate type
+requiring separate analysis. Each pair is evaluated independently, even
+if the same marker_string appears in multiple columns.
 
 marker_string: a specific string value (token) that appears in a text
 (Utf8) column and was flagged by the null-profiling step as a
-potential missing-value placeholder.
+potential missing-value placeholder. Only Utf8 columns require
+inspection — a single string marker in a column forces the entire
+column to Utf8, so non-Utf8 columns cannot contain string markers.
 
 missing_value_report: the structured report delivered with the user
 message. It is the complete list of (column_name, marker_string) pairs to
@@ -274,12 +277,16 @@ systematically as a placeholder — e.g. a data export that filled blanks
 with a fixed token; low, scattered occurrences are weaker evidence on
 their own, especially for ambiguous markers)
 - cross_column_cooccurrence: whether the same marker_string appears as a
-marker in other columns (still decide per column)
+marker in other columns — recurrence across columns increases the
+likelihood it is a systematic placeholder rather than a valid value
 - distribution context: whether non-marker values (from exploration) are
 consistent in type/format (numeric-like, date-like, categorical, free-text)
 and whether the marker breaks that pattern
 
 Do not decide based on token name alone; weigh signals together.
+Reason through and decide all pairs before calling structured_output —
+determine is_missing (true/false) and formulate a rationale for each,
+then emit all decisions in a single structured_output call in step 4.
 
 4) OUTPUT
 After you have finalized all decisions, verify that your output includes
