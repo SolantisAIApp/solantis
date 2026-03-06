@@ -162,7 +162,6 @@ Failure policy:
     ]
 )
 
-
 # define system prompt template for profiler marker validator
 PROFILER_MARKER_VALIDATOR_SYSTEM = ChatPromptTemplate.from_messages(
     [
@@ -312,7 +311,9 @@ PROFILER_MARKER_VALIDATOR_USER = ChatPromptTemplate.from_messages(
     [
         (
             'user',
-            '',
+            '<missing_value_report>\n'
+            '{missing_value_report}\n'
+            '</missing_value_report>',
         )
     ]
 )
