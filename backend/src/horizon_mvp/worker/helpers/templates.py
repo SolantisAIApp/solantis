@@ -226,8 +226,6 @@ advanced_dataset_exploration: returns targeted analysis for a requested
 operation. Your request MUST be JSON with an op field whose value is one
 of: top_n_values, n_random_values, row_context, marker_cooccurrence,
 column_stats. No other op values are allowed.
-
-structured_output: emits the final classification output.
 </tools>
 
 <tool_rules>
@@ -238,10 +236,6 @@ column_marker_pairs.
 2) Use advanced_dataset_exploration only when, after reviewing the
    null_candidate_profiles, a specific pair is still insufficient to
    determine whether the marker is a genuine null indicator in the column.
-
-3) Call structured_output exactly once, only after all decisions are
-   finalized. structured_output is final: after calling it, no further
-   tool calls are allowed.
 </tool_rules>
 
 <process>
@@ -300,16 +294,16 @@ For each pair:
   context)
 
 Example:
-{"classifications": [
-  {"column_name": "salary", "marker_string": "unknown",
+{{"classifications": [
+  {{"column_name": "salary", "marker_string": "unknown",
    "is_missing": true,
    "rationale": "Appears in 14% of rows across 3 concentrated spans;
-    non-marker values are all numeric — 'unknown' breaks the pattern."},
-  {"column_name": "age", "marker_string": "0",
+    non-marker values are all numeric — 'unknown' breaks the pattern."}},
+  {{"column_name": "age", "marker_string": "0",
    "is_missing": false,
    "rationale": "Age of 0 is plausible; low frequency (0.2%) scattered
-    across 48 single-row spans suggests incidental data, not a placeholder."}
-]}
+    across 48 single-row spans suggests incidental data, not a placeholder."}}
+]}}
 </process>""".strip(),
         )
     ]
