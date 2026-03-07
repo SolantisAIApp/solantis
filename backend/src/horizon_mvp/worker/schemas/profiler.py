@@ -21,7 +21,7 @@ class ColumnMarkerPairExploration(BaseModel):
 
 
 class ColumnInfo(BaseModel):
-    top_non_marker_values: list[dict]
+    top_non_marker_values: list
 
 
 class NullCandidateProfiles(BaseModel):

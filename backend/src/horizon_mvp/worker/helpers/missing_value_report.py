@@ -376,13 +376,14 @@ def build_null_candidate_profiles(
         col_markers = list(col_report.rle_by_marker.keys())
         # exclude all marker rows and typed nulls so the LLM sees only
         # the real value distribution for the column
+        # sort by frequency descending so the most common values come first
         top = (
             df.filter(~pl.col(col).is_in(col_markers))
             .select(pl.col(col).drop_nulls())[col]
             .value_counts(sort=True)
             .head(10)
-            .rename({col: 'value'})
-            .to_dicts()
+            .get_column(col)
+            .to_list()
         )
         columns[col] = ColumnInfo(top_non_marker_values=top)
 
