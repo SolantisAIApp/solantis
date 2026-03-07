@@ -1,8 +1,11 @@
 import logging
 
 import polars as pl
-from langgraph.runtime import Runtime
+from langchain_core.messages import ToolMessage
 
+from horizon_mvp.worker.helpers.dataset_exploration import (
+    advanced_dataset_exploration,
+)
 from horizon_mvp.worker.helpers.dataset_profile import (
     create_dataset_profile,
 )
@@ -11,15 +14,16 @@ from horizon_mvp.worker.helpers.llm_config import (
 )
 from horizon_mvp.worker.helpers.missing_value_report import (
     build_null_candidate_profiles,
+    build_validated_report,
 )
 from horizon_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from horizon_mvp.worker.schemas.context import ContextSchema
+from horizon_mvp.worker.schemas.profiler import MarkerClassificationOutput
 from horizon_mvp.worker.schemas.state import GraphState, RawState
 
 log = logging.getLogger('horizon.graph')
 
 
-def profiler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
+def profiler(state: GraphState) -> dict:
     """Validate missing value report markers and profile the dataset.
 
     Reads: raw_state.local_target_uri, raw_state.missing_value_report
@@ -35,10 +39,12 @@ def profiler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     # load local target into memory — used by both validation and profiling
     df = pl.read_parquet(raw_state.local_target_uri)
 
+    # --- marker validation ---
+
     null_candidate_profiles_json = build_null_candidate_profiles(
         df, marker_null_report
     )
-    messages = build_prompt_messages(
+    initial_messages = build_prompt_messages(
         prompt_ids=[
             'profiler_marker_validator_system',
             'profiler_marker_validator_user',
@@ -49,18 +55,66 @@ def profiler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
             },
         },
     )
-    llm = get_profiler_marker_validator_llm()
-    response = llm.invoke(messages)
-    log.info('marker validator response: %s', response)
 
-    # TODO: parse structured_output tool call from response and build
-    # validated_missing_value_report (phase 2)
+    llm = get_profiler_marker_validator_llm()
+    llm_with_tools = llm.bind_tools([advanced_dataset_exploration])
+
+    # exploration loop — runs until LLM stops making tool calls,
+    # indicating it has enough evidence to classify all pairs.
+    # local_messages is never written to state.messages.
+    local_messages = list(initial_messages)
+    while True:
+        response = llm_with_tools.invoke(local_messages)
+        if not response.tool_calls:
+            # LLM is done exploring — break without appending this
+            # response; the structured output call below replaces it
+            break
+        local_messages.append(response)
+        for tool_call in response.tool_calls:
+            # pass spec from LLM plus injected args the LLM cannot see
+            result = advanced_dataset_exploration.invoke(
+                {
+                    'spec': tool_call['args']['spec'],
+                    'df': df,
+                    'marker_null_report': marker_null_report,
+                }
+            )
+            local_messages.append(
+                ToolMessage(
+                    content=result,
+                    tool_call_id=tool_call['id'],
+                )
+            )
+
+    # local_messages now ends with the last ToolMessage (or the initial
+    # HumanMessage if no tools were called). force the final
+    # classification into MarkerClassificationOutput.
+    classification: MarkerClassificationOutput = llm.with_structured_output(
+        MarkerClassificationOutput
+    ).invoke(local_messages)
+
+    confirmed_pairs = {
+        (item.column_name, item.marker_string)
+        for item in classification.classifications
+        if item.is_missing
+    }
+
+    validated_missing_value_report = build_validated_report(
+        raw_state.missing_value_report, confirmed_pairs
+    )
+
+    # --- dataset profile (uses confirmed markers only) ---
+
     dataset_profile = create_dataset_profile(
-        df, marker_null_report.markers_used
+        df,
+        validated_missing_value_report.marker_null_report.markers_used,
     )
 
     updated_raw_state = raw_state.model_copy(
-        update={'dataset_profile': dataset_profile},
+        update={
+            'validated_missing_value_report': validated_missing_value_report,
+            'dataset_profile': dataset_profile,
+        },
     )
 
     return {'raw_state': updated_raw_state}

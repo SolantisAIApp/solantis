@@ -1,6 +1,4 @@
-from typing import Annotated, Literal, Union
-
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 # null candidate profiles — LLM input for marker validation
 
@@ -29,52 +27,6 @@ class ColumnInfo(BaseModel):
 class NullCandidateProfiles(BaseModel):
     column_marker_pairs: list[ColumnMarkerPairExploration]
     columns: dict[str, ColumnInfo]
-
-
-# advanced_dataset_exploration tool — operation input schemas
-
-MAX_N = 20  # max values for top_n_values and random_values
-MAX_CONTEXT_ROWS = 10  # max surrounding rows for row_context
-
-
-class TopNValuesSpec(BaseModel):
-    op: Literal['top_n_values']
-    column: str
-    marker: str
-    n: Annotated[int, Field(gt=0, le=MAX_N)]
-
-
-class RandomValuesSpec(BaseModel):
-    op: Literal['n_random_values']
-    column: str
-    marker: str
-    n: Annotated[int, Field(gt=0, le=MAX_N)]
-
-
-class RowContextSpec(BaseModel):
-    op: Literal['row_context']
-    column: str
-    marker: str
-    n: Annotated[int, Field(gt=0, le=MAX_CONTEXT_ROWS)]
-
-
-class MarkerCooccurrenceSpec(BaseModel):
-    op: Literal['marker_cooccurrence']
-    marker: str
-
-
-class ColumnStatsSpec(BaseModel):
-    op: Literal['column_stats']
-    column: str
-
-
-AnalysisSpec = Union[
-    TopNValuesSpec,
-    RandomValuesSpec,
-    RowContextSpec,
-    MarkerCooccurrenceSpec,
-    ColumnStatsSpec,
-]
 
 
 # marker classification output — LLM structured output
