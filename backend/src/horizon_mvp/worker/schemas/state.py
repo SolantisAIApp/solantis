@@ -98,6 +98,26 @@ class MissingValueReport(BaseModel):
     marker_null_report: MarkerNullReport
 
 
+class ValidatedMarkerNullReport(BaseModel):
+    """MarkerNullReport filtered to LLM-confirmed markers only."""
+
+    null_count: int
+    null_pct: float
+    markers_used: list[str]
+    rows_with_nulls: DatasetRLE
+    columns: Dict[str, MarkerColMissingReport]
+
+
+class ValidatedMissingValueReport(BaseModel):
+    """MissingValueReport with marker_null_report filtered to confirmed
+    markers."""
+
+    n_rows: int
+    n_cols: int
+    typed_null_report: TypedNullReport
+    marker_null_report: ValidatedMarkerNullReport
+
+
 class ColumnProfile(BaseModel):
     """Characteristics profile for a single column."""
 
@@ -137,6 +157,9 @@ class RawState(BaseModel):
     # list of metadata for user-supplied sources, will be written to by the
     # load_null_profiler node, mandatory for V0, then optional in V1
     sources_metadata: list[SourceMetadata]
+
+    # validated marker null report, populated by profiler node
+    validated_missing_value_report: Optional[ValidatedMissingValueReport] = None
 
     # dataset characteristics profile, populated by profiler node
     dataset_profile: Optional[DatasetProfile] = None
