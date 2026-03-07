@@ -412,50 +412,58 @@ def build_validated_report(
     total_cells = n_rows * report.n_cols
 
     validated_col_reports: Dict[str, MarkerColMissingReport] = {}
-    all_marker_spans: List[Tuple[int, int]] = []
-    total_marker_nulls = 0
-    confirmed_markers: Set[str] = set()
+    dataset_marker_spans: List[Tuple[int, int]] = []
+    dataset_marker_null_count = 0
+    confirmed_marker_strings: Set[str] = set()  # set so no duplicates
 
-    for col, col_report in report.marker_null_report.columns.items():
+    for column_name, column_report in report.marker_null_report.columns.items():
         # keep only spans for markers the LLM confirmed as null indicators
-        filtered_rle: Dict[str, ColRLE] = {
-            marker: spans
-            for marker, spans in col_report.rle_by_marker.items()
-            if (col, marker) in confirmed_pairs
+        confirmed_rle: Dict[str, ColRLE] = {
+            marker_string: spans
+            for marker_string, spans in column_report.rle_by_marker.items()
+            # recompute column rles only from confirmed (col, marker) pairs
+            if (column_name, marker_string) in confirmed_pairs
         }
-        if not filtered_rle:
+        if not confirmed_rle:
             continue
-
-        confirmed_markers.update(filtered_rle.keys())
-        # flatten all remaining spans to recompute column-level stats
-        flat: List[Tuple[int, int]] = [
-            span for spans in filtered_rle.values() for span in spans
+        # add all confirmed markers to the set of markers used
+        confirmed_marker_strings.update(confirmed_rle.keys())
+        # flatten all confirmed spans to recompute column-level stats
+        confirmed_column_spans: List[Tuple[int, int]] = [
+            span for spans in confirmed_rle.values() for span in spans
         ]
-        # spans are inclusive on both ends
-        col_null_count = sum(end - start + 1 for start, end in flat)
-        all_marker_spans.extend(flat)
-        total_marker_nulls += col_null_count
+        # spans are inclusive on both ends, so length = end - start + 1
+        column_null_count = sum(
+            end - start + 1 for start, end in confirmed_column_spans
+        )
+        # append confirmed column spans to the dataset-level spans
+        dataset_marker_spans.extend(confirmed_column_spans)
+        # add all validated column nulls to the dataset-level total
+        dataset_marker_null_count += column_null_count
 
-        validated_col_reports[col] = MarkerColMissingReport(
-            raw_dtype=col_report.raw_dtype,
-            null_count=col_null_count,
-            null_pct=col_null_count / n_rows if n_rows > 0 else 0.0,
-            first_null_row=min(s for s, _ in flat),
-            last_null_row=max(e for _, e in flat),
-            rle_by_marker=filtered_rle,
+        validated_col_reports[column_name] = MarkerColMissingReport(
+            raw_dtype=column_report.raw_dtype,
+            null_count=column_null_count,
+            null_pct=column_null_count / n_rows if n_rows > 0 else 0.0,
+            first_null_row=min(start for start, _ in confirmed_column_spans),
+            last_null_row=max(end for _, end in confirmed_column_spans),
+            rle_by_marker=confirmed_rle,
         )
 
+    # validates the report against the Pydantic schema
     return ValidatedMissingValueReport(
         n_rows=n_rows,
         n_cols=report.n_cols,
         typed_null_report=report.typed_null_report,
         marker_null_report=ValidatedMarkerNullReport(
-            null_count=total_marker_nulls,
+            null_count=dataset_marker_null_count,
             null_pct=(
-                total_marker_nulls / total_cells if total_cells > 0 else 0.0
+                dataset_marker_null_count / total_cells
+                if total_cells > 0
+                else 0.0
             ),
-            markers_used=sorted(confirmed_markers),
-            rows_with_nulls=_merge_spans(all_marker_spans),
+            markers_used=sorted(confirmed_marker_strings),
+            rows_with_nulls=_merge_spans(dataset_marker_spans),
             columns=validated_col_reports,
         ),
     )

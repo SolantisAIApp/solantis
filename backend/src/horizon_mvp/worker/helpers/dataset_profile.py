@@ -389,4 +389,5 @@ def create_dataset_profile(
         # validate entry with Pydantic then convert to dict, excluding None
         profile_dict[col] = ColumnProfile(**entry).model_dump(exclude_none=True)
 
+    # validates the profile against the Pydantic schema
     return DatasetProfile(columns=profile_dict)

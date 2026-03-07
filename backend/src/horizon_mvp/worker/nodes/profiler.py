@@ -63,6 +63,8 @@ def profiler(state: GraphState) -> dict:
     # indicating it has enough evidence to classify all pairs.
     # local_messages is never written to state.messages.
     local_messages = list(initial_messages)
+    # white True loop runs until a break statement is reached, this is when
+    # no more tool calls are made
     while True:
         response = llm_with_tools.invoke(local_messages)
         local_messages.append(response)
@@ -99,6 +101,9 @@ def profiler(state: GraphState) -> dict:
         for item in classification.classifications
         if item.is_missing
     }
+    # NOTE: might add an evaluation step here to check the LLMs
+    # classification results align with the rationale and data
+
     # returns a ValidatedMissingValueReport Pydantic model instance
     # creates a version of the MissingValueReport with only the markers
     # that the LLM confirmed as genuine null indicators
@@ -107,7 +112,10 @@ def profiler(state: GraphState) -> dict:
     )
 
     # --- dataset profile (uses confirmed markers only) ---
+
     # returns a DatasetProfile Pydantic model instance
+    # uses the markers that the LLM confirmed as genuine null indicators to
+    # create the profile
     dataset_profile = create_dataset_profile(
         df,
         validated_missing_value_report.marker_null_report.markers_used,
