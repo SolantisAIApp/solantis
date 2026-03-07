@@ -311,9 +311,9 @@ PROFILER_MARKER_VALIDATOR_USER = ChatPromptTemplate.from_messages(
     [
         (
             'user',
-            '<missing_value_report>\n'
-            '{missing_value_report}\n'
-            '</missing_value_report>',
+            '<null_candidate_profiles>\n'
+            '{null_candidate_profiles}\n'
+            '</null_candidate_profiles>',
         )
     ]
 )
