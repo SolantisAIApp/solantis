@@ -65,11 +65,11 @@ def profiler(state: GraphState) -> dict:
     local_messages = list(initial_messages)
     while True:
         response = llm_with_tools.invoke(local_messages)
-        if not response.tool_calls:
-            # LLM is done exploring — break without appending this
-            # response; the structured output call below replaces it
-            break
         local_messages.append(response)
+        if not response.tool_calls:
+            # LLM is done exploring — keep the reasoning in local_messages
+            # so with_structured_output sees it and formalises it
+            break
         for tool_call in response.tool_calls:
             # pass spec from LLM plus injected args the LLM cannot see
             result = advanced_dataset_exploration.invoke(
@@ -86,9 +86,10 @@ def profiler(state: GraphState) -> dict:
                 )
             )
 
-    # local_messages now ends with the last ToolMessage (or the initial
-    # HumanMessage if no tools were called). force the final
-    # classification into MarkerClassificationOutput.
+    # local_messages ends with the LLM's reasoning AIMessage. force the
+    # final classification into MarkerClassificationOutput so the LLM
+    # formalises its reasoning (last AIMessage) into the required schema.
+    # returns a Pydantic model instance with classification result
     classification: MarkerClassificationOutput = llm.with_structured_output(
         MarkerClassificationOutput
     ).invoke(local_messages)
@@ -98,13 +99,15 @@ def profiler(state: GraphState) -> dict:
         for item in classification.classifications
         if item.is_missing
     }
-
+    # returns a ValidatedMissingValueReport Pydantic model instance
+    # creates a version of the MissingValueReport with only the markers
+    # that the LLM confirmed as genuine null indicators
     validated_missing_value_report = build_validated_report(
         raw_state.missing_value_report, confirmed_pairs
     )
 
     # --- dataset profile (uses confirmed markers only) ---
-
+    # returns a DatasetProfile Pydantic model instance
     dataset_profile = create_dataset_profile(
         df,
         validated_missing_value_report.marker_null_report.markers_used,
