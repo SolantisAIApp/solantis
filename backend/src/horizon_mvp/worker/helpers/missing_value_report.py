@@ -306,7 +306,7 @@ def create_missing_value_report(
 
 # ------------------------------------------------------------
 # Methods used by the profiler node:
-# ------------------------------------------------------------d
+# ------------------------------------------------------------
 
 
 def _spread_sample(indices: list[int], n: int) -> list[int]:
