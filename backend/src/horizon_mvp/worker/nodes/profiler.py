@@ -132,6 +132,14 @@ def profiler(state: GraphState) -> dict:
         MarkerClassificationOutput
     ).invoke(local_messages)
 
+    for item in classification.classifications:
+        status = '✅ CONFIRMED MISSING' if item.is_missing else '❌ NOT MISSING'
+        log.warning(
+            f'🔍 [profiler] marker classification {status} | '
+            f'column={item.column_name!r} marker={item.marker_string!r} | '
+            f'rationale={item.rationale!r}'
+        )
+
     confirmed_pairs = {
         (item.column_name, item.marker_string)
         for item in classification.classifications

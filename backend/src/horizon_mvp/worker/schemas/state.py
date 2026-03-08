@@ -122,7 +122,7 @@ class ColumnProfile(BaseModel):
     """Characteristics profile for a single column."""
 
     dtype: str
-    kind: Literal['numeric', 'categorical', 'string', 'other']
+    kind: Literal['numeric', 'categorical', 'string', 'date', 'other']
 
     # Numeric-specific (optional)
     lower_bound: Optional[float] = None

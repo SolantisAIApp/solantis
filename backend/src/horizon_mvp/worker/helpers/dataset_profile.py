@@ -345,7 +345,10 @@ def create_dataset_profile(
                         if (ratio <= max_unique_ratio)
                         else 'string'
                     )
-        # otherwise unknown, set to 'other'
+        # date/datetime columns
+        elif base_type in (pl.Date, pl.Datetime):
+            kind = 'date'
+        # otherwise truly unknown, set to 'other'
         else:
             kind = 'other'
 
