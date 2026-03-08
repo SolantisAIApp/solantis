@@ -102,7 +102,11 @@ def load_null_profiler(
             # add source to sources_metadata with uri and source_handle
             sources_metadata.append(
                 SourceMetadata(
-                    uri=str(src_tmp_path), source_handle=source_handle
+                    uri=str(src_tmp_path),
+                    source_handle=source_handle,
+                    # recover original filename: handle already strips
+                    # timestamp and run_id suffix appended by upload_raw_to_s3
+                    original_filename=source_handle + src_ext,
                 )
             )
         except Exception as e:
@@ -113,7 +117,11 @@ def load_null_profiler(
     # Add target dataset itself as a source with handle "target"
     # This allows the LLM to reference values imputed from the target dataset
     sources_metadata.append(
-        SourceMetadata(uri=str(tmp_path), source_handle='target')
+        SourceMetadata(
+            uri=str(tmp_path),
+            source_handle='target',
+            original_filename='target',
+        )
     )
 
     # Define null markers, passed in at runtime

@@ -38,7 +38,7 @@ def confidence_scorer(state: GraphState) -> dict:
     # get dataset profile from state (created by profiler node)
     dataset_profile = state.raw_state.dataset_profile
 
-    # build imputation metadata: all imputed cells with optional sources
+    # build imputation metadata: all imputed cells with optional ws
     imputation_metadata_df = build_imputation_metadata_dfs(
         target_imputed_path=working_target_uri,
         target_raw_path=state.raw_state.local_target_uri,

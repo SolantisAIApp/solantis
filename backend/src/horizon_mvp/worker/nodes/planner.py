@@ -92,7 +92,8 @@ def _build_planner_prompts(
     # build handle → path mapping for provenance annotation
     source_list_lines = []
     for src in sources_metadata:
-        source_list_lines.append(f'- "{src.source_handle}" → {src.uri}')
+        handle = src.semantic_handle or src.source_handle
+        source_list_lines.append(f'- "{handle}" → {src.uri}')
     source_list = '\n'.join(source_list_lines)
 
     return build_prompt_messages(

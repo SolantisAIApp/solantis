@@ -98,11 +98,31 @@ class MissingValueReport(BaseModel):
     marker_null_report: MarkerNullReport
 
 
+class ValidatedMarkerNullReport(BaseModel):
+    """MarkerNullReport filtered to LLM-confirmed markers only."""
+
+    null_count: int
+    null_pct: float
+    markers_used: list[str]
+    rows_with_nulls: DatasetRLE
+    columns: Dict[str, MarkerColMissingReport]
+
+
+class ValidatedMissingValueReport(BaseModel):
+    """MissingValueReport with marker_null_report filtered to confirmed
+    markers."""
+
+    n_rows: int
+    n_cols: int
+    typed_null_report: TypedNullReport
+    marker_null_report: ValidatedMarkerNullReport
+
+
 class ColumnProfile(BaseModel):
     """Characteristics profile for a single column."""
 
     dtype: str
-    kind: Literal['numeric', 'categorical', 'string', 'other']
+    kind: Literal['numeric', 'categorical', 'string', 'date', 'other']
 
     # Numeric-specific (optional)
     lower_bound: Optional[float] = None
@@ -127,7 +147,15 @@ class SourceMetadata(BaseModel):
 
     uri: str  # /tmp path, will be written to by the load_null_profiler node
     source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
-    # in the future add more properties like type, size_kb, etc.
+    original_filename: str  # original filename as submitted by the user
+    semantic_handle: Optional[str] = None  # LLM-generated, planner-facing
+    # populated by the profiler node — shape varies by source type:
+    # tabular (CSV/Parquet): {'n_rows': int, 'n_cols': int,
+    #                         'column_names': list[str],
+    #                         'column_dtypes': dict[str, str]}
+    # JSON:                  {'n_records': int, 'fields': list[str]}
+    # document:              {'n_pages': int, 'detected_language': str}
+    schema_info: Optional[Dict[str, Any]] = None
 
 
 class RawState(BaseModel):
@@ -137,6 +165,9 @@ class RawState(BaseModel):
     # list of metadata for user-supplied sources, will be written to by the
     # load_null_profiler node, mandatory for V0, then optional in V1
     sources_metadata: list[SourceMetadata]
+
+    # validated marker null report, populated by profiler node
+    validated_missing_value_report: Optional[ValidatedMissingValueReport] = None
 
     # dataset characteristics profile, populated by profiler node
     dataset_profile: Optional[DatasetProfile] = None

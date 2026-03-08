@@ -9,6 +9,12 @@ from horizon_mvp.worker.constants import (
     HIGH_CONFIDENCE_NULL_MARKERS,
 )
 from horizon_mvp.worker.helpers.sanitize import as_normalized_str_series
+from horizon_mvp.worker.schemas.profiler_models import (
+    ColumnInfo,
+    ColumnMarkerPairExploration,
+    MarkerRowSample,
+    NullCandidateProfiles,
+)
 from horizon_mvp.worker.schemas.state import (
     ColRLE,
     MarkerColMissingReport,
@@ -16,9 +22,15 @@ from horizon_mvp.worker.schemas.state import (
     MissingValueReport,
     TypedColMissingReport,
     TypedNullReport,
+    ValidatedMarkerNullReport,
+    ValidatedMissingValueReport,
 )
 
 log = logging.getLogger('horizon.graph')
+
+# ------------------------------------------------------------
+# Methods used by the load_null_profiler node:
+# ------------------------------------------------------------
 
 
 # define helper functions
@@ -288,5 +300,170 @@ def create_missing_value_report(
             ambiguous_markers=ambiguous_markers,
             rows_with_nulls=_merge_spans(marker_dataset_spans),
             columns=marker_col_reports,
+        ),
+    )
+
+
+# ------------------------------------------------------------
+# Methods used by the profiler node:
+# ------------------------------------------------------------
+
+
+def _spread_sample(indices: list[int], n: int) -> list[int]:
+    # return all indices if already within the sample cap
+    if len(indices) <= n:
+        return indices
+    # divide the index list into n equal-width buckets and pick one
+    # index per bucket — ensures the sample spans the full range of
+    # marker occurrences rather than clustering at the start
+    step = len(indices) / n
+    return [indices[int(i * step)] for i in range(n)]
+
+
+def build_null_candidate_profiles(
+    df: pl.DataFrame,
+    report: MarkerNullReport,
+) -> str:
+    """Build exploration data for every (column, marker) pair in the report.
+
+    Returns a JSON string validated against NullCandidateProfiles.
+    Called by the profiler node before LLM invocation.
+    """
+    n_rows = len(df)
+    column_marker_pairs: list[ColumnMarkerPairExploration] = []
+    columns: Dict[str, ColumnInfo] = {}
+
+    for col, col_report in report.columns.items():
+        for marker, spans in col_report.rle_by_marker.items():
+            # high-confidence markers are known reliable null indicators
+            # (e.g. empty string, '<null>') — fewer samples needed to
+            # confirm; ambiguous markers require more context to classify
+            n = 5 if marker in report.high_confidence_markers else 10
+
+            all_indices: list[int] = []
+            span_lengths: list[int] = []
+            for start, end in spans:
+                # expand each RLE span into individual row indices so we
+                # can sample uniformly across all marker occurrences
+                all_indices.extend(range(start, end + 1))
+                # spans are inclusive on both ends, so length = end - start + 1
+                span_lengths.append(end - start + 1)
+
+            # total rows where this marker appears in this column
+            per_marker_null_count = sum(span_lengths)
+            sampled = _spread_sample(all_indices, n)
+            rows = df[sampled].to_dicts()
+
+            column_marker_pairs.append(
+                ColumnMarkerPairExploration(
+                    column_name=col,
+                    marker_string=marker,
+                    null_count=per_marker_null_count,
+                    null_pct=(
+                        per_marker_null_count / n_rows if n_rows > 0 else 0.0
+                    ),
+                    span_count=len(spans),
+                    max_span_length=max(span_lengths),
+                    is_high_confidence=marker in report.high_confidence_markers,
+                    marker_rows_sample=[
+                        MarkerRowSample(row_index=idx, row=row)
+                        for idx, row in zip(sampled, rows)
+                    ],
+                )
+            )
+
+    for col, col_report in report.columns.items():
+        col_markers = list(col_report.rle_by_marker.keys())
+        # exclude all marker rows and typed nulls so the LLM sees only
+        # the real value distribution for the column
+        # sort by frequency descending so the most common values come first
+        top = (
+            df.filter(~pl.col(col).is_in(col_markers))
+            .select(pl.col(col).drop_nulls())[col]
+            .value_counts(sort=True)
+            .head(10)
+            .get_column(col)
+            .to_list()
+        )
+        columns[col] = ColumnInfo(top_non_marker_values=top)
+
+    return NullCandidateProfiles(
+        column_marker_pairs=column_marker_pairs,
+        columns=columns,
+    ).model_dump_json()
+
+
+def build_validated_report(
+    report: MissingValueReport,
+    confirmed_pairs: set[tuple[str, str]],
+) -> ValidatedMissingValueReport:
+    """Reconstruct MissingValueReport keeping only LLM-confirmed markers.
+
+    Args:
+        report: raw MissingValueReport from load_null_profiler
+        confirmed_pairs: (column_name, marker_string) pairs the LLM
+            classified as genuine null indicators
+
+    Returns:
+        ValidatedMissingValueReport with marker_null_report filtered to
+        confirmed pairs and all aggregate stats recomputed.
+    """
+    n_rows = report.n_rows
+    total_cells = n_rows * report.n_cols
+
+    validated_col_reports: Dict[str, MarkerColMissingReport] = {}
+    dataset_marker_spans: List[Tuple[int, int]] = []
+    dataset_marker_null_count = 0
+    confirmed_marker_strings: Set[str] = set()  # set so no duplicates
+
+    for column_name, column_report in report.marker_null_report.columns.items():
+        # keep only spans for markers the LLM confirmed as null indicators
+        confirmed_rle: Dict[str, ColRLE] = {
+            marker_string: spans
+            for marker_string, spans in column_report.rle_by_marker.items()
+            # recompute column rles only from confirmed (col, marker) pairs
+            if (column_name, marker_string) in confirmed_pairs
+        }
+        if not confirmed_rle:
+            continue
+        # add all confirmed markers to the set of markers used
+        confirmed_marker_strings.update(confirmed_rle.keys())
+        # flatten all confirmed spans to recompute column-level stats
+        confirmed_column_spans: List[Tuple[int, int]] = [
+            span for spans in confirmed_rle.values() for span in spans
+        ]
+        # spans are inclusive on both ends, so length = end - start + 1
+        column_null_count = sum(
+            end - start + 1 for start, end in confirmed_column_spans
+        )
+        # append confirmed column spans to the dataset-level spans
+        dataset_marker_spans.extend(confirmed_column_spans)
+        # add all validated column nulls to the dataset-level total
+        dataset_marker_null_count += column_null_count
+
+        validated_col_reports[column_name] = MarkerColMissingReport(
+            raw_dtype=column_report.raw_dtype,
+            null_count=column_null_count,
+            null_pct=column_null_count / n_rows if n_rows > 0 else 0.0,
+            first_null_row=min(start for start, _ in confirmed_column_spans),
+            last_null_row=max(end for _, end in confirmed_column_spans),
+            rle_by_marker=confirmed_rle,
+        )
+
+    # validates the report against the Pydantic schema
+    return ValidatedMissingValueReport(
+        n_rows=n_rows,
+        n_cols=report.n_cols,
+        typed_null_report=report.typed_null_report,
+        marker_null_report=ValidatedMarkerNullReport(
+            null_count=dataset_marker_null_count,
+            null_pct=(
+                dataset_marker_null_count / total_cells
+                if total_cells > 0
+                else 0.0
+            ),
+            markers_used=sorted(confirmed_marker_strings),
+            rows_with_nulls=_merge_spans(dataset_marker_spans),
+            columns=validated_col_reports,
         ),
     )

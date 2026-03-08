@@ -77,5 +77,23 @@ def get_planner_llm() -> ChatAnthropic:
     # )
 
 
-# Future node-specific LLM configs:
-# def get_evaluator_llm() -> ChatOpenAI: ... and other LLM configs
+# TODO: evaluate whether a smaller open-source model is sufficient for
+# marker validation — the task is more constrained than planning so a
+# lighter model may work. using Claude for MVP due to time constraints.
+def get_profiler_marker_validator_llm() -> ChatAnthropic:
+    """Configure LLM for the marker validator in the profiler node.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
+    """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the marker validator '
+            'LLM but not set'
+        )
+
+    return ChatAnthropic(
+        model='claude-haiku-4-5-20251001',  # type: ignore[call-arg]
+        temperature=0.0,
+        api_key=SecretStr(settings.anthropic_api_key),
+    )
