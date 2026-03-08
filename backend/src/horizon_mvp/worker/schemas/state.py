@@ -149,6 +149,13 @@ class SourceMetadata(BaseModel):
     source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
     original_filename: str  # original filename as submitted by the user
     semantic_handle: Optional[str] = None  # LLM-generated, planner-facing
+    # populated by the profiler node — shape varies by source type:
+    # tabular (CSV/Parquet): {'n_rows': int, 'n_cols': int,
+    #                         'column_names': list[str],
+    #                         'column_dtypes': dict[str, str]}
+    # JSON:                  {'n_records': int, 'fields': list[str]}
+    # document:              {'n_pages': int, 'detected_language': str}
+    schema_info: Optional[Dict[str, Any]] = None
 
 
 class RawState(BaseModel):

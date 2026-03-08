@@ -19,6 +19,7 @@ from horizon_mvp.worker.helpers.missing_value_report import (
 from horizon_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from horizon_mvp.worker.helpers.source_profiling import (
     build_source_preview_xml,
+    read_source_file_metadata,
 )
 from horizon_mvp.worker.schemas.profiler_models import (
     MarkerClassificationOutput,
@@ -207,12 +208,32 @@ def profiler(state: GraphState) -> dict:
     else:
         updated_sources_metadata = list(raw_state.sources_metadata)
 
+    # enrich all sources (including target) with schema metadata
+    enriched_sources_metadata = []
+    for src in updated_sources_metadata:
+        try:
+            schema_info = read_source_file_metadata(src)
+            enriched_sources_metadata.append(
+                src.model_copy(update={'schema_info': schema_info})
+            )
+        except Exception as e:
+            log.warning(
+                f'[profiler] ⚠️ could not read schema metadata for '
+                f'{src.source_handle!r}: {e}'
+            )
+            enriched_sources_metadata.append(src)
+
     updated_raw_state = raw_state.model_copy(
         update={
             'validated_missing_value_report': validated_missing_value_report,
             'dataset_profile': dataset_profile,
-            'sources_metadata': updated_sources_metadata,
+            'sources_metadata': enriched_sources_metadata,
         },
     )
+
+    # TODO: DEBUG ONLY — remove before production
+    for src in enriched_sources_metadata:
+        log.warning(f'🐛 [DEBUG][profiler] sources_metadata entry: {src!r}')
+    # TODO: DEBUG ONLY END
 
     return {'raw_state': updated_raw_state}
