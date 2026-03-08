@@ -399,13 +399,24 @@ def _resolve_source_handle(
     Returns:
         Resolved URI if found, None otherwise (logs error)
     """
-    # try exact handle match
+    # use semantic_handle for non-target sources; target is never assigned a
+    # semantic_handle by the profiler so fall back to source_handle for it
     for src in sources_metadata:
-        if src.source_handle == handle_or_path:
+        effective_handle = (
+            src.source_handle
+            if src.semantic_handle is None and src.source_handle == 'target'
+            else src.semantic_handle
+        )
+        if effective_handle == handle_or_path:
             return src.uri
 
     # handle not found
-    available_handles = [src.source_handle for src in sources_metadata]
+    available_handles = [
+        src.source_handle
+        if src.semantic_handle is None and src.source_handle == 'target'
+        else src.semantic_handle
+        for src in sources_metadata
+    ]
     log.error(
         f"Source handle '{handle_or_path}' not found. "
         f'Available handles: {available_handles}'
