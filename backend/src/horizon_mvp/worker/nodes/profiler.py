@@ -1,4 +1,5 @@
 import logging
+from typing import cast
 
 import polars as pl
 from langchain_core.messages import ToolMessage
@@ -129,9 +130,12 @@ def profiler(state: GraphState) -> dict:
     # final classification into MarkerClassificationOutput so the LLM
     # formalises its reasoning (last AIMessage) into the required schema.
     # returns a Pydantic model instance with classification result
-    classification: MarkerClassificationOutput = llm.with_structured_output(
-        MarkerClassificationOutput
-    ).invoke(local_messages)
+    classification = cast(
+        MarkerClassificationOutput,
+        llm.with_structured_output(MarkerClassificationOutput).invoke(
+            local_messages
+        ),
+    )
 
     for item in classification.classifications:
         status = '✅ CONFIRMED MISSING' if item.is_missing else '❌ NOT MISSING'
@@ -188,12 +192,13 @@ def profiler(state: GraphState) -> dict:
                 },
             },
         )
-        semantic_handles: SourceSemanticHandles = (
+        semantic_handles = cast(
+            SourceSemanticHandles,
             # reuse the same LLM instance as for marker validation; this
             # may be changed post MVP
             llm.with_structured_output(SourceSemanticHandles).invoke(
                 source_handle_prompt
-            )
+            ),
         )
         semantic_map = {
             item.original_handle: item.semantic_handle

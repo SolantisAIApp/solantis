@@ -243,9 +243,9 @@ def _column_stats(spec: ColumnStatsSpec, df: pl.DataFrame) -> str:
     date_parseable_ratio = date_parseable_count / non_null_count
 
     # cast to String before measuring lengths to handle non-string columns
-    avg_string_length = float(
-        non_null_series.cast(pl.String).str.len_chars().mean()
-    )
+    _mean = non_null_series.cast(pl.String).str.len_chars().mean()
+    assert isinstance(_mean, (int, float))
+    avg_string_length = float(_mean)
 
     return json.dumps(
         {
