@@ -208,9 +208,23 @@ def profiler(state: GraphState) -> dict:
     else:
         updated_sources_metadata = list(raw_state.sources_metadata)
 
-    # enrich all sources (including target) with schema metadata
+    # enrich all sources with schema metadata; for target reuse the df
+    # already in memory to avoid a redundant parquet read
+    target_schema_info = {
+        'n_rows': df.height,
+        'n_cols': df.width,
+        'column_names': df.columns,
+        'column_dtypes': {
+            col: str(dtype) for col, dtype in zip(df.columns, df.dtypes)
+        },
+    }
     enriched_sources_metadata = []
     for src in updated_sources_metadata:
+        if src.source_handle == 'target':
+            enriched_sources_metadata.append(
+                src.model_copy(update={'schema_info': target_schema_info})
+            )
+            continue
         try:
             schema_info = read_source_file_metadata(src)
             enriched_sources_metadata.append(
@@ -230,10 +244,5 @@ def profiler(state: GraphState) -> dict:
             'sources_metadata': enriched_sources_metadata,
         },
     )
-
-    # TODO: DEBUG ONLY — remove before production
-    for src in enriched_sources_metadata:
-        log.warning(f'🐛 [DEBUG][profiler] sources_metadata entry: {src!r}')
-    # TODO: DEBUG ONLY END
 
     return {'raw_state': updated_raw_state}
