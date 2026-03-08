@@ -322,6 +322,55 @@ PROFILER_MARKER_VALIDATOR_USER = ChatPromptTemplate.from_messages(
 )
 
 
+# define system prompt template for source naming
+PROFILER_SOURCE_NAMING_SYSTEM = ChatPromptTemplate.from_messages(
+    [
+        (
+            'system',
+            """<role>
+You assign short semantic names to source datasets.
+</role>
+<objective>
+For each source, generate one unique snake_case identifier that
+describes what the source most likely contains in the real world.
+</objective>
+<naming_rules>
+- Use valid Python-style snake_case.
+- Use at most 4 words.
+- Prefer concrete, content-based names such as customer_orders,
+  employee_payroll, support_tickets, or product_catalog.
+- Choose names based on this priority:
+  1. the real-world entities or documents represented
+  2. the domain or business concept
+- Avoid vague or structural terms such as data, dataset, file, table,
+  source, records, content, raw, info, or misc.
+- Do not name the source by file format, storage location, or
+  technical structure unless that is the only meaningful signal.
+- Base the name only on the provided preview.
+- Names must be unique across all sources shown.
+</naming_rules>
+<ambiguity_handling>
+If a source is ambiguous, choose the broadest accurate name supported
+by the preview. If two sources appear very similar, keep the names
+semantically consistent and distinguish them using the smallest
+meaningful difference.
+</ambiguity_handling>
+<output>Return only the generated name for each source.</output>""".strip(),
+        )
+    ]
+)
+
+# define user prompt template for source naming
+PROFILER_SOURCE_NAMING_USER = ChatPromptTemplate.from_messages(
+    [
+        (
+            'user',
+            '{source_preview}',
+        )
+    ]
+)
+
+
 # define a mapping dictionary that the prompt_builder node uses to map templates
 # to their corresponding prompt_ids
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
@@ -329,4 +378,6 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'planner_v0_user': PLANNER_V0_USER,
     'profiler_marker_validator_system': PROFILER_MARKER_VALIDATOR_SYSTEM,
     'profiler_marker_validator_user': PROFILER_MARKER_VALIDATOR_USER,
+    'profiler_source_naming_system': PROFILER_SOURCE_NAMING_SYSTEM,
+    'profiler_source_naming_user': PROFILER_SOURCE_NAMING_USER,
 }

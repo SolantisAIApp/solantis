@@ -29,6 +29,19 @@ class NullCandidateProfiles(BaseModel):
     columns: dict[str, ColumnInfo]
 
 
+# semantic source handle generation — LLM structured output
+
+
+class SourceSemanticHandle(BaseModel):
+    # matches SourceMetadata.source_handle for lookup
+    original_handle: str
+    semantic_handle: str  # snake_case, e.g. verified_rent_measurements
+
+
+class SourceSemanticHandles(BaseModel):
+    sources: list[SourceSemanticHandle]
+
+
 # marker classification output — LLM structured output
 
 

@@ -147,7 +147,8 @@ class SourceMetadata(BaseModel):
 
     uri: str  # /tmp path, will be written to by the load_null_profiler node
     source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
-    # in the future add more properties like type, size_kb, etc.
+    original_filename: str  # original filename as submitted by the user
+    semantic_handle: Optional[str] = None  # LLM-generated, planner-facing
 
 
 class RawState(BaseModel):

@@ -28,7 +28,7 @@ from horizon_mvp.worker.schemas.state import (
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
-REUSE_PLANNER_OUTPUT = True
+REUSE_PLANNER_OUTPUT = False
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -92,7 +92,8 @@ def _build_planner_prompts(
     # build handle → path mapping for provenance annotation
     source_list_lines = []
     for src in sources_metadata:
-        source_list_lines.append(f'- "{src.source_handle}" → {src.uri}')
+        handle = src.semantic_handle or src.source_handle
+        source_list_lines.append(f'- "{handle}" → {src.uri}')
     source_list = '\n'.join(source_list_lines)
 
     return build_prompt_messages(

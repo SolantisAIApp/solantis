@@ -17,10 +17,46 @@ from horizon_mvp.worker.helpers.missing_value_report import (
     build_validated_report,
 )
 from horizon_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from horizon_mvp.worker.schemas.profiler import MarkerClassificationOutput
+from horizon_mvp.worker.helpers.source_profiling import (
+    build_source_preview_xml,
+)
+from horizon_mvp.worker.schemas.profiler_models import (
+    MarkerClassificationOutput,
+    SourceSemanticHandles,
+)
 from horizon_mvp.worker.schemas.state import GraphState, RawState
 
 log = logging.getLogger('horizon.graph')
+
+SEMANTIC_HANDLE_SYSTEM_PROMPT = """<role>
+You assign short semantic names to source datasets.
+</role>
+<objective>
+For each source, generate one unique snake_case identifier that
+describes what the source most likely contains in the real world.
+</objective>
+<naming_rules>
+- Use valid Python-style snake_case.
+- Use at most 4 words.
+- Prefer concrete, content-based names such as customer_orders,
+  employee_payroll, support_tickets, or product_catalog.
+- Choose names based on this priority:
+  1. the real-world entities or documents represented
+  2. the domain or business concept
+- Avoid vague or structural terms such as data, dataset, file, table,
+  source, records, content, raw, info, or misc.
+- Do not name the source by file format, storage location, or
+  technical structure unless that is the only meaningful signal.
+- Base the name only on the provided preview.
+- Names must be unique across all sources shown.
+</naming_rules>
+<ambiguity_handling>
+If a source is ambiguous, choose the broadest accurate name supported
+by the preview. If two sources appear very similar, keep the names
+semantically consistent and distinguish them using the smallest
+meaningful difference.
+</ambiguity_handling>
+<output>Return only the generated name for each source.</output>""".strip()
 
 
 def profiler(state: GraphState) -> dict:
@@ -121,10 +157,53 @@ def profiler(state: GraphState) -> dict:
         validated_missing_value_report.marker_null_report.markers_used,
     )
 
+    # --- semantic source handle generation ---
+    # batch all non-target sources into one LLM call to generate descriptive
+    # snake_case names the planner can reason with
+    non_target_sources = [
+        src
+        for src in raw_state.sources_metadata
+        if src.source_handle != 'target'
+    ]
+
+    if non_target_sources:
+        source_preview_xml = build_source_preview_xml(non_target_sources)
+        source_handle_prompt = build_prompt_messages(
+            prompt_ids=[
+                'profiler_source_naming_system',
+                'profiler_source_naming_user',
+            ],
+            values_by_prompt={
+                'profiler_source_naming_user': {
+                    'source_preview': source_preview_xml,
+                },
+            },
+        )
+        semantic_handles: SourceSemanticHandles = (
+            # reuse the same LLM instance as for marker validation; this
+            # may be changed post MVP
+            llm.with_structured_output(SourceSemanticHandles).invoke(
+                source_handle_prompt
+            )
+        )
+        semantic_map = {
+            item.original_handle: item.semantic_handle
+            for item in semantic_handles.sources
+        }
+        updated_sources_metadata = [
+            src.model_copy(
+                update={'semantic_handle': semantic_map.get(src.source_handle)}
+            )
+            for src in raw_state.sources_metadata
+        ]
+    else:
+        updated_sources_metadata = list(raw_state.sources_metadata)
+
     updated_raw_state = raw_state.model_copy(
         update={
             'validated_missing_value_report': validated_missing_value_report,
             'dataset_profile': dataset_profile,
+            'sources_metadata': updated_sources_metadata,
         },
     )
 

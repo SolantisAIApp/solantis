@@ -9,7 +9,7 @@ from horizon_mvp.worker.constants import (
     HIGH_CONFIDENCE_NULL_MARKERS,
 )
 from horizon_mvp.worker.helpers.sanitize import as_normalized_str_series
-from horizon_mvp.worker.schemas.profiler import (
+from horizon_mvp.worker.schemas.profiler_models import (
     ColumnInfo,
     ColumnMarkerPairExploration,
     MarkerRowSample,

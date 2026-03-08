@@ -27,10 +27,11 @@ from horizon_mvp.worker.schemas.state import (
 
 log = logging.getLogger('horizon.graph')
 
+
 # TODO: DEV ONLY — Set to False before production.
 # When True, falls back to text_summary_md from a previous run
 # if the current run has no text_output (planner was skipped).
-REUSE_PLANNER_OUTPUT = True
+REUSE_PLANNER_OUTPUT = False
 
 
 def graph_output_handler(state: GraphState) -> dict:
@@ -57,6 +58,23 @@ def graph_output_handler(state: GraphState) -> dict:
     full_df = pl.read_parquet(
         state.workflow_state.working_target_uri,
     )
+
+    # revert semantic handles → original filenames in the provenance column
+    # so the user sees the names of the files they uploaded, not the
+    # LLM-generated internal names used during imputation.
+    # updates the source column in the output dataframe in place.
+    handle_revert_map = {
+        src.semantic_handle: src.original_filename
+        for src in state.raw_state.sources_metadata
+        if src.semantic_handle is not None
+    }
+    if 'source' in full_df.columns and handle_revert_map:
+        source_col = pl.col('source')
+        for semantic, original in handle_revert_map.items():
+            source_col = source_col.str.replace_all(
+                semantic, original, literal=True
+            )
+        full_df = full_df.with_columns(source_col.alias('source'))
 
     # Compute run stats
     run_stats = build_run_stats(
