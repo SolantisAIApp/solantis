@@ -92,10 +92,14 @@ STRING_TYPES = frozenset({pl.Utf8, pl.String})
 
 TEMPORAL_TYPES = (pl.Date, pl.Datetime, pl.Time)
 
-# Sampler thresholds — if the dataset exceeds either limit, sample before
-# passing to the planner prompt
+# Sampler thresholds
 SAMPLING_CELL_THRESHOLD = 25_000  # rows * cols
 COL_COUNT_SAMPLING_THRESHOLD = 40
+
+# Dataset dimension classification
+WIDE_DATASET_COL_THRESHOLD = 40
+TEXT_HEAVY_STRING_COL_RATIO = 0.25
+TEXT_HEAVY_AVG_STR_LENGTH = 80
 
 # minimum acceptable average confidence across all imputed cells
 MIN_IMPUTATION_CONFIDENCE = 0.4
