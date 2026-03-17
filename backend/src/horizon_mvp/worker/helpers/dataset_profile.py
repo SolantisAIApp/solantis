@@ -384,11 +384,16 @@ def create_dataset_profile(
             cleaned = cleaned.cast(pl.Utf8, strict=False)
             if cleaned.len() == 0:
                 entry['max_length'] = 0
+                entry['avg_length'] = 0
             else:
                 str_lengths = cleaned.str.len_chars()
                 # get the max string length in raw data
                 max_len = str_lengths.max()
                 entry['max_length'] = int(cast(int, max_len))  # UInt32
+                avg_len = str_lengths.mean()
+                # .mean() return type is a broad union; assert narrows for mypy
+                assert isinstance(avg_len, (int, float))
+                entry['avg_length'] = int(avg_len)
         # validate entry with Pydantic then convert to dict, excluding None
         profile_dict[col] = ColumnProfile(**entry).model_dump(exclude_none=True)
 

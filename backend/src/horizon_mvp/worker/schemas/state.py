@@ -133,6 +133,7 @@ class ColumnProfile(BaseModel):
 
     # String-specific (optional)
     max_length: Optional[int] = None
+    avg_length: Optional[int] = None
 
 
 class DatasetProfile(BaseModel):
