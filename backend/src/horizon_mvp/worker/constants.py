@@ -94,7 +94,7 @@ TEMPORAL_TYPES = (pl.Date, pl.Datetime, pl.Time)
 
 # Sampler thresholds — if the dataset exceeds either limit, sample before
 # passing to the planner prompt
-SAMPLER_MAX_CELL_COUNT = 50_000  # rows * cols
+SAMPLING_CELL_THRESHOLD = 25_000  # rows * cols
 SAMPLER_MAX_COL_COUNT = 75
 
 # minimum acceptable average confidence across all imputed cells
