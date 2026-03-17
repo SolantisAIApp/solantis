@@ -7,6 +7,9 @@ from horizon_mvp.worker.constants import (
     COL_COUNT_SAMPLING_THRESHOLD,
     # minimum number of cells in a dataset to trigger sampling
     SAMPLING_CELL_THRESHOLD,
+    TEXT_HEAVY_AVG_STR_LENGTH,
+    TEXT_HEAVY_STRING_COL_RATIO,
+    WIDE_DATASET_COL_THRESHOLD,
 )
 from horizon_mvp.worker.helpers.tmp_storage_utils import (
     align_df_to_profile,
@@ -14,9 +17,44 @@ from horizon_mvp.worker.helpers.tmp_storage_utils import (
     write_dataframe_to_tmp,
 )
 from horizon_mvp.worker.schemas.context import ContextSchema
-from horizon_mvp.worker.schemas.state import GraphState, WorkflowState
+from horizon_mvp.worker.schemas.state import (
+    DatasetProfile,
+    GraphState,
+    WorkflowState,
+)
 
 log = logging.getLogger('horizon.graph')
+
+
+def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:
+    """Check if the dataset has many long text fields.
+
+    Args:
+        dataset_profile: DatasetProfile
+        n_cols: number of columns in the dataset
+
+    Returns:
+        True if the dataset has many long text fields, False otherwise
+    """
+    if n_cols == 0:
+        return False
+    string_cols = [
+        meta
+        for meta in dataset_profile.columns.values()
+        if meta.get('kind') == 'string'
+    ]
+    if not string_cols:
+        return False
+    if len(string_cols) / n_cols < TEXT_HEAVY_STRING_COL_RATIO:
+        return False
+    avg_lengths = [
+        meta['avg_length']
+        for meta in string_cols
+        if meta.get('avg_length') is not None
+    ]
+    if not avg_lengths:
+        return False
+    return (sum(avg_lengths) / len(avg_lengths)) > TEXT_HEAVY_AVG_STR_LENGTH
 
 
 def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
@@ -52,6 +90,18 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         total_cells > SAMPLING_CELL_THRESHOLD
         or n_cols > COL_COUNT_SAMPLING_THRESHOLD
     )
+
+    # wide: >= 40 cols; text_heavy: >= 25% string cols with avg length > 80
+    is_wide = n_cols >= WIDE_DATASET_COL_THRESHOLD
+    text_heavy = _is_text_heavy(dataset_profile, n_cols)
+    # TODO: DEBUG ONLY — remove before production
+    log.warning(
+        f'🐛 [DEBUG][sampler] dataset classification: '
+        f'{n_rows}x{n_cols} | '
+        f'narrow/medium={not is_wide} wide={is_wide} '
+        f'text_heavy={text_heavy}'
+    )
+    # TODO: DEBUG ONLY END
 
     if needs_sampling:
         # TODO: Add sampling logic — select a

@@ -168,7 +168,7 @@ def align_df_to_profile(
         # if the datatype in the dataframe is not the same as the profile dtype,
         # cast the column to the target dtype
         try:
-            df = df.with_columns(pl.col(col).cast(target_dtype, strict=True))
+            df = df.with_columns(pl.col(col).cast(target_dtype, strict=False))
         except Exception as e:
             # in case of an uncastable value, log a warning and leave the column
             # unchanged
