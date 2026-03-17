@@ -4,7 +4,7 @@ import polars as pl
 from langgraph.runtime import Runtime
 
 from horizon_mvp.worker.constants import (
-    SAMPLER_MAX_COL_COUNT,
+    COL_COUNT_SAMPLING_THRESHOLD,
     # minimum number of cells in a dataset to trigger sampling
     SAMPLING_CELL_THRESHOLD,
 )
@@ -49,7 +49,8 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     n_cols = df.width
     total_cells = n_rows * n_cols
     needs_sampling = (
-        total_cells > SAMPLING_CELL_THRESHOLD or n_cols > SAMPLER_MAX_COL_COUNT
+        total_cells > SAMPLING_CELL_THRESHOLD
+        or n_cols > COL_COUNT_SAMPLING_THRESHOLD
     )
 
     if needs_sampling:
@@ -60,7 +61,7 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
             f'Dataset exceeds sampling thresholds '
             f'({n_rows}x{n_cols}={total_cells} cells, '
             f'max={SAMPLING_CELL_THRESHOLD} cells / '
-            f'{SAMPLER_MAX_COL_COUNT} cols) — sampling not '
+            f'{COL_COUNT_SAMPLING_THRESHOLD} cols) — sampling not '
             f'yet implemented, passing full dataset'
         )
 
