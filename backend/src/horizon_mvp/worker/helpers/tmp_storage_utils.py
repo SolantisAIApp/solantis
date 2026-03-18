@@ -168,6 +168,11 @@ def align_df_to_profile(
         # if the datatype in the dataframe is not the same as the profile dtype,
         # cast the column to the target dtype
         try:
+            # with strict=False any values that cannot be converted to the
+            # target data type will be quietly converted to null, this is
+            # safe since correct datatypes are only set in the profile if
+            # missing values are validated, otherwise the column will be left as
+            # string and therefore a cast will not be needed.
             df = df.with_columns(pl.col(col).cast(target_dtype, strict=False))
         except Exception as e:
             # in case of an uncastable value, log a warning and leave the column
