@@ -3,6 +3,8 @@ import logging
 import polars as pl
 from langgraph.runtime import Runtime
 
+from horizon_mvp.config import settings as app_settings
+from horizon_mvp.helpers.file_storage import upload_to_s3
 from horizon_mvp.worker.constants import (
     COL_COUNT_SAMPLING_THRESHOLD,
     # minimum number of cells in a dataset to trigger sampling
@@ -11,6 +13,7 @@ from horizon_mvp.worker.constants import (
     TEXT_HEAVY_STRING_COL_RATIO,
     WIDE_DATASET_COL_THRESHOLD,
 )
+from horizon_mvp.worker.helpers.sampling import create_representative_sample
 from horizon_mvp.worker.helpers.tmp_storage_utils import (
     align_df_to_profile,
     generate_tmp_path,
@@ -103,20 +106,25 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     )
     # TODO: DEBUG ONLY END
 
-    if needs_sampling:
-        # TODO: Add sampling logic — select a
-        # subset of rows representative of missingness patterns based on the
-        # dataset profile. For now, pass the full dataset through.
-        log.info(
-            f'Dataset exceeds sampling thresholds '
-            f'({n_rows}x{n_cols}={total_cells} cells, '
-            f'max={SAMPLING_CELL_THRESHOLD} cells / '
-            f'{COL_COUNT_SAMPLING_THRESHOLD} cols) — sampling not '
-            f'yet implemented, passing full dataset'
-        )
-
     # align dtypes to profile for downstream processing
     aligned_df = align_df_to_profile(df, dataset_profile)
+
+    if needs_sampling:
+        if raw_state.validated_missing_value_report is None:
+            raise ValueError(
+                'validated_missing_value_report required for sampling'
+            )
+        aligned_df = create_representative_sample(
+            aligned_df,
+            raw_state.validated_missing_value_report,
+            dataset_profile,
+            is_wide=is_wide,
+            text_heavy=text_heavy,
+        )
+        log.info(
+            f'Sampled {aligned_df.height} rows from {n_rows} '
+            f'({n_rows}x{n_cols}={total_cells} cells)'
+        )
 
     aligned_path = generate_tmp_path(
         user_id=state.input_state.user_id,
@@ -127,6 +135,14 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         ext='parquet',
     )
     write_dataframe_to_tmp(aligned_df, aligned_path, format='parquet')
+
+    upload_to_s3(
+        local_path=aligned_path,
+        bucket=app_settings.aws_data_bucket,
+        region=app_settings.aws_region,
+        folder='intermediary',
+        max_retries=1,  # No retry - intermediary is non-critical
+    )
 
     return {
         'workflow_state': WorkflowState(
