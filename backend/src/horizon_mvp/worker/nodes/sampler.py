@@ -13,7 +13,10 @@ from horizon_mvp.worker.constants import (
     TEXT_HEAVY_STRING_COL_RATIO,
     WIDE_DATASET_COL_THRESHOLD,
 )
-from horizon_mvp.worker.helpers.sampling import create_representative_sample
+from horizon_mvp.worker.helpers.sampling import (
+    create_representative_sample,
+    dataset_needs_sampling,
+)
 from horizon_mvp.worker.helpers.tmp_storage_utils import (
     align_df_to_profile,
     generate_tmp_path,
@@ -110,6 +113,9 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     aligned_df = align_df_to_profile(df, dataset_profile)
 
     if needs_sampling:
+        needs_sampling = dataset_needs_sampling(n_rows, is_wide, text_heavy)
+
+    if needs_sampling:
         if raw_state.validated_missing_value_report is None:
             raise ValueError(
                 'validated_missing_value_report required for sampling'
@@ -124,6 +130,12 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         log.info(
             f'Sampled {aligned_df.height} rows from {n_rows} '
             f'({n_rows}x{n_cols}={total_cells} cells)'
+        )
+    else:
+        log.info(
+            f'Sampling skipped: {n_rows}x{n_cols} dataset is at or below '
+            f'the minimum row threshold for its classification '
+            f'(wide={is_wide} text_heavy={text_heavy})'
         )
 
     aligned_path = generate_tmp_path(

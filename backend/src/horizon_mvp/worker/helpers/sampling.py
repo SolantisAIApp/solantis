@@ -67,6 +67,18 @@ def _spread_pick(indices: list[int], max_picks: int) -> list[int]:
     return [indices[math.floor(i * step)] for i in range(max_picks)]
 
 
+def dataset_needs_sampling(
+    n_rows: int, is_wide: bool, text_heavy: bool
+) -> bool:
+    """Return True if the dataset is large enough
+    to produce a meaningful sample.
+
+    A dataset that is already at or below the target size for its classification
+    gains nothing from sampling — the result would be identical to the input.
+    """
+    return n_rows > _compute_target_sample_size(n_rows, is_wide, text_heavy)
+
+
 def _compute_target_sample_size(
     n_rows: int,
     is_wide: bool,
