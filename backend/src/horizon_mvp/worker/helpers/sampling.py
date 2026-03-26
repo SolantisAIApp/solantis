@@ -14,18 +14,18 @@ log = logging.getLogger('horizon.graph')
 
 SAMPLE_SIZE_RULES = {
     'text_heavy': (
-        {'min_rows': 0, 'max_rows': 150, 'target_rows': 'all_rows'},
-        {'min_rows': 150, 'max_rows': 5_000, 'target_rows': 200},
+        {'min_rows': 0, 'max_rows': 151, 'target_rows': 'all_rows'},
+        {'min_rows': 151, 'max_rows': 5_000, 'target_rows': 150},
         {'min_rows': 5_000, 'max_rows': None, 'target_rows': 300},
     ),
     'wide': (
-        {'min_rows': 0, 'max_rows': 250, 'target_rows': 'all_rows'},
-        {'min_rows': 250, 'max_rows': 5_000, 'target_rows': 250},
+        {'min_rows': 0, 'max_rows': 201, 'target_rows': 'all_rows'},
+        {'min_rows': 201, 'max_rows': 5_000, 'target_rows': 200},
         {'min_rows': 5_000, 'max_rows': None, 'target_rows': 350},
     ),
     'narrow_medium': (
-        {'min_rows': 0, 'max_rows': 300, 'target_rows': 'all_rows'},
-        {'min_rows': 300, 'max_rows': 5_000, 'target_rows': 300},
+        {'min_rows': 0, 'max_rows': 301, 'target_rows': 'all_rows'},
+        {'min_rows': 301, 'max_rows': 5_000, 'target_rows': 300},
         {'min_rows': 5_000, 'max_rows': None, 'target_rows': 450},
     ),
 }
