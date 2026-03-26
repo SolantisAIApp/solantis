@@ -1,6 +1,6 @@
-# Horizon
+# Solantis
 
-**Horizon** is a project in the experimentation phase exploring intelligent, agent-driven workflows for data cleaning and preparation. The goal is to build the foundation for a future Python library and SaaS platform that autonomously assesses, repairs, and enhances tabular datasets using modular, learning-based strategies.
+**Solantis** is a project in the experimentation phase exploring intelligent, agent-driven workflows for data cleaning and preparation. The goal is to build the foundation for a future Python library and SaaS platform that autonomously assesses, repairs, and enhances tabular datasets using modular, learning-based strategies.
 
 ## 📁 Repository Structure
 
