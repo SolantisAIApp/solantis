@@ -1,7 +1,5 @@
 import json
 import logging
-import math
-import numbers
 from pathlib import Path
 from typing import Any, Optional
 
@@ -11,43 +9,13 @@ from solantis_mvp.worker.constants import (
     MIN_IMPUTATION_CONFIDENCE,
     TEMPORAL_TYPES,
 )
+from solantis_mvp.worker.helpers.sanitize import (
+    cast_polars_scalar_to_float,
+    json_safe_nested_primitives,
+)
 from solantis_mvp.worker.schemas.state import SourceMetadata
 
 log = logging.getLogger('horizon.graph')
-
-
-def json_safe_for_checkpoint(obj: Any) -> Any:
-    """Recursively coerce values so LangGraph Redis serde round-trips.
-
-    JsonPlusRedisSerializer uses orjson first, then falls back to stdlib
-    json.dumps for types orjson rejects (e.g. numpy.float64). That fallback
-    encodes float NaN as the token ``NaN``, which is not valid JSON and
-    breaks the checkpointer's follow-up orjson.loads — surfacing as
-    JSONDecodeError at an arbitrary byte offset.
-
-    Preview rows and Polars-derived stats may contain numpy scalars or NaN;
-    normalize them to plain Python JSON types before they enter WorkflowState.
-    """
-    if obj is None:
-        return None
-    if isinstance(obj, dict):
-        return {k: json_safe_for_checkpoint(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [json_safe_for_checkpoint(v) for v in obj]
-    if isinstance(obj, tuple):
-        return [json_safe_for_checkpoint(v) for v in obj]
-    if isinstance(obj, bool):
-        return obj
-    if isinstance(obj, str):
-        return obj
-    if isinstance(obj, numbers.Integral) and not isinstance(obj, bool):
-        return int(obj)
-    if isinstance(obj, numbers.Real) and not isinstance(obj, bool):
-        v = float(obj)
-        if math.isnan(v) or math.isinf(v):
-            return None
-        return v
-    return obj
 
 
 # columns added by the graph during processing (not part of the
@@ -66,13 +34,9 @@ IMPUTED_CAP = 120
 RANDOM_CAP = 70
 
 
-# TODO: V0 limitation — cell_meta only tracks imputed cells. "Missing but
-# not imputed" cells cannot be reliably detected because missing value
-# markers (e.g. "N/A", "unknown") are not replaced with true nulls in the
-# profiler. To support a "missing" status in cell_meta, the profiler must
-# first replace confirmed markers with nulls. Ambiguous markers ("maybe
-# nulls") require either improved preprocessing heuristics or an additional
-# LLM step to determine which markers are actual missing value indicators.
+# TODO: V0 limitation — cell_meta only tracks imputed cells. Add a
+# "missing but not imputed" status by comparing null-state before and after
+# imputation in the output handler.
 
 
 def _build_cell_meta(
@@ -212,7 +176,7 @@ def sample_to_preview(
         )
     # return preview json structure: data (renderable table) + meta
     # (metadata for frontend formatting and display)
-    return json_safe_for_checkpoint(
+    return json_safe_nested_primitives(
         {
             'preview_row_count': sample_df.height,
             'data': {
@@ -322,12 +286,10 @@ def build_run_stats(
         .alias('score')
     )['score']
     if imputed_cells_count > 0:
-        mean_value = scores.mean()
-        if mean_value is None:
-            average_confidence = 0.0
-        else:
-            mv = float(mean_value)
-            average_confidence = 0.0 if math.isnan(mv) or math.isinf(mv) else mv
+        average_confidence = cast_polars_scalar_to_float(
+            scores.mean(),
+            default=0.0,
+        )
     else:
         average_confidence = 0.0
 
@@ -351,7 +313,7 @@ def build_run_stats(
         has_imputation | has_remaining_null
     ).height
 
-    return json_safe_for_checkpoint(
+    return json_safe_nested_primitives(
         {
             'imputation_stats': {
                 'missing_cells_before': missing_cells_before,

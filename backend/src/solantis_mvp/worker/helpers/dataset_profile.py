@@ -7,6 +7,7 @@ from solantis_mvp.worker.constants import (
     NUMERIC_TYPES,
     STRING_TYPES,
 )
+from solantis_mvp.worker.helpers.sanitize import cast_polars_scalar_to_float
 from solantis_mvp.worker.schemas.state import ColumnProfile, DatasetProfile
 
 
@@ -387,9 +388,9 @@ def create_dataset_profile(
                 max_len = str_lengths.max()
                 entry['max_length'] = int(cast(int, max_len))  # UInt32
                 avg_len = str_lengths.mean()
-                # .mean() return type is a broad union; assert narrows for mypy
-                assert isinstance(avg_len, (int, float))
-                entry['avg_length'] = int(avg_len)
+                entry['avg_length'] = int(
+                    cast_polars_scalar_to_float(avg_len, default=0.0)
+                )
         # validate entry with Pydantic then convert to dict, excluding None
         profile_dict[col] = ColumnProfile(**entry).model_dump(exclude_none=True)
 

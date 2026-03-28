@@ -18,8 +18,8 @@ from solantis_mvp.worker.helpers.sampling import (
     dataset_needs_sampling,
 )
 from solantis_mvp.worker.helpers.tmp_storage_utils import (
-    align_df_to_profile,
     generate_tmp_path,
+    nullify_markers_and_align_to_profile,
     write_dataframe_to_tmp,
 )
 from solantis_mvp.worker.schemas.context import ContextSchema
@@ -109,8 +109,11 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     )
     # TODO: DEBUG ONLY END
 
-    # align dtypes to profile for downstream processing
-    aligned_df = align_df_to_profile(df, dataset_profile)
+    aligned_df = nullify_markers_and_align_to_profile(
+        df,
+        dataset_profile,
+        validated_report=raw_state.validated_missing_value_report,
+    )
 
     if needs_sampling:
         needs_sampling = dataset_needs_sampling(n_rows, is_wide, text_heavy)

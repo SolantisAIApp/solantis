@@ -7,7 +7,10 @@ import polars as pl
 from langchain_core.tools import InjectedToolArg, tool
 from pydantic import BaseModel, Field
 
-from solantis_mvp.worker.helpers.sanitize import as_normalized_str_series
+from solantis_mvp.worker.helpers.sanitize import (
+    as_normalized_str_series,
+    cast_polars_scalar_to_float,
+)
 from solantis_mvp.worker.schemas.state import MarkerNullReport
 
 # advanced_dataset_exploration tool — operation input schemas
@@ -254,8 +257,7 @@ def _column_stats(spec: ColumnStatsSpec, df: pl.DataFrame) -> str:
 
     # cast to String before measuring lengths to handle non-string columns
     _mean = non_null_series.cast(pl.String).str.len_chars().mean()
-    assert isinstance(_mean, (int, float))
-    avg_string_length = float(_mean)
+    avg_string_length = cast_polars_scalar_to_float(_mean, default=0.0)
 
     return json.dumps(
         {

@@ -5,6 +5,7 @@ from solantis_mvp.worker.helpers.imputation_metadata import (
     build_imputation_metadata_dfs,
     build_signals_and_postprocess_struct,
 )
+from solantis_mvp.worker.helpers.sanitize import json_safe_nested_primitives
 from solantis_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
     write_dataframe_to_tmp,
@@ -95,7 +96,7 @@ def confidence_scorer(state: GraphState) -> dict:
     updated_workflow_state = state.workflow_state.model_copy(
         update={
             'working_target_uri': str(output_path),
-            'postprocess': postprocess_struct,
+            'postprocess': json_safe_nested_primitives(postprocess_struct),
         }
     )
 

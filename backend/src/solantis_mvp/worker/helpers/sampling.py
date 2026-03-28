@@ -109,7 +109,8 @@ def _compute_target_sample_size(
         if n_rows >= min_rows and (max_rows is None or n_rows < max_rows):
             if target_rows == 'all_rows':
                 return n_rows
-            return int(target_rows)
+            assert isinstance(target_rows, int)
+            return target_rows
 
     return n_rows
 
@@ -139,12 +140,13 @@ def _select_missingness_type_rows(
             _spread_pick(span_representatives, MAX_ROWS_PER_MISSINGNESS_TYPE)
         )
 
-    for _col_name, col_report in report.typed_null_report.columns.items():
-        for _null_kind, spans in col_report.rle_by_type.items():
+    for _col_name, typed_col_report in report.typed_null_report.columns.items():
+        for _null_kind, spans in typed_col_report.rle_by_type.items():
             _pick_from_spans(spans)
 
-    for _col_name, col_report in report.marker_null_report.columns.items():
-        for _marker_string, spans in col_report.rle_by_marker.items():
+    marker_cols = report.marker_null_report.columns
+    for _col_name, marker_col_report in marker_cols.items():
+        for _marker_string, spans in marker_col_report.rle_by_marker.items():
             _pick_from_spans(spans)
 
     return selected_rows
@@ -177,12 +179,13 @@ def _build_row_signatures(
                     staging[row_idx] = set()
                 staging[row_idx].add(col_name)
 
-    for col_name, col_report in report.typed_null_report.columns.items():
-        for spans in col_report.rle_by_type.values():
+    for col_name, typed_col_report in report.typed_null_report.columns.items():
+        for spans in typed_col_report.rle_by_type.values():
             _add_spans(col_name, spans)
 
-    for col_name, col_report in report.marker_null_report.columns.items():
-        for spans in col_report.rle_by_marker.values():
+    marker_cols = report.marker_null_report.columns
+    for col_name, marker_col_report in marker_cols.items():
+        for spans in marker_col_report.rle_by_marker.values():
             _add_spans(col_name, spans)
 
     row_signatures = {
@@ -317,8 +320,8 @@ def _select_range_pattern_rows(
     # this is the most prominent contiguous run of that missingness type
     type_run_best: dict[tuple[str, str], tuple[int, int]] = {}
 
-    for col_name, col_report in report.typed_null_report.columns.items():
-        for null_kind, spans in col_report.rle_by_type.items():
+    for col_name, typed_col_report in report.typed_null_report.columns.items():
+        for null_kind, spans in typed_col_report.rle_by_type.items():
             key = (col_name, null_kind)
             for start_row, end_row in spans:
                 span_length = end_row - start_row + 1
@@ -331,8 +334,9 @@ def _select_range_pattern_rows(
 
     # same for marker nulls — key is (col, marker_string)
     # e.g. ('city', 'unknown')
-    for col_name, col_report in report.marker_null_report.columns.items():
-        for marker_string, spans in col_report.rle_by_marker.items():
+    marker_cols = report.marker_null_report.columns
+    for col_name, marker_col_report in marker_cols.items():
+        for marker_string, spans in marker_col_report.rle_by_marker.items():
             key = (col_name, marker_string)
             for start_row, end_row in spans:
                 span_length = end_row - start_row + 1
