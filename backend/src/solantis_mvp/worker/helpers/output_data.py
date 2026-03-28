@@ -18,7 +18,7 @@ log = logging.getLogger('horizon.graph')
 # kept in the preview metadata so the frontend can use them for
 # formatting (e.g. confidence badges, imputation highlights)
 HORIZON_COLS = {
-    'horizon_id',
+    'solantis_id',
     'source',
     'confidence_evidence',
     'planner_confidence',
@@ -125,12 +125,12 @@ def build_preview_data(
         )
         used_ids = pl.concat(
             [
-                first_n.select('horizon_id'),
-                imputed.select('horizon_id'),
+                first_n.select('solantis_id'),
+                imputed.select('solantis_id'),
             ]
-        )['horizon_id']
+        )['solantis_id']
         remaining = after_first_n.filter(
-            ~pl.col('horizon_id').is_in(used_ids),
+            ~pl.col('solantis_id').is_in(used_ids),
         )
         # fill remaining budget with random rows — if fewer than 120
         # imputed rows exist, take more random rows to still reach 200
@@ -239,7 +239,7 @@ def build_run_stats(
 
     Args:
         full_df: Imputed dataset with horizon metadata columns
-            (confidence_evidence, source, horizon_id, planner_confidence).
+            (confidence_evidence, source, solantis_id, planner_confidence).
         target_uri: S3 URI of the original target file, used to extract
             file type (csv or parquet).
         sources_metadata: List of source file metadata from load_null_profiler,

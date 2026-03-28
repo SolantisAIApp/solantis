@@ -228,7 +228,7 @@ def create_dataset_profile(
 
     # create a profile for all columns but row_id
     for col in df.columns:
-        if col == 'horizon_id':
+        if col == 'solantis_id':
             continue
 
         kind = None

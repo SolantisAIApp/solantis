@@ -31,7 +31,7 @@ def build_imputation_metadata_dfs(
 
     Returns:
         DataFrame with ALL imputed cells and columns:
-        - horizon_id: Row identifier
+        - solantis_id: Row identifier
         - column: Column name that was imputed
         - value: Imputed value (cast to string for consistency)
         - imputed_dtype: Dtype from imputed dataset schema
@@ -71,12 +71,12 @@ def build_imputation_metadata_dfs(
         for col, dtype in zip(df_imputed.columns, df_imputed.dtypes)
     }
 
-    # load original target dataset for comparison — add horizon_id
+    # load original target dataset for comparison — add solantis_id
     # on-the-fly since the raw parquet doesn't include it
     df_raw = pl.read_parquet(target_raw_path)
-    if 'horizon_id' not in df_raw.columns:
+    if 'solantis_id' not in df_raw.columns:
         df_raw = df_raw.with_columns(
-            pl.arange(0, df_raw.height).alias('horizon_id'),
+            pl.arange(0, df_raw.height).alias('solantis_id'),
         )
 
     # create a Polars DataFrame from the profile struct to lookup data types
@@ -111,7 +111,7 @@ def build_imputation_metadata_dfs(
     common_cols = [
         c
         for c in df_raw.columns
-        if c in df_imputed.columns and c != 'horizon_id'
+        if c in df_imputed.columns and c != 'solantis_id'
     ]
 
     # find ALL cells that changed from raw to imputed
@@ -137,18 +137,18 @@ def build_imputation_metadata_dfs(
 
         changed_rows = (
             df_imputed.filter(changed_mask)
-            .select('horizon_id')
+            .select('solantis_id')
             .to_series()
             .to_list()
         )
-        for horizon_id in changed_rows:
-            actual_imputed_cells.add((horizon_id, col))
+        for solantis_id in changed_rows:
+            actual_imputed_cells.add((solantis_id, col))
 
     # if no cells were imputed, return early with empty DataFrame
     if not actual_imputed_cells:
         return pl.DataFrame(
             schema={
-                'horizon_id': pl.Int64,
+                'solantis_id': pl.Int64,
                 'column': pl.Utf8,
                 'value': pl.Utf8,
                 'imputed_dtype': pl.Utf8,
@@ -161,9 +161,9 @@ def build_imputation_metadata_dfs(
     # build DataFrame of ALL imputed cells with values and dtypes
     imputed_cols_all = list(set(col for _, col in actual_imputed_cells))
     values_all_imputed = df_imputed.select(
-        ['horizon_id'] + imputed_cols_all
+        ['solantis_id'] + imputed_cols_all
     ).unpivot(
-        index='horizon_id',
+        index='solantis_id',
         on=imputed_cols_all,
         variable_name='column',
         value_name='value',
@@ -172,14 +172,14 @@ def build_imputation_metadata_dfs(
     all_imputed_cells_df = (
         pl.DataFrame(
             [
-                {'horizon_id': hid, 'column': col}
+                {'solantis_id': hid, 'column': col}
                 for hid, col in actual_imputed_cells
             ]
         )
-        .join(values_all_imputed, on=['horizon_id', 'column'], how='left')
+        .join(values_all_imputed, on=['solantis_id', 'column'], how='left')
         .join(imputed_schema_df, on='column', how='left')
         .join(profile_df, on='column', how='left')
-        .select('horizon_id', 'column', 'value', 'imputed_dtype', 'dtype')
+        .select('solantis_id', 'column', 'value', 'imputed_dtype', 'dtype')
         .with_columns(pl.col('value').cast(pl.Utf8))
     )
 
@@ -219,16 +219,16 @@ def build_imputation_metadata_dfs(
         )  # convert JSON string to Polars List(Struct)
     )
 
-    # extract (horizon_id, column, source_path) from imputed df source column
+    # extract (solantis_id, column, source_path) from imputed df source column
     # into a dataframe with these fields as columns
     # contains only columns that were actually imputed
     try:
         imputed_source_data = (
-            df_imputed.select('horizon_id', 'source')
+            df_imputed.select('solantis_id', 'source')
             .explode('source')
             .drop_nulls('source')
             .select(
-                'horizon_id',
+                'solantis_id',
                 pl.col('source').struct.field('column').alias('column'),
                 pl.col('source')
                 .struct.field('provenance')
@@ -240,7 +240,7 @@ def build_imputation_metadata_dfs(
         # Return empty dataframe to continue
         imputed_source_data = pl.DataFrame(
             schema={
-                'horizon_id': pl.Int64,
+                'solantis_id': pl.Int64,
                 'column': pl.Utf8,
                 'source_path': pl.Utf8,
             }
@@ -267,7 +267,7 @@ def build_imputation_metadata_dfs(
     # LEFT JOIN ensures all imputed cells are included, with NULL source columns
     # for cells without annotations
     metadata_df = all_imputed_cells_df.join(
-        imputed_source_data, on=['horizon_id', 'column'], how='left'
+        imputed_source_data, on=['solantis_id', 'column'], how='left'
     )
 
     # source_type will be inferred AFTER handle resolution in signal detection
@@ -279,7 +279,7 @@ def build_imputation_metadata_dfs(
     # compare actual imputed cells to source-annotated cells
     annotated_cells = set(
         metadata_df.filter(pl.col('source_path').is_not_null())
-        .select('horizon_id', 'column')
+        .select('solantis_id', 'column')
         .unique()  # if several sources were annotated for one imputed cell
         .iter_rows()
     )
@@ -432,7 +432,7 @@ def build_signals_and_postprocess_struct(
     """Compute confidence signals for imputed values.
 
     Expects imputation_metadata_df from build_imputation_metadata_dfs() with
-    columns: horizon_id, column, value, imputed_dtype, dtype, source_path,
+    columns: solantis_id, column, value, imputed_dtype, dtype, source_path,
     source_type.
     Source columns may be NULL for cells without source annotations.
 
@@ -450,7 +450,7 @@ def build_signals_and_postprocess_struct(
 
     # define required columns for the imputation_metadata_df, if these columns
     # are missing no signals can be computed
-    required_cols = {'horizon_id', 'column', 'value'}
+    required_cols = {'solantis_id', 'column', 'value'}
     df_cols = set(imputation_metadata_df.columns)
     missing_required = required_cols - df_cols
     if missing_required:
@@ -503,7 +503,7 @@ def build_signals_and_postprocess_struct(
             if resolved_uri is None:
                 log.warning(
                     '[confidence_scorer] 🚫 No source match for '
-                    f'{rec["column"]}[{rec["horizon_id"]}] '
+                    f'{rec["column"]}[{rec["solantis_id"]}] '
                     f'handle={source_path}'
                 )
             else:
@@ -584,7 +584,7 @@ def build_signals_and_postprocess_struct(
                             # warn if value not found in source candidate cols
                             log.warning(
                                 f'No match in source for {rec["column"]}'
-                                f'[{rec["horizon_id"]}]={rec["value"]} '
+                                f'[{rec["solantis_id"]}]={rec["value"]} '
                                 f'from {rec["source_path"]}'
                             )
                     except Exception as e:
@@ -599,7 +599,7 @@ def build_signals_and_postprocess_struct(
 
             # append source verification score to soft signals
             col = rec['column']
-            rid = int(rec['horizon_id'])
+            rid = int(rec['solantis_id'])
             cell_scores = signal_scores.setdefault(col, {}).setdefault(
                 rid, {'soft': []}
             )
@@ -607,13 +607,13 @@ def build_signals_and_postprocess_struct(
         else:
             log.warning(
                 '[confidence_scorer] 🚫 Source info missing for '
-                f'{rec["column"]}[{rec["horizon_id"]}] '
+                f'{rec["column"]}[{rec["solantis_id"]}] '
                 f'source_path={source_path}'
             )
 
         # initialize cell_scores for ALL imputed cells (with or without source)
         col = rec['column']
-        rid = int(rec['horizon_id'])
+        rid = int(rec['solantis_id'])
         cell_scores = signal_scores.setdefault(col, {}).setdefault(
             rid, {'soft': []}
         )
@@ -819,28 +819,28 @@ def add_confidence_to_imputed(
     Augments an imputed dataset with per-row confidence evidence.
 
     Aggregates available confidence information for imputed values into a single
-    score per (horizon_id, column), rounds to 1 decimal place, and joins the
+    score per (solantis_id, column), rounds to 1 decimal place, and joins the
     results onto the imputed dataset as a `confidence_evidence` column
     containing a list of `{column, score}` structs per row. Rows without
     evidence receive an empty list.
 
     Args:
-        signal_scores: Nested mapping of column -> horizon_id -> signals dict
+        signal_scores: Nested mapping of column -> solantis_id -> signals dict
             example: {'soft': [0.9, 0.8, 0.7]}
         imputed_file_path: Path to the imputed dataset (CSV or Parquet) to read
-            and annotate. Must include a `horizon_id` column to join on.
+            and annotate. Must include a `solantis_id` column to join on.
 
     Returns:
         Polars DataFrame of the imputed dataset with an added
         `confidence_evidence` column.
     """
-    # NOTE: assumes horizon_id is int; if horizon_id type changes in future,
+    # NOTE: assumes solantis_id is int; if solantis_id type changes in future,
     # update type annotation to dict[str, dict[<new_type>, float]]
     confidence_out: dict[str, dict[int, float]] = {}
     for col, rows in signal_scores.items():
         confidence_out[col] = {}
-        for horizon_id, signals_dict in rows.items():
-            # get all scores in the scores list for the (col, horizon_id)
+        for solantis_id, signals_dict in rows.items():
+            # get all scores in the scores list for the (col, solantis_id)
             #  TODO: include non-'soft' signals (e.g., 'hard') once they’re
             # added to `signals_dict` and decide how to aggregate them and
             # combine them with the 'soft' signals
@@ -851,15 +851,17 @@ def add_confidence_to_imputed(
                 # add to output structure, rounded to one decimal
                 # one decimal is good enough for users who'll see this in UI
                 # doesn't overwhelm & suggest precision that isn't there (yet)
-                confidence_out[col][horizon_id] = round(geometric_mean_score, 1)
+                confidence_out[col][solantis_id] = round(
+                    geometric_mean_score, 1
+                )
 
     # flatten the per-column dictionary into a list
-    #  of (horizon_id, column, score) triples, one for each combination of
-    # column and horizon_id (row)
+    #  of (solantis_id, column, score) triples, one for each combination of
+    # column and solantis_id (row)
     triples = [
-        (horizon_id, column, score)
+        (solantis_id, column, score)
         for column, rows_by_id in confidence_out.items()
-        for horizon_id, score in rows_by_id.items()
+        for solantis_id, score in rows_by_id.items()
     ]
 
     struct_dtype = pl.Struct({'column': pl.Utf8, 'score': pl.Float64})
@@ -870,25 +872,25 @@ def add_confidence_to_imputed(
     if not triples:
         df_with_confidence = pl.DataFrame(
             schema={
-                'horizon_id': pl.Int64,
+                'solantis_id': pl.Int64,
                 'confidence_evidence': pl.List(struct_dtype),
             }
         )
     else:
-        # Create a long DataFrame with one row per (horizon_id, column) and a
-        # `confidence_evidence` struct for that single (horizon_id, column)
+        # Create a long DataFrame with one row per (solantis_id, column) and a
+        # `confidence_evidence` struct for that single (solantis_id, column)
         # pair.
         df_with_confidence = pl.DataFrame(
-            triples, schema=['horizon_id', 'column', 'score'], orient='row'
+            triples, schema=['solantis_id', 'column', 'score'], orient='row'
         ).with_columns(
-            pl.col('horizon_id').cast(pl.Int64),
+            pl.col('solantis_id').cast(pl.Int64),
             pl.struct(['column', 'score']).alias('confidence_evidence'),
         )
 
-        # Group by row (horizon_id): if several values were imputed in one row,
+        # Group by row (solantis_id): if several values were imputed in one row,
         # this collects one struct per imputed column into a list.
         df_with_confidence = df_with_confidence.group_by(
-            'horizon_id', maintain_order=True
+            'solantis_id', maintain_order=True
         ).agg(pl.col('confidence_evidence'))
 
     # auto-detect format and read imputed dataset, allows for CSV and Parquet
@@ -900,27 +902,26 @@ def add_confidence_to_imputed(
     else:
         raise ValueError(f'Unsupported file format: {ext}')
 
-    if 'horizon_id' not in df_imputed.columns:
+    if 'solantis_id' not in df_imputed.columns:
         raise ValueError(
-            "Imputed dataset must include a 'horizon_id' column to join "
+            "Imputed dataset must include a 'solantis_id' column to join "
             'confidence evidence on'
         )
 
-    # CSVs can load horizon_id as Utf8; normalize so the join works.
+    # CSVs can load solantis_id as Utf8; normalize so the join works.
     try:
         df_imputed = df_imputed.with_columns(
-            pl.col('horizon_id').cast(pl.Int64)
+            pl.col('solantis_id').cast(pl.Int64)
         )
     except Exception as e:
         raise ValueError(
-            "Imputed dataset 'horizon_id' column must be integer "
+            "Imputed dataset 'solantis_id' column must be integer "
             '(or castable to integer)'
         ) from e
 
-    # join the confidence evidence dataframe with the imputed dataframe on
-    # horizon_id, to add the confidence evidence column to the imputed dataframe
+    # join confidence evidence onto the imputed dataframe on solantis_id
     df_imputed = df_imputed.join(
-        df_with_confidence, on='horizon_id', how='left'
+        df_with_confidence, on='solantis_id', how='left'
     ).with_columns(
         pl.when(pl.col('confidence_evidence').is_null())
         # empty list if no confidence evidence for row, all rows without

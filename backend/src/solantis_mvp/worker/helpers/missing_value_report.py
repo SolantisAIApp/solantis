@@ -162,7 +162,7 @@ def _compute_column_null_profile(
 def create_missing_value_report(
     tmp_path: Path,
     marker_list: List[str],  # marker list is full list of markers in config
-    excluded_columns: set[str] | None = {'horizon_id'},
+    excluded_columns: set[str] | None = {'solantis_id'},
 ) -> MissingValueReport:
     """Scan Parquet file and create missing value report according to Pydantic
     structure."""
@@ -197,7 +197,7 @@ def create_missing_value_report(
 
     for col in df.columns:
         # skip columns that are irrelevant for missing value profiling
-        # this includes the horizon_id column
+        # this includes the solantis_id column
         if excluded_columns and col in excluded_columns:
             continue
 
@@ -377,15 +377,17 @@ def build_null_candidate_profiles(
         # exclude all marker rows and typed nulls so the LLM sees only
         # the real value distribution for the column
         # sort by frequency descending so the most common values come first
-        top = (
-            df.filter(~pl.col(col).is_in(col_markers))
+        # normalize column series for comparison with string markers
+        normalized = as_normalized_str_series(df[col])
+        top_non_marker_values = (
+            df.filter(~normalized.is_in(col_markers))
             .select(pl.col(col).drop_nulls())[col]
             .value_counts(sort=True)
             .head(10)
             .get_column(col)
             .to_list()
         )
-        columns[col] = ColumnInfo(top_non_marker_values=top)
+        columns[col] = ColumnInfo(top_non_marker_values=top_non_marker_values)
 
     return NullCandidateProfiles(
         column_marker_pairs=column_marker_pairs,
