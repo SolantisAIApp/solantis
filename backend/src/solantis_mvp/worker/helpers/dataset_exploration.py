@@ -7,6 +7,7 @@ import polars as pl
 from langchain_core.tools import InjectedToolArg, tool
 from pydantic import BaseModel, Field
 
+from solantis_mvp.worker.helpers.sanitize import as_normalized_str_series
 from solantis_mvp.worker.schemas.state import MarkerNullReport
 
 # advanced_dataset_exploration tool — operation input schemas
@@ -133,9 +134,15 @@ def _parse_spec(spec: str) -> AnalysisSpec:
 
 def _top_n_values(spec: TopNValuesSpec, df: pl.DataFrame) -> str:
     """Return the top n non-marker values by frequency for a column."""
+    # Lowercase, then collapse runs of whitespace to a single space (same
+    # normalization as the null report’s marker keys).
+    marker_norm = ' '.join(spec.marker.lower().split())
+    # Cells must be compared as normalized strings for comparison with string
+    # markers.
+    normalized = as_normalized_str_series(df[spec.column])
     top_values = (
-        # filter out markers and typed nulls
-        df.filter(~pl.col(spec.column).is_in([spec.marker]))
+        # filter to values without the marker
+        df.filter(~normalized.is_in([marker_norm]))
         .select(pl.col(spec.column).drop_nulls())[spec.column]
         .value_counts(sort=True)
         # return the top n values by frequency
@@ -149,9 +156,12 @@ def _top_n_values(spec: TopNValuesSpec, df: pl.DataFrame) -> str:
 
 def _n_random_values(spec: RandomValuesSpec, df: pl.DataFrame) -> str:
     """Return n random non-marker values from a column."""
-    non_marker_series = df.filter(
-        ~pl.col(spec.column).is_in([spec.marker])
-    ).select(pl.col(spec.column).drop_nulls())[spec.column]
+    # Same as _top_n_values: lowercase + collapse whitespace.
+    marker_norm = ' '.join(spec.marker.lower().split())
+    normalized = as_normalized_str_series(df[spec.column])
+    non_marker_series = df.filter(~normalized.is_in([marker_norm])).select(
+        pl.col(spec.column).drop_nulls()
+    )[spec.column]
     # cap n at the actual number of available values
     sample_size = min(spec.n, len(non_marker_series))
     random_values = non_marker_series.sample(sample_size, seed=42).to_list()

@@ -374,10 +374,11 @@ def build_null_candidate_profiles(
 
     for col, col_report in report.columns.items():
         col_markers = list(col_report.rle_by_marker.keys())
-        # exclude all marker rows and typed nulls so the LLM sees only
-        # the real value distribution for the column
-        # sort by frequency descending so the most common values come first
-        # normalize column series for comparison with string markers
+        # Exclude marker rows so the LLM sees the real value distribution;
+        # value_counts below are sorted by frequency (most common first).
+        # Markers are string keys from profiling, which matched cells via
+        # as_normalized_str_series — not pl.col().is_in on raw dtypes (e.g.
+        # Float64 vs List(String) raises in Polars).
         normalized = as_normalized_str_series(df[col])
         top_non_marker_values = (
             df.filter(~normalized.is_in(col_markers))
