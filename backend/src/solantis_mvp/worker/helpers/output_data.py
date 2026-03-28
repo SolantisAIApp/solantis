@@ -1,5 +1,7 @@
 import json
 import logging
+import math
+import numbers
 from pathlib import Path
 from typing import Any, Optional
 
@@ -12,6 +14,41 @@ from solantis_mvp.worker.constants import (
 from solantis_mvp.worker.schemas.state import SourceMetadata
 
 log = logging.getLogger('horizon.graph')
+
+
+def json_safe_for_checkpoint(obj: Any) -> Any:
+    """Recursively coerce values so LangGraph Redis serde round-trips.
+
+    JsonPlusRedisSerializer uses orjson first, then falls back to stdlib
+    json.dumps for types orjson rejects (e.g. numpy.float64). That fallback
+    encodes float NaN as the token ``NaN``, which is not valid JSON and
+    breaks the checkpointer's follow-up orjson.loads — surfacing as
+    JSONDecodeError at an arbitrary byte offset.
+
+    Preview rows and Polars-derived stats may contain numpy scalars or NaN;
+    normalize them to plain Python JSON types before they enter WorkflowState.
+    """
+    if obj is None:
+        return None
+    if isinstance(obj, dict):
+        return {k: json_safe_for_checkpoint(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [json_safe_for_checkpoint(v) for v in obj]
+    if isinstance(obj, tuple):
+        return [json_safe_for_checkpoint(v) for v in obj]
+    if isinstance(obj, bool):
+        return obj
+    if isinstance(obj, str):
+        return obj
+    if isinstance(obj, numbers.Integral) and not isinstance(obj, bool):
+        return int(obj)
+    if isinstance(obj, numbers.Real) and not isinstance(obj, bool):
+        v = float(obj)
+        if math.isnan(v) or math.isinf(v):
+            return None
+        return v
+    return obj
+
 
 # columns added by the graph during processing (not part of the
 # original user dataset). removed from the preview data rows but
@@ -175,23 +212,25 @@ def sample_to_preview(
         )
     # return preview json structure: data (renderable table) + meta
     # (metadata for frontend formatting and display)
-    return {
-        'preview_row_count': sample_df.height,
-        'data': {
-            'columns': sample_df.columns,
-            'rows': sample_df.rows(),
-        },
-        'meta': {
-            # persist original datatypes to show them in the frontend
-            'dtypes': dict(
-                zip(sample_df.columns, original_dtypes),
-            ),
-            # sparse dict keyed by row index — only rows with imputed
-            # cells have entries. each entry maps column name to
-            # {confidence_score, provenance} for UI highlighting
-            'cell_meta': cell_meta,
-        },
-    }
+    return json_safe_for_checkpoint(
+        {
+            'preview_row_count': sample_df.height,
+            'data': {
+                'columns': sample_df.columns,
+                'rows': sample_df.rows(),
+            },
+            'meta': {
+                # persist original datatypes to show them in the frontend
+                'dtypes': dict(
+                    zip(sample_df.columns, original_dtypes),
+                ),
+                # sparse dict keyed by row index — only rows with imputed
+                # cells have entries. each entry maps column name to
+                # {confidence_score, provenance} for UI highlighting
+                'cell_meta': cell_meta,
+            },
+        }
+    )
 
 
 def drop_horizon_cols(df: pl.DataFrame) -> pl.DataFrame:
@@ -282,8 +321,15 @@ def build_run_stats(
         .struct.field('score')
         .alias('score')
     )['score']
-    mean_value = scores.mean() if imputed_cells_count > 0 else 0.0
-    average_confidence = mean_value if isinstance(mean_value, float) else 0.0
+    if imputed_cells_count > 0:
+        mean_value = scores.mean()
+        if mean_value is None:
+            average_confidence = 0.0
+        else:
+            mv = float(mean_value)
+            average_confidence = 0.0 if math.isnan(mv) or math.isinf(mv) else mv
+    else:
+        average_confidence = 0.0
 
     # --- target stats ---
     n_rows = full_df.height
@@ -305,25 +351,27 @@ def build_run_stats(
         has_imputation | has_remaining_null
     ).height
 
-    return {
-        'imputation_stats': {
-            'missing_cells_before': missing_cells_before,
-            'missing_cells_after': missing_cells_after,
-            'imputed_cells_count': imputed_cells_count,
-            'imputed_cells_pct': round(imputed_cells_pct, 2),
-            'average_confidence': round(average_confidence, 2),
-        },
-        'target_stats': {
-            'type': Path(target_uri).suffix.lstrip('.').lower(),
-            'total_rows': n_rows,
-            'total_columns': n_cols,
-            'rows_with_missing': rows_with_missing,
-            'missing_pct': round(target_missing_pct, 2),
-        },
-        'source_stats': [
-            _compute_source_stats(src) for src in sources_metadata
-        ],
-    }
+    return json_safe_for_checkpoint(
+        {
+            'imputation_stats': {
+                'missing_cells_before': missing_cells_before,
+                'missing_cells_after': missing_cells_after,
+                'imputed_cells_count': imputed_cells_count,
+                'imputed_cells_pct': round(imputed_cells_pct, 2),
+                'average_confidence': round(average_confidence, 2),
+            },
+            'target_stats': {
+                'type': Path(target_uri).suffix.lstrip('.').lower(),
+                'total_rows': n_rows,
+                'total_columns': n_cols,
+                'rows_with_missing': rows_with_missing,
+                'missing_pct': round(target_missing_pct, 2),
+            },
+            'source_stats': [
+                _compute_source_stats(src) for src in sources_metadata
+            ],
+        }
+    )
 
 
 def _build_retry_rationale(

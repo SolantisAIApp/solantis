@@ -226,11 +226,7 @@ def create_dataset_profile(
     profile_dict = {}
     token_markers = markers_used
 
-    # create a profile for all columns but row_id
     for col in df.columns:
-        if col == 'solantis_id':
-            continue
-
         kind = None
 
         # build missing mask: TRUE nulls OR string tokens on

@@ -152,6 +152,10 @@ def _compute_column_null_profile(
         # boolean Series: True where normalized cell value matches
         # the marker, False where it does not
         mask = str_col == marker
+        if marker == 'nan' and col_series.dtype in (pl.Float32, pl.Float64):
+            # Float IEEE NaN stringifies to "nan" but is already counted in
+            # rle_by_type['nan']; do not double-count as a string marker.
+            mask = mask & ~col_series.is_nan()
         if mask.any():
             rle_by_marker[marker] = _build_rle_mask(mask)
             marker_count += int(mask.sum())
@@ -162,7 +166,7 @@ def _compute_column_null_profile(
 def create_missing_value_report(
     tmp_path: Path,
     marker_list: List[str],  # marker list is full list of markers in config
-    excluded_columns: set[str] | None = {'solantis_id'},
+    excluded_columns: set[str] | None = None,
 ) -> MissingValueReport:
     """Scan Parquet file and create missing value report according to Pydantic
     structure."""
@@ -197,7 +201,6 @@ def create_missing_value_report(
 
     for col in df.columns:
         # skip columns that are irrelevant for missing value profiling
-        # this includes the solantis_id column
         if excluded_columns and col in excluded_columns:
             continue
 

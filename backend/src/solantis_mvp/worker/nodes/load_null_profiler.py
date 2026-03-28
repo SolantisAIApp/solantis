@@ -26,8 +26,8 @@ def load_null_profiler(
     state: GraphState, *, runtime: Runtime[ContextSchema]
 ) -> dict:
     """LangGraph node:
-    Downloads target and sources to /tmp; sampler adds solantis_id to target.
-    profiles nulls in target, returns metadata for all datasets.
+    Downloads target and sources to /tmp, profiles nulls in target,
+    returns metadata for all datasets.
     """
     user_id = state.input_state.user_id
     target_uri = state.input_state.target_uri
@@ -130,7 +130,6 @@ def load_null_profiler(
     # Add blanks to the list of string markers from config
 
     try:
-        # Create missing value report, excludes solantis_id column by default
         report = create_missing_value_report(Path(tmp_path), marker_list)
     except ValidationError as e:
         raise DataWriteError(f'Error creating missing value report: {e}') from e

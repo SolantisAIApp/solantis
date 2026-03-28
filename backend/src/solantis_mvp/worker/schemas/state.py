@@ -211,6 +211,7 @@ class WorkflowState(BaseModel):
 
     # current working target dataset URI - updated as nodes process the dataset
     working_target_uri: Optional[str] = None
+    sampled_target_uri: Optional[str] = None
     # raw LLM output from planner — persisted to S3, not sent to API
     json_output: Optional[Dict] = None
     text_output: Optional[str] = None

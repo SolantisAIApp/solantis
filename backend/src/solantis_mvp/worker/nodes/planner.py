@@ -28,7 +28,7 @@ from solantis_mvp.worker.schemas.state import (
 # TODO: DEV ONLY - Remove before production.
 # Set to True to bypass planner LLM and reuse latest planner output from S3.
 # Fetches most recent file dynamically, no manual path updates needed.
-REUSE_PLANNER_OUTPUT = False
+REUSE_PLANNER_OUTPUT = True
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -136,15 +136,19 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         )
         if not reuse_path:
             raise ValueError('No planner output found in S3 to reuse')
+        if state.workflow_state is None:
+            raise ValueError('workflow_state required for planner reuse')
         return {
             # dummy message required so tools_condition can inspect
             # state.messages and route to confidence_scorer (no tool calls)
             'messages': [AIMessage(content='')],
-            'workflow_state': WorkflowState(
-                working_target_uri=reuse_path,
-                final_response=FinalResponse(
-                    text_summary_md=text_summary_md,
-                ),
+            'workflow_state': state.workflow_state.model_copy(
+                update={
+                    'working_target_uri': reuse_path,
+                    'final_response': FinalResponse(
+                        text_summary_md=text_summary_md,
+                    ),
+                },
             ),
         }
 
@@ -235,27 +239,37 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         # errors on FinalResponse when all retries are exhausted.
         if planner_output_path and not Path(planner_output_path).exists():
             # file not created - tool execution failed
-            return {
-                'messages': return_messages,
-                'workflow_state': WorkflowState(
+            err_final = FinalResponse(
+                errors=[
+                    {
+                        'node': 'planner',
+                        'type': 'file_not_created',
+                        'message': (
+                            f'Output file not created at {planner_output_path}'
+                        ),
+                        'severity': 'critical',
+                    }
+                ],
+            )
+            if state.workflow_state is not None:
+                err_ws = state.workflow_state.model_copy(
+                    update={
+                        'working_target_uri': None,
+                        'json_output': json_output,
+                        'text_output': text_output,
+                        'final_response': err_final,
+                    },
+                )
+            else:
+                err_ws = WorkflowState(
                     working_target_uri=None,
                     json_output=json_output,
                     text_output=text_output,
-                    final_response=FinalResponse(
-                        errors=[
-                            {
-                                'node': 'planner',
-                                'type': 'file_not_created',
-                                'message': (
-                                    'Output file not created'
-                                    ' at'
-                                    f' {planner_output_path}'
-                                ),
-                                'severity': 'critical',
-                            }
-                        ],
-                    ),
-                ),
+                    final_response=err_final,
+                )
+            return {
+                'messages': return_messages,
+                'workflow_state': err_ws,
             }
 
         # file exists - normal success path
@@ -270,12 +284,16 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
                 max_retries=1,
             )
 
+        if state.workflow_state is None:
+            raise ValueError('workflow_state required for planner completion')
         return {
             'messages': return_messages,
-            'workflow_state': WorkflowState(
-                working_target_uri=planner_output_path,
-                json_output=json_output,
-                text_output=text_output,
+            'workflow_state': state.workflow_state.model_copy(
+                update={
+                    'working_target_uri': planner_output_path,
+                    'json_output': json_output,
+                    'text_output': text_output,
+                },
             ),
         }
 

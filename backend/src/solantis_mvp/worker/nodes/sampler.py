@@ -156,8 +156,10 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         max_retries=1,  # No retry - intermediary is non-critical
     )
 
+    aligned = str(aligned_path)
     return {
         'workflow_state': WorkflowState(
-            working_target_uri=str(aligned_path),
+            working_target_uri=aligned,
+            sampled_target_uri=aligned,  # kept for confidence scorer
         ),
     }

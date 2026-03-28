@@ -14,19 +14,21 @@ log = logging.getLogger('horizon.graph')
 
 def build_imputation_metadata_dfs(
     target_imputed_path: str,
-    target_raw_path: str,
+    sampled_target_uri: str,
     target_profile: DatasetProfile,
 ) -> pl.DataFrame:
     """
     Analyzes imputed dataset to extract comprehensive imputation metadata.
 
-    Compares raw and imputed datasets to identify all changed cells, then
+    Compares sample baseline and imputed datasets to find all changed cells,
+    then
     extracts imputation data with optional source annotations for confidence
     scoring.
 
     Args:
         target_imputed_path: Path to imputed dataset (CSV or Parquet)
-        target_raw_path: Path to original target dataset before imputation
+        sampled_target_uri: Sampler output parquet (pre-imputation baseline;
+            same rows/order as planner input; includes ``solantis_id``).
         target_profile: Dataset profile with column characteristics
 
     Returns:
@@ -65,18 +67,21 @@ def build_imputation_metadata_dfs(
     else:
         raise ValueError(f'Unsupported file format: {ext}')
 
-    # capture original dtypes BEFORE alignment for postprocess tracking
-    original_imputed_dtypes = {
+    imputed_dtypes = {
         col: str(dtype)
         for col, dtype in zip(df_imputed.columns, df_imputed.dtypes)
     }
 
-    # load original target dataset for comparison — add solantis_id
-    # on-the-fly since the raw parquet doesn't include it
-    df_raw = pl.read_parquet(target_raw_path)
-    if 'solantis_id' not in df_raw.columns:
-        df_raw = df_raw.with_columns(
-            pl.arange(0, df_raw.height).alias('solantis_id'),
+    df_sample = pl.read_parquet(sampled_target_uri)
+    if 'solantis_id' not in df_sample.columns:
+        raise ValueError(
+            "Sampler baseline parquet must include 'solantis_id' column."
+        )
+
+    if df_sample.height != df_imputed.height:
+        raise ValueError(
+            f'Sampler baseline ({df_sample.height} rows) and imputed dataset '
+            f'({df_imputed.height} rows) must have the same row count.'
         )
 
     # create a Polars DataFrame from the profile struct to lookup data types
@@ -96,43 +101,38 @@ def build_imputation_metadata_dfs(
         # empty profile - create empty lookup df
         profile_df = pl.DataFrame(schema={'column': pl.Utf8, 'dtype': pl.Utf8})
 
-    # map imputed dataset dtypes by column using ORIGINAL dtypes before
-    # alignment - this shows what the LLM actually output, not aligned types
     imputed_schema_df = pl.DataFrame(
         {
             'column': df_imputed.columns,
             'imputed_dtype': [
-                original_imputed_dtypes[col] for col in df_imputed.columns
+                imputed_dtypes[col] for col in df_imputed.columns
             ],
         }
     )
 
-    # get columns that exist in both raw and imputed datasets
+    # get columns that exist in both sample baseline and imputed datasets
     common_cols = [
         c
-        for c in df_raw.columns
+        for c in df_sample.columns
         if c in df_imputed.columns and c != 'solantis_id'
     ]
 
-    # find ALL cells that changed from raw to imputed
+    # find ALL cells that changed from sample baseline to imputed
     # this identifies all imputed cells, even if LLM didn't annotate them
     actual_imputed_cells = set()
     for col in common_cols:
-        # raw df has the user's original dtypes, imputed df has
-        # profile dtypes from the planner — mismatches are expected.
-        # when types differ, cast both to string for safe comparison.
-        raw_dtype = df_raw[col].dtype
+        sample_col_dtype = df_sample[col].dtype
         imputed_dtype = df_imputed[col].dtype
 
-        if raw_dtype != imputed_dtype:
-            raw_as_string = df_raw[col].cast(pl.Utf8)
-            imputed_as_string = df_imputed[col].cast(pl.Utf8)
-            changed_mask = (raw_as_string != imputed_as_string) | (
-                raw_as_string.is_null() != imputed_as_string.is_null()
+        if sample_col_dtype != imputed_dtype:
+            sample_col_as_str = df_sample[col].cast(pl.Utf8)
+            imputed_col_as_str = df_imputed[col].cast(pl.Utf8)
+            changed_mask = (sample_col_as_str != imputed_col_as_str) | (
+                sample_col_as_str.is_null() != imputed_col_as_str.is_null()
             )
         else:
-            changed_mask = (df_raw[col] != df_imputed[col]) | (
-                df_raw[col].is_null() != df_imputed[col].is_null()
+            changed_mask = (df_sample[col] != df_imputed[col]) | (
+                df_sample[col].is_null() != df_imputed[col].is_null()
             )
 
         changed_rows = (

@@ -1,5 +1,3 @@
-import logging
-
 from solantis_mvp.config import settings as app_settings
 from solantis_mvp.helpers.file_storage import upload_to_s3
 from solantis_mvp.worker.helpers.imputation_metadata import (
@@ -12,8 +10,6 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
     write_dataframe_to_tmp,
 )
 from solantis_mvp.worker.schemas.state import GraphState
-
-log = logging.getLogger('horizon.graph')
 
 
 def confidence_scorer(state: GraphState) -> dict:
@@ -38,10 +34,16 @@ def confidence_scorer(state: GraphState) -> dict:
     # get dataset profile from state (created by profiler node)
     dataset_profile = state.raw_state.dataset_profile
 
+    if state.workflow_state.sampled_target_uri is None:
+        raise ValueError(
+            'sampled_target_uri required for confidence_scorer (set by sampler)'
+        )
+    sampled_target_uri = state.workflow_state.sampled_target_uri
+
     # build imputation metadata: all imputed cells with optional ws
     imputation_metadata_df = build_imputation_metadata_dfs(
         target_imputed_path=working_target_uri,
-        target_raw_path=state.raw_state.local_target_uri,
+        sampled_target_uri=sampled_target_uri,
         target_profile=dataset_profile,
     )
     # detect imputation quality signals in imputed df
