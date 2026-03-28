@@ -1,5 +1,5 @@
 dev:
-	poetry run uvicorn horizon_mvp.api.main:app --reload --env-file .env
+	poetry run uvicorn solantis_mvp.api.main:app --reload --env-file .env
 
 # Run FastAPI in Docker container
 dev_docker:
@@ -17,7 +17,7 @@ dev_as_staging:
 	REDIS_RESULT_BACKEND_URL=redis://default:eMvgsUaVjoPgS8fGugQ4JlVs69iwHsPJ@redis-18341.c15.us-east-1-4.ec2.cloud.redislabs.com:18341/0 \
 	REDIS_CHECKPOINT_URL=redis://default:eMvgsUaVjoPgS8fGugQ4JlVs69iwHsPJ@redis-18341.c15.us-east-1-4.ec2.cloud.redislabs.com:18341/0 \
 	AWS_PROFILE=staging \
-	poetry run uvicorn horizon_mvp.api.main:app --reload
+	poetry run uvicorn solantis_mvp.api.main:app --reload
 
 dev_as_prod:
 	@if [ -f .env ]; then \
@@ -29,7 +29,7 @@ dev_as_prod:
 	REDIS_RESULT_BACKEND_URL=redis://default:sSlmtUvOIr8UKKbcLqABRVJ21n2pkVN2@redis-12528.c11.us-east-1-2.ec2.cloud.redislabs.com:12528/0 \
 	REDIS_CHECKPOINT_URL=redis://default:sSlmtUvOIr8UKKbcLqABRVJ21n2pkVN2@redis-12528.c11.us-east-1-2.ec2.cloud.redislabs.com:12528/0 \
 	AWS_PROFILE=prod \
-	poetry run uvicorn horizon_mvp.api.main:app --reload
+	poetry run uvicorn solantis_mvp.api.main:app --reload
 
 # start the celery worker with the app instance in celery_app.py
 # also make env variables available
@@ -43,7 +43,7 @@ start_celery_worker:
 	else \
 		echo 'No .env found — using code defaults. To customize, copy .env.example -> .env'; \
 	fi; \
-	PYTHONPATH=src poetry run celery -A horizon_mvp.worker.celery_app:app worker -l info --concurrency=1 || { \
+	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -l info --concurrency=1 || { \
 		echo; \
 		echo 'Celery exited. If you saw Redis errors, start Redis or set REDIS_* in .env (see .env.example).'; \
 		exit 1; \
@@ -52,7 +52,7 @@ start_celery_worker:
 # start celery worker without .env file (uses code defaults)
 start_celery_worker_clean:
 	@echo 'Starting without .env (using code defaults)'
-	PYTHONPATH=src poetry run celery -A horizon_mvp.worker.celery_app:app worker -l info --concurrency=1
+	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -l info --concurrency=1
 
 # ECS Worker Scaling Commands
 scale_down_worker_staging:

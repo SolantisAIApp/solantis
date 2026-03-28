@@ -116,7 +116,7 @@ poetry run ruff format src
 
 ```
 backend/
-├── src/horizon_mvp/
+├── src/solantis_mvp/
 │   ├── api/          # FastAPI routes and endpoints
 │   ├── app/          # Celery app + LangGraph nodes
 │   ├── helpers/      # Shared utilities

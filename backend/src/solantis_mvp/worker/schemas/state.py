@@ -1,0 +1,238 @@
+from pathlib import Path
+from typing import Annotated, Any, Dict, List, Literal, Optional
+
+from langchain_core.messages import AnyMessage
+from langgraph.graph import add_messages
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
+
+
+class InputState(BaseModel):
+    """Input state for the graph."""
+
+    user_id: str
+    target_uri: str
+    # list of source file URIs, required in this version, later will be optional
+    source_uris: list[str]
+    run_id: str
+
+    # use simple non-io checks here, don't validate the source URIs here,
+    # as this structure will be changed in the next version
+    @field_validator('target_uri')
+    @classmethod
+    def must_be_parquet_or_csv_and_s3(cls, v: str) -> str:
+        if not v.startswith('s3://'):
+            raise ValueError('target_uri must start with s3://')
+        if not v.lower().endswith(('.csv', '.parquet')):
+            raise ValueError('target_uri must end in .csv or .parquet')
+        return v
+
+
+# (start_row, end_row) spans, both indices inclusive
+ColRLE = list[tuple[int, int]]
+
+# same (start_row, end_row) format, named separately for call-site clarity
+DatasetRLE = list[tuple[int, int]]
+
+
+class TypedColMissingReport(BaseModel):
+    """Per-column profile for typed nulls (Polars null and float NaN)."""
+
+    raw_dtype: str
+    null_count: int
+    null_pct: float
+    first_null_row: Optional[int] = None
+    last_null_row: Optional[int] = None
+    # keys: 'null' (from is_null()), 'nan' (from is_nan() on floats)
+    # spans are (start_row, end_row) inclusive
+    rle_by_type: Dict[str, ColRLE]
+
+
+class MarkerColMissingReport(BaseModel):
+    """Per-column profile for string marker nulls (e.g. 'N/A', 'unknown')."""
+
+    raw_dtype: str
+    null_count: int
+    null_pct: float
+    first_null_row: Optional[int] = None
+    last_null_row: Optional[int] = None
+    # keys: marker strings e.g. 'na', 'none', 'unknown'
+    # spans are (start_row, end_row) inclusive
+    rle_by_marker: Dict[str, ColRLE]
+
+
+class TypedNullReport(BaseModel):
+    """Dataset-level report for typed nulls (Polars null and float NaN)."""
+
+    null_count: int
+    null_pct: float
+    rows_with_nulls: DatasetRLE
+    columns: Dict[str, TypedColMissingReport]
+
+
+class MarkerNullReport(BaseModel):
+    """Dataset-level report for string marker nulls."""
+
+    null_count: int
+    null_pct: float
+    markers_used: list[str]
+    high_confidence_markers: list[str]
+    ambiguous_markers: list[str]
+    rows_with_nulls: DatasetRLE
+    columns: Dict[str, MarkerColMissingReport]
+
+    @model_validator(mode='after')
+    def ensure_unique_markers(self) -> 'MarkerNullReport':
+        if len(self.markers_used) != len(set(self.markers_used)):
+            raise ValueError('markers_used must be unique')
+        return self
+
+
+class MissingValueReport(BaseModel):
+    """Dataset missing values profile, split by null type."""
+
+    n_rows: int
+    n_cols: int
+    typed_null_report: TypedNullReport
+    marker_null_report: MarkerNullReport
+
+
+class ValidatedMarkerNullReport(BaseModel):
+    """MarkerNullReport filtered to LLM-confirmed markers only."""
+
+    null_count: int
+    null_pct: float
+    markers_used: list[str]
+    rows_with_nulls: DatasetRLE
+    columns: Dict[str, MarkerColMissingReport]
+
+
+class ValidatedMissingValueReport(BaseModel):
+    """MissingValueReport with marker_null_report filtered to confirmed
+    markers."""
+
+    n_rows: int
+    n_cols: int
+    typed_null_report: TypedNullReport
+    marker_null_report: ValidatedMarkerNullReport
+
+
+class ColumnProfile(BaseModel):
+    """Characteristics profile for a single column."""
+
+    dtype: str
+    kind: Literal['numeric', 'categorical', 'string', 'date', 'other']
+
+    # Numeric-specific (optional)
+    lower_bound: Optional[float] = None
+    upper_bound: Optional[float] = None
+
+    # Categorical-specific (optional)
+    domain: Optional[List[Any]] = None
+
+    # String-specific (optional)
+    max_length: Optional[int] = None
+    avg_length: Optional[int] = None
+
+
+class DatasetProfile(BaseModel):
+    """Dataset characteristics profile from cleaned data."""
+
+    columns: Dict[str, Dict[str, Any]]
+
+
+# create schema for a user-supplied source with metadata
+class SourceMetadata(BaseModel):
+    """Metadata for a source dataset."""
+
+    uri: str  # /tmp path, will be written to by the load_null_profiler node
+    source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
+    original_filename: str  # original filename as submitted by the user
+    semantic_handle: Optional[str] = None  # LLM-generated, planner-facing
+    # populated by the profiler node — shape varies by source type:
+    # tabular (CSV/Parquet): {'n_rows': int, 'n_cols': int,
+    #                         'column_names': list[str],
+    #                         'column_dtypes': dict[str, str]}
+    # JSON:                  {'n_records': int, 'fields': list[str]}
+    # document:              {'n_pages': int, 'detected_language': str}
+    schema_info: Optional[Dict[str, Any]] = None
+
+
+class RawState(BaseModel):
+    local_target_uri: str
+    missing_value_report: MissingValueReport
+
+    # list of metadata for user-supplied sources, will be written to by the
+    # load_null_profiler node, mandatory for V0, then optional in V1
+    sources_metadata: list[SourceMetadata]
+
+    # validated marker null report, populated by profiler node
+    validated_missing_value_report: Optional[ValidatedMissingValueReport] = None
+
+    # dataset characteristics profile, populated by profiler node
+    dataset_profile: Optional[DatasetProfile] = None
+
+    @field_validator('local_target_uri')
+    def tmp_parquet_exists(cls, v: str) -> str:
+        p = Path(v)
+        if not p.as_posix().startswith('/tmp/'):
+            raise ValueError('file must live under /tmp')
+        if p.suffix.lower() != '.parquet':
+            raise ValueError(f'{v} does not end in .parquet')
+        if p.stat().st_size < 8:
+            raise ValueError('file is too small to be valid Parquet')
+        with p.open('rb') as f:
+            head = f.read(4)
+            f.seek(-4, 2)
+            tail = f.read(4)
+        if head != MAGIC_BYTE or tail != MAGIC_BYTE:
+            raise ValueError(
+                f'{v} is not a valid Parquet file (magic bytes missing)'
+            )
+        return v
+
+
+class FinalResponse(BaseModel):
+    """Final structured response for UI rendering."""
+
+    result_dataset_parquet_uri: Optional[str] = None  # S3 URI to result Parquet
+    result_dataset_csv_uri: Optional[str] = None  # S3 URI to result CSV
+    preview: Optional[Dict[str, Any]] = None  # preview data for table rendering
+    text_summary_md: Optional[str] = None  # cleaned markdown summary
+    run_stats: Optional[Dict[str, Any]] = None  # deterministic run statistics
+    errors: Optional[List[Dict[str, Any]]] = None  # error state for API
+
+
+class WorkflowState(BaseModel):
+    """State for the core imputation workflow
+    in the data transformation stage.
+    """
+
+    # current working target dataset URI - updated as nodes process the dataset
+    working_target_uri: Optional[str] = None
+    # raw LLM output from planner — persisted to S3, not sent to API
+    json_output: Optional[Dict] = None
+    text_output: Optional[str] = None
+    # processing metadata from confidence scorer — consumed by output handler
+    postprocess: Optional[Dict[str, Any]] = None
+    # retry feedback for planner — contains rationale text for retry prompt
+    retry: Optional[Dict[str, Any]] = None
+    # final structured response for UI
+    final_response: Optional[FinalResponse] = None
+
+
+class GraphState(BaseModel):
+    input_state: InputState
+    raw_state: Optional[RawState] = None
+    workflow_state: Optional[WorkflowState] = None
+    messages: Annotated[list[AnyMessage], add_messages] = Field(
+        default_factory=list
+    )
+
+
+class RunCfg(BaseModel):
+    """Run configuration for the graph."""
+
+    thread_id: str
+    checkpoint_ns: str = 'dev'

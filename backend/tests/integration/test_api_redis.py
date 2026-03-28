@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from horizon_mvp.api.main import app
+from solantis_mvp.api.main import app
 
 
 def run_test():
@@ -30,7 +30,7 @@ def run_test():
         task_id = kwargs.get('task_id', 'test-task-id-123')
 
         # Store success result in Redis backend
-        from horizon_mvp.worker.celery_app import app as celery_app
+        from solantis_mvp.worker.celery_app import app as celery_app
 
         backend = celery_app.backend
         backend.store_result(
@@ -47,11 +47,11 @@ def run_test():
     # Apply mocks
     with (
         patch(
-            'horizon_mvp.api.routes.tasks.upload_raw_to_s3',
+            'solantis_mvp.api.routes.tasks.upload_raw_to_s3',
             side_effect=mock_upload,
         ),
         patch(
-            'horizon_mvp.api.routes.tasks.celery_app.send_task',
+            'solantis_mvp.api.routes.tasks.celery_app.send_task',
             side_effect=mock_send_task,
         ),
     ):

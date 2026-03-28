@@ -1,0 +1,88 @@
+import logging
+import uuid
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import (
+    BaseHTTPMiddleware,
+    RequestResponseEndpoint,
+)
+from starlette.requests import Request
+from starlette.responses import Response
+
+from solantis_mvp.api.routes.tasks import router as tasks_router
+from solantis_mvp.config import settings
+
+# enable debug logging to the console
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+TEN_YEARS_SECONDS = 10 * 365 * 24 * 60 * 60
+
+
+# Define middleware to set persistent user cookie
+# this is called on every Request
+class UserCookieMiddleware(BaseHTTPMiddleware):
+    """Sets a persistent horizon_user cookie on first request.
+
+    If the cookie is missing, a new UUID is generated and set.
+    The user_id (new or existing) is logged on every request.
+    """
+
+    async def dispatch(
+        self,
+        request: Request,
+        call_next: RequestResponseEndpoint,
+    ) -> Response:
+        # skip cookie logic for health check endpoint
+        # this will never be called by users, only aws
+        if request.url.path == '/ping':
+            return await call_next(request)
+
+        # resolve user_id BEFORE the route handler runs so that
+        # request.state.user_id is available inside route handlers
+        if 'horizon_user' in request.cookies:
+            request.state.user_id = request.cookies['horizon_user']
+            logger.info(f'Existing user: {request.state.user_id}')
+        else:
+            request.state.user_id = str(uuid.uuid4())
+            logger.info(f'New user: {request.state.user_id}')
+
+        response = await call_next(request)
+
+        # set cookie on response only for new users
+        if 'horizon_user' not in request.cookies:
+            response.set_cookie(
+                key='horizon_user',
+                value=request.state.user_id,
+                max_age=TEN_YEARS_SECONDS,
+                path='/',
+                httponly=True,
+                samesite='lax',
+            )
+
+        return response
+
+
+app = FastAPI()
+
+# Configure CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins_list,
+    allow_credentials=True,
+    allow_methods=['POST', 'GET'],
+    allow_headers=['*'],
+)
+
+# Register cookie middleware with the app after CORS middleware, so it runs
+# after CORS has added its headers.
+app.add_middleware(UserCookieMiddleware)
+
+
+@app.get('/ping')
+def ping() -> dict[str, bool]:
+    return {'ok': True}
+
+
+app.include_router(tasks_router)  # include tasks routes post and get

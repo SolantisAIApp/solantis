@@ -1,0 +1,27 @@
+from celery import Celery
+
+from solantis_mvp.config import settings
+
+app = Celery(
+    'solantis_mvp',
+    broker=settings.broker_url,
+    backend=settings.result_backend_url,
+    include=[
+        'solantis_mvp.worker.tasks.run_graph'
+    ],  # import task when worker starts
+)
+
+# set custom keys for Redis broker and result backend for easy querying and
+# to eliminate (unlikely) namespace collisions.
+# will look like: horizon:local:celery:broker: and horizon:local:celery:result:
+_prefix_base = f'{settings.app_env.value}:celery:'
+
+app.conf.broker_transport_options = {
+    'global_keyprefix': f'{_prefix_base}broker:',
+}
+app.conf.result_backend_transport_options = {
+    'global_keyprefix': f'{_prefix_base}result:',
+}
+
+# results expire after configured TTL for automatic cleanup
+app.conf.result_expires = settings.celery_result_ttl_seconds

@@ -12,7 +12,7 @@
 backend/test_data/
 
 # Python
-backend/src/horizon_mvp/app/secrets/
+backend/src/solantis_mvp/app/secrets/
 __pycache__/
 **/__pycache__/
 backend/.venv/
@@ -36,7 +36,7 @@ frontend/dist/
 # macOS
 .DS_Store
 **/.DS_Store
-backend/src/horizon_mvp/worker/secrets/horizon-sa.json
+backend/src/solantis_mvp/worker/secrets/horizon-sa.json
 
 # Cursor
 .cursor/

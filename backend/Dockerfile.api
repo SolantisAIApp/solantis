@@ -12,13 +12,13 @@ COPY pyproject.toml poetry.lock ./
 RUN poetry config virtualenvs.create false \
     && poetry install --only main --no-root --no-interaction --no-ansi
 
-# Copy application source code - code will be in app/src/horizon_mvp/
+# Copy application source code - code will be in app/src/solantis_mvp/
 COPY src ./src
 
 # Change ownership to fastapi user
 RUN chown -R fastapi:fastapi /app
 
-# Set PYTHONPATH so Python can find horizon_mvp module
+# Set PYTHONPATH so Python can find solantis_mvp module
 ENV PYTHONPATH=/app/src
 
 # Expose port 8000
@@ -27,4 +27,4 @@ EXPOSE 8000
 # Switch to non-root user
 USER fastapi
 
-CMD ["uvicorn", "horizon_mvp.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "solantis_mvp.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

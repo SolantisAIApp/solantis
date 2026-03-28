@@ -1,5 +1,5 @@
 [project]
-name = 'horizon-mvp'
+name = 'solantis-mvp'
 version = '0.1.0'
 description = ''
 authors = [{name = 'alexahepburn', email = 'alexhosp.dev@gmail.com'}]
@@ -7,7 +7,7 @@ readme = 'README.md'
 requires-python = '>=3.11,<3.14'
 
 [tool.poetry]
-packages = [{ include = 'horizon_mvp', from = 'src' }]
+packages = [{ include = 'solantis_mvp', from = 'src' }]
 exclude = ['notebooks/**', 'tests/**']
 
 
