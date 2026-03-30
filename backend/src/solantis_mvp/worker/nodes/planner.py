@@ -176,7 +176,7 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
             file_type='target',
             node_name='planner',
             step_name='imputed_output',
-            ext='csv',
+            ext='parquet',
         )
         Path(planner_output_path).parent.mkdir(
             parents=True,
