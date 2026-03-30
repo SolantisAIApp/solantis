@@ -30,6 +30,10 @@ def _looks_like_zip_code(
     Returns:
         True if column looks like postal codes, otherwise False
     """
+    # Handle empty column (all nulls)
+    if cleaned.len() == 0:
+        return False
+
     # Check column name for postal code keywords
     postal_keywords = ['zip', 'postal', 'postcode', 'plz', 'cp', 'cep']
     if any(k in col_name.lower() for k in postal_keywords):

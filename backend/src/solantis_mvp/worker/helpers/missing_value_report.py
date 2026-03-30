@@ -7,6 +7,10 @@ import polars as pl
 from solantis_mvp.worker.constants import (
     AMBIGUOUS_NULL_MARKERS,
     HIGH_CONFIDENCE_NULL_MARKERS,
+    PROFILER_MARKER_ROWS_AMBIGUOUS,
+    PROFILER_MARKER_ROWS_COMPRESSED,
+    PROFILER_MARKER_ROWS_HIGH_CONF,
+    PROFILER_MARKER_SAMPLE_COMPRESS_THRESHOLD,
 )
 from solantis_mvp.worker.helpers.sanitize import as_normalized_str_series
 from solantis_mvp.worker.schemas.profiler_models import (
@@ -333,15 +337,38 @@ def build_null_candidate_profiles(
     Called by the profiler node before LLM invocation.
     """
     n_rows = len(df)
+    n_cols = df.width
+    num_pairs = sum(
+        len(col_report.rle_by_marker) for col_report in report.columns.values()
+    )
+    pair_col_product = num_pairs * n_cols
+    # Large JSON → Haiku TPM pressure; cap rows per pair when pair×cols is high.
+    compress = pair_col_product >= PROFILER_MARKER_SAMPLE_COMPRESS_THRESHOLD
+    if compress:
+        log.info(
+            'profiler null-candidate compress: num_pairs=%s n_cols=%s '
+            'product=%s >= %s — %s rows per (column, marker) pair',
+            num_pairs,
+            n_cols,
+            pair_col_product,
+            PROFILER_MARKER_SAMPLE_COMPRESS_THRESHOLD,
+            PROFILER_MARKER_ROWS_COMPRESSED,
+        )
+
     column_marker_pairs: list[ColumnMarkerPairExploration] = []
     columns: Dict[str, ColumnInfo] = {}
 
     for col, col_report in report.columns.items():
         for marker, spans in col_report.rle_by_marker.items():
-            # high-confidence markers are known reliable null indicators
-            # (e.g. empty string, '<null>') — fewer samples needed to
-            # confirm; ambiguous markers require more context to classify
-            n = 5 if marker in report.high_confidence_markers else 10
+            if compress:
+                n = PROFILER_MARKER_ROWS_COMPRESSED
+            else:
+                # high-confidence: fewer samples; ambiguous: more context
+                n = (
+                    PROFILER_MARKER_ROWS_HIGH_CONF
+                    if marker in report.high_confidence_markers
+                    else PROFILER_MARKER_ROWS_AMBIGUOUS
+                )
 
             all_indices: list[int] = []
             span_lengths: list[int] = []

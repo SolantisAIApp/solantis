@@ -83,6 +83,8 @@ def get_planner_llm() -> ChatAnthropic:
 def get_profiler_marker_validator_llm() -> ChatAnthropic:
     """Configure LLM for the marker validator in the profiler node.
 
+    max_retries lets the Anthropic client retry transient failures (e.g. 429).
+
     Raises:
         ValueError: If ANTHROPIC_API_KEY is not configured.
     """
@@ -95,5 +97,6 @@ def get_profiler_marker_validator_llm() -> ChatAnthropic:
     return ChatAnthropic(
         model='claude-haiku-4-5-20251001',  # type: ignore[call-arg]
         temperature=0.0,
+        max_retries=5,
         api_key=SecretStr(settings.anthropic_api_key),
     )

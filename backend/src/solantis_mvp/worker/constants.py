@@ -92,6 +92,13 @@ STRING_TYPES = frozenset({pl.Utf8, pl.String})
 
 TEMPORAL_TYPES = (pl.Date, pl.Datetime, pl.Time)
 
+# Defined as marker type x number of columns, if this is large the sample
+# size needs to be reduced to avoid LLM rate limit issues
+PROFILER_MARKER_SAMPLE_COMPRESS_THRESHOLD = 80_000
+PROFILER_MARKER_ROWS_HIGH_CONF = 5
+PROFILER_MARKER_ROWS_AMBIGUOUS = 10
+PROFILER_MARKER_ROWS_COMPRESSED = 2
+
 # Sampler thresholds
 SAMPLING_CELL_THRESHOLD = 25_000  # rows * cols
 COL_COUNT_SAMPLING_THRESHOLD = 40
