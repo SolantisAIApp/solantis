@@ -28,13 +28,13 @@ from solantis_mvp.worker.schemas.state import (
 # preprocessing and postprocessing nodes without running the planner.
 # Set REUSE_PLANNER_OUTPUT to True and point REUSE_PLANNER_OUTPUT_URI at one
 # of the keys below to switch datasets.
-REUSE_PLANNER_OUTPUT = False
+REUSE_PLANNER_OUTPUT = True
 
 _REUSE_PROPERTIES = 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_planner_imputed_output_20260403080038.parquet'
 _REUSE_POSITIONS = 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_planner_imputed_output_20260403114453.parquet'
 _REUSE_ML_METADATA = 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_planner_imputed_output_20260403132022.parquet'
 # set to one of the keys above to select which dataset to reuse
-REUSE_PLANNER_OUTPUT_URI = _REUSE_ML_METADATA
+REUSE_PLANNER_OUTPUT_URI = _REUSE_PROPERTIES
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
