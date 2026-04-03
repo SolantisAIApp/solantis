@@ -190,7 +190,9 @@ def _row_context(
         {
             'marker_row_index': marker_row_index,
             'context_rows': context_rows,
-        }
+        },
+        # convert all types that can't be serialized to JSON to strings
+        default=str,
     )
 
 
