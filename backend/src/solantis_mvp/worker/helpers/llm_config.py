@@ -29,6 +29,7 @@ def get_planner_llm() -> ChatAnthropic:
     return ChatAnthropic(
         model='claude-sonnet-4-5-20250929',  # type: ignore[call-arg]
         temperature=0.0,
+        max_retries=5,
         api_key=SecretStr(settings.anthropic_api_key),
     )
 
