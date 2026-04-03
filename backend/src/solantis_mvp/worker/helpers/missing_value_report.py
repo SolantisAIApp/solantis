@@ -11,6 +11,7 @@ from solantis_mvp.worker.constants import (
     PROFILER_MARKER_ROWS_COMPRESSED,
     PROFILER_MARKER_ROWS_HIGH_CONF,
     PROFILER_MARKER_SAMPLE_COMPRESS_THRESHOLD,
+    WORKFLOW_NULL_SCATTERED_AVG_SPAN_THRESHOLD,
 )
 from solantis_mvp.worker.helpers.sanitize import as_normalized_str_series
 from solantis_mvp.worker.schemas.profiler_models import (
@@ -28,6 +29,8 @@ from solantis_mvp.worker.schemas.state import (
     TypedNullReport,
     ValidatedMarkerNullReport,
     ValidatedMissingValueReport,
+    WorkflowColNullReport,
+    WorkflowNullReport,
 )
 
 log = logging.getLogger('horizon.graph')
@@ -499,4 +502,97 @@ def build_validated_report(
             rows_with_nulls=_merge_spans(dataset_marker_spans),
             columns=validated_col_reports,
         ),
+    )
+
+
+def build_workflow_null_report(df: pl.DataFrame) -> WorkflowNullReport:
+    """Build a null report for the pre-processed working target dataset
+
+    Args:
+        df: Dataframe where all missing markers as converted to typed nulls
+
+    Returns:
+        WorkflowNullReport with per-column null summaries sorted by null_count
+        descending.
+    """
+    n_rows = df.height
+    n_cols = df.width - (1 if 'solantis_id' in df.columns else 0)
+
+    # handle empty dataframe
+    if n_rows == 0:
+        return WorkflowNullReport(
+            n_rows=0,
+            n_cols=n_cols,
+            null_count=0,
+            null_pct='0.0%',
+            rows_with_nulls=[],
+            columns=[],
+        )
+
+    col_reports: list[WorkflowColNullReport] = []
+    all_spans: list[tuple[int, int]] = []
+
+    for col in df.columns:
+        if col == 'solantis_id':
+            continue
+
+        # detect typed nulls and NaN in float columns and create a boolean mask
+        null_mask = df[col].is_null()
+        if df[col].dtype in (pl.Float32, pl.Float64):
+            null_mask = null_mask | df[col].is_nan()
+
+        # if no nulls found, skip column
+        if not null_mask.any():
+            continue
+
+        # build RLE mask with all missing values in the column
+        spans = _build_rle_mask(null_mask)
+
+        # compute the number of nulls and percentage of nulls in the column
+        null_count = sum(end - start + 1 for start, end in spans)
+        null_pct = f'{null_count / n_rows * 100:.1f}%'
+
+        # classify column range patterns based on average span length
+        if len(spans) == 1:
+            pattern = 'single_block'
+        elif (
+            null_count / len(spans)
+            <= WORKFLOW_NULL_SCATTERED_AVG_SPAN_THRESHOLD
+        ):
+            pattern = 'scattered'
+        else:
+            pattern = 'multi_block'
+
+        # add column report to the list of reports
+        col_reports.append(
+            WorkflowColNullReport(
+                name=col,
+                null_count=null_count,
+                null_pct=null_pct,
+                pattern=pattern,
+                spans=spans,
+            )
+        )
+        # add all spans to the list of all spans
+        all_spans.extend(spans)
+
+    # sort columns by null count descending - helps LLM prioritize
+    col_reports.sort(key=lambda c: c.null_count, reverse=True)
+
+    # compute total dataset null count and percentage
+    total_null_count = sum(c.null_count for c in col_reports)
+    total_cells = n_rows * n_cols
+    dataset_null_pct = (
+        f'{total_null_count / total_cells * 100:.2f}%'
+        if total_cells > 0
+        else '0.00%'
+    )
+
+    return WorkflowNullReport(
+        n_rows=n_rows,
+        n_cols=n_cols,
+        null_count=total_null_count,
+        null_pct=dataset_null_pct,
+        rows_with_nulls=_merge_spans(all_spans),
+        columns=col_reports,
     )
