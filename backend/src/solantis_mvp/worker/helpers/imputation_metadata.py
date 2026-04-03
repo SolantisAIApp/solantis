@@ -125,11 +125,25 @@ def build_imputation_metadata_dfs(
         imputed_dtype = df_imputed[col].dtype
 
         if sample_col_dtype != imputed_dtype:
-            sample_col_as_str = df_sample[col].cast(pl.Utf8)
-            imputed_col_as_str = df_imputed[col].cast(pl.Utf8)
-            changed_mask = (sample_col_as_str != imputed_col_as_str) | (
-                sample_col_as_str.is_null() != imputed_col_as_str.is_null()
-            )
+            # if both columns are numeric but different dtypes, cast to float64
+            # and compare as floats, this ensures that if the LLM changed the
+            # column dtype but the values are the same, they are not considered
+            # imputed/changed
+            if (
+                sample_col_dtype in NUMERIC_TYPES
+                and imputed_dtype in NUMERIC_TYPES
+            ):
+                sample_as_float = df_sample[col].cast(pl.Float64)
+                imputed_as_float = df_imputed[col].cast(pl.Float64)
+                changed_mask = (sample_as_float != imputed_as_float) | (
+                    sample_as_float.is_null() != imputed_as_float.is_null()
+                )
+            else:
+                sample_col_as_str = df_sample[col].cast(pl.Utf8)
+                imputed_col_as_str = df_imputed[col].cast(pl.Utf8)
+                changed_mask = (sample_col_as_str != imputed_col_as_str) | (
+                    sample_col_as_str.is_null() != imputed_col_as_str.is_null()
+                )
         else:
             changed_mask = (df_sample[col] != df_imputed[col]) | (
                 df_sample[col].is_null() != df_imputed[col].is_null()
@@ -299,7 +313,12 @@ def _parse_to_native(val: str, profile_dtype: str) -> Any:
     """Parse a string value to its native Python type based on profile dtype."""
     dt = profile_dtype.lower()
     if 'int' in dt:
-        return int(val)
+        # int("2736.0") raises ValueError, so fall back to float() — the caller
+        # (_check_castability) then determines whether it's a lossless cast.
+        try:
+            return int(val)
+        except (ValueError, TypeError):
+            return float(val)
     if 'float' in dt or 'decimal' in dt:
         return float(val)
     if 'bool' in dt:
@@ -335,6 +354,10 @@ def _check_castability(val: Any, profile_dtype: str) -> tuple[bool, bool]:
         elif isinstance(val, bool):
             # bools (True=1, False=0) are castable to int
             castable = True
+        elif isinstance(val, float):
+            # whole-number floats (e.g. 2736.0) are losslessly castable to int;
+            # fractional floats (e.g. 2736.5) are not
+            castable = val == int(val)
         elif isinstance(val, str):
             try:
                 int(val)
