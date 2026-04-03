@@ -302,7 +302,13 @@ Example:
   {{"column_name": "age", "marker_string": "0",
    "is_missing": false,
    "rationale": "Age of 0 is plausible; low frequency (0.2%) scattered
-    across 48 single-row spans suggests incidental data, not a placeholder."}}
+    across 48 single-row spans suggests incidental data, not a placeholder."}},
+  {{"column_name": "subscription_tier", "marker_string": "none",
+   "is_missing": false,
+   "rationale": "Non-marker values are 'basic', 'pro', 'enterprise', 'none'.
+    'none' matches the same named-option pattern, indicating it is an
+    intentional enum member meaning no subscription, not a placeholder for
+    missing data."}}
 ]}}
 </process>""".strip(),
         )
