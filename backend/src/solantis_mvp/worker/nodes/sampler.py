@@ -1,0 +1,215 @@
+import logging
+from pathlib import Path
+
+import polars as pl
+from langgraph.runtime import Runtime
+
+from solantis_mvp.config import settings as app_settings
+from solantis_mvp.helpers.file_storage import upload_to_s3
+from solantis_mvp.worker.constants import (
+    COL_COUNT_SAMPLING_THRESHOLD,
+    # minimum number of cells in a dataset to trigger sampling
+    SAMPLING_CELL_THRESHOLD,
+    TEXT_HEAVY_AVG_STR_LENGTH,
+    TEXT_HEAVY_STRING_COL_RATIO,
+    WIDE_DATASET_COL_THRESHOLD,
+    DatasetSizeCategory,  # type annotation
+)
+from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
+from solantis_mvp.worker.helpers.missing_value_report import (
+    build_workflow_null_report,
+)
+from solantis_mvp.worker.helpers.sampling import (
+    create_json_sample,
+    create_representative_sample,
+    dataset_needs_sampling,
+)
+from solantis_mvp.worker.helpers.tmp_storage_utils import (
+    generate_tmp_path,
+    nullify_markers_and_align_to_profile,
+    write_dataframe_to_tmp,
+)
+from solantis_mvp.worker.schemas.context import ContextSchema
+from solantis_mvp.worker.schemas.state import (
+    DatasetProfile,
+    GraphState,
+    WorkflowState,
+)
+
+log = logging.getLogger('horizon.graph')
+
+
+def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:
+    """Check if the dataset has many long text fields.
+
+    Uses :class:`DatasetProfile` ``kind`` ``string`` or ``categorical`` for
+    the column share; mean length uses ``avg_length`` where present (strings).
+    """
+    if n_cols == 0:
+        return False
+    text_cols = [
+        meta
+        for meta in dataset_profile.columns.values()
+        if meta.get('kind') in ('string', 'categorical')
+    ]
+    if not text_cols:
+        return False
+    if len(text_cols) / n_cols < TEXT_HEAVY_STRING_COL_RATIO:
+        return False
+    avg_lengths = [
+        meta['avg_length']
+        for meta in text_cols
+        if meta.get('avg_length') is not None
+    ]
+    if not avg_lengths:
+        return False
+    return (sum(avg_lengths) / len(avg_lengths)) > TEXT_HEAVY_AVG_STR_LENGTH
+
+
+def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
+    """Prepare the target dataset for the planner prompt.
+
+    Reads the local target file, adds a stable row identifier,
+    applies sampling if the dataset exceeds size thresholds, aligns
+    dtypes to the profile, and writes the result as parquet for
+    downstream nodes.
+    """
+    if state.raw_state is None:
+        raise ValueError('raw_state required for sampler')
+    raw_state = state.raw_state
+
+    if raw_state.dataset_profile is None:
+        raise ValueError('dataset_profile required for sampler')
+    dataset_profile = raw_state.dataset_profile
+
+    # load local target
+    df = pl.read_parquet(raw_state.local_target_uri)
+
+    # add solantis_id as stable row identifier for the pipeline
+    if 'solantis_id' not in df.columns:
+        df = df.with_columns(
+            pl.arange(0, df.height).alias('solantis_id'),
+        )
+
+    # check if dataset exceeds sampling thresholds
+    n_rows = df.height
+    n_cols = df.width
+    total_cells = n_rows * n_cols
+    needs_sampling = (
+        total_cells > SAMPLING_CELL_THRESHOLD
+        or n_cols > COL_COUNT_SAMPLING_THRESHOLD
+    )
+
+    # wide: >= 40 cols; text_heavy: profile string/categorical share + avg_len
+    is_wide = n_cols >= WIDE_DATASET_COL_THRESHOLD
+    text_heavy = _is_text_heavy(dataset_profile, n_cols)
+    # TODO: DEBUG ONLY — remove before production
+    log.warning(
+        f'🐛 [DEBUG][sampler] dataset classification: '
+        f'{n_rows}x{n_cols} | '
+        f'narrow/medium={not is_wide} wide={is_wide} '
+        f'text_heavy={text_heavy}'
+    )
+    # TODO: DEBUG ONLY END
+
+    aligned_df = nullify_markers_and_align_to_profile(
+        df,
+        dataset_profile,
+        validated_report=raw_state.validated_missing_value_report,
+    )
+
+    if needs_sampling:
+        needs_sampling = dataset_needs_sampling(n_rows, is_wide, text_heavy)
+
+    if needs_sampling:
+        if raw_state.validated_missing_value_report is None:
+            raise ValueError(
+                'validated_missing_value_report required for sampling'
+            )
+        aligned_df = create_representative_sample(
+            aligned_df,
+            raw_state.validated_missing_value_report,
+            dataset_profile,
+            is_wide=is_wide,
+            text_heavy=text_heavy,
+        )
+        log.info(
+            f'Sampled {aligned_df.height} rows from {n_rows} '
+            f'({n_rows}x{n_cols}={total_cells} cells)'
+        )
+    else:
+        log.info(
+            f'Sampling skipped: {n_rows}x{n_cols} dataset is at or below '
+            f'the minimum row threshold for its classification '
+            f'(wide={is_wide} text_heavy={text_heavy})'
+        )
+
+    # classify dataset for json sample sizing (text_heavy takes priority)
+    # set category value based on dataset classification, this drives the
+    # number of rows to sample for the json sample
+    category: DatasetSizeCategory = (
+        'text_heavy' if text_heavy else 'wide' if is_wide else 'narrow_medium'
+    )
+
+    # build null report and dataset profile for the pre-processed target
+    # dataset, these reports are in a LLM friendly format
+    workflow_null_report = build_workflow_null_report(aligned_df)
+    workflow_dataset_profile = create_dataset_profile(
+        aligned_df, markers_used=[]
+    )
+
+    # build compact json sample from the (possibly sampled) aligned dataframe
+    json_sample = create_json_sample(
+        aligned_df,
+        workflow_null_report,
+        workflow_dataset_profile,
+        category=category,
+    )
+
+    aligned_path = generate_tmp_path(
+        user_id=state.input_state.user_id,
+        run_id=state.input_state.run_id,
+        file_type='target',
+        node_name='sampler',
+        step_name='prepare_planner_input',
+        ext='parquet',
+    )
+    write_dataframe_to_tmp(aligned_df, aligned_path, format='parquet')
+
+    upload_to_s3(
+        local_path=aligned_path,
+        bucket=app_settings.aws_data_bucket,
+        region=app_settings.aws_region,
+        folder='intermediary',
+        max_retries=1,  # No retry - intermediary is non-critical
+    )
+
+    # write and upload json sample alongside the parquet for inspection
+    json_sample_path = generate_tmp_path(
+        user_id=state.input_state.user_id,
+        run_id=state.input_state.run_id,
+        file_type='target',
+        node_name='sampler',
+        step_name='json_sample',
+        ext='json',
+    )
+    Path(json_sample_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(json_sample_path).write_text(json_sample)
+    upload_to_s3(
+        local_path=json_sample_path,
+        bucket=app_settings.aws_data_bucket,
+        region=app_settings.aws_region,
+        folder='intermediary',
+        max_retries=1,
+    )
+
+    aligned = str(aligned_path)
+    return {
+        'workflow_state': WorkflowState(
+            working_target_uri=aligned,
+            sampled_target_uri=aligned,  # kept for confidence scorer
+            json_sample=json_sample,
+            workflow_null_report=workflow_null_report,
+            workflow_dataset_profile=workflow_dataset_profile,
+        ),
+    }

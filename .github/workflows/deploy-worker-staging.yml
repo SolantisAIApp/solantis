@@ -7,8 +7,8 @@ on:
       - 'backend/Dockerfile.worker'
       - 'backend/pyproject.toml'
       - 'backend/poetry.lock'
-      - 'backend/src/horizon_mvp/**'
-      - '!backend/src/horizon_mvp/api/**' # don't trigger on API changes
+      - 'backend/src/solantis_mvp/**'
+      - '!backend/src/solantis_mvp/api/**' # don't trigger on API changes
   workflow_dispatch:
 
 env:

@@ -38,7 +38,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
         run: |
-          poetry run python -c "from horizon_mvp.worker.celery_app import app; print(f'✅ Celery app loaded: {app}')"
+          poetry run python -c "from solantis_mvp.worker.celery_app import app; print(f'✅ Celery app loaded: {app}')"
 
       - name: Start Celery worker
         env:
@@ -46,7 +46,7 @@ jobs:
           REDIS_BROKER_URL: redis://localhost:6379/0
           REDIS_RESULT_BACKEND_URL: redis://localhost:6379/0
         run: |
-          poetry run celery -A horizon_mvp.worker.celery_app:app worker --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis &
+          poetry run celery -A solantis_mvp.worker.celery_app:app worker --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis &
           WORKER_PID=$!
           echo "WORKER_PID=$WORKER_PID" >> $GITHUB_ENV
           sleep 5

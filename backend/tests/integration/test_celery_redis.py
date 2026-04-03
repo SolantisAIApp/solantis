@@ -3,7 +3,7 @@
 This test is only run in CI and never deployed to production.
 """
 
-from horizon_mvp.worker.celery_app import app
+from solantis_mvp.worker.celery_app import app
 
 
 @app.task(name='ci_health_check')
