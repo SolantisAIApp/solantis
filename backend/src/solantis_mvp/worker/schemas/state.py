@@ -118,6 +118,36 @@ class ValidatedMissingValueReport(BaseModel):
     marker_null_report: ValidatedMarkerNullReport
 
 
+class WorkflowColNullReport(BaseModel):
+    """Per-column null summary for the working (aligned + optionally sampled)
+    dataset. Positional indices reference rows in aligned_df."""
+
+    name: str
+    null_count: int
+    null_pct: str  # pre-formatted e.g. "1.9%"
+    pattern: Literal['single_block', 'multi_block', 'scattered']
+    spans: list[
+        tuple[int, int]
+    ]  # (start_row, end_row) inclusive, within aligned_df
+
+
+class WorkflowNullReport(BaseModel):
+    """Null summary for the working dataset — built after nullification and
+    optional sampling. Replaces ValidatedMissingValueReport for the JSON
+    sample and planner prompt paths: marker/typed distinction is gone (all
+    markers already converted to typed nulls), and indices are always valid
+    for aligned_df."""
+
+    n_rows: int
+    n_cols: int  # excludes solantis_id
+    null_count: int
+    null_pct: str  # pre-formatted e.g. "0.24%"
+    rows_with_nulls: list[tuple[int, int]]
+    columns: list[
+        WorkflowColNullReport
+    ]  # sorted desc by null_count; only cols with nulls
+
+
 class ColumnProfile(BaseModel):
     """Characteristics profile for a single column."""
 
@@ -212,6 +242,8 @@ class WorkflowState(BaseModel):
     # current working target dataset URI - updated as nodes process the dataset
     working_target_uri: Optional[str] = None
     sampled_target_uri: Optional[str] = None
+    # JSON string sample of the sampled target dataset
+    json_sample: Optional[str] = None
     # raw LLM output from planner — persisted to S3, not sent to API
     json_output: Optional[Dict] = None
     text_output: Optional[str] = None
@@ -219,6 +251,10 @@ class WorkflowState(BaseModel):
     postprocess: Optional[Dict[str, Any]] = None
     # retry feedback for planner — contains rationale text for retry prompt
     retry: Optional[Dict[str, Any]] = None
+    # null report and dataset profile for pre-processed target dataset
+    # (post-nullification, post-optional-sampling)
+    workflow_null_report: Optional['WorkflowNullReport'] = None
+    workflow_dataset_profile: Optional['DatasetProfile'] = None
     # final structured response for UI
     final_response: Optional[FinalResponse] = None
 
