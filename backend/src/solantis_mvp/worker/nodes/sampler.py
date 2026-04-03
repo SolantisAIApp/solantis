@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 import polars as pl
 from langgraph.runtime import Runtime
@@ -12,8 +13,14 @@ from solantis_mvp.worker.constants import (
     TEXT_HEAVY_AVG_STR_LENGTH,
     TEXT_HEAVY_STRING_COL_RATIO,
     WIDE_DATASET_COL_THRESHOLD,
+    DatasetSizeCategory,  # type annotation
+)
+from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
+from solantis_mvp.worker.helpers.missing_value_report import (
+    build_workflow_null_report,
 )
 from solantis_mvp.worker.helpers.sampling import (
+    create_json_sample,
     create_representative_sample,
     dataset_needs_sampling,
 )
@@ -137,6 +144,28 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
             f'(wide={is_wide} text_heavy={text_heavy})'
         )
 
+    # classify dataset for json sample sizing (text_heavy takes priority)
+    # set category value based on dataset classification, this drives the
+    # number of rows to sample for the json sample
+    category: DatasetSizeCategory = (
+        'text_heavy' if text_heavy else 'wide' if is_wide else 'narrow_medium'
+    )
+
+    # build null report and dataset profile for the pre-processed target
+    # dataset, these reports are in a LLM friendly format
+    workflow_null_report = build_workflow_null_report(aligned_df)
+    workflow_dataset_profile = create_dataset_profile(
+        aligned_df, markers_used=[]
+    )
+
+    # build compact json sample from the (possibly sampled) aligned dataframe
+    json_sample = create_json_sample(
+        aligned_df,
+        workflow_null_report,
+        workflow_dataset_profile,
+        category=category,
+    )
+
     aligned_path = generate_tmp_path(
         user_id=state.input_state.user_id,
         run_id=state.input_state.run_id,
@@ -155,10 +184,32 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         max_retries=1,  # No retry - intermediary is non-critical
     )
 
+    # write and upload json sample alongside the parquet for inspection
+    json_sample_path = generate_tmp_path(
+        user_id=state.input_state.user_id,
+        run_id=state.input_state.run_id,
+        file_type='target',
+        node_name='sampler',
+        step_name='json_sample',
+        ext='json',
+    )
+    Path(json_sample_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(json_sample_path).write_text(json_sample)
+    upload_to_s3(
+        local_path=json_sample_path,
+        bucket=app_settings.aws_data_bucket,
+        region=app_settings.aws_region,
+        folder='intermediary',
+        max_retries=1,
+    )
+
     aligned = str(aligned_path)
     return {
         'workflow_state': WorkflowState(
             working_target_uri=aligned,
             sampled_target_uri=aligned,  # kept for confidence scorer
+            json_sample=json_sample,
+            workflow_null_report=workflow_null_report,
+            workflow_dataset_profile=workflow_dataset_profile,
         ),
     }
