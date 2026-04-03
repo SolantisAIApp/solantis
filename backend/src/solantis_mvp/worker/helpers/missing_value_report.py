@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Literal, Set, Tuple
 
 import polars as pl
 
@@ -553,6 +553,7 @@ def build_workflow_null_report(df: pl.DataFrame) -> WorkflowNullReport:
         null_pct = f'{null_count / n_rows * 100:.1f}%'
 
         # classify column range patterns based on average span length
+        pattern: Literal['single_block', 'multi_block', 'scattered']
         if len(spans) == 1:
             pattern = 'single_block'
         elif (

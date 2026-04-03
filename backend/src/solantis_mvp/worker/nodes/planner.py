@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-import boto3
+import boto3  # type: ignore[import-untyped]
 from langchain_core.messages import AIMessage
 from langgraph.runtime import Runtime
 
