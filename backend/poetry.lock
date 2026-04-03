@@ -4908,4 +4908,4 @@ cffi = ["cffi (>=1.17) ; python_version >= \"3.13\" and platform_python_implemen
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.14"
-content-hash = "091265d9731803855aec70abd0460dbb40bb9e71dbbdc2e322ec535ffbf29a36"
+content-hash = "a1af47173a95888dc8d2e53c22a56f8209e1779e2cc2d3f456c50aadac6d765e"
