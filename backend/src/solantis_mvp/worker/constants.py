@@ -1,4 +1,4 @@
-from typing import Set
+from typing import Literal, Set
 
 import polars as pl
 
@@ -110,6 +110,23 @@ TEXT_HEAVY_AVG_STR_LENGTH = 80
 
 # minimum acceptable average confidence across all imputed cells
 MIN_IMPUTATION_CONFIDENCE = 0.4
+
+DatasetSizeCategory = Literal['text_heavy', 'wide', 'narrow_medium']
+
+# JSON sample row counts per dataset size category
+JSON_SAMPLE_ROWS: dict[DatasetSizeCategory, int] = {
+    'text_heavy': 8,
+    'wide': 20,
+    'narrow_medium': 40,
+}
+# token budget for the serialized JSON sample passed to the planner prompt
+JSON_SAMPLE_MAX_TOKENS = 12_000
+# string values longer than this are truncated before token counting
+JSON_SAMPLE_STRING_TRUNCATE_LENGTH = 200
+
+# WorkflowNullReport: avg span length at or below this threshold classifies
+# missingness as "scattered" (mostly single-rows); above it is "multi_block"
+WORKFLOW_NULL_SCATTERED_AVG_SPAN_THRESHOLD = 3.0
 
 # node name → type classification for logging
 NODE_TYPES: dict[str, str] = {
