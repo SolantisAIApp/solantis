@@ -31,7 +31,7 @@ log = logging.getLogger('horizon.graph')
 # TODO: DEV ONLY — Set to False before production.
 # When True, falls back to text_summary_md from a previous run
 # if the current run has no text_output (planner was skipped).
-REUSE_PLANNER_OUTPUT = True
+REUSE_PLANNER_OUTPUT = False
 
 
 def graph_output_handler(state: GraphState) -> dict:
@@ -272,7 +272,9 @@ def graph_output_handler(state: GraphState) -> dict:
             folder='intermediary',
             max_retries=1,
         )
-
+    # TODO: This returns the sample to the user, must be replaced with the
+    # full dataset after logic for second run with same plan on full dataset
+    # is implemented.
     # Update workflow state with final response
     updated_workflow_state = state.workflow_state.model_copy(
         update={
