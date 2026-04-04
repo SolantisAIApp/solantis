@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Ban } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ToggleBar } from '@/components/ui/toggle-bar';
 import type { CellMeta, Preview } from '@/lib/types/task-result';
 
 const ROWS_PER_PAGE = 50;
@@ -22,6 +24,7 @@ interface TableDisplayProps {
 
 const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
   const [page, setPage] = useState(0);
+  const [filter, setFilter] = useState<'all' | 'imputed'>('all');
   const [activeCell, setActiveCell] = useState<{
     row: number;
     col: number;
@@ -48,11 +51,34 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
     return indexed;
   }, [rows, cellMeta]);
 
-  const totalPages = Math.max(1, Math.ceil(sortedRows.length / ROWS_PER_PAGE));
-  const pageRows = sortedRows.slice(
+  // Apply row filter
+  const filteredRows = useMemo(() => {
+    if (filter === 'all') return sortedRows;
+    return sortedRows.filter(
+      ({ originalIndex }) =>
+        Object.keys(cellMeta[String(originalIndex)] ?? {}).length > 0
+    );
+  }, [sortedRows, cellMeta, filter]);
+
+  const hasImputedRows = sortedRows.some(
+    ({ originalIndex }) =>
+      Object.keys(cellMeta[String(originalIndex)] ?? {}).length > 0
+  );
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredRows.length / ROWS_PER_PAGE)
+  );
+  const pageRows = filteredRows.slice(
     page * ROWS_PER_PAGE,
     (page + 1) * ROWS_PER_PAGE
   );
+
+  // Reset page when filter changes
+  const handleFilterChange = (value: string) => {
+    setFilter(value as 'all' | 'imputed');
+    setPage(0);
+  };
 
   // Dismiss popover on outside click
   useEffect(() => {
@@ -71,26 +97,41 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
 
   return (
     <div>
-      {/* Legend */}
-      <div className='mb-2 flex items-center gap-4 text-xs text-muted-foreground'>
-        <div className='flex items-center gap-1.5'>
-          <div className='h-3 w-4 rounded border border-primary/25 bg-primary/10' />
-          <span>Imputed</span>
+      {/* Legend + row filter toggle */}
+      <div className='mb-2 flex items-center justify-between'>
+        <div className='flex items-center gap-4 text-xs text-muted-foreground'>
+          <div className='flex items-center gap-1.5'>
+            <div className='h-3 w-4 rounded border border-primary/25 bg-primary/10' />
+            <span>Imputed</span>
+          </div>
+          <div className='flex items-center gap-1.5'>
+            <Badge
+              variant='outline'
+              className='rounded border-success/30 bg-success/10 px-1.5 py-0 font-mono text-[10px] font-bold text-success'
+            >
+              88%
+            </Badge>
+            <span>Confidence</span>
+          </div>
+          <span>Click highlighted cells for source info</span>
         </div>
-        <div className='flex items-center gap-1.5'>
-          <Badge
-            variant='outline'
-            className='rounded border-success/30 bg-success/10 px-1.5 py-0 font-mono text-[10px] font-bold text-success'
-          >
-            88%
-          </Badge>
-          <span>Confidence</span>
-        </div>
-        <span>Click highlighted cells for source info</span>
+
+        <ToggleBar
+          options={[
+            { label: 'All rows', value: 'all' },
+            {
+              label: 'Imputed rows',
+              value: 'imputed',
+              disabled: !hasImputedRows,
+            },
+          ]}
+          value={filter}
+          onChange={handleFilterChange}
+        />
       </div>
 
       {/* Table */}
-      <div className='max-h-[40vh] min-h-[240px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
+      <div className='h-[40vh] min-h-[240px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
         <table className='w-full border-collapse'>
           <thead>
             <tr>
@@ -183,8 +224,8 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
       {/* Pagination */}
       <div className='mt-2.5 flex items-center justify-between px-1'>
         <span className='font-mono text-xs text-muted-foreground'>
-          {preview.preview_row_count} sample rows &middot; page {page + 1} of{' '}
-          {totalPages}
+          {filteredRows.length} {filter === 'imputed' ? 'imputed' : 'sample'}{' '}
+          rows &middot; page {page + 1} of {totalPages}
         </span>
         <div className='flex gap-1.5'>
           <Button
@@ -202,6 +243,9 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
             disabled={page >= totalPages - 1}
           >
             Next &rarr;
+            {page >= totalPages - 1 && (
+              <Ban className='h-3 w-3 text-muted-foreground/50' />
+            )}
           </Button>
         </div>
       </div>
