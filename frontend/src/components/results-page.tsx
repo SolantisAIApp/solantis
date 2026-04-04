@@ -3,6 +3,12 @@
 import { useRouter } from 'next/navigation';
 import { FlaskConical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import TaskResultDisplay from '@/components/task-result-display';
 import TableDisplay from '@/components/table-display';
 import RunSummary from '@/components/run-summary';
@@ -32,27 +38,32 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
             <div className='flex flex-col gap-5'>
               {/* Phase pill + avg confidence */}
               <div className='flex items-center justify-between'>
-                <span className='rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning'>
-                  SAMPLE PREVIEW
-                </span>
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className='flex cursor-help items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning'>
+                        <FlaskConical className='h-3.5 w-3.5' />
+                        SAMPLE PREVIEW
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent
+                      side='right'
+                      className='border-warning/30 bg-warning/20 text-warning-foreground'
+                    >
+                      <p className='font-semibold text-warning'>
+                        You are reviewing a sample
+                      </p>
+                      <p className='mt-0.5 font-normal text-muted-foreground'>
+                        This preview prioritizes rows with the most changes.
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
                 {avgConfidence != null && (
                   <span className='rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary'>
                     Avg. Confidence {Math.round(avgConfidence * 100)}%
                   </span>
                 )}
-              </div>
-
-              {/* Warning banner */}
-              <div className='flex items-start gap-3 rounded-lg border border-warning/20 bg-warning/10 p-3.5'>
-                <FlaskConical className='mt-0.5 h-5 w-5 shrink-0 text-warning' />
-                <div>
-                  <p className='text-[13px] font-semibold text-warning'>
-                    You are reviewing a sample
-                  </p>
-                  <p className='text-xs text-muted-foreground'>
-                    This preview prioritizes rows with the most changes.
-                  </p>
-                </div>
               </div>
 
               {/* Run summary stat cards */}
