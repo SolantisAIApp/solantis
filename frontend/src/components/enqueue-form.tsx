@@ -73,7 +73,7 @@ const EnqueueForm = () => {
     // @ts-expect-error
     <motion.div {...slideUp} className='flex w-full flex-col'>
       <Card size='md' className='glass-card flex flex-col p-5 sm:p-8 md:p-10'>
-        <h2 className='mb-3 text-2xl font-bold sm:text-3xl'>
+        <h2 className='heading-xl mb-3'>
           Recover missing values from external sources
         </h2>
         <p className='mb-6 text-sm leading-relaxed text-muted-foreground sm:text-base'>

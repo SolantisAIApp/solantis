@@ -1,17 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ChevronRight } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { CollapsibleSection } from '@/components/ui/collapsible-section';
 
 interface TextSummaryProps {
   markdown: string;
 }
 
-const SUMMARY_HEADING_RE = /^(?:#{1,3}\s+summary|\*\*summary\*\*)\s*\n*/i;
-
+/** Custom class mappings for markdown elements */
 const markdownComponents = {
   p: ({ children }: { children?: React.ReactNode }) => (
     <p className='text-xs leading-relaxed text-muted-foreground sm:text-[13px]'>
@@ -51,65 +48,15 @@ const markdownComponents = {
 };
 
 const TextSummary = ({ markdown }: TextSummaryProps) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [hasOverflow, setHasOverflow] = useState(false);
-  const contentRef = useRef<HTMLDivElement>(null);
-
-  const cleanMarkdown = useMemo(
-    () => markdown.replace(SUMMARY_HEADING_RE, ''),
-    [markdown]
-  );
-
-  useEffect(() => {
-    const el = contentRef.current;
-    if (!el) return;
-
-    const check = () => setHasOverflow(el.scrollHeight > el.clientHeight + 1);
-
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
-  }, [cleanMarkdown]);
-
   return (
-    <div className='rounded-lg border border-border bg-card p-3 sm:p-4'>
-      <div className='relative'>
-        <div
-          ref={contentRef}
-          className={cn(
-            'overflow-hidden transition-[max-height] duration-300 ease-in-out',
-            isOpen ? 'max-h-[4000px]' : 'max-h-[3.5rem]'
-          )}
-        >
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            components={markdownComponents}
-          >
-            {cleanMarkdown}
-          </ReactMarkdown>
-        </div>
-
-        {!isOpen && hasOverflow && (
-          <div className='pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-card to-transparent' />
-        )}
-      </div>
-
-      {(hasOverflow || isOpen) && (
-        <button
-          type='button'
-          onClick={() => setIsOpen((o) => !o)}
-          className='mt-2 flex items-center gap-1 text-xs text-primary hover:underline'
-        >
-          <ChevronRight
-            className={cn(
-              'h-3 w-3 transition-transform duration-150',
-              isOpen && 'rotate-90'
-            )}
-          />
-          {isOpen ? 'Show less' : 'Show more'}
-        </button>
-      )}
-    </div>
+    <CollapsibleSection title='Solantis Summary'>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={markdownComponents}
+      >
+        {markdown}
+      </ReactMarkdown>
+    </CollapsibleSection>
   );
 };
 
