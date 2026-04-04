@@ -114,14 +114,19 @@ def _build_planner_prompts(
         source_list_lines.append(f'- "{handle}" → {src.uri}')
     source_list = '\n'.join(source_list_lines)
 
+    # define prompts to pass to planner LLM from environment variables
+    system_prompt_version = app_settings.planner_system_prompt_version
+    user_prompt_version = app_settings.planner_user_prompt_version
+    system_prompt_id = f'planner_{system_prompt_version}_system'
+    user_prompt_id = f'planner_{user_prompt_version}_user'
+
+    # build prompt messages from the prompts defined above, passing values
+    # to insert into user prompt
     return build_prompt_messages(
-        prompt_ids=[
-            'planner_v0_system',
-            'planner_v0_user',
-        ],
+        prompt_ids=[system_prompt_id, user_prompt_id],
         values_by_prompt={
-            'planner_v0_system': {},
-            'planner_v0_user': {
+            system_prompt_id: {},
+            user_prompt_id: {
                 'target_path': working_target_uri,
                 'source_path': sources_metadata[0].uri,
                 'source_list': source_list,

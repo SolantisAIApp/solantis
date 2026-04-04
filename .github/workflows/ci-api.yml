@@ -41,4 +41,6 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/backend/src
           REDIS_BROKER_URL: redis://localhost:6379/0
           REDIS_RESULT_BACKEND_URL: redis://localhost:6379/0
+          PLANNER_SYSTEM_PROMPT_VERSION: v0
+          PLANNER_USER_PROMPT_VERSION: v1
         run: poetry run python tests/integration/test_api_redis.py
