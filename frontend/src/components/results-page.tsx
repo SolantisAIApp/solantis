@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import TaskResultDisplay from '@/components/task-result-display';
 import TableDisplay from '@/components/table-display';
+import RunSummary from '@/components/run-summary';
 import { slideUp } from '@/lib/animations/motion-variants';
 import { motion } from 'framer-motion';
 import type { TaskResult } from '@/lib/types/task-result';
@@ -50,6 +51,14 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
                   </p>
                 </div>
               </div>
+
+              {/* Run summary stat cards */}
+              {result.run_stats && result.preview && (
+                <RunSummary
+                  runStats={result.run_stats}
+                  cellMeta={result.preview.meta.cell_meta}
+                />
+              )}
 
               {/* Data table */}
               {result.preview && <TableDisplay preview={result.preview} />}
