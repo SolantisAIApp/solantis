@@ -102,6 +102,14 @@ class Settings(BaseSettings):
         alias='CHECKPOINT_TTL_SECONDS',
     )
 
+    # Prompt versioning - set in the environment
+    planner_system_prompt_version: str = Field(
+        alias='PLANNER_SYSTEM_PROMPT_VERSION',
+    )
+    planner_user_prompt_version: str = Field(
+        alias='PLANNER_USER_PROMPT_VERSION',
+    )
+
     # CORS configuration
     cors_origins: str = Field(
         default='http://localhost:3000',
