@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     'out/**',
     'build/**',
     'next-env.d.ts',
+    // Reference/scratch files under docs/ (also gitignored)
+    'docs/**',
   ]),
   {
     rules: {

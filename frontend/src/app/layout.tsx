@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { ThemeProvider } from 'next-themes';
-import Image from 'next/image';
 import './globals.css';
 import { QueryProvider } from '@/components/providers/query-provider';
+import { StepProvider } from '@/components/providers/step-provider';
+import Navbar from '@/components/navbar';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -16,7 +17,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Horizon - Recover True Missing Values',
+  title: 'Solantis - Recover True Missing Values',
   description: 'AI-powered data imputation for missing values',
 };
 
@@ -32,20 +33,16 @@ export default function RootLayout({
       >
         <ThemeProvider attribute='class' defaultTheme='system' enableSystem>
           <QueryProvider>
-            <div className='flex min-h-screen flex-col items-center p-6'>
-              <div className='flex items-center py-12'>
-                <Image
-                  src='/horizon_text_logo.svg'
-                  alt='Horizon'
-                  width={240}
-                  height={96}
-                  priority
-                />
+            <StepProvider>
+              <div className='flex min-h-screen flex-col'>
+                <Navbar />
+                <main className='flex flex-1 justify-center p-4 sm:p-6'>
+                  <div className='my-auto flex w-full max-w-2xl flex-col pb-[2%] lg:max-w-3xl'>
+                    {children}
+                  </div>
+                </main>
               </div>
-              <div className='flex w-full max-w-2xl items-start pb-8'>
-                {children}
-              </div>
-            </div>
+            </StepProvider>
           </QueryProvider>
         </ThemeProvider>
       </body>
