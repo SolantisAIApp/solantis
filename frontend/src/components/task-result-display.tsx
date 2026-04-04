@@ -6,7 +6,7 @@ import { AlertCircle } from 'lucide-react';
 import { useTaskResult } from '@/hooks/use-task-result';
 import { TaskResultResponse } from '@/lib/types/task-result';
 import { fadeIn, scaleSpring } from '@/lib/animations/motion-variants';
-import { Spinner } from '@/components/ui/spinner';
+import { ProcessingSpinner } from '@/components/ui/processing-spinner';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 
@@ -22,10 +22,9 @@ const TaskResultDisplay = ({
   children,
 }: TaskResultDisplayProps) => {
   const { data, isLoading, isError, error } = useTaskResult(taskId);
-  const [messageElapsed, setMessageElapsed] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const [dots, setDots] = useState('');
 
-  // Update message state every 10 seconds to update user on the progress of the task
-  // stops once a terminal state is reached
   useEffect(() => {
     if (
       data?.state === 'SUCCESS' ||
@@ -34,33 +33,47 @@ const TaskResultDisplay = ({
     )
       return;
 
-    const timer = setInterval(() => {
-      setMessageElapsed((prev) => prev + 10);
-    }, 10000); // every 10 seconds
+    const timer = setInterval(() => setElapsed((prev) => prev + 1), 1000);
+    const dotTimer = setInterval(
+      () => setDots((prev) => (prev.length >= 3 ? '' : prev + '.')),
+      500
+    );
 
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      clearInterval(dotTimer);
+    };
   }, [data?.state]);
 
-  // Determine message based on elapsed time
   const getProgressMessage = () => {
-    if (messageElapsed > 90) {
-      return "This is taking longer than usual, but we're still working on it...";
+    if (elapsed > 90) {
+      return "This is taking longer than usual, but we're still working on it";
     }
-    if (messageElapsed > 30) {
-      return 'Still processing...';
+    if (elapsed > 30) {
+      return 'Still processing';
     }
-    return 'Processing your files...';
+    return 'Processing your files';
   };
 
-  // Initial loading or no data yet
   if (isLoading || !data) {
     return (
       <motion.div
         {...fadeIn}
-        className='flex flex-1 flex-col items-center justify-center gap-4'
+        className='flex flex-1 flex-col items-center justify-center gap-6'
       >
-        <Spinner className='h-8 w-8' />
-        <p className='text-muted-foreground'>{getProgressMessage()}</p>
+        <ProcessingSpinner />
+        <div className='text-center'>
+          <p className='text-base font-semibold text-foreground'>
+            {getProgressMessage()}
+            {dots}
+          </p>
+          <p className='mt-1 text-sm text-muted-foreground'>
+            Matching values across your datasets
+          </p>
+          <p className='mt-2.5 font-mono text-xs text-muted-foreground/60'>
+            {elapsed}s elapsed
+          </p>
+        </div>
       </motion.div>
     );
   }
@@ -81,7 +94,6 @@ const TaskResultDisplay = ({
     );
   }
 
-  // Task is still processing (PENDING, STARTED, RETRY)
   if (
     data.state === 'PENDING' ||
     data.state === 'STARTED' ||
@@ -90,15 +102,25 @@ const TaskResultDisplay = ({
     return (
       <motion.div
         {...fadeIn}
-        className='flex flex-1 flex-col items-center justify-center gap-4'
+        className='flex flex-1 flex-col items-center justify-center gap-6'
       >
-        <Spinner className='h-8 w-8' />
-        <p className='text-muted-foreground'>{getProgressMessage()}</p>
+        <ProcessingSpinner />
+        <div className='text-center'>
+          <p className='text-base font-semibold text-foreground'>
+            {getProgressMessage()}
+            {dots}
+          </p>
+          <p className='mt-1 text-sm text-muted-foreground'>
+            Matching values across your datasets
+          </p>
+          <p className='mt-2.5 font-mono text-xs text-muted-foreground/60'>
+            {elapsed}s elapsed
+          </p>
+        </div>
       </motion.div>
     );
   }
 
-  // Task completed successfully
   if (data.state === 'SUCCESS') {
     return (
       // @ts-expect-error
@@ -107,9 +129,6 @@ const TaskResultDisplay = ({
         className='flex min-h-0 flex-1 flex-col gap-4'
       >
         {children?.(data)}
-        <Button onClick={onReset} className='w-full'>
-          Enrich New Dataset
-        </Button>
       </motion.div>
     );
   }
