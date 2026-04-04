@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import TaskResultDisplay from '@/components/task-result-display';
 import TableDisplay from '@/components/table-display';
 import RunSummary from '@/components/run-summary';
+import TextSummary from '@/components/text-summary';
 import { slideUp } from '@/lib/animations/motion-variants';
 import { motion } from 'framer-motion';
 import type { TaskResult } from '@/lib/types/task-result';
@@ -59,6 +60,11 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
                   runStats={result.run_stats}
                   cellMeta={result.preview.meta.cell_meta}
                 />
+              )}
+
+              {/* LLM text summary */}
+              {result.text_summary_md && (
+                <TextSummary markdown={result.text_summary_md} />
               )}
 
               {/* Data table */}

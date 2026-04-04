@@ -28,7 +28,7 @@ def format_text_summary_md(raw_text: str | None) -> str:
                   JSON block removal). May be None.
 
     Returns:
-        Cleaned markdown string with ## Summary heading,
+        Cleaned markdown string
         or empty string if input is None/blank after cleanup.
     """
     if not raw_text:
@@ -43,4 +43,4 @@ def format_text_summary_md(raw_text: str | None) -> str:
     if not text:
         return ''
 
-    return f'## Summary\n\n{text}\n'
+    return f'{text}\n'
