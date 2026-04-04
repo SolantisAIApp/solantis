@@ -37,7 +37,7 @@ export default function RootLayout({
               <div className='flex min-h-screen flex-col'>
                 <Navbar />
                 <main className='flex flex-1 justify-center p-4 sm:p-6'>
-                  <div className='my-auto flex w-full max-w-2xl flex-col pb-[2%] lg:max-w-3xl'>
+                  <div className='my-auto flex w-full max-w-3xl flex-col pb-[2%] lg:max-w-5xl'>
                     {children}
                   </div>
                 </main>

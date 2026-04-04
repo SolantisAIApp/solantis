@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
 import { useTaskResult } from '@/hooks/use-task-result';
+import { useStep } from '@/components/providers/step-provider';
 import { TaskResultResponse } from '@/lib/types/task-result';
 import { fadeIn, scaleSpring } from '@/lib/animations/motion-variants';
 import { ProcessingSpinner } from '@/components/ui/processing-spinner';
@@ -13,7 +14,9 @@ import { Button } from '@/components/ui/button';
 interface TaskResultDisplayProps {
   taskId: string;
   onReset: () => void;
-  children?: (data: TaskResultResponse) => React.ReactNode; // this is called only on success, so data is always defined when passed to the parent
+  // this is called only on success, so data is always defined when passed to the parent
+  // children is a function that receives the API response object and returns a React node
+  children?: (data: TaskResultResponse) => React.ReactNode;
 }
 
 const TaskResultDisplay = ({
@@ -21,9 +24,21 @@ const TaskResultDisplay = ({
   onReset,
   children,
 }: TaskResultDisplayProps) => {
+  // destructure task result data from the useTaskResult hook and access
+  // properties of the response object, date contains the API response object
+  // on SUCCESS passes the TaskResultResponse with data.result
+  // on FAILURE passes the TaskResultResponse with data.error
   const { data, isLoading, isError, error } = useTaskResult(taskId);
+  const { setStep } = useStep();
   const [elapsed, setElapsed] = useState(0);
   const [dots, setDots] = useState('');
+
+  // if the task is successful, set the step in navigation to 'Sample Review'
+  useEffect(() => {
+    if (data?.state === 'SUCCESS') {
+      setStep(2);
+    }
+  }, [data?.state, setStep]);
 
   useEffect(() => {
     if (
@@ -54,7 +69,7 @@ const TaskResultDisplay = ({
     }
     return 'Processing your files';
   };
-
+  // if the task is still loading or no data is available, show processing UI
   if (isLoading || !data) {
     return (
       <motion.div
@@ -78,7 +93,7 @@ const TaskResultDisplay = ({
     );
   }
 
-  // Query error (network issue, backend down, etc.)
+  // if there is an error fetching the task result, show an error alert
   if (isError) {
     return (
       // @ts-expect-error
@@ -121,6 +136,8 @@ const TaskResultDisplay = ({
     );
   }
 
+  // if the task is successful, pass the data to the children component
+  // the children component is the ResultsPage component
   if (data.state === 'SUCCESS') {
     return (
       // @ts-expect-error
@@ -128,6 +145,7 @@ const TaskResultDisplay = ({
         {...scaleSpring}
         className='flex min-h-0 flex-1 flex-col gap-4'
       >
+        {/* Calls the children component with the API response object  to render results*/}
         {children?.(data)}
       </motion.div>
     );

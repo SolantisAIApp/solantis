@@ -25,7 +25,7 @@ function ProcessingSpinner({
       />
       <div
         className={cn(
-          'absolute rounded-full border-2 border-border border-b-spinner-highlight',
+          'absolute rounded-full border-2 border-border border-b-primary/60',
           innerInset[size]
         )}
         style={{ animation: 'spin-reverse 1.5s linear infinite' }}

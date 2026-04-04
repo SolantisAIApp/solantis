@@ -1,12 +1,12 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import JsonView from '@uiw/react-json-view';
-import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import TaskResultDisplay from '@/components/task-result-display';
+import TableDisplay from '@/components/table-display';
 import { slideUp } from '@/lib/animations/motion-variants';
 import { motion } from 'framer-motion';
+import type { TaskResult } from '@/lib/types/task-result';
 
 interface ResultsPageProps {
   taskId: string;
@@ -19,45 +19,52 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
     // @ts-expect-error
     <motion.div {...slideUp} className='flex w-full flex-1 flex-col'>
       <TaskResultDisplay taskId={taskId} onReset={() => router.push('/')}>
-        {(data) => (
-          <Card className='flex w-full flex-col p-4 sm:p-6'>
-            <h3 className='mb-4 text-xl font-semibold'>Your Results</h3>
-            <p className='mb-2 text-sm text-muted-foreground'>
-              Click the arrows to expand and inspect each property.
-            </p>
-            <div className='flex min-h-0 flex-1 items-center overflow-auto rounded border p-4'>
-              <JsonView
-                value={data}
-                collapsed={1}
-                displayDataTypes={false}
-                className='text-foreground'
-                style={
-                  {
-                    '--w-rjv-color': 'currentColor',
-                    '--w-rjv-background-color': 'transparent',
-                    '--w-rjv-type-string-color': 'currentColor',
-                    '--w-rjv-type-int-color': 'currentColor',
-                    '--w-rjv-type-float-color': 'currentColor',
-                    '--w-rjv-type-boolean-color': 'currentColor',
-                    '--w-rjv-type-null-color': 'var(--muted-foreground)',
-                    '--w-rjv-quotes-string-color': 'currentColor',
-                    '--w-rjv-quotes-color': 'var(--muted-foreground)',
-                    '--w-rjv-colon-color': 'var(--muted-foreground)',
-                    '--w-rjv-brackets-color': 'var(--muted-foreground)',
-                    '--w-rjv-curlybraces-color': 'var(--muted-foreground)',
-                    '--w-rjv-ellipsis-color': 'var(--muted-foreground)',
-                    '--w-rjv-info-color': 'var(--muted-foreground)',
-                    '--w-rjv-arrow-color': 'currentColor',
-                    '--w-rjv-key-string': 'var(--primary)',
-                  } as React.CSSProperties
-                }
-              />
+        {(data) => {
+          const { final_response: result } = data.result as TaskResult;
+          const avgConfidence =
+            result?.run_stats?.imputation_stats?.average_confidence;
+
+          return (
+            <div className='flex flex-col gap-5'>
+              {/* Phase pill + avg confidence */}
+              <div className='flex items-center justify-between'>
+                <span className='rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning'>
+                  ◐ SAMPLE PREVIEW
+                </span>
+                {avgConfidence != null && (
+                  <span className='rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary'>
+                    Avg. Confidence {Math.round(avgConfidence * 100)}%
+                  </span>
+                )}
+              </div>
+
+              {/* Warning banner */}
+              <div className='flex items-start gap-3 rounded-lg border border-warning/20 bg-warning/10 p-3.5'>
+                <span className='mt-0.5 shrink-0 text-lg'>◐</span>
+                <div>
+                  <p className='text-[13px] font-semibold text-warning'>
+                    You are reviewing a sample
+                  </p>
+                  <p className='text-xs text-muted-foreground'>
+                    This preview prioritizes rows with the most changes.
+                  </p>
+                </div>
+              </div>
+
+              {/* Data table */}
+              {result.preview && <TableDisplay preview={result.preview} />}
+
+              {/* Actions */}
+              <Button
+                onClick={() => router.push('/')}
+                variant='outline'
+                className='w-full'
+              >
+                Enrich New Dataset
+              </Button>
             </div>
-            <Button onClick={() => router.push('/')} className='mt-4 w-full'>
-              Enrich New Dataset
-            </Button>
-          </Card>
-        )}
+          );
+        }}
       </TaskResultDisplay>
     </motion.div>
   );
