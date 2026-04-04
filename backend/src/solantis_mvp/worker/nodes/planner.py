@@ -3,12 +3,14 @@ import re
 from pathlib import Path
 from typing import Optional
 
-import boto3  # type: ignore[import-untyped]
 from langchain_core.messages import AIMessage
 from langgraph.runtime import Runtime
 
 from solantis_mvp.config import settings as app_settings
-from solantis_mvp.helpers.file_storage import upload_to_s3
+from solantis_mvp.helpers.file_storage import (
+    load_reuse_artifacts,  # TODO: DEBUG ONLY - REMOVE BEFORE PROD
+    upload_to_s3,
+)
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
 from solantis_mvp.worker.helpers.prompt_builder import (
     build_prompt_messages,
@@ -23,18 +25,28 @@ from solantis_mvp.worker.schemas.state import (
     WorkflowState,
 )
 
-# TODO: DEV ONLY - Remove before production.
+# TODO: DEBUG ONLY - REMOVE BEFORE PROD
 # Bypasses the planner LLM and downloads a fixed S3 output for testing
 # preprocessing and postprocessing nodes without running the planner.
 # Set REUSE_PLANNER_OUTPUT to True and point REUSE_PLANNER_OUTPUT_URI at one
 # of the keys below to switch datasets.
 REUSE_PLANNER_OUTPUT = True
 
-_REUSE_PROPERTIES = 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_planner_imputed_output_20260403080038.parquet'
-_REUSE_POSITIONS = 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_planner_imputed_output_20260403114453.parquet'
-_REUSE_ML_METADATA = 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_planner_imputed_output_20260403132022.parquet'
-# set to one of the keys above to select which dataset to reuse
+_REUSE_PROPERTIES = {
+    'parquet': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/d14c3060-934a-44f4-89ab-a55bcfc0d00c/intermediary/v000_planner_imputed_output_20260404104834.parquet',
+    'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/d14c3060-934a-44f4-89ab-a55bcfc0d00c/outputs/v000_graph_output_handler_text_summary_20260404105003.md',
+}
+_REUSE_POSITIONS = {
+    'parquet': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_planner_imputed_output_20260403114453.parquet',
+    'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/outputs/v000_graph_output_handler_text_summary_20260403115536.md',
+}
+_REUSE_ML_METADATA = {
+    'parquet': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_planner_imputed_output_20260403132022.parquet',
+    'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/outputs/v000_graph_output_handler_text_summary_20260403132227.md',
+}
+# set to one of the dicts above to select which dataset to reuse
 REUSE_PLANNER_OUTPUT_URI = _REUSE_PROPERTIES
+# TODO: DEBUG END
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -132,28 +144,23 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     - ValueError if raw_state, workflow_state, or sources_metadata is missing
     - ValueError if working_target_uri is missing
     """
-    # TODO: DEV ONLY — Set REUSE_PLANNER_OUTPUT to False before production.
-    # Downloads a fixed planner output from S3 by URI, bypassing the LLM.
+    # TODO: DEBUG ONLY - REMOVE BEFORE PROD
     if REUSE_PLANNER_OUTPUT:
         if state.workflow_state is None:
             raise ValueError('workflow_state required for planner reuse')
-        uri = REUSE_PLANNER_OUTPUT_URI
-        # parse bucket and key from s3:// URI
-        without_scheme = uri[len('s3://') :]
-        bucket, _, key = without_scheme.partition('/')
-        filename = key.split('/')[-1]
-        local_dir = Path('/tmp/horizon_dev_reuse')
-        local_dir.mkdir(parents=True, exist_ok=True)
-        reuse_path = str(local_dir / filename)
-        boto3.client('s3').download_file(bucket, key, reuse_path)
+        parquet_path, text_output = load_reuse_artifacts(
+            REUSE_PLANNER_OUTPUT_URI
+        )
         return {
-            # dummy message required so tools_condition can inspect
-            # state.messages and route to confidence_scorer (no tool calls)
             'messages': [AIMessage(content='')],
             'workflow_state': state.workflow_state.model_copy(
-                update={'working_target_uri': reuse_path},
+                update={
+                    'working_target_uri': parquet_path,
+                    'text_output': text_output,
+                },
             ),
         }
+    # TODO: DEBUG END
 
     # first invocation: build prompts from templates and set
     # working_target_uri to the planner output path.

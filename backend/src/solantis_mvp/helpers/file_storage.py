@@ -312,3 +312,31 @@ def get_latest_planner_output_from_s3(
     except Exception as exc:
         logger.warning(f'❌ Failed to fetch planner output: {exc}')
         return None, None
+
+
+# TODO: DEBUG ONLY - REMOVE BEFORE PROD start
+def _download_s3_to_local(uri: str, local_dir: Path) -> str:
+    """Download a single S3 object to local_dir and return the local path."""
+    without_scheme = uri[len('s3://') :]
+    bucket, _, key = without_scheme.partition('/')
+    dest = str(local_dir / key.split('/')[-1])
+    s3.download_file(bucket, key, dest)
+    return dest
+
+
+def load_reuse_artifacts(reuse: dict[str, str]) -> tuple[str, str]:
+    """Download parquet + text from a reuse config dict.
+
+    Returns (local_parquet_path, text_content).
+    """
+    local_dir = Path('/tmp/horizon_dev_reuse')
+    local_dir.mkdir(parents=True, exist_ok=True)
+    parquet_path = _download_s3_to_local(reuse['parquet'], local_dir)
+    text_output = ''
+    if reuse.get('text'):
+        text_path = _download_s3_to_local(reuse['text'], local_dir)
+        text_output = Path(text_path).read_text()
+    return parquet_path, text_output
+
+
+# TODO: DEBUG ONLY - REMOVE BEFORE PROD end

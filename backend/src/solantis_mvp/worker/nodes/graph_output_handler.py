@@ -28,10 +28,11 @@ from solantis_mvp.worker.schemas.state import (
 log = logging.getLogger('horizon.graph')
 
 
-# TODO: DEV ONLY — Set to False before production.
+# TODO: DEBUG ONLY - REMOVE BEFORE PROD start
 # When True, falls back to text_summary_md from a previous run
 # if the current run has no text_output (planner was skipped).
 REUSE_PLANNER_OUTPUT = True
+# TODO: DEBUG END
 
 
 def graph_output_handler(state: GraphState) -> dict:
@@ -204,13 +205,13 @@ def graph_output_handler(state: GraphState) -> dict:
     # Format and store text summary markdown for UI
     raw_text = state.workflow_state.text_output
     text_summary_md = format_text_summary_md(raw_text)
-    # TODO: DEV ONLY start — remove when REUSE_PLANNER_OUTPUT is removed
+    # TODO: DEBUG ONLY - REMOVE BEFORE PROD start
     # this adds the previous planner output text summary to the final response
     if not text_summary_md and REUSE_PLANNER_OUTPUT:
         prev = state.workflow_state.final_response
         if prev is not None and prev.text_summary_md:
             text_summary_md = prev.text_summary_md
-    # TODO: DEV ONLY end
+    # TODO: DEBUG ONLY - REMOVE BEFORE PROD end
 
     # Persist text summary markdown to S3
     if text_summary_md:
