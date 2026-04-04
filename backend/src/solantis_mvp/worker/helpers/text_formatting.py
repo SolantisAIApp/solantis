@@ -21,15 +21,15 @@ EXCESS_BLANK_LINES = re.compile(r'\n{3,}')
 
 
 def format_text_summary_md(raw_text: str | None) -> str:
-    """Clean raw LLM prose and wrap as markdown summary.
+    """Clean raw LLM prose into markdown paragraph.
 
     Args:
         raw_text: Raw text_output from FinalResponse (prose after
                   JSON block removal). May be None.
 
     Returns:
-        Cleaned markdown string with ## Summary heading,
-        or empty string if input is None/blank after cleanup.
+        Cleaned markdown string or empty string if input is None/blank
+        after cleanup.
     """
     if not raw_text:
         return ''
@@ -43,4 +43,4 @@ def format_text_summary_md(raw_text: str | None) -> str:
     if not text:
         return ''
 
-    return f'## Summary\n\n{text}\n'
+    return f'{text}\n'

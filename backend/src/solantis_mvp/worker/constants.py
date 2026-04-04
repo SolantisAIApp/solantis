@@ -1,6 +1,11 @@
+from pathlib import Path
 from typing import Literal, Set
 
 import polars as pl
+
+# Directory paths
+WORKER_DIR = Path(__file__).parent
+PROMPTS_DIR = WORKER_DIR / 'prompts'
 
 # Define constants for LangGraph
 MAGIC_BYTE = b'PAR1'
