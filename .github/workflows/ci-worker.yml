@@ -37,6 +37,8 @@ jobs:
       - name: Verify Celery app imports
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
+          PLANNER_SYSTEM_PROMPT_VERSION: v0
+          PLANNER_USER_PROMPT_VERSION: v1
         run: |
           poetry run python -c "from solantis_mvp.worker.celery_app import app; print(f'✅ Celery app loaded: {app}')"
 
@@ -45,6 +47,8 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/backend/src:${{ github.workspace }}/backend
           REDIS_BROKER_URL: redis://localhost:6379/0
           REDIS_RESULT_BACKEND_URL: redis://localhost:6379/0
+          PLANNER_SYSTEM_PROMPT_VERSION: v0
+          PLANNER_USER_PROMPT_VERSION: v1
         run: |
           poetry run celery -A solantis_mvp.worker.celery_app:app worker --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis &
           WORKER_PID=$!
@@ -56,6 +60,8 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/backend/src
           REDIS_BROKER_URL: redis://localhost:6379/0
           REDIS_RESULT_BACKEND_URL: redis://localhost:6379/0
+          PLANNER_SYSTEM_PROMPT_VERSION: v0
+          PLANNER_USER_PROMPT_VERSION: v1
         run: |
           poetry run python tests/integration/test_celery_redis.py
 
