@@ -39,7 +39,7 @@ const TableDisplay = ({ preview }: TableDisplayProps) => {
 
   return (
     <div>
-      <div className='max-h-[55vh] min-h-[360px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
+      <div className='max-h-[40vh] min-h-[240px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
         <table className='w-full border-collapse'>
           <thead>
             <tr>

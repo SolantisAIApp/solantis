@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { FlaskConical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import TaskResultDisplay from '@/components/task-result-display';
 import TableDisplay from '@/components/table-display';
@@ -30,7 +31,7 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
               {/* Phase pill + avg confidence */}
               <div className='flex items-center justify-between'>
                 <span className='rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning'>
-                  ◐ SAMPLE PREVIEW
+                  SAMPLE PREVIEW
                 </span>
                 {avgConfidence != null && (
                   <span className='rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary'>
@@ -41,7 +42,7 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
 
               {/* Warning banner */}
               <div className='flex items-start gap-3 rounded-lg border border-warning/20 bg-warning/10 p-3.5'>
-                <span className='mt-0.5 shrink-0 text-lg'>◐</span>
+                <FlaskConical className='mt-0.5 h-5 w-5 shrink-0 text-warning' />
                 <div>
                   <p className='text-[13px] font-semibold text-warning'>
                     You are reviewing a sample
