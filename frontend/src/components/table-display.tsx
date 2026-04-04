@@ -1,35 +1,52 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import type { Preview } from '@/lib/types/task-result';
+import { Badge } from '@/components/ui/badge';
+import type { CellMeta, Preview } from '@/lib/types/task-result';
 
 const ROWS_PER_PAGE = 50;
 
-interface TableDisplayProps {
-  preview: Preview;
+/** Returns Tailwind classes for confidence badge styling */
+function confidenceBadgeClass(score: number): string {
+  const pct = score * 100;
+  if (pct >= 75) return 'border-success/30 bg-success/10 text-success';
+  if (pct >= 50) return 'border-warning/30 bg-warning/10 text-warning';
+  return 'border-destructive/30 bg-destructive/10 text-destructive';
 }
 
-const TableDisplay = ({ preview }: TableDisplayProps) => {
+interface TableDisplayProps {
+  preview: Preview;
+  cellMeta: Record<string, Record<string, CellMeta>>;
+}
+
+const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
   const [page, setPage] = useState(0);
+  const [activeCell, setActiveCell] = useState<{
+    row: number;
+    col: number;
+  } | null>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   const { columns, rows } = preview.data;
-  const { cell_meta } = preview.meta;
 
   // Sort rows by number of imputed cells (most changes first)
   const sortedRows = useMemo(() => {
-    const indexed = rows.map((row, i) => ({ row, originalIndex: i }));
+    const indexed = rows.map((row, i) => ({
+      row,
+      originalIndex: i,
+    }));
     indexed.sort((a, b) => {
       const aCount = Object.keys(
-        cell_meta[String(a.originalIndex)] ?? {}
+        cellMeta[String(a.originalIndex)] ?? {}
       ).length;
       const bCount = Object.keys(
-        cell_meta[String(b.originalIndex)] ?? {}
+        cellMeta[String(b.originalIndex)] ?? {}
       ).length;
       return bCount - aCount;
     });
     return indexed;
-  }, [rows, cell_meta]);
+  }, [rows, cellMeta]);
 
   const totalPages = Math.max(1, Math.ceil(sortedRows.length / ROWS_PER_PAGE));
   const pageRows = sortedRows.slice(
@@ -37,8 +54,42 @@ const TableDisplay = ({ preview }: TableDisplayProps) => {
     (page + 1) * ROWS_PER_PAGE
   );
 
+  // Dismiss popover on outside click
+  useEffect(() => {
+    if (!activeCell) return;
+    const handler = (e: MouseEvent) => {
+      if (
+        popoverRef.current &&
+        !popoverRef.current.contains(e.target as Node)
+      ) {
+        setActiveCell(null);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [activeCell]);
+
   return (
     <div>
+      {/* Legend */}
+      <div className='mb-2 flex items-center gap-4 text-xs text-muted-foreground'>
+        <div className='flex items-center gap-1.5'>
+          <div className='h-3 w-4 rounded border border-primary/25 bg-primary/10' />
+          <span>Imputed</span>
+        </div>
+        <div className='flex items-center gap-1.5'>
+          <Badge
+            variant='outline'
+            className='rounded border-success/30 bg-success/10 px-1.5 py-0 font-mono text-[10px] font-bold text-success'
+          >
+            88%
+          </Badge>
+          <span>Confidence</span>
+        </div>
+        <span>Click highlighted cells for source info</span>
+      </div>
+
+      {/* Table */}
       <div className='max-h-[40vh] min-h-[240px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
         <table className='w-full border-collapse'>
           <thead>
@@ -54,28 +105,82 @@ const TableDisplay = ({ preview }: TableDisplayProps) => {
             </tr>
           </thead>
           <tbody>
-            {pageRows.map(({ row }, i) => (
-              <tr key={i} className={i % 2 !== 0 ? 'bg-muted/30' : undefined}>
-                {row.map((cell, j) => (
-                  <td
-                    key={j}
-                    className={`border-b border-border px-3.5 py-2 font-mono text-xs whitespace-nowrap ${
-                      cell === null || cell === undefined
-                        ? 'italic text-muted-foreground/50'
-                        : ''
-                    }`}
-                  >
-                    {cell === null || cell === undefined
-                      ? 'null'
-                      : String(cell)}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {pageRows.map(({ row, originalIndex }, rowIdx) => {
+              const rowMeta = cellMeta[String(originalIndex)];
+
+              return (
+                <tr
+                  key={rowIdx}
+                  className={rowIdx % 2 !== 0 ? 'bg-muted/30' : undefined}
+                >
+                  {row.map((cell, colIdx) => {
+                    const colName = columns[colIdx];
+                    const meta = rowMeta?.[colName];
+                    const isImputed = !!meta;
+                    const isActive =
+                      activeCell?.row === rowIdx && activeCell?.col === colIdx;
+                    const isNull = cell === null || cell === undefined;
+
+                    return (
+                      <td
+                        key={colIdx}
+                        className={`relative border-b border-border px-3.5 py-2 font-mono text-xs whitespace-nowrap ${
+                          isImputed
+                            ? 'cursor-pointer border-l-2 border-l-primary/25 bg-primary/10 text-primary'
+                            : 'border-l-2 border-l-transparent'
+                        } ${isNull && !isImputed ? 'italic text-muted-foreground/50' : ''}`}
+                        onClick={
+                          isImputed
+                            ? () =>
+                                setActiveCell(
+                                  isActive
+                                    ? null
+                                    : {
+                                        row: rowIdx,
+                                        col: colIdx,
+                                      }
+                                )
+                            : undefined
+                        }
+                      >
+                        {isNull ? 'null' : String(cell)}
+                        {isImputed && meta && (
+                          <Badge
+                            variant='outline'
+                            className={`ml-3 rounded px-1 py-0 font-mono text-[10px] font-bold ${confidenceBadgeClass(meta.confidence_score)}`}
+                          >
+                            {Math.round(meta.confidence_score * 100)}%
+                          </Badge>
+                        )}
+
+                        {/* Source popover */}
+                        {isActive && meta && (
+                          <div
+                            ref={popoverRef}
+                            className='absolute top-[calc(100%+4px)] left-0 z-50 rounded-lg border border-border bg-card p-2.5 shadow-md'
+                            style={{
+                              minWidth: 180,
+                            }}
+                          >
+                            <div className='text-[10px] font-bold uppercase tracking-wider text-muted-foreground'>
+                              Source
+                            </div>
+                            <div className='mt-1 text-xs text-foreground'>
+                              {meta.provenance}
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
+      {/* Pagination */}
       <div className='mt-2.5 flex items-center justify-between px-1'>
         <span className='font-mono text-xs text-muted-foreground'>
           {preview.preview_row_count} sample rows &middot; page {page + 1} of{' '}

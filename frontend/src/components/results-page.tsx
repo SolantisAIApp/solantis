@@ -88,7 +88,12 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
               )}
 
               {/* Data table */}
-              {result.preview && <TableDisplay preview={result.preview} />}
+              {result.preview && (
+                <TableDisplay
+                  preview={result.preview}
+                  cellMeta={result.preview.meta.cell_meta}
+                />
+              )}
 
               {/* Actions */}
               <Button
