@@ -30,11 +30,11 @@ from solantis_mvp.worker.schemas.state import (
 # preprocessing and postprocessing nodes without running the planner.
 # Set REUSE_PLANNER_OUTPUT to True and point REUSE_PLANNER_OUTPUT_URI at one
 # of the keys below to switch datasets.
-REUSE_PLANNER_OUTPUT = True
+REUSE_PLANNER_OUTPUT = False
 
 _REUSE_PROPERTIES = {
-    'parquet': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/d14c3060-934a-44f4-89ab-a55bcfc0d00c/intermediary/v000_planner_imputed_output_20260404104834.parquet',
-    'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/d14c3060-934a-44f4-89ab-a55bcfc0d00c/outputs/v000_graph_output_handler_text_summary_20260404105003.md',
+    'parquet': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6bbea466-e0bc-46c1-b957-7144b8533d88/intermediary/v000_planner_imputed_output_20260404204341.parquet',
+    'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6bbea466-e0bc-46c1-b957-7144b8533d88/outputs/v000_graph_output_handler_text_summary_20260404204505.md',
 }
 _REUSE_POSITIONS = {
     'parquet': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_planner_imputed_output_20260403114453.parquet',
