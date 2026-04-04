@@ -60,7 +60,7 @@ const SourceStats = ({ sourceStats, cellMeta }: SourceStatsProps) => {
   if (contributions.length === 0) return null;
 
   return (
-    <CollapsibleSection title='Source Stats'>
+    <CollapsibleSection title='Fill Sources'>
       {/* Segmented progress bar */}
       <div className='flex h-3 w-full overflow-hidden rounded-full'>
         {contributions.map((source) => (
