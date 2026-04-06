@@ -4,6 +4,12 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, RotateCcw, Heart } from 'lucide-react';
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -160,9 +166,8 @@ export default function FeedbackRejectModal({
   };
 
   const goHome = useCallback(() => {
-    onOpenChange(false);
     router.push('/');
-  }, [onOpenChange, router]);
+  }, [router]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -217,9 +222,28 @@ export default function FeedbackRejectModal({
               <Button variant='ghost' onClick={() => setState('retry')}>
                 Skip Feedback
               </Button>
-              <Button variant='success' onClick={handleSubmit}>
-                Submit
-              </Button>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span tabIndex={0}>
+                      <Button
+                        variant='success'
+                        onClick={handleSubmit}
+                        disabled={
+                          selected.size === 0 && text.trim().length === 0
+                        }
+                      >
+                        Submit
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  {selected.size === 0 && text.trim().length === 0 && (
+                    <TooltipContent>
+                      Select an option or add a comment to submit
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+              </TooltipProvider>
             </DialogFooter>
           </>
         )}
