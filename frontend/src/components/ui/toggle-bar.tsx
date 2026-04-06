@@ -34,7 +34,7 @@ function ToggleBar({ options, value, onChange }: ToggleBarProps) {
               if (!isDisabled) onChange(option.value);
             }}
             className={cn(
-              'px-3 py-1.5 text-xs font-medium transition-colors',
+              'cursor-pointer px-3 py-1.5 text-xs font-medium transition-colors',
               isActive
                 ? 'bg-primary text-primary-foreground'
                 : 'bg-card text-muted-foreground hover:bg-muted',

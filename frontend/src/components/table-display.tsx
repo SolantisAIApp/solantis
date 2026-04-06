@@ -140,7 +140,7 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
       </div>
 
       {/* Table */}
-      <div className='h-[32vh] min-h-[200px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
+      <div className='h-[31vh] min-h-[200px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
         <table className='w-full border-collapse'>
           <thead>
             <tr>

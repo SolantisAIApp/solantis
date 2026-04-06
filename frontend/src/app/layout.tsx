@@ -39,9 +39,9 @@ export default function RootLayout({
         <ThemeProvider attribute='class' defaultTheme='system' enableSystem>
           <QueryProvider>
             <StepProvider>
-              <div className='flex min-h-screen flex-col'>
+              <div className='flex h-screen flex-col overflow-hidden'>
                 <Navbar />
-                <main className='flex flex-1 justify-center p-4 sm:p-6'>
+                <main className='flex flex-1 justify-center overflow-y-auto p-4 pt-3.5 sm:p-6 sm:pt-4'>
                   <div className='my-auto flex w-full max-w-3xl flex-col pb-[2%] lg:max-w-5xl'>
                     {children}
                   </div>

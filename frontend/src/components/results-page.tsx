@@ -1,8 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+/*
+  ResultsPage — orchestrates the post-upload flow.
+
+  Once the task succeeds, TaskResultDisplay calls its children render prop,
+  handing control to THIS file. From here we manage three phases:
+
+  CURRENTLY:
+
+  1. "sample"          (step 2) → Sample review UI. The user inspects imputed
+                                   sample data, adjusts the confidence slider,
+                                   and decides whether to accept.
+  2. "processing_full" (step 3) → Full-dataset processing view. Shows the
+                                   spinner + explanation of what
+                                   the full imputation run does. Mocked with
+                                   a 6s timer for now.
+  3. "full_review"     (step 4) → Full dataset review UI. Currently renders
+                                   the same ResultsContent as the sample phase
+                                   using cached sample data. Will be replaced
+                                   with full-dataset-specific display later.
+*/
+
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, FlaskConical } from 'lucide-react';
+import { Check, FlaskConical, Lightbulb } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -10,15 +32,16 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { ProcessingSpinner } from '@/components/ui/processing-spinner';
 import TaskResultDisplay from '@/components/task-result-display';
 import TableDisplay from '@/components/table-display';
 import RunSummary from '@/components/run-summary';
 import TextSummary from '@/components/text-summary';
 import SourceStats from '@/components/source-stats';
 import ConfidenceThreshold from '@/components/confidence-threshold';
-import { slideUp } from '@/lib/animations/motion-variants';
-import { motion } from 'framer-motion';
-import type { CellMeta, TaskResult } from '@/lib/types/task-result';
+import { useStep } from '@/components/providers/step-provider';
+import { fadeIn, slideUp } from '@/lib/animations/motion-variants';
+import type { CellMeta, TaskResultResponse } from '@/lib/types/task-result';
 
 function countCells(
   cellMeta: Record<string, Record<string, CellMeta>>,
@@ -35,123 +58,279 @@ function countCells(
   return { imputed, active };
 }
 
+type Phase = 'sample' | 'processing_full' | 'full_review';
+
+/* ── Full-dataset processing view ──────────────────────────────
+   Shown between sample review and full review (navbar step 3).
+   Displays the "final" spinner variant with holographic gradient
+   and copy explaining what the full imputation run does relative
+   to the user's chosen confidence threshold.
+   ────────────────────────────────────────────────────────────── */
+
+function FullProcessingView({ threshold }: { threshold: number }) {
+  const [elapsed, setElapsed] = useState(0);
+  const [dots, setDots] = useState('');
+
+  useEffect(() => {
+    const timer = setInterval(() => setElapsed((prev) => prev + 1), 1000);
+    const dotTimer = setInterval(
+      () => setDots((prev) => (prev.length >= 3 ? '' : prev + '.')),
+      500
+    );
+    return () => {
+      clearInterval(timer);
+      clearInterval(dotTimer);
+    };
+  }, []);
+
+  return (
+    <motion.div
+      {...fadeIn}
+      className='flex flex-1 flex-col items-center justify-center gap-6 -mt-12'
+    >
+      <ProcessingSpinner variant='final' size='lg' />
+      <div className='max-w-md text-center'>
+        <p className='text-base font-semibold text-foreground'>
+          Imputing full dataset{dots}
+        </p>
+        <p className='mt-2.5 font-mono text-xs text-muted-foreground/60'>
+          {elapsed}s elapsed
+        </p>
+      </div>
+      <div className='flex max-w-md items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3'>
+        <Lightbulb className='mt-0.5 h-4 w-4 shrink-0 text-primary' />
+        <div>
+          <p className='text-sm text-primary'>
+            Applying imputation strategies from the sample review across your
+            full dataset.
+          </p>
+          {threshold > 0 && (
+            <p className='mt-1 text-xs leading-relaxed text-muted-foreground'>
+              Each missing cell is filled only if the strategy used meets your{' '}
+              {Math.round(threshold * 100)}% confidence threshold —
+              lower-confidence strategies are skipped.
+            </p>
+          )}
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+/* ── Results content ───────────────────────────────────────────
+   Shared UI for both the sample review and full dataset review.
+   Renders stats, table, confidence slider, and action buttons.
+
+   What differs between phases:
+   - Sample phase: shows "Accept & Process Full Dataset" + "Start Over"
+     buttons so the user can proceed or restart.
+   - Full review phase: hides those buttons (for now — will get its own
+     actions later when full-dataset-specific UI is built).
+
+   The `phase` prop controls which actions are visible. The `data` prop
+   determines what results are displayed — currently both phases receive
+   the same sample data, but full_review will later receive different data
+   from the full imputation run.
+   ────────────────────────────────────────────────────────────── */
+
+function ResultsContent({
+  data,
+  threshold,
+  setThreshold,
+  phase,
+  onAccept,
+  onReset,
+}: {
+  data: TaskResultResponse;
+  threshold: number;
+  setThreshold: (v: number) => void;
+  phase: Phase;
+  onAccept: () => void;
+  onReset: () => void;
+}) {
+  const { final_response: result } =
+    data.result as import('@/lib/types/task-result').TaskResult;
+  const avgConfidence = result?.run_stats?.imputation_stats?.average_confidence;
+  const cellMeta = result.preview?.meta.cell_meta ?? {};
+  const { imputed: imputedCount, active: activeCount } = countCells(
+    cellMeta,
+    threshold
+  );
+
+  return (
+    <div className='flex flex-col gap-5'>
+      {/* Phase pill + avg confidence */}
+      <div className='flex items-center justify-between'>
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className='flex cursor-help items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning'>
+                <FlaskConical className='h-3.5 w-3.5' />
+                SAMPLE PREVIEW
+              </span>
+            </TooltipTrigger>
+            <TooltipContent
+              side='right'
+              className='border-warning/30 bg-warning/20 text-warning-foreground'
+            >
+              <p className='font-semibold text-warning'>
+                You are reviewing a sample
+              </p>
+              <p className='mt-0.5 font-normal text-muted-foreground'>
+                This preview prioritizes rows with the most changes.
+              </p>
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+        {avgConfidence != null && (
+          <span className='rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary'>
+            Avg. Confidence {Math.round(avgConfidence * 100)}%
+          </span>
+        )}
+      </div>
+
+      {/* Run summary stat cards */}
+      {result.run_stats && result.preview && (
+        <RunSummary runStats={result.run_stats} cellMeta={cellMeta} />
+      )}
+
+      {/* LLM text summary */}
+      {result.text_summary_md && (
+        <TextSummary markdown={result.text_summary_md} />
+      )}
+
+      {/* Source contribution stats */}
+      {result.run_stats && result.preview && (
+        <SourceStats
+          sourceStats={result.run_stats.source_stats}
+          cellMeta={cellMeta}
+        />
+      )}
+
+      {/* Confidence threshold slider */}
+      {result.preview && (
+        <ConfidenceThreshold
+          value={threshold}
+          onChange={setThreshold}
+          imputedCount={imputedCount}
+          activeCount={activeCount}
+        />
+      )}
+
+      {/* Data table */}
+      {result.preview && (
+        <TableDisplay
+          preview={result.preview}
+          cellMeta={cellMeta}
+          threshold={threshold}
+        />
+      )}
+
+      {/* Action buttons — only shown during sample review.
+          Full review will get its own actions in a future iteration. */}
+      {phase === 'sample' && (
+        <div className='flex items-center justify-between'>
+          <Button variant='destructive-outline' onClick={onReset}>
+            Start Over
+          </Button>
+          <Button variant='success' onClick={onAccept}>
+            <Check className='size-4' />
+            Accept & Process Full Dataset
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Main ResultsPage ──────────────────────────────────────────
+   Orchestrates the phase transitions:
+
+   - TaskResultDisplay handles the FIRST processing stage (step 1)
+     internally and calls children once the task succeeds.
+   - From there, this component manages sample → processing_full →
+     full_review via the `phase` state.
+   - AnimatePresence with mode="wait" ensures smooth fade transitions
+     between each phase.
+   ────────────────────────────────────────────────────────────── */
+
 interface ResultsPageProps {
   taskId: string;
 }
 
 const ResultsPage = ({ taskId }: ResultsPageProps) => {
   const router = useRouter();
+  const { setStep } = useStep();
   const [threshold, setThreshold] = useState(0);
+  const [phase, setPhase] = useState<Phase>('sample');
+  // Cache the sample API response so we can re-display it during full_review
+  // without re-fetching. Uses a ref (not state) because writing during render
+  // is safe — refs don't trigger re-renders or cause setState-during-render errors.
+  const sampleData = useRef<TaskResultResponse | null>(null);
+
+  // Mock timer: simulate full-dataset processing for 6 seconds,
+  // then transition to the full review phase.
+  useEffect(() => {
+    if (phase !== 'processing_full') return;
+
+    const timer = setTimeout(() => {
+      setStep(4);
+      setPhase('full_review');
+    }, 15000);
+
+    return () => clearTimeout(timer);
+  }, [phase, setStep]);
+
+  // Called when the user accepts the sample and wants to process the full dataset.
+  const handleAccept = () => {
+    setStep(3); // navbar → "Processing" (second instance)
+    setPhase('processing_full');
+  };
 
   return (
     // @ts-expect-error
     <motion.div {...slideUp} className='flex w-full flex-1 flex-col'>
-      <TaskResultDisplay taskId={taskId} onReset={() => router.push('/')}>
-        {(data) => {
-          const { final_response: result } = data.result as TaskResult;
-          const avgConfidence =
-            result?.run_stats?.imputation_stats?.average_confidence;
-          const cellMeta = result.preview?.meta.cell_meta ?? {};
-          const { imputed: imputedCount, active: activeCount } = countCells(
-            cellMeta,
-            threshold
-          );
+      <AnimatePresence mode='wait'>
+        {/* Phase: processing_full → show holographic spinner + explanation */}
+        {phase === 'processing_full' ? (
+          <FullProcessingView key='processing' threshold={threshold} />
+        ) : (
+          /* Phase: sample OR full_review → show results table UI.
+             Both phases render the same ResultsContent component.
+             The `phase` prop controls which action buttons appear.
+             The `data` prop controls which dataset is displayed —
+             currently both use sampleData, but full_review will
+             receive different data once the backend integration is done. */
+          <motion.div
+            key={phase}
+            {...fadeIn}
+            className='flex min-h-0 flex-1 flex-col'
+          >
+            <TaskResultDisplay taskId={taskId} onReset={() => router.push('/')}>
+              {(data) => {
+                // Store the first successful response so we can reuse it
+                // when rendering the full_review phase without re-fetching.
+                if (!sampleData.current) sampleData.current = data;
 
-          return (
-            <div className='flex flex-col gap-5'>
-              {/* Phase pill + avg confidence */}
-              <div className='flex items-center justify-between'>
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className='flex cursor-help items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning'>
-                        <FlaskConical className='h-3.5 w-3.5' />
-                        SAMPLE PREVIEW
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent
-                      side='right'
-                      className='border-warning/30 bg-warning/20 text-warning-foreground'
-                    >
-                      <p className='font-semibold text-warning'>
-                        You are reviewing a sample
-                      </p>
-                      <p className='mt-0.5 font-normal text-muted-foreground'>
-                        This preview prioritizes rows with the most changes.
-                      </p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-                {avgConfidence != null && (
-                  <span className='rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary'>
-                    Avg. Confidence {Math.round(avgConfidence * 100)}%
-                  </span>
-                )}
-              </div>
-
-              {/* Run summary stat cards */}
-              {result.run_stats && result.preview && (
-                <RunSummary runStats={result.run_stats} cellMeta={cellMeta} />
-              )}
-
-              {/* LLM text summary */}
-              {result.text_summary_md && (
-                <TextSummary markdown={result.text_summary_md} />
-              )}
-
-              {/* Source contribution stats */}
-              {result.run_stats && result.preview && (
-                <SourceStats
-                  sourceStats={result.run_stats.source_stats}
-                  cellMeta={cellMeta}
-                />
-              )}
-
-              {/* Confidence threshold slider */}
-              {result.preview && (
-                <ConfidenceThreshold
-                  value={threshold}
-                  onChange={setThreshold}
-                  imputedCount={imputedCount}
-                  activeCount={activeCount}
-                />
-              )}
-
-              {/* Data table */}
-              {result.preview && (
-                <TableDisplay
-                  preview={result.preview}
-                  cellMeta={cellMeta}
-                  threshold={threshold}
-                />
-              )}
-
-              {/* Actions */}
-              <div className='flex items-center justify-between'>
-                <Button
-                  variant='destructive-outline'
-                  onClick={() => router.push('/')}
-                >
-                  Start Over
-                </Button>
-                <Button
-                  variant='success'
-                  onClick={() => {
-                    // TODO: Replace with useMutation to POST /tasks/accept
-                    console.log('Accept sample payload:', {
-                      task_id: taskId,
-                      confidence_threshold: threshold,
-                    });
-                  }}
-                >
-                  <Check className='size-4' />
-                  Accept & Process Full Dataset
-                </Button>
-              </div>
-            </div>
-          );
-        }}
-      </TaskResultDisplay>
+                return (
+                  <ResultsContent
+                    data={
+                      phase === 'full_review' && sampleData.current
+                        ? sampleData.current
+                        : data
+                    }
+                    threshold={threshold}
+                    setThreshold={setThreshold}
+                    phase={phase}
+                    onAccept={handleAccept}
+                    onReset={() => router.push('/')}
+                  />
+                );
+              }}
+            </TaskResultDisplay>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

@@ -17,7 +17,7 @@ const Navbar = () => {
   const { step } = useStep();
 
   return (
-    <header className='relative border-b border-border bg-card'>
+    <header className='sticky top-0 z-50 border-b border-border bg-card'>
       <div className='flex items-center justify-between px-4 py-3 sm:px-7 sm:py-3.5'>
         <div className='flex items-center gap-2.5'>
           <Image

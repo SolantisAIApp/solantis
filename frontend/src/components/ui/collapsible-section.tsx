@@ -29,7 +29,7 @@ function CollapsibleSection({
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpen}>
       <div className='rounded-lg border border-border bg-gradient-to-br from-card via-card to-primary/25 p-3 sm:p-4'>
-        <CollapsibleTrigger className='flex w-full items-center justify-between'>
+        <CollapsibleTrigger className='flex w-full cursor-pointer items-center justify-between'>
           <span className='text-sm font-semibold text-primary'>{title}</span>
           <ChevronDown
             className={cn(
