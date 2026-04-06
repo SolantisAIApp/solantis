@@ -23,7 +23,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, FlaskConical, Lightbulb } from 'lucide-react';
+import { Check, FlaskConical, Lightbulb, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import {
@@ -41,7 +41,12 @@ import SourceStats from '@/components/source-stats';
 import ConfidenceThreshold from '@/components/confidence-threshold';
 import { useStep } from '@/components/providers/step-provider';
 import { fadeIn, slideUp } from '@/lib/animations/motion-variants';
-import type { CellMeta, TaskResultResponse } from '@/lib/types/task-result';
+import FeedbackRejectModal from '@/components/feedback-reject-modal';
+import type {
+  CellMeta,
+  TaskResult,
+  TaskResultResponse,
+} from '@/lib/types/task-result';
 
 function countCells(
   cellMeta: Record<string, Record<string, CellMeta>>,
@@ -135,21 +140,22 @@ function FullProcessingView({ threshold }: { threshold: number }) {
 
 function ResultsContent({
   data,
+  taskId,
   threshold,
   setThreshold,
   phase,
   onAccept,
-  onReset,
 }: {
   data: TaskResultResponse;
+  taskId: string;
   threshold: number;
   setThreshold: (v: number) => void;
   phase: Phase;
   onAccept: () => void;
-  onReset: () => void;
 }) {
-  const { final_response: result } =
-    data.result as import('@/lib/types/task-result').TaskResult;
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const taskResult = data.result as TaskResult;
+  const { final_response: result } = taskResult;
   const avgConfidence = result?.run_stats?.imputation_stats?.average_confidence;
   const cellMeta = result.preview?.meta.cell_meta ?? {};
   const { imputed: imputedCount, active: activeCount } = countCells(
@@ -229,15 +235,30 @@ function ResultsContent({
       {/* Action buttons — only shown during sample review.
           Full review will get its own actions in a future iteration. */}
       {phase === 'sample' && (
-        <div className='flex items-center justify-between'>
-          <Button variant='destructive-outline' onClick={onReset}>
-            Start Over
-          </Button>
-          <Button variant='success' onClick={onAccept}>
-            <Check className='size-4' />
-            Accept & Process Full Dataset
-          </Button>
-        </div>
+        <>
+          <div className='flex items-center justify-between'>
+            <Button
+              variant='destructive-outline'
+              onClick={() => setRejectOpen(true)}
+            >
+              <X className='size-4' />
+              Reject
+            </Button>
+            <Button variant='success' onClick={onAccept}>
+              <Check className='size-4' />
+              Accept & Process Full Dataset
+            </Button>
+          </div>
+          {rejectOpen && (
+            <FeedbackRejectModal
+              open={rejectOpen}
+              onOpenChange={setRejectOpen}
+              taskId={taskId}
+              runId={taskResult.run_id}
+              confidenceThreshold={threshold}
+            />
+          )}
+        </>
       )}
     </div>
   );
@@ -319,11 +340,11 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
                         ? sampleData.current
                         : data
                     }
+                    taskId={taskId}
                     threshold={threshold}
                     setThreshold={setThreshold}
                     phase={phase}
                     onAccept={handleAccept}
-                    onReset={() => router.push('/')}
                   />
                 );
               }}
