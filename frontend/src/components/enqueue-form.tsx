@@ -95,8 +95,8 @@ const EnqueueForm = () => {
               <FileInputField
                 field={field}
                 label='Target dataset (has missing values)'
-                accept='.csv' // TODO: Add .parquet when backend supports
-                description='Upload CSV file (max 200MB)'
+                accept='.csv,.parquet'
+                description='Upload CSV or Parquet file (max 200MB)'
               />
             )}
           </form.Field>
@@ -108,8 +108,8 @@ const EnqueueForm = () => {
               <FileInputField
                 field={field}
                 label='Source dataset (reference values)'
-                accept='.csv' // TODO: Add .parquet,.xlsx,.xls,.json,.txt when backend supports
-                description='Upload CSV file'
+                accept='.csv,.parquet'
+                description='Upload CSV or Parquet file'
                 // TODO: Set multiple={true} when multi-file upload is supported
               />
             )}

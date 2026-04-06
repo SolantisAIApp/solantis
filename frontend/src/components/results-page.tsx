@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FlaskConical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -14,9 +15,25 @@ import TableDisplay from '@/components/table-display';
 import RunSummary from '@/components/run-summary';
 import TextSummary from '@/components/text-summary';
 import SourceStats from '@/components/source-stats';
+import ConfidenceThreshold from '@/components/confidence-threshold';
 import { slideUp } from '@/lib/animations/motion-variants';
 import { motion } from 'framer-motion';
-import type { TaskResult } from '@/lib/types/task-result';
+import type { CellMeta, TaskResult } from '@/lib/types/task-result';
+
+function countCells(
+  cellMeta: Record<string, Record<string, CellMeta>>,
+  minConfidence: number
+): { imputed: number; active: number } {
+  let imputed = 0;
+  let active = 0;
+  for (const row of Object.values(cellMeta)) {
+    for (const meta of Object.values(row)) {
+      imputed++;
+      if (meta.confidence_score >= minConfidence) active++;
+    }
+  }
+  return { imputed, active };
+}
 
 interface ResultsPageProps {
   taskId: string;
@@ -24,6 +41,7 @@ interface ResultsPageProps {
 
 const ResultsPage = ({ taskId }: ResultsPageProps) => {
   const router = useRouter();
+  const [threshold, setThreshold] = useState(0);
 
   return (
     // @ts-expect-error
@@ -33,6 +51,11 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
           const { final_response: result } = data.result as TaskResult;
           const avgConfidence =
             result?.run_stats?.imputation_stats?.average_confidence;
+          const cellMeta = result.preview?.meta.cell_meta ?? {};
+          const { imputed: imputedCount, active: activeCount } = countCells(
+            cellMeta,
+            threshold
+          );
 
           return (
             <div className='flex flex-col gap-5'>
@@ -68,10 +91,7 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
 
               {/* Run summary stat cards */}
               {result.run_stats && result.preview && (
-                <RunSummary
-                  runStats={result.run_stats}
-                  cellMeta={result.preview.meta.cell_meta}
-                />
+                <RunSummary runStats={result.run_stats} cellMeta={cellMeta} />
               )}
 
               {/* LLM text summary */}
@@ -83,7 +103,17 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
               {result.run_stats && result.preview && (
                 <SourceStats
                   sourceStats={result.run_stats.source_stats}
-                  cellMeta={result.preview.meta.cell_meta}
+                  cellMeta={cellMeta}
+                />
+              )}
+
+              {/* Confidence threshold slider */}
+              {result.preview && (
+                <ConfidenceThreshold
+                  value={threshold}
+                  onChange={setThreshold}
+                  imputedCount={imputedCount}
+                  activeCount={activeCount}
                 />
               )}
 
@@ -91,18 +121,34 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
               {result.preview && (
                 <TableDisplay
                   preview={result.preview}
-                  cellMeta={result.preview.meta.cell_meta}
+                  cellMeta={cellMeta}
+                  threshold={threshold}
                 />
               )}
 
               {/* Actions */}
-              <Button
-                onClick={() => router.push('/')}
-                variant='outline'
-                className='w-full'
-              >
-                Enrich New Dataset
-              </Button>
+              <div className='flex gap-3'>
+                <Button
+                  variant='default'
+                  className='flex-1'
+                  onClick={() => {
+                    // TODO: Replace with useMutation to POST /tasks/accept
+                    console.log('Accept sample payload:', {
+                      task_id: taskId,
+                      confidence_threshold: threshold,
+                    });
+                  }}
+                >
+                  Accept Sample
+                </Button>
+                <Button
+                  variant='outline'
+                  className='flex-1'
+                  onClick={() => router.push('/')}
+                >
+                  Reject Sample
+                </Button>
+              </div>
             </div>
           );
         }}

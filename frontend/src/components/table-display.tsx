@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -20,9 +20,10 @@ function confidenceBadgeClass(score: number): string {
 interface TableDisplayProps {
   preview: Preview;
   cellMeta: Record<string, Record<string, CellMeta>>;
+  threshold: number;
 }
 
-const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
+const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<'all' | 'imputed'>('all');
   const [activeCell, setActiveCell] = useState<{
@@ -33,36 +34,42 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
 
   const { columns, rows } = preview.data;
 
-  // Sort rows by number of imputed cells (most changes first)
+  // Sort rows by number of active imputed cells (most changes first)
   const sortedRows = useMemo(() => {
     const indexed = rows.map((row, i) => ({
       row,
       originalIndex: i,
     }));
     indexed.sort((a, b) => {
-      const aCount = Object.keys(
-        cellMeta[String(a.originalIndex)] ?? {}
-      ).length;
-      const bCount = Object.keys(
-        cellMeta[String(b.originalIndex)] ?? {}
-      ).length;
-      return bCount - aCount;
+      const activeCount = (idx: number) =>
+        Object.values(cellMeta[String(idx)] ?? {}).filter(
+          (m) => m.confidence_score >= threshold
+        ).length;
+      return activeCount(b.originalIndex) - activeCount(a.originalIndex);
     });
     return indexed;
-  }, [rows, cellMeta]);
+  }, [rows, cellMeta, threshold]);
 
-  // Apply row filter
+  // Recalculate this function only when cell metadata or confidence
+  // threshold changes for a given row index
+  const hasActiveCell = useCallback(
+    (idx: number) =>
+      Object.values(cellMeta[String(idx)] ?? {}).some(
+        (m) => m.confidence_score >= threshold
+      ),
+    [cellMeta, threshold]
+  );
+
+  // Apply row filter — "Imputed rows" only shows rows with active cells
   const filteredRows = useMemo(() => {
     if (filter === 'all') return sortedRows;
-    return sortedRows.filter(
-      ({ originalIndex }) =>
-        Object.keys(cellMeta[String(originalIndex)] ?? {}).length > 0
+    return sortedRows.filter(({ originalIndex }) =>
+      hasActiveCell(originalIndex)
     );
-  }, [sortedRows, cellMeta, filter]);
+  }, [sortedRows, filter, hasActiveCell]);
 
-  const hasImputedRows = sortedRows.some(
-    ({ originalIndex }) =>
-      Object.keys(cellMeta[String(originalIndex)] ?? {}).length > 0
+  const hasImputedRows = sortedRows.some(({ originalIndex }) =>
+    hasActiveCell(originalIndex)
   );
 
   const totalPages = Math.max(
@@ -131,7 +138,7 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
       </div>
 
       {/* Table */}
-      <div className='h-[40vh] min-h-[240px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
+      <div className='h-[32vh] min-h-[200px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
         <table className='w-full border-collapse'>
           <thead>
             <tr>
@@ -158,7 +165,9 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
                     const colName = columns[colIdx];
                     const meta = rowMeta?.[colName];
                     const isImputed = !!meta;
-                    const isActive =
+                    const isAboveThreshold =
+                      isImputed && meta.confidence_score >= threshold;
+                    const isPopoverOpen =
                       activeCell?.row === rowIdx && activeCell?.col === colIdx;
                     const isNull = cell === null || cell === undefined;
 
@@ -166,15 +175,17 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
                       <td
                         key={colIdx}
                         className={`relative border-b border-border px-3.5 py-2 font-mono text-xs whitespace-nowrap ${
-                          isImputed
+                          isAboveThreshold
                             ? 'cursor-pointer border-l-2 border-l-primary/25 bg-primary/10 text-primary'
-                            : 'border-l-2 border-l-transparent'
+                            : isImputed && !isAboveThreshold
+                              ? 'border-l-2 border-l-transparent text-muted-foreground'
+                              : 'border-l-2 border-l-transparent'
                         } ${isNull && !isImputed ? 'italic text-muted-foreground/50' : ''}`}
                         onClick={
-                          isImputed
+                          isAboveThreshold
                             ? () =>
                                 setActiveCell(
-                                  isActive
+                                  isPopoverOpen
                                     ? null
                                     : {
                                         row: rowIdx,
@@ -184,8 +195,16 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
                             : undefined
                         }
                       >
-                        {isNull ? 'null' : String(cell)}
-                        {isImputed && meta && (
+                        {isAboveThreshold
+                          ? isNull
+                            ? 'null'
+                            : String(cell)
+                          : isImputed
+                            ? 'null'
+                            : isNull
+                              ? 'null'
+                              : String(cell)}
+                        {isAboveThreshold && meta && (
                           <Badge
                             variant='outline'
                             className={`ml-3 rounded px-1 py-0 font-mono text-[10px] font-bold ${confidenceBadgeClass(meta.confidence_score)}`}
@@ -195,7 +214,7 @@ const TableDisplay = ({ preview, cellMeta }: TableDisplayProps) => {
                         )}
 
                         {/* Source popover */}
-                        {isActive && meta && (
+                        {isPopoverOpen && isAboveThreshold && meta && (
                           <div
                             ref={popoverRef}
                             className='absolute top-[calc(100%+4px)] left-0 z-50 rounded-lg border border-border bg-card p-2.5 shadow-md'

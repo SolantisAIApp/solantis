@@ -28,7 +28,8 @@ interface SourceContribution {
   colorClass: string;
 }
 
-const SourceStats = ({ sourceStats, cellMeta }: SourceStatsProps) => {
+const SourceStats = (props: SourceStatsProps) => {
+  const { cellMeta } = props;
   // Count cells contributed by each source from cell_meta provenance
   const contributions = useMemo(() => {
     const counts: Record<string, number> = {};
