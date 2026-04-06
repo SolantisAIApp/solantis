@@ -1,0 +1,2 @@
+# pnpm manages layout; formatting churn breaks commits / conflicts with stash restore
+pnpm-lock.yaml
