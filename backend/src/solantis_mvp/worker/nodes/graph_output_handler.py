@@ -5,7 +5,11 @@ from pathlib import Path
 import polars as pl
 
 from solantis_mvp.config import settings as app_settings
-from solantis_mvp.helpers.file_storage import upload_to_s3
+from solantis_mvp.helpers.file_storage import (
+    REUSE_DATASETS,  # TODO: DEBUG ONLY - Remove before production.
+    dev_fetch_reuse_artifact,  # TODO: DEBUG ONLY - Remove before production.
+    upload_to_s3,
+)
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
     build_run_stats,
@@ -20,19 +24,16 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
     write_dataframe_to_tmp,
 )
+from solantis_mvp.worker.nodes.planner import (  # noqa: E501  TODO: DEBUG ONLY
+    REUSE_PLANNER_DATASET,
+    REUSE_PLANNER_OUTPUT,
+)
 from solantis_mvp.worker.schemas.state import (
     FinalResponse,
     GraphState,
 )
 
 log = logging.getLogger('horizon.graph')
-
-
-# TODO: DEBUG ONLY - REMOVE BEFORE PROD start
-# When True, falls back to text_summary_md from a previous run
-# if the current run has no text_output (planner was skipped).
-REUSE_PLANNER_OUTPUT = True
-# TODO: DEBUG END
 
 
 def graph_output_handler(state: GraphState) -> dict:
@@ -206,11 +207,12 @@ def graph_output_handler(state: GraphState) -> dict:
     raw_text = state.workflow_state.text_output
     text_summary_md = format_text_summary_md(raw_text)
     # TODO: DEBUG ONLY - REMOVE BEFORE PROD start
-    # this adds the previous planner output text summary to the final response
+    # returns the planner text output associated with the reused planner dataset
     if not text_summary_md and REUSE_PLANNER_OUTPUT:
-        prev = state.workflow_state.final_response
-        if prev is not None and prev.text_summary_md:
-            text_summary_md = prev.text_summary_md
+        reuse_cfg = REUSE_DATASETS[REUSE_PLANNER_DATASET]
+        if 'text' in reuse_cfg:
+            text_path = dev_fetch_reuse_artifact(reuse_cfg['text'])
+            text_summary_md = Path(text_path).read_text()
     # TODO: DEBUG ONLY - REMOVE BEFORE PROD end
 
     # Persist text summary markdown to S3
