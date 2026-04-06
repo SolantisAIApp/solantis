@@ -23,7 +23,14 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, FlaskConical, Lightbulb, X } from 'lucide-react';
+import {
+  Check,
+  Diamond,
+  Download,
+  FlaskConical,
+  Lightbulb,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import {
@@ -145,6 +152,7 @@ function ResultsContent({
   setThreshold,
   phase,
   onAccept,
+  sampleThreshold,
 }: {
   data: TaskResultResponse;
   taskId: string;
@@ -152,6 +160,8 @@ function ResultsContent({
   setThreshold: (v: number) => void;
   phase: Phase;
   onAccept: () => void;
+  /** The threshold chosen during sample review, used as floor in full_review */
+  sampleThreshold: number;
 }) {
   const [rejectOpen, setRejectOpen] = useState(false);
   const taskResult = data.result as TaskResult;
@@ -170,22 +180,44 @@ function ResultsContent({
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className='flex cursor-help items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning'>
-                <FlaskConical className='h-3.5 w-3.5' />
-                SAMPLE PREVIEW
-              </span>
+              {phase === 'full_review' ? (
+                <span className='flex cursor-help items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-3 py-1 text-xs font-semibold text-success'>
+                  <Diamond className='h-3.5 w-3.5' />
+                  FULL DATASET
+                </span>
+              ) : (
+                <span className='flex cursor-help items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning'>
+                  <FlaskConical className='h-3.5 w-3.5' />
+                  SAMPLE PREVIEW
+                </span>
+              )}
             </TooltipTrigger>
-            <TooltipContent
-              side='right'
-              className='border-warning/30 bg-warning/20 text-warning-foreground'
-            >
-              <p className='font-semibold text-warning'>
-                You are reviewing a sample
-              </p>
-              <p className='mt-0.5 font-normal text-muted-foreground'>
-                This preview prioritizes rows with the most changes.
-              </p>
-            </TooltipContent>
+            {phase === 'full_review' ? (
+              <TooltipContent
+                side='right'
+                className='border-success/30 bg-success/20 text-success-foreground'
+              >
+                <p className='font-semibold text-success'>
+                  You are reviewing the full imputed dataset
+                </p>
+                <p className='mt-0.5 font-normal text-muted-foreground'>
+                  Adjust the confidence threshold to control which values are
+                  included in your download.
+                </p>
+              </TooltipContent>
+            ) : (
+              <TooltipContent
+                side='right'
+                className='border-warning/30 bg-warning/20 text-warning-foreground'
+              >
+                <p className='font-semibold text-warning'>
+                  You are reviewing a sample
+                </p>
+                <p className='mt-0.5 font-normal text-muted-foreground'>
+                  This preview prioritizes rows with the most changes.
+                </p>
+              </TooltipContent>
+            )}
           </Tooltip>
         </TooltipProvider>
         {avgConfidence != null && (
@@ -220,6 +252,8 @@ function ResultsContent({
           onChange={setThreshold}
           imputedCount={imputedCount}
           activeCount={activeCount}
+          min={phase === 'full_review' ? sampleThreshold : 0}
+          mode={phase === 'full_review' ? 'full_review' : 'sample'}
         />
       )}
 
@@ -229,36 +263,55 @@ function ResultsContent({
           preview={result.preview}
           cellMeta={cellMeta}
           threshold={threshold}
+          mode={phase === 'full_review' ? 'full_review' : 'sample'}
         />
       )}
 
-      {/* Action buttons — only shown during sample review.
-          Full review will get its own actions in a future iteration. */}
-      {phase === 'sample' && (
-        <>
-          <div className='flex items-center justify-between'>
-            <Button
-              variant='destructive-outline'
-              onClick={() => setRejectOpen(true)}
-            >
-              <X className='size-4' />
-              Reject
-            </Button>
-            <Button variant='success' onClick={onAccept}>
-              <Check className='size-4' />
-              Accept & Process Full Dataset
-            </Button>
-          </div>
-          {rejectOpen && (
-            <FeedbackRejectModal
-              open={rejectOpen}
-              onOpenChange={setRejectOpen}
-              taskId={taskId}
-              runId={taskResult.run_id}
-              confidenceThreshold={threshold}
-            />
-          )}
-        </>
+      {/* Action buttons */}
+      <div className='flex items-center justify-between'>
+        <Button
+          variant='destructive-outline'
+          onClick={() => setRejectOpen(true)}
+        >
+          <X className='size-4' />
+          Reject
+        </Button>
+        {phase === 'sample' ? (
+          <Button variant='success' onClick={onAccept}>
+            <Check className='size-4' />
+            Accept & Process Full Dataset
+          </Button>
+        ) : (
+          <Button
+            variant='success'
+            onClick={() => {
+              // TODO: Replace with actual download trigger
+              console.log('Download payload:', {
+                task_id: taskId,
+                confidence_threshold: threshold,
+              });
+            }}
+          >
+            <Download className='size-4' />
+            Accept & Download
+          </Button>
+        )}
+      </div>
+      {rejectOpen && (
+        <FeedbackRejectModal
+          open={rejectOpen}
+          onOpenChange={setRejectOpen}
+          taskId={taskId}
+          runId={taskResult.run_id}
+          confidenceThreshold={threshold}
+        />
+      )}
+
+      {/* Dev warning — remove before production */}
+      {phase === 'full_review' && (
+        <div className='fixed right-4 bottom-20 z-40 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-[10px] font-semibold text-warning'>
+          DEV: showing sample data
+        </div>
       )}
     </div>
   );
@@ -288,6 +341,9 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
   // without re-fetching. Uses a ref (not state) because writing during render
   // is safe — refs don't trigger re-renders or cause setState-during-render errors.
   const sampleData = useRef<TaskResultResponse | null>(null);
+  // Captures the threshold chosen during sample review to use as the floor
+  // for the confidence slider in the full_review phase.
+  const sampleThreshold = useRef(0);
 
   // Mock timer: simulate full-dataset processing for 6 seconds,
   // then transition to the full review phase.
@@ -304,6 +360,7 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
 
   // Called when the user accepts the sample and wants to process the full dataset.
   const handleAccept = () => {
+    sampleThreshold.current = threshold;
     setStep(3); // navbar → "Processing" (second instance)
     setPhase('processing_full');
   };
@@ -345,6 +402,7 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
                     setThreshold={setThreshold}
                     phase={phase}
                     onAccept={handleAccept}
+                    sampleThreshold={sampleThreshold.current}
                   />
                 );
               }}
