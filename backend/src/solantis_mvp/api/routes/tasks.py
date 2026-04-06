@@ -164,7 +164,8 @@ def get_result(task_id: str) -> ResultResponse:
             return ResultResponse(state='SUCCESS', result=res.result)
 
         if res.state == 'FAILURE':
-            logger.error(f'Task {task_id} failed: {res.state}: {res.info}')
+            # log the Celery error with full traceback for debugging
+            logger.error(f'Task {task_id} failed: {res.info}\n{res.traceback}')
             return ResultResponse(
                 state='FAILURE',
                 # return a generic error message to avoid leaking details

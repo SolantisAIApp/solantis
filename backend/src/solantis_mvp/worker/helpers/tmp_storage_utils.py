@@ -235,4 +235,11 @@ def nullify_markers_and_align_to_profile(
             # in case of an uncastable value, log a warning and leave the column
             # unchanged
             log.warning(f'Failed to cast column {col} to {target_dtype}: {e}')
+
+    # normalize NaN → null so downstream diffs treat all missing values
+    # uniformly (CSV readers produce NaN for empty numeric cells while
+    # Polars/parquet writes with Pandas DataFrame produce null)
+    float_cols = [c for c, dt in zip(df.columns, df.dtypes) if dt.is_float()]
+    if float_cols:
+        df = df.with_columns(pl.col(c).fill_nan(None) for c in float_cols)
     return df

@@ -1,5 +1,4 @@
 import logging
-from json import dumps
 from typing import Any, Optional, cast
 
 from langchain_core.messages import AIMessage
@@ -130,18 +129,9 @@ def stream_graph(
             logs_uri = logger.upload_and_cleanup()
         except (NameError, AttributeError):
             logs_uri = None  # logger not initialized yet
-
-        # return error information back to the FastAPI
-        payload = {
-            'type': 'GraphError',
-            'code': 'NODE_EXCEPTION',
-            'message': str(e),  # contains error message a node raised
-            'trace_id': graph_state.input_state.run_id,
-            'logs_uri': logs_uri,
-        }
-        # raise a structured error, caught in the result backend (Redis)
-        # error can be accessed by task id in info field of the result
-        raise RuntimeError(dumps(payload)) from e
+        # raise the exception, stored in result backend with state FAILURE
+        # FastAPI will catch this and return a 500 error to the user.
+        raise RuntimeError(str(e)) from e
     finally:
         # upload log file to S3 and cleanup local file
         # only cleanup if not already done in exception handler
