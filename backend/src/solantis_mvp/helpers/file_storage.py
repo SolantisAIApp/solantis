@@ -241,102 +241,45 @@ def upload_to_s3(
         return None
 
 
-# TODO: DEV ONLY - Remove before production.
-# This function is a temporary hack to avoid LLM calls during development
-# by reusing the most recent planner output from S3. Bypasses the actual
-# planner node execution.
-def get_latest_planner_output_from_s3(
-    bucket: str,
-    user_id: str,
-) -> tuple[str | None, str | None]:
-    """Download the latest planner dataset and text summary from S3.
+# ============================================================================
+# DEV / DEBUG ONLY — Remove everything below this line before production.
+#
+# Bypasses the planner LLM by downloading fixed S3 artifacts so we can test
+# preprocessing and postprocessing nodes without running the planner.
+#
+# Usage:
+#   1. Set REUSE_PLANNER_OUTPUT = True in planner.py
+#   2. Point REUSE_PLANNER_OUTPUT_URI at one of the dataset dicts below.
+# ============================================================================
 
-    Args:
-        bucket: S3 data bucket
-        user_id: User ID
+_REUSE_LOCAL_DIR = Path('/tmp/horizon_dev_reuse')
 
-    Returns:
-        Tuple of (dataset_path, text_summary_md) where
-        dataset_path is a local tmp path and text_summary_md
-        is the markdown string content. Either may be None.
+REUSE_DATASETS = {
+    'properties': {
+        'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_planner_imputed_output_20260403080038.parquet',
+        'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_sampler_prepare_planner_input_20260403080037.parquet',
+    },
+    'positions': {
+        'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_planner_imputed_output_20260403114453.parquet',
+        'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_sampler_prepare_planner_input_20260403114451.parquet',
+    },
+    'ml_metadata': {
+        'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_planner_imputed_output_20260403132022.parquet',
+        'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_sampler_prepare_planner_input_20260403132020.parquet',
+    },
+}
+
+
+def dev_fetch_reuse_artifact(
+    uri: str,
+    local_dir: Path = _REUSE_LOCAL_DIR,
+) -> str:
+    """Download a single reuse artifact from S3 to *local_dir* and return
+    the local path.
     """
-    try:
-        prefix = f'{user_id}/'
-        response = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
-
-        if 'Contents' not in response:
-            return None, None
-
-        local_dir = Path('/tmp/horizon_dev_reuse')
-        local_dir.mkdir(parents=True, exist_ok=True)
-
-        # --- dataset: latest intermediary planner file ---
-        dataset_path = None
-        planner_files = [
-            obj
-            for obj in response['Contents']
-            if '/intermediary/' in obj['Key']
-            and 'planner' in obj['Key']
-            and obj['Key'].endswith(('.parquet', '.csv'))
-        ]
-        if planner_files:
-            latest = max(planner_files, key=lambda x: x['LastModified'])
-            filename = latest['Key'].split('/')[-1]
-            local_path = local_dir / filename
-            s3.download_file(bucket, latest['Key'], str(local_path))
-            dataset_path = str(local_path)
-            logger.info(f'📥 Downloaded planner output: {filename}')
-
-        # --- text summary: latest text_summary.md ---
-        text_summary_md = None
-        summary_files = [
-            obj
-            for obj in response['Contents']
-            if '/outputs/' in obj['Key']
-            and 'text_summary' in obj['Key']
-            and obj['Key'].endswith('.md')
-        ]
-        if summary_files:
-            latest_summary = max(summary_files, key=lambda x: x['LastModified'])
-            summary_path = local_dir / 'text_summary.md'
-            s3.download_file(
-                bucket,
-                latest_summary['Key'],
-                str(summary_path),
-            )
-            text_summary_md = summary_path.read_text()
-            logger.info('📥 Downloaded text_summary.md')
-
-        return dataset_path, text_summary_md
-
-    except Exception as exc:
-        logger.warning(f'❌ Failed to fetch planner output: {exc}')
-        return None, None
-
-
-# TODO: DEBUG ONLY - REMOVE BEFORE PROD start
-def _download_s3_to_local(uri: str, local_dir: Path) -> str:
-    """Download a single S3 object to local_dir and return the local path."""
-    without_scheme = uri[len('s3://') :]
-    bucket, _, key = without_scheme.partition('/')
-    dest = str(local_dir / key.split('/')[-1])
-    s3.download_file(bucket, key, dest)
-    return dest
-
-
-def load_reuse_artifacts(reuse: dict[str, str]) -> tuple[str, str]:
-    """Download parquet + text from a reuse config dict.
-
-    Returns (local_parquet_path, text_content).
-    """
-    local_dir = Path('/tmp/horizon_dev_reuse')
     local_dir.mkdir(parents=True, exist_ok=True)
-    parquet_path = _download_s3_to_local(reuse['parquet'], local_dir)
-    text_output = ''
-    if reuse.get('text'):
-        text_path = _download_s3_to_local(reuse['text'], local_dir)
-        text_output = Path(text_path).read_text()
-    return parquet_path, text_output
-
-
-# TODO: DEBUG ONLY - REMOVE BEFORE PROD end
+    without_scheme = uri[len('s3://') :]
+    bucket_name, _, key = without_scheme.partition('/')
+    dest = str(local_dir / key.split('/')[-1])
+    s3.download_file(bucket_name, key, dest)
+    return dest

@@ -8,7 +8,8 @@ from langgraph.runtime import Runtime
 
 from solantis_mvp.config import settings as app_settings
 from solantis_mvp.helpers.file_storage import (
-    load_reuse_artifacts,  # TODO: DEBUG ONLY - REMOVE BEFORE PROD
+    REUSE_DATASETS,  # TODO: DEBUG ONLY - Remove before production.
+    dev_fetch_reuse_artifact,  # TODO: DEBUG ONLY - Remove before production.
     upload_to_s3,
 )
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
@@ -25,28 +26,12 @@ from solantis_mvp.worker.schemas.state import (
     WorkflowState,
 )
 
-# TODO: DEBUG ONLY - REMOVE BEFORE PROD
-# Bypasses the planner LLM and downloads a fixed S3 output for testing
-# preprocessing and postprocessing nodes without running the planner.
-# Set REUSE_PLANNER_OUTPUT to True and point REUSE_PLANNER_OUTPUT_URI at one
-# of the keys below to switch datasets.
-REUSE_PLANNER_OUTPUT = True
-
-_REUSE_PROPERTIES = {
-    'parquet': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6bbea466-e0bc-46c1-b957-7144b8533d88/intermediary/v000_planner_imputed_output_20260404204341.parquet',
-    'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6bbea466-e0bc-46c1-b957-7144b8533d88/outputs/v000_graph_output_handler_text_summary_20260404204505.md',
-}
-_REUSE_POSITIONS = {
-    'parquet': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_planner_imputed_output_20260403114453.parquet',
-    'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/outputs/v000_graph_output_handler_text_summary_20260403115536.md',
-}
-_REUSE_ML_METADATA = {
-    'parquet': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_planner_imputed_output_20260403132022.parquet',
-    'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/outputs/v000_graph_output_handler_text_summary_20260403132227.md',
-}
-# set to one of the dicts above to select which dataset to reuse
-REUSE_PLANNER_OUTPUT_URI = _REUSE_POSITIONS
-# TODO: DEBUG END
+# TODO: Remove before production. DEV ONLY
+# Set to True to bypass the planner LLM and reuse sampler and planner output
+# to save costs during dev while testing unrelated features.
+REUSE_PLANNER_OUTPUT = False
+REUSE_PLANNER_DATASET = 'positions'
+# DEV ONLY END
 
 
 def _parse_final_llm_response(content: str) -> tuple[Optional[dict], str]:
@@ -149,23 +134,27 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
     - ValueError if raw_state, workflow_state, or sources_metadata is missing
     - ValueError if working_target_uri is missing
     """
-    # TODO: DEBUG ONLY - REMOVE BEFORE PROD
+    # TODO: DEV ONLY — Remove this entire if-branch before production.
+    # Downloads a fixed planner output from S3 by URI, bypassing the LLM.
+    # Also downloads the sampler baseline from the same run so the
+    # confidence scorer diffs against the correct baseline.
     if REUSE_PLANNER_OUTPUT:
         if state.workflow_state is None:
             raise ValueError('workflow_state required for planner reuse')
-        parquet_path, text_output = load_reuse_artifacts(
-            REUSE_PLANNER_OUTPUT_URI
-        )
+        reuse_cfg = REUSE_DATASETS[REUSE_PLANNER_DATASET]
+        reuse_path = dev_fetch_reuse_artifact(reuse_cfg['imputed'])
+        update: dict = {'working_target_uri': reuse_path}
+        if 'sample' in reuse_cfg:
+            update['sampled_target_uri'] = dev_fetch_reuse_artifact(
+                reuse_cfg['sample']
+            )
         return {
             'messages': [AIMessage(content='')],
             'workflow_state': state.workflow_state.model_copy(
-                update={
-                    'working_target_uri': parquet_path,
-                    'text_output': text_output,
-                },
+                update=update,
             ),
         }
-    # TODO: DEBUG END
+    # DEV ONLY END
 
     # first invocation: build prompts from templates and set
     # working_target_uri to the planner output path.
