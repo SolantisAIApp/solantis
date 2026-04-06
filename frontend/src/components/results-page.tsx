@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FlaskConical } from 'lucide-react';
+import { Check, FlaskConical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -127,10 +127,15 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
               )}
 
               {/* Actions */}
-              <div className='flex gap-3'>
+              <div className='flex items-center justify-between'>
                 <Button
-                  variant='default'
-                  className='flex-1'
+                  variant='destructive-outline'
+                  onClick={() => router.push('/')}
+                >
+                  Start Over
+                </Button>
+                <Button
+                  variant='success'
                   onClick={() => {
                     // TODO: Replace with useMutation to POST /tasks/accept
                     console.log('Accept sample payload:', {
@@ -139,14 +144,8 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
                     });
                   }}
                 >
-                  Accept Sample
-                </Button>
-                <Button
-                  variant='outline'
-                  className='flex-1'
-                  onClick={() => router.push('/')}
-                >
-                  Reject Sample
+                  <Check className='size-4' />
+                  Accept & Process Full Dataset
                 </Button>
               </div>
             </div>

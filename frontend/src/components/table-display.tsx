@@ -120,7 +120,9 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
             </Badge>
             <span>Confidence</span>
           </div>
-          <span>Click highlighted cells for source info</span>
+          <span className='text-[10px] leading-snug'>
+            Click highlighted cells for source info
+          </span>
         </div>
 
         <ToggleBar
