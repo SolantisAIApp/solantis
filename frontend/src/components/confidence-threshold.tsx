@@ -30,9 +30,9 @@ const ConfidenceThreshold = ({
       : 'Cells at or above this confidence will be imputed in the full dataset';
 
   return (
-    <div className='rounded-lg border border-border bg-card px-3 py-2 sm:px-4'>
-      <div className='mb-2 flex items-center justify-between'>
-        <div className='flex flex-col'>
+    <div className='rounded-lg border border-border bg-card px-3 py-2.5 sm:px-4'>
+      <div className='mb-2.25 flex items-center justify-between'>
+        <div className='flex flex-col gap-0.5'>
           <span className='text-sm font-semibold'>Confidence Threshold</span>
           <span className='text-xs text-muted-foreground'>{description}</span>
         </div>

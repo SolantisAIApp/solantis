@@ -37,14 +37,22 @@ interface FeedbackRejectModalProps {
   taskId: string;
   runId: string;
   confidenceThreshold: number;
+  mode?: 'sample' | 'full_review';
 }
 
 type ModalState = 'form' | 'retry' | 'thankyou';
 
-const FEEDBACK_OPTIONS = [
+const SAMPLE_FEEDBACK_OPTIONS = [
   'The imputed values look incorrect',
   'Not enough values were filled',
   'Values filled but formatting is wrong',
+  'Something else (add details below)',
+];
+
+const FULL_REVIEW_FEEDBACK_OPTIONS = [
+  'Unexpected values appeared in rows not in the sample',
+  'Too many cells were left empty at this confidence level',
+  'Data types or formatting issues in imputed values',
   'Something else (add details below)',
 ];
 
@@ -134,8 +142,13 @@ export default function FeedbackRejectModal({
   taskId,
   runId,
   confidenceThreshold,
+  mode = 'sample',
 }: FeedbackRejectModalProps) {
   const router = useRouter();
+  const feedbackOptions =
+    mode === 'full_review'
+      ? FULL_REVIEW_FEEDBACK_OPTIONS
+      : SAMPLE_FEEDBACK_OPTIONS;
   const [state, setState] = useState<ModalState>('form');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [text, setText] = useState('');
@@ -183,7 +196,7 @@ export default function FeedbackRejectModal({
             </DialogHeader>
 
             <div className='mt-4 flex flex-col gap-1.5'>
-              {FEEDBACK_OPTIONS.map((option) => {
+              {feedbackOptions.map((option) => {
                 const isSelected = selected.has(option);
                 return (
                   <button

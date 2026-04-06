@@ -268,7 +268,7 @@ function ResultsContent({
       )}
 
       {/* Action buttons */}
-      <div className='flex items-center justify-between'>
+      <div className='-mt-2 flex items-center justify-between'>
         <Button
           variant='destructive-outline'
           onClick={() => setRejectOpen(true)}
@@ -304,6 +304,7 @@ function ResultsContent({
           taskId={taskId}
           runId={taskResult.run_id}
           confidenceThreshold={threshold}
+          mode={phase === 'full_review' ? 'full_review' : 'sample'}
         />
       )}
 
