@@ -45,7 +45,7 @@ _REUSE_ML_METADATA = {
     'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/outputs/v000_graph_output_handler_text_summary_20260403132227.md',
 }
 # set to one of the dicts above to select which dataset to reuse
-REUSE_PLANNER_OUTPUT_URI = _REUSE_PROPERTIES
+REUSE_PLANNER_OUTPUT_URI = _REUSE_POSITIONS
 # TODO: DEBUG END
 
 
