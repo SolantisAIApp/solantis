@@ -223,7 +223,7 @@ class RawState(BaseModel):
         return v
 
 
-class FinalResponse(BaseModel):
+class GraphResponse(BaseModel):
     """Final structured response for UI rendering."""
 
     result_dataset_parquet_uri: Optional[str] = None  # S3 URI to result Parquet
@@ -256,7 +256,7 @@ class WorkflowState(BaseModel):
     workflow_null_report: Optional['WorkflowNullReport'] = None
     workflow_dataset_profile: Optional['DatasetProfile'] = None
     # final structured response for UI
-    final_response: Optional[FinalResponse] = None
+    final_response: Optional[GraphResponse] = None
 
 
 class GraphState(BaseModel):
