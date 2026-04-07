@@ -29,7 +29,7 @@ from solantis_mvp.worker.nodes.planner import (  # noqa: E501  TODO: DEBUG ONLY
     REUSE_PLANNER_OUTPUT,
 )
 from solantis_mvp.worker.schemas.state import (
-    FinalResponse,
+    GraphResponse,
     GraphState,
 )
 
@@ -154,7 +154,7 @@ def graph_output_handler(state: GraphState) -> dict:
         clean_result_path,
         format='parquet',
     )
-    result_parquet_s3_uri = upload_to_s3(
+    _result_parquet_s3_uri = upload_to_s3(  # noqa: F841
         local_path=clean_result_path,
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
@@ -171,7 +171,7 @@ def graph_output_handler(state: GraphState) -> dict:
         ext='csv',
     )
     write_dataframe_to_tmp(clean_df, clean_csv_path, format='csv')
-    result_csv_s3_uri = upload_to_s3(
+    _result_csv_s3_uri = upload_to_s3(  # noqa: F841
         local_path=clean_csv_path,
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
@@ -282,9 +282,10 @@ def graph_output_handler(state: GraphState) -> dict:
     updated_workflow_state = state.workflow_state.model_copy(
         update={
             'retry': retry_result,
-            'final_response': FinalResponse(
-                result_dataset_parquet_uri=result_parquet_s3_uri,
-                result_dataset_csv_uri=result_csv_s3_uri,
+            # TODO: For the sample run, dataset download URIs are omitted
+            # The full dataset run will return presigned HTTPS URLs here.
+            # For the sample review stage only the JSON preview is returned.
+            'final_response': GraphResponse(
                 preview=preview_dict,
                 text_summary_md=text_summary_md,
                 run_stats=run_stats,
