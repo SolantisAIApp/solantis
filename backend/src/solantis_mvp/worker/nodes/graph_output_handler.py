@@ -29,7 +29,7 @@ from solantis_mvp.worker.nodes.planner import (  # noqa: E501  TODO: DEBUG ONLY
     REUSE_PLANNER_OUTPUT,
 )
 from solantis_mvp.worker.schemas.state import (
-    GraphResponse,
+    FinalResponse,
     GraphState,
 )
 
@@ -285,7 +285,7 @@ def graph_output_handler(state: GraphState) -> dict:
             # TODO: For the sample run, dataset download URIs are omitted
             # The full dataset run will return presigned HTTPS URLs here.
             # For the sample review stage only the JSON preview is returned.
-            'final_response': GraphResponse(
+            'final_response': FinalResponse(
                 preview=preview_dict,
                 text_summary_md=text_summary_md,
                 run_stats=run_stats,

@@ -223,11 +223,13 @@ class RawState(BaseModel):
         return v
 
 
-class GraphResponse(BaseModel):
+class FinalResponse(BaseModel):
     """Final structured response for UI rendering."""
 
-    result_dataset_parquet_uri: Optional[str] = None  # S3 URI to result Parquet
-    result_dataset_csv_uri: Optional[str] = None  # S3 URI to result CSV
+    # TODO: Presigned download URLs — only populated in the full dataset
+    # graph run. Not yet implemented.
+    result_dataset_parquet_uri: Optional[str] = None
+    result_dataset_csv_uri: Optional[str] = None
     preview: Optional[Dict[str, Any]] = None  # preview data for table rendering
     text_summary_md: Optional[str] = None  # cleaned markdown summary
     run_stats: Optional[Dict[str, Any]] = None  # deterministic run statistics
@@ -256,7 +258,7 @@ class WorkflowState(BaseModel):
     workflow_null_report: Optional['WorkflowNullReport'] = None
     workflow_dataset_profile: Optional['DatasetProfile'] = None
     # final structured response for UI
-    final_response: Optional[GraphResponse] = None
+    final_response: Optional[FinalResponse] = None
 
 
 class GraphState(BaseModel):

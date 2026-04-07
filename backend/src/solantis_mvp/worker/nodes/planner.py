@@ -21,7 +21,7 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
 )
 from solantis_mvp.worker.schemas.context import ContextSchema
 from solantis_mvp.worker.schemas.state import (
-    GraphResponse,
+    FinalResponse,
     GraphState,
     WorkflowState,
 )
@@ -237,13 +237,13 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         json_output, text_output = _parse_final_llm_response(content)
 
         # check if file was actually created by tool execution
-        # TODO: planner should not surface errors on GraphResponse
+        # TODO: planner should not surface errors on FinalResponse
         # directly. Future: evaluator node inspects planner output,
         # retries up to max attempts, and only the evaluator sets
-        # errors on GraphResponse when all retries are exhausted.
+        # errors on FinalResponse when all retries are exhausted.
         if planner_output_path and not Path(planner_output_path).exists():
             # file not created - tool execution failed
-            err_final = GraphResponse(
+            err_final = FinalResponse(
                 errors=[
                     {
                         'node': 'planner',
