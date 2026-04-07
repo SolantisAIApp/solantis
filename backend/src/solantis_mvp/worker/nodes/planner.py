@@ -29,7 +29,7 @@ from solantis_mvp.worker.schemas.state import (
 # TODO: Remove before production. DEV ONLY
 # Set to True to bypass the planner LLM and reuse sampler and planner output
 # to save costs during dev while testing unrelated features.
-REUSE_PLANNER_OUTPUT = True
+REUSE_PLANNER_OUTPUT = False
 REUSE_PLANNER_DATASET = 'properties'
 # DEV ONLY END
 
