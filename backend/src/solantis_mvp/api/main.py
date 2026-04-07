@@ -10,8 +10,8 @@ from starlette.middleware.base import (
 from starlette.requests import Request
 from starlette.responses import Response
 
+from solantis_mvp.api.config import settings
 from solantis_mvp.api.routes.tasks import router as tasks_router
-from solantis_mvp.config import settings
 
 # enable debug logging to the console
 logging.basicConfig(level=logging.INFO)

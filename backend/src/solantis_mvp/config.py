@@ -15,10 +15,9 @@ class Env(StrEnum):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file='.env', env_file_encoding='utf-8'
+        env_file='.env', env_file_encoding='utf-8', extra='ignore'
     )
     app_env: Env = Field(default=Env.local, alias='APP_ENV')
-    app_version: str = Field(default='0.0.0', alias='APP_VERSION')
     # all redis urls are required, can not be None
     redis_broker_url: str = Field(
         default='redis://localhost:6379/0',  # default to local redis
@@ -82,44 +81,3 @@ class Settings(BaseSettings):
         """
         env = 'dev' if self.app_env == Env.local else self.app_env.value
         return f'horizonapp-{env}-logs-{self.aws_account_id}'
-
-    # LLM API keys - all optional, validated at usage time
-    anthropic_api_key: str | None = Field(
-        default=None, alias='ANTHROPIC_API_KEY'
-    )
-    openai_api_key: str | None = Field(default=None, alias='OPENAI_API_KEY')
-    openrouter_api_key: str | None = Field(
-        default=None, alias='OPENROUTER_API_KEY'
-    )
-
-    # TTL configuration, defaults apply unless overridden by env variables.
-    celery_result_ttl_seconds: int = Field(
-        default=86400,  # 24 hours
-        alias='CELERY_RESULT_TTL_SECONDS',
-    )
-    checkpoint_ttl_seconds: int = Field(
-        default=86400,  # 24 hours
-        alias='CHECKPOINT_TTL_SECONDS',
-    )
-
-    # Prompt versioning - set in the environment
-    planner_system_prompt_version: str = Field(
-        alias='PLANNER_SYSTEM_PROMPT_VERSION',
-    )
-    planner_user_prompt_version: str = Field(
-        alias='PLANNER_USER_PROMPT_VERSION',
-    )
-
-    # CORS configuration
-    cors_origins: str = Field(
-        default='http://localhost:3000',
-        alias='CORS_ORIGINS',
-    )
-
-    @property
-    def cors_origins_list(self) -> list[str]:
-        """Parse CORS origins from comma-separated string."""
-        return [origin.strip() for origin in self.cors_origins.split(',')]
-
-
-settings = Settings()  # type: ignore[call-arg]

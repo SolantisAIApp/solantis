@@ -4,7 +4,7 @@
 from langchain_anthropic import ChatAnthropic
 from pydantic import SecretStr
 
-from solantis_mvp.config import settings
+from solantis_mvp.worker.config import settings
 
 
 def get_planner_llm() -> ChatAnthropic:

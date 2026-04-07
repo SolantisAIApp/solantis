@@ -4,12 +4,12 @@ from pathlib import Path
 
 import polars as pl
 
-from solantis_mvp.config import settings as app_settings
 from solantis_mvp.helpers.file_storage import (
     REUSE_DATASETS,  # TODO: DEBUG ONLY - Remove before production.
     dev_fetch_reuse_artifact,  # TODO: DEBUG ONLY - Remove before production.
     upload_to_s3,
 )
+from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
     build_run_stats,

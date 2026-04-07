@@ -1,5 +1,5 @@
-from solantis_mvp.config import settings as app_settings
 from solantis_mvp.helpers.file_storage import upload_to_s3
+from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.imputation_metadata import (
     add_confidence_to_imputed,
     build_imputation_metadata_dfs,

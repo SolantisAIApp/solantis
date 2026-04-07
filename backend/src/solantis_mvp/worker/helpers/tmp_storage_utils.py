@@ -6,7 +6,7 @@ from typing import Literal, Union
 import pandas as pd
 import polars as pl
 
-from solantis_mvp.config import settings
+from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.schemas.state import (
     DatasetProfile,

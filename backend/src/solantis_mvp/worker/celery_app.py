@@ -1,6 +1,6 @@
 from celery import Celery
 
-from solantis_mvp.config import settings
+from solantis_mvp.worker.config import settings
 
 app = Celery(
     'solantis_mvp',

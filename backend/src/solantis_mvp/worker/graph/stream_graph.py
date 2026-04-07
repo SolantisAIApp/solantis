@@ -6,8 +6,8 @@ from langchain_core.messages import AIMessage
 # NOTE: DEBUG ONLY - remove later on
 from langchain_core.runnables import RunnableConfig
 
-from solantis_mvp.config import settings as app_settings
 from solantis_mvp.redis.config import RedisSettings
+from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import MISSING_VALUE_MARKERS
 from solantis_mvp.worker.graph.build_graph import build_graph
 from solantis_mvp.worker.helpers.run_node_logger import RunLogger
