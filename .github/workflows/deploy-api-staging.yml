@@ -18,9 +18,11 @@ env:
   ECS_TASK_DEFINITION: horizonapp-staging-api
   ECS_SERVICE: horizonapp-staging-api-service
   CONTAINER_NAME: api
-  # Set via GitHub repo variable STAGING_API_SHUTDOWN_AFTER_DEPLOY (true/false).
-  # Set to the number of minutes to wait before shutting down resources.
-  SHUTDOWN_RESOURCES_DELAY_MINUTES: 15
+  STAGING_API_HOSTNAME: api-staging.solantis.app
+  STAGING_API_TARGET_GROUP_ARN: arn:aws:elasticloadbalancing:us-east-1:158040762597:targetgroup/horizonapp-staging-api-tg/d75214d671bf3a7a
+  # Set via GitHub repo variables:
+  # - STAGING_API_SHUTDOWN_AFTER_DEPLOY (true/false)
+  # - STAGING_API_SHUTDOWN_DELAY_MINUTES (number of minutes to wait before teardown)
 
 jobs:
   build-and-push:
@@ -65,6 +67,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -72,51 +77,13 @@ jobs:
           aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Create ALB if not exists
-        run: |
-          alb_arn=$(aws elbv2 describe-load-balancers \
-            --names horizonapp-staging-api-alb \
-            --query 'LoadBalancers[0].LoadBalancerArn' \
-            --output text 2>/dev/null || echo "")
-          if [ -z "$alb_arn" ] || [ "$alb_arn" = "None" ]; then
-            echo "ALB not found — creating..."
-            alb_arn=$(aws elbv2 create-load-balancer \
-              --name horizonapp-staging-api-alb \
-              --subnets subnet-0c07968d943e795ee subnet-0e261ad1f8e9a12d5 \
-              --security-groups sg-096a49881a619cd65 \
-              --scheme internet-facing --type application --ip-address-type ipv4 \
-              --query 'LoadBalancers[0].LoadBalancerArn' --output text)
-
-            for attempt in 1 2 3 4 5 6; do
-              state=$(aws elbv2 describe-load-balancers \
-                --load-balancer-arns "$alb_arn" \
-                --query 'LoadBalancers[0].State.Code' \
-                --output text 2>/dev/null || echo 'unknown')
-              echo "ALB state: $state (attempt $attempt/6)"
-              if [ "$state" = 'active' ]; then
-                break
-              fi
-              sleep 5
-            done
-
-            # Safety fallback if ALB still not active after polling loop
-            state=$(aws elbv2 describe-load-balancers \
-              --load-balancer-arns "$alb_arn" \
-              --query 'LoadBalancers[0].State.Code' \
-              --output text 2>/dev/null || echo 'unknown')
-            if [ "$state" != 'active' ]; then
-              echo 'ALB still not active — falling back to aws waiter'
-              aws elbv2 wait load-balancer-available --load-balancer-arns "$alb_arn"
-            fi
-
-            aws elbv2 create-listener \
-              --load-balancer-arn "$alb_arn" \
-              --protocol HTTP --port 80 \
-              --default-actions 'Type=forward,TargetGroupArn=arn:aws:elasticloadbalancing:us-east-1:158040762597:targetgroup/horizonapp-staging-api-tg/d75214d671bf3a7a'
-            echo "ALB created: $alb_arn"
-          else
-            echo "ALB already exists — skipping"
-          fi
+      - name: Create ALB and configure HTTPS, HTTP redirect, Route 53
+        env:
+          STAGING_API_HOSTNAME: ${{ env.STAGING_API_HOSTNAME }}
+          STAGING_API_TARGET_GROUP_ARN: ${{ env.STAGING_API_TARGET_GROUP_ARN }}
+          MGMT_AWS_ACCESS_KEY_ID: ${{ secrets.MGMT_AWS_ACCESS_KEY_ID }}
+          MGMT_AWS_SECRET_ACCESS_KEY: ${{ secrets.MGMT_AWS_SECRET_ACCESS_KEY }}
+        run: bash .github/scripts/configure-staging-api-alb.sh
 
       - name: Scale up ECS service if at 0 tasks
         run: |
@@ -195,20 +162,15 @@ jobs:
             exit 1
           fi
 
-      # get ALB DNS name to test the API endpoint
-      - name: Get ALB DNS name
-        id: get-alb
+      # validate FastAPI over HTTPS at the stable staging hostname (DNS + TLS + app)
+      - name: Test /ping endpoint (HTTPS)
+        env:
+          STAGING_API_HOSTNAME: ${{ env.STAGING_API_HOSTNAME }}
         run: |
-          alb_dns=$(aws elbv2 describe-load-balancers \
-            --names horizonapp-staging-api-alb \
-            --query 'LoadBalancers[0].DNSName' \
-            --output text)
-          echo "alb_dns=$alb_dns" >> $GITHUB_OUTPUT
-
-      # validate FastAPI is running correctly by testing the /ping endpoint
-      - name: Test /ping endpoint
-        run: |
-          response=$(curl -s -o /dev/null -w "%{http_code}" http://${{ steps.get-alb.outputs.alb_dns }}/ping)
+          set -euo pipefail
+          url="https://${STAGING_API_HOSTNAME}/ping"
+          echo "GET $url"
+          response=$(curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 30 --max-time 60 "$url")
 
           if [ "$response" != "200" ]; then
             echo "❌ /ping endpoint returned $response"
@@ -250,46 +212,44 @@ jobs:
             })
 
   scale-down-after-deploy:
-    name: 'Shutdown staging after ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} min delay (scale ECS to 0 + delete ALB)'
+    name: 'Shutdown staging after ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} min delay (scale ECS to 0 + delete ALB + DNS)'
     needs: [notify-ready-for-prod]
     runs-on: ubuntu-latest
 
     steps:
+      - name: Check if shutdown is enabled
+        id: check-shutdown
+        run: |
+          if [ "${{ vars.STAGING_API_SHUTDOWN_AFTER_DEPLOY }}" != "true" ]; then
+            echo "STAGING_API_SHUTDOWN_AFTER_DEPLOY is not true — skipping teardown"
+            echo "skip=true" >> $GITHUB_OUTPUT
+          else
+            echo "skip=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Wait before teardown
+        if: steps.check-shutdown.outputs.skip != 'true'
+        run: |
+          echo "Waiting ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} minutes before teardown..."
+          sleep $(( ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} * 60 ))
+
+      - name: Checkout code
+        if: steps.check-shutdown.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
       - name: Configure AWS credentials
+        if: steps.check-shutdown.outputs.skip != 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Scale down ECS service
-        run: |
-          if [ "${{ vars.STAGING_API_SHUTDOWN_AFTER_DEPLOY }}" != "true" ]; then
-            echo "SHUTDOWN_RESOURCES_AFTER_DEPLOY is false — skipping"
-            exit 0
-          fi
-          echo "Waiting ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} minutes before teardown..."
-          sleep $(( ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} * 60 ))
-
-          aws ecs update-service \
-            --cluster ${{ env.ECS_CLUSTER }} \
-            --service ${{ env.ECS_SERVICE }} \
-            --desired-count 0
-          echo "Service scaled down to 0"
-
-      - name: Delete ALB
-        run: |
-          if [ "${{ vars.STAGING_API_SHUTDOWN_AFTER_DEPLOY }}" != "true" ]; then
-            echo "SHUTDOWN_RESOURCES_AFTER_DEPLOY is false — skipping"
-            exit 0
-          fi
-          alb_arn=$(aws elbv2 describe-load-balancers \
-            --names horizonapp-staging-api-alb \
-            --query 'LoadBalancers[0].LoadBalancerArn' \
-            --output text 2>/dev/null || echo "")
-          if [ -n "$alb_arn" ] && [ "$alb_arn" != "None" ]; then
-            aws elbv2 delete-load-balancer --load-balancer-arn "$alb_arn"
-            echo "ALB deleted"
-          else
-            echo "ALB not found — nothing to delete"
-          fi
+      - name: Teardown staging resources
+        if: steps.check-shutdown.outputs.skip != 'true'
+        env:
+          ECS_CLUSTER: ${{ env.ECS_CLUSTER }}
+          ECS_SERVICE: ${{ env.ECS_SERVICE }}
+          MGMT_AWS_ACCESS_KEY_ID: ${{ secrets.MGMT_AWS_ACCESS_KEY_ID }}
+          MGMT_AWS_SECRET_ACCESS_KEY: ${{ secrets.MGMT_AWS_SECRET_ACCESS_KEY }}
+        run: bash .github/scripts/teardown-staging-api.sh
