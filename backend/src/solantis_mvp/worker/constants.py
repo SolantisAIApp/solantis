@@ -3,6 +3,8 @@ from typing import Literal, Set
 
 import polars as pl
 
+TTL_SECONDS = 86400  # 24 hours — for Celery result expiry and checkpoint TTL
+
 # Directory paths
 WORKER_DIR = Path(__file__).parent
 PROMPTS_DIR = WORKER_DIR / 'prompts'

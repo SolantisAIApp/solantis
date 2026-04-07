@@ -6,16 +6,6 @@ from solantis_mvp.config import Settings as BaseSettings
 class WorkerSettings(BaseSettings):
     app_version: str = Field(default='0.0.0', alias='APP_VERSION')
 
-    # TTL configuration, defaults apply unless overridden by env variables.
-    celery_result_ttl_seconds: int = Field(
-        default=86400,  # 24 hours
-        alias='CELERY_RESULT_TTL_SECONDS',
-    )
-    checkpoint_ttl_seconds: int = Field(
-        default=86400,  # 24 hours
-        alias='CHECKPOINT_TTL_SECONDS',
-    )
-
     # Prompt versioning - set in the environment
     planner_system_prompt_version: str = Field(
         alias='PLANNER_SYSTEM_PROMPT_VERSION',

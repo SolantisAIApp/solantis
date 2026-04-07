@@ -8,7 +8,7 @@ from langchain_core.runnables import RunnableConfig
 
 from solantis_mvp.redis.config import RedisSettings
 from solantis_mvp.worker.config import settings as app_settings
-from solantis_mvp.worker.constants import MISSING_VALUE_MARKERS
+from solantis_mvp.worker.constants import MISSING_VALUE_MARKERS, TTL_SECONDS
 from solantis_mvp.worker.graph.build_graph import build_graph
 from solantis_mvp.worker.helpers.run_node_logger import RunLogger
 from solantis_mvp.worker.schemas.context import ContextSchema
@@ -54,8 +54,7 @@ def stream_graph(
     # build the graph
     redis_settings = RedisSettings(
         redis_url=app_settings.redis_checkpoint_url,
-        # ttl passed through the environment variable CHECKPOINT_TTL_SECONDS
-        ttl_seconds=app_settings.checkpoint_ttl_seconds,
+        ttl_seconds=TTL_SECONDS,
     )
     graph = build_graph(redis_settings)
 
