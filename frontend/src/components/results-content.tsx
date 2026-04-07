@@ -27,6 +27,7 @@
 
 import { useState } from 'react';
 import { Check, Download, FlaskConical, Sparkles, X } from 'lucide-react';
+import { useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -83,6 +84,7 @@ export function ResultsContent({
   /** Sample-phase threshold; used as the slider minimum in `full_review`. */
   sampleThreshold: number;
 }) {
+  const { setStep } = useStep();
   const [rejectOpen, setRejectOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const taskResult = data.result as TaskResult;
@@ -208,7 +210,13 @@ export function ResultsContent({
           </Button>
         ) : (
           /* Accept & Download: opens DownloadModal (see below) */
-          <Button variant='success' onClick={() => setDownloadOpen(true)}>
+          <Button
+            variant='success'
+            onClick={() => {
+              setStep(5);
+              setDownloadOpen(true);
+            }}
+          >
             <Download className='size-4' />
             Accept & Download
           </Button>
@@ -229,7 +237,10 @@ export function ResultsContent({
       {downloadOpen && (
         <DownloadModal
           open={downloadOpen}
-          onOpenChange={setDownloadOpen}
+          onOpenChange={(open) => {
+            setDownloadOpen(open);
+            if (!open) setStep(4);
+          }}
           csvUrl={
             'result_dataset_csv_uri' in result
               ? (result as FullResult).result_dataset_csv_uri
