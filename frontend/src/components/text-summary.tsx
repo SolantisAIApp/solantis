@@ -1,0 +1,63 @@
+'use client';
+
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { CollapsibleSection } from '@/components/ui/collapsible-section';
+
+interface TextSummaryProps {
+  markdown: string;
+}
+
+/** Custom class mappings for markdown elements */
+const markdownComponents = {
+  p: ({ children }: { children?: React.ReactNode }) => (
+    <p className='text-xs leading-relaxed text-muted-foreground sm:text-[13px]'>
+      {children}
+    </p>
+  ),
+  strong: ({ children }: { children?: React.ReactNode }) => (
+    <strong className='font-semibold text-foreground'>{children}</strong>
+  ),
+  code: ({ children }: { children?: React.ReactNode }) => (
+    <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-primary'>
+      {children}
+    </code>
+  ),
+  h1: ({ children }: { children?: React.ReactNode }) => (
+    <h1 className='mb-2 text-lg font-bold text-foreground'>{children}</h1>
+  ),
+  h2: ({ children }: { children?: React.ReactNode }) => (
+    <h2 className='mb-2 text-base font-bold text-foreground'>{children}</h2>
+  ),
+  h3: ({ children }: { children?: React.ReactNode }) => (
+    <h3 className='mb-1 text-sm font-bold text-foreground'>{children}</h3>
+  ),
+  ul: ({ children }: { children?: React.ReactNode }) => (
+    <ul className='list-disc pl-4 text-xs text-muted-foreground sm:text-[13px]'>
+      {children}
+    </ul>
+  ),
+  ol: ({ children }: { children?: React.ReactNode }) => (
+    <ol className='list-decimal pl-4 text-xs text-muted-foreground sm:text-[13px]'>
+      {children}
+    </ol>
+  ),
+  li: ({ children }: { children?: React.ReactNode }) => (
+    <li className='mb-1'>{children}</li>
+  ),
+};
+
+const TextSummary = ({ markdown }: TextSummaryProps) => {
+  return (
+    <CollapsibleSection title='Solantis Summary'>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={markdownComponents}
+      >
+        {markdown}
+      </ReactMarkdown>
+    </CollapsibleSection>
+  );
+};
+
+export default TextSummary;

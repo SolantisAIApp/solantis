@@ -1,11 +1,31 @@
 'use client';
 
+/*
+  ResultsPage — orchestrates the post-upload review flow.
+
+  Manages two phases via local state:
+
+  1. "sample"      → TaskRunShell mode="sample" polls the sample task,
+                      shows ProcessingView while pending, then renders
+                      ResultsContent on success.
+  2. "full_review" → TaskRunShell mode="full" re-polls the same taskId.
+                      MOCK: minDisplayTime keeps ProcessingView visible
+                      for 15s since the task is already SUCCESS. TODO: Remove
+                      minDisplayTime + pass a real full-run taskId for MVP
+
+  AnimatePresence with mode="wait" handles fade transitions between phases.
+  The `key` change on TaskRunShell forces unmount/remount so it re-enters
+  its polling + processing-view flow from scratch.
+*/
+
+import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import JsonView from '@uiw/react-json-view';
-import { Card } from '@/components/ui/card';
-import TaskResultDisplay from '@/components/task-result-display';
-import { slideUp } from '@/lib/animations/motion-variants';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
+import TaskRunShell from '@/components/task-run-shell';
+import { ResultsContent, type Phase } from '@/components/results-content';
+import { useStep } from '@/components/providers/step-provider';
+import { slideUp, fadeIn } from '@/lib/animations/motion-variants';
+import type { TaskResultResponse } from '@/lib/types/task-result';
 
 interface ResultsPageProps {
   taskId: string;
@@ -13,53 +33,58 @@ interface ResultsPageProps {
 
 const ResultsPage = ({ taskId }: ResultsPageProps) => {
   const router = useRouter();
+  const { setStep } = useStep();
+  const [threshold, setThreshold] = useState(0);
+  const [phase, setPhase] = useState<Phase>('sample');
+
+  const sampleData = useRef<TaskResultResponse | null>(null);
+  const sampleThreshold = useRef(0);
+
+  const handleAccept = () => {
+    sampleThreshold.current = threshold;
+    setStep(3);
+    setPhase('full_review');
+  };
 
   return (
     // @ts-expect-error
-    <motion.div
-      {...slideUp}
-      className='flex h-[36rem] w-full max-w-2xl flex-col p-6'
-    >
-      <Card className='flex h-[36rem] w-full max-w-2xl flex-col p-6'>
-        <h3 className='mb-4 text-xl font-semibold'>Your Results</h3>
-        <TaskResultDisplay taskId={taskId} onReset={() => router.push('/')}>
-          {(data) => (
-            <>
-              <p className='mb-2 text-sm text-muted-foreground'>
-                Click the arrows to expand and inspect each property.
-              </p>
-              <div className='flex min-h-0 flex-1 items-center overflow-auto rounded border p-4'>
-                <JsonView
-                  value={data}
-                  collapsed={1}
-                  displayDataTypes={false}
-                  className='text-foreground'
-                  style={
-                    {
-                      '--w-rjv-color': 'currentColor',
-                      '--w-rjv-background-color': 'transparent',
-                      '--w-rjv-type-string-color': 'currentColor',
-                      '--w-rjv-type-int-color': 'currentColor',
-                      '--w-rjv-type-float-color': 'currentColor',
-                      '--w-rjv-type-boolean-color': 'currentColor',
-                      '--w-rjv-type-null-color': 'var(--muted-foreground)',
-                      '--w-rjv-quotes-string-color': 'currentColor',
-                      '--w-rjv-quotes-color': 'var(--muted-foreground)',
-                      '--w-rjv-colon-color': 'var(--muted-foreground)',
-                      '--w-rjv-brackets-color': 'var(--muted-foreground)',
-                      '--w-rjv-curlybraces-color': 'var(--muted-foreground)',
-                      '--w-rjv-ellipsis-color': 'var(--muted-foreground)',
-                      '--w-rjv-info-color': 'var(--muted-foreground)',
-                      '--w-rjv-arrow-color': 'currentColor',
-                      '--w-rjv-key-string': 'var(--primary)',
-                    } as React.CSSProperties
+    <motion.div {...slideUp} className='flex w-full flex-1 flex-col'>
+      <AnimatePresence mode='wait'>
+        <motion.div
+          key={phase}
+          {...fadeIn}
+          className='flex min-h-0 flex-1 flex-col'
+        >
+          <TaskRunShell
+            taskId={taskId}
+            mode={phase === 'full_review' ? 'full' : 'sample'}
+            onReset={() => router.push('/')}
+            threshold={threshold}
+            /* MOCK — remove minDisplayTime for MVP once a real full-run taskId is used */
+            minDisplayTime={phase === 'full_review' ? 15000 : 0}
+          >
+            {(data) => {
+              if (!sampleData.current) sampleData.current = data;
+
+              return (
+                <ResultsContent
+                  data={
+                    phase === 'full_review' && sampleData.current
+                      ? sampleData.current
+                      : data
                   }
+                  taskId={taskId}
+                  threshold={threshold}
+                  setThreshold={setThreshold}
+                  phase={phase}
+                  onAccept={handleAccept}
+                  sampleThreshold={sampleThreshold.current}
                 />
-              </div>
-            </>
-          )}
-        </TaskResultDisplay>
-      </Card>
+              );
+            }}
+          </TaskRunShell>
+        </motion.div>
+      </AnimatePresence>
     </motion.div>
   );
 };

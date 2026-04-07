@@ -258,14 +258,17 @@ REUSE_DATASETS = {
     'properties': {
         'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_planner_imputed_output_20260403080038.parquet',
         'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_sampler_prepare_planner_input_20260403080037.parquet',
+        'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/outputs/v000_graph_output_handler_text_summary_20260403080314.md',
     },
     'positions': {
         'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_planner_imputed_output_20260403114453.parquet',
         'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_sampler_prepare_planner_input_20260403114451.parquet',
+        'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/outputs/v000_graph_output_handler_text_summary_20260403115536.md',
     },
     'ml_metadata': {
         'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_planner_imputed_output_20260403132022.parquet',
         'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_sampler_prepare_planner_input_20260403132020.parquet',
+        'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/outputs/v000_graph_output_handler_text_summary_20260403132227.md',
     },
 }
 

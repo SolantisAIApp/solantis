@@ -1,8 +1,10 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useForm } from '@tanstack/react-form';
 import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import { useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import FileInputField from '@/components/file-input-field';
@@ -12,6 +14,11 @@ import { motion } from 'framer-motion';
 
 const EnqueueForm = () => {
   const router = useRouter();
+  const { setStep } = useStep();
+
+  useEffect(() => {
+    setStep(0);
+  }, [setStep]);
 
   const enqueueMutation = useMutation({
     // define the mutation function to send the files to the backend
@@ -34,8 +41,7 @@ const EnqueueForm = () => {
       return response.json();
     },
     onSuccess: (data) => {
-      // redirect to the results page with the task id
-      // as soon as the task is available
+      setStep(1);
       router.push(`/results/${data.task_id}`);
     },
   });
@@ -65,19 +71,15 @@ const EnqueueForm = () => {
 
   return (
     // @ts-expect-error
-    <motion.div
-      {...slideUp}
-      className='flex h-[32rem] w-full max-w-2xl flex-col p-6'
-    >
-      <Card className='glass-card flex h-[34rem] w-full max-w-2xl flex-col p-8'>
-        <h2 className='mb-3 text-2xl font-bold'>
+    <motion.div {...slideUp} className='flex w-full flex-col'>
+      <Card size='md' className='glass-card flex flex-col p-5 sm:p-8 md:p-10'>
+        <h2 className='heading-xl mb-3'>
           Recover missing values from external sources
         </h2>
-        <p className='mb-4 text-sm leading-relaxed text-muted-foreground'>
-          Upload your target dataset and a source dataset you believe may
-          contain the missing values. Horizon finds matching true values from
-          the source dataset and fills them into the target dataset. You&apos;ll
-          receive an updated dataset with a fill summary and confidence scores.
+        <p className='mb-6 text-sm leading-relaxed text-muted-foreground sm:text-base'>
+          Upload a target dataset with missing values and a source dataset.
+          Solantis matches and fills true values, returning an updated dataset
+          with confidence scores.
         </p>
 
         <form
@@ -85,7 +87,7 @@ const EnqueueForm = () => {
             e.preventDefault();
             form.handleSubmit();
           }}
-          className='space-y-4'
+          className='space-y-5 sm:space-y-6'
         >
           {/* target file input field */}
           <form.Field name='target_file'>
@@ -93,8 +95,8 @@ const EnqueueForm = () => {
               <FileInputField
                 field={field}
                 label='Target dataset (has missing values)'
-                accept='.csv' // TODO: Add .parquet when backend supports
-                description='Upload CSV file (max 200MB)'
+                accept='.csv,.parquet'
+                description='Upload CSV or Parquet file (max 200MB)'
               />
             )}
           </form.Field>
@@ -106,8 +108,8 @@ const EnqueueForm = () => {
               <FileInputField
                 field={field}
                 label='Source dataset (reference values)'
-                accept='.csv' // TODO: Add .parquet,.xlsx,.xls,.json,.txt when backend supports
-                description='Upload CSV file'
+                accept='.csv,.parquet'
+                description='Upload CSV or Parquet file'
                 // TODO: Set multiple={true} when multi-file upload is supported
               />
             )}

@@ -30,7 +30,7 @@ from solantis_mvp.worker.schemas.state import (
 # Set to True to bypass the planner LLM and reuse sampler and planner output
 # to save costs during dev while testing unrelated features.
 REUSE_PLANNER_OUTPUT = False
-REUSE_PLANNER_DATASET = 'positions'
+REUSE_PLANNER_DATASET = 'properties'
 # DEV ONLY END
 
 
@@ -149,8 +149,6 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
                 reuse_cfg['sample']
             )
         return {
-            # dummy message required so tools_condition can inspect
-            # state.messages and route to confidence_scorer (no tool calls)
             'messages': [AIMessage(content='')],
             'workflow_state': state.workflow_state.model_copy(
                 update=update,

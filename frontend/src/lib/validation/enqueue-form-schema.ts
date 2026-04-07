@@ -22,11 +22,10 @@ const targetFileSchema = fileListSchema.superRefine((files, ctx) => {
     });
     return;
   }
-  if (!file.name.endsWith('.csv')) {
-    // TODO: Re-enable when backend supports: || file.name.endsWith('.parquet')
+  if (!file.name.endsWith('.csv') && !file.name.endsWith('.parquet')) {
     ctx.addIssue({
       code: 'custom',
-      message: 'Target file must be CSV',
+      message: 'Target file must be CSV or Parquet',
     });
   }
 });
@@ -42,8 +41,8 @@ const sourceFilesSchema = fileListSchema.superRefine((files, ctx) => {
   }
   const validExtensions = [
     '.csv',
+    '.parquet',
     // TODO: Re-enable when backend supports:
-    // '.parquet',
     // '.xlsx',
     // '.xls',
     // '.json',
@@ -52,7 +51,7 @@ const sourceFilesSchema = fileListSchema.superRefine((files, ctx) => {
   if (!validExtensions.some((ext) => file.name.endsWith(ext))) {
     ctx.addIssue({
       code: 'custom',
-      message: 'Source file must be CSV',
+      message: 'Source file must be CSV or Parquet',
     });
   }
 });

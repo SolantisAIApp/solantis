@@ -2,12 +2,24 @@ import * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
-function Card({ className, ...props }: React.ComponentProps<'div'>) {
+const cardSizeClasses = {
+  sm: 'w-full mx-auto sm:max-w-lg',
+  md: 'w-full mx-auto sm:max-w-4xl',
+  lg: 'w-full mx-auto sm:max-w-4xl',
+  full: 'w-full',
+} as const;
+
+function Card({
+  className,
+  size = 'full',
+  ...props
+}: React.ComponentProps<'div'> & { size?: 'sm' | 'md' | 'lg' | 'full' }) {
   return (
     <div
       data-slot='card'
       className={cn(
         'bg-card text-card-foreground flex flex-col gap-6 rounded-xl border py-6 shadow-sm',
+        cardSizeClasses[size],
         className
       )}
       {...props}

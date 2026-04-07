@@ -1,12 +1,18 @@
 import type { Metadata } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { Plus_Jakarta_Sans, Oxanium, Geist_Mono } from 'next/font/google';
 import { ThemeProvider } from 'next-themes';
-import Image from 'next/image';
 import './globals.css';
 import { QueryProvider } from '@/components/providers/query-provider';
+import { StepProvider } from '@/components/providers/step-provider';
+import Navbar from '@/components/navbar';
 
-const geistSans = Geist({
-  variable: '--font-geist-sans',
+const plusJakarta = Plus_Jakarta_Sans({
+  variable: '--font-plus-jakarta',
+  subsets: ['latin'],
+});
+
+const oxanium = Oxanium({
+  variable: '--font-oxanium',
   subsets: ['latin'],
 });
 
@@ -16,7 +22,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Horizon - Recover True Missing Values',
+  title: 'Solantis - Recover True Missing Values',
   description: 'AI-powered data imputation for missing values',
 };
 
@@ -28,24 +34,20 @@ export default function RootLayout({
   return (
     <html lang='en' suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${plusJakarta.variable} ${oxanium.variable} ${geistMono.variable} antialiased`}
       >
         <ThemeProvider attribute='class' defaultTheme='system' enableSystem>
           <QueryProvider>
-            <div className='flex min-h-screen flex-col items-center p-6'>
-              <div className='flex items-center py-12'>
-                <Image
-                  src='/horizon_text_logo.svg'
-                  alt='Horizon'
-                  width={240}
-                  height={96}
-                  priority
-                />
+            <StepProvider>
+              <div className='flex h-screen flex-col overflow-hidden'>
+                <Navbar />
+                <main className='flex flex-1 justify-center overflow-y-auto p-4 pt-3.5 sm:p-6 sm:pt-4'>
+                  <div className='my-auto flex w-full max-w-3xl flex-col pb-[2%] lg:max-w-5xl'>
+                    {children}
+                  </div>
+                </main>
               </div>
-              <div className='flex w-full max-w-2xl items-start pb-8'>
-                {children}
-              </div>
-            </div>
+            </StepProvider>
           </QueryProvider>
         </ThemeProvider>
       </body>

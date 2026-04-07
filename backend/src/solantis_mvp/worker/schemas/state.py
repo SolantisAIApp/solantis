@@ -226,8 +226,10 @@ class RawState(BaseModel):
 class FinalResponse(BaseModel):
     """Final structured response for UI rendering."""
 
-    result_dataset_parquet_uri: Optional[str] = None  # S3 URI to result Parquet
-    result_dataset_csv_uri: Optional[str] = None  # S3 URI to result CSV
+    # TODO: Presigned download URLs — only populated in the full dataset
+    # graph run. Not yet implemented.
+    result_dataset_parquet_uri: Optional[str] = None
+    result_dataset_csv_uri: Optional[str] = None
     preview: Optional[Dict[str, Any]] = None  # preview data for table rendering
     text_summary_md: Optional[str] = None  # cleaned markdown summary
     run_stats: Optional[Dict[str, Any]] = None  # deterministic run statistics
