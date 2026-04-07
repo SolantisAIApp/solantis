@@ -7,7 +7,7 @@
 This is a monorepo containing:
 
 - **[backend/](./backend)** - Python backend (FastAPI + Celery + LangGraph)
-- **frontend/(./frontend)** - Next.js frontend
+- **[frontend/](./frontend)** - Next.js frontend
 
 ## 🚀 Quick Start
 
