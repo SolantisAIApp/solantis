@@ -21,7 +21,7 @@ const Navbar = () => {
       <div className='flex items-center justify-between px-4 py-3 sm:px-7 sm:py-3.5'>
         <div className='flex items-center gap-2.5'>
           <Image
-            src='/logo_sphere.png'
+            src='/icon.png'
             alt='Solantis'
             width={28}
             height={28}
