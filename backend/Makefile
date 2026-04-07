@@ -71,28 +71,25 @@ REPO_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
 
 # API start/stop — creates ALB + HTTPS + Route53 + scales ECS up, or tears it all down
 start_api_staging:
-	@eval $$(aws configure export-credentials --profile staging --format env); \
-	  MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt); \
-	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt); \
-	  export MGMT_AWS_ACCESS_KEY_ID MGMT_AWS_SECRET_ACCESS_KEY; \
+	@MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt) \
+	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt) \
+	  AWS_PROFILE=staging \
 	  STAGING_API_TARGET_GROUP_ARN=arn:aws:elasticloadbalancing:us-east-1:158040762597:targetgroup/horizonapp-staging-api-tg/d75214d671bf3a7a \
 	  bash $(REPO_ROOT)/.github/scripts/configure-staging-api-alb.sh
 	aws ecs update-service --profile staging --cluster horizonapp-staging --service horizonapp-staging-api-service --desired-count 1
 
 stop_api_staging:
-	@eval $$(aws configure export-credentials --profile staging --format env); \
-	  MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt); \
-	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt); \
-	  export MGMT_AWS_ACCESS_KEY_ID MGMT_AWS_SECRET_ACCESS_KEY; \
+	@MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt) \
+	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt) \
+	  AWS_PROFILE=staging \
 	  ECS_CLUSTER=horizonapp-staging \
 	  ECS_SERVICE=horizonapp-staging-api-service \
 	  bash $(REPO_ROOT)/.github/scripts/teardown-staging-api.sh
 
 start_api_prod:
-	@eval $$(aws configure export-credentials --profile prod --format env); \
-	  MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt); \
-	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt); \
-	  export MGMT_AWS_ACCESS_KEY_ID MGMT_AWS_SECRET_ACCESS_KEY; \
+	@MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt) \
+	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt) \
+	  AWS_PROFILE=prod \
 	  ALB_NAME=horizonapp-prod-api-alb \
 	  STAGING_API_HOSTNAME=api.solantis.app \
 	  STAGING_API_TARGET_GROUP_ARN=arn:aws:elasticloadbalancing:us-east-1:840368272386:targetgroup/horizonapp-prod-api-tg/696a32d1b5a2353d \
@@ -102,10 +99,9 @@ start_api_prod:
 	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-api-service --desired-count 1
 
 stop_api_prod:
-	@eval $$(aws configure export-credentials --profile prod --format env); \
-	  MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt); \
-	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt); \
-	  export MGMT_AWS_ACCESS_KEY_ID MGMT_AWS_SECRET_ACCESS_KEY; \
+	@MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt) \
+	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt) \
+	  AWS_PROFILE=prod \
 	  ALB_NAME=horizonapp-prod-api-alb \
 	  STAGING_API_HOSTNAME=api.solantis.app \
 	  ECS_CLUSTER=horizonapp-prod \
