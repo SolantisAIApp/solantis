@@ -125,17 +125,17 @@ export default function DownloadModal({
               <button
                 type='button'
                 onClick={() => handleSelect('csv')}
-                className='flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-5 transition-all hover:border-primary/30 hover:bg-primary/5'
+                className='flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-10 transition-all hover:border-primary/30 hover:bg-primary/5'
               >
-                <FileSpreadsheet className='h-8 w-8 text-primary' />
+                <FileSpreadsheet className='h-10 w-10 text-primary' />
                 <span className='text-sm font-semibold'>CSV</span>
               </button>
               <button
                 type='button'
                 onClick={() => handleSelect('parquet')}
-                className='flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-5 transition-all hover:border-primary/30 hover:bg-primary/5'
+                className='flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-10 transition-all hover:border-primary/30 hover:bg-primary/5'
               >
-                <Zap className='h-8 w-8 text-primary' />
+                <Zap className='h-10 w-10 text-primary' />
                 <span className='text-sm font-semibold'>Parquet</span>
               </button>
             </div>
@@ -158,7 +158,7 @@ export default function DownloadModal({
             <div className='mt-4 grid grid-cols-2 gap-3'>
               <div
                 className={cn(
-                  'flex flex-col items-center gap-2 rounded-lg border px-4 py-5',
+                  'flex flex-col items-center gap-2 rounded-lg border px-4 py-10',
                   selectedFormat === 'csv'
                     ? 'border-primary/30 bg-primary/5'
                     : 'border-border bg-card opacity-40'
@@ -167,13 +167,13 @@ export default function DownloadModal({
                 {selectedFormat === 'csv' ? (
                   <ProcessingSpinner size='sm' />
                 ) : (
-                  <FileSpreadsheet className='h-8 w-8 text-muted-foreground' />
+                  <FileSpreadsheet className='h-10 w-10 text-muted-foreground' />
                 )}
                 <span className='text-sm font-semibold'>CSV</span>
               </div>
               <div
                 className={cn(
-                  'flex flex-col items-center gap-2 rounded-lg border px-4 py-5',
+                  'flex flex-col items-center gap-2 rounded-lg border px-4 py-10',
                   selectedFormat === 'parquet'
                     ? 'border-primary/30 bg-primary/5'
                     : 'border-border bg-card opacity-40'
@@ -182,7 +182,7 @@ export default function DownloadModal({
                 {selectedFormat === 'parquet' ? (
                   <ProcessingSpinner size='sm' />
                 ) : (
-                  <Zap className='h-8 w-8 text-muted-foreground' />
+                  <Zap className='h-10 w-10 text-muted-foreground' />
                 )}
                 <span className='text-sm font-semibold'>Parquet</span>
               </div>
@@ -199,7 +199,7 @@ export default function DownloadModal({
         {/* ── Download complete ─────────────────────────── */}
         {state === 'complete' && (
           <>
-            <div className='flex flex-col items-center gap-3 py-4'>
+            <div className='flex flex-col items-center gap-3 py-10'>
               <CircleCheckBig className='h-12 w-12 text-success' />
               <DialogHeader className='items-center'>
                 <DialogTitle>Download complete</DialogTitle>
