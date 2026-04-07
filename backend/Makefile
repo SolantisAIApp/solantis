@@ -77,55 +77,32 @@ scale_up_api_staging:
 scale_down_api_prod:
 	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-api-service --desired-count 0
 
-scale-up-api-prod:
+scale_up_api_prod:
 	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-api-service --desired-count 1
 
 
-# Create the staging ALB if it doesn't exist, then attach an HTTP:80 listener
-# forwarding to the staging API target group. Idempotent — skips if ALB exists.
-# Polls until the ALB reaches active state before attaching the listener.
-create_alb_staging:
-	@alb_arn=$$(aws elbv2 describe-load-balancers --profile staging \
-	  --names horizonapp-staging-api-alb \
-	  --query 'LoadBalancers[0].LoadBalancerArn' --output text 2>/dev/null || echo ""); \
-	if [ -z "$$alb_arn" ] || [ "$$alb_arn" = "None" ]; then \
-	  echo "ALB not found — creating..."; \
-	  alb_arn=$$(aws elbv2 create-load-balancer --profile staging \
-	    --name horizonapp-staging-api-alb \
-	    --subnets subnet-0c07968d943e795ee subnet-0e261ad1f8e9a12d5 \
-	    --security-groups sg-096a49881a619cd65 \
-	    --scheme internet-facing --type application --ip-address-type ipv4 \
-	    --query 'LoadBalancers[0].LoadBalancerArn' --output text); \
-	  printf "Waiting for ALB to become active ["; \
-	  elapsed=0; \
-	  while true; do \
-	    state=$$(aws elbv2 describe-load-balancers --profile staging \
-	      --load-balancer-arns "$$alb_arn" \
-	      --query 'LoadBalancers[0].State.Code' --output text 2>/dev/null); \
-	    if [ "$$state" = "active" ]; then printf "] done (%ds)\n" "$$elapsed"; break; fi; \
-	    printf "#"; elapsed=$$((elapsed+5)); sleep 5; \
-	  done; \
-	  aws elbv2 create-listener --profile staging \
-	    --load-balancer-arn "$$alb_arn" \
-	    --protocol HTTP --port 80 \
-	    --default-actions 'Type=forward,TargetGroupArn=arn:aws:elasticloadbalancing:us-east-1:158040762597:targetgroup/horizonapp-staging-api-tg/d75214d671bf3a7a'; \
-	  echo "ALB created: $$alb_arn"; \
-	else \
-	  echo "ALB already exists — skipping"; \
-	fi
+# Create the staging ALB, HTTPS:443, HTTP→HTTPS redirect, Route 53 alias.
+# Uses the same script as CI (.github/scripts/configure-staging-api-alb.sh).
+REPO_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
 
-# Delete the staging ALB. The target group is kept — it is free and the ECS
-# service has a fixed association with its ARN. Idempotent — skips if not found.
+create_alb_staging:
+	@eval $$(aws configure export-credentials --profile staging --format env); \
+	  MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt); \
+	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt); \
+	  export MGMT_AWS_ACCESS_KEY_ID MGMT_AWS_SECRET_ACCESS_KEY; \
+	  STAGING_API_TARGET_GROUP_ARN=arn:aws:elasticloadbalancing:us-east-1:158040762597:targetgroup/horizonapp-staging-api-tg/d75214d671bf3a7a \
+	  bash $(REPO_ROOT)/.github/scripts/configure-staging-api-alb.sh
+
+# Tear down staging: scale ECS to 0, delete Route 53 alias, delete ALB.
+# Uses the same script as CI (.github/scripts/teardown-staging-api.sh).
 delete_alb_staging:
-	@alb_arn=$$(aws elbv2 describe-load-balancers --profile staging \
-	  --names horizonapp-staging-api-alb \
-	  --query 'LoadBalancers[0].LoadBalancerArn' --output text 2>/dev/null || echo ""); \
-	if [ -n "$$alb_arn" ] && [ "$$alb_arn" != "None" ]; then \
-	  aws elbv2 delete-load-balancer --profile staging --load-balancer-arn "$$alb_arn"; \
-	  echo "ALB deleted"; \
-	else \
-	  echo "ALB not found — nothing to delete"; \
-	fi
+	@eval $$(aws configure export-credentials --profile staging --format env); \
+	  MGMT_AWS_ACCESS_KEY_ID=$$(aws configure get aws_access_key_id --profile mgmt); \
+	  MGMT_AWS_SECRET_ACCESS_KEY=$$(aws configure get aws_secret_access_key --profile mgmt); \
+	  export MGMT_AWS_ACCESS_KEY_ID MGMT_AWS_SECRET_ACCESS_KEY; \
+	  ECS_CLUSTER=horizonapp-staging \
+	  ECS_SERVICE=horizonapp-staging-api-service \
+	  bash $(REPO_ROOT)/.github/scripts/teardown-staging-api.sh
 
 # Create the prod ALB if it doesn't exist, then attach an HTTP:80 listener
 # forwarding to the prod API target group. Idempotent — skips if ALB exists.
