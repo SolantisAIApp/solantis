@@ -21,7 +21,7 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
 )
 from solantis_mvp.worker.schemas.context import ContextSchema
 from solantis_mvp.worker.schemas.state import (
-    FinalResponse,
+    GraphResponse,
     GraphState,
     WorkflowState,
 )
@@ -30,7 +30,7 @@ from solantis_mvp.worker.schemas.state import (
 # Set to True to bypass the planner LLM and reuse sampler and planner output
 # to save costs during dev while testing unrelated features.
 REUSE_PLANNER_OUTPUT = True
-REUSE_PLANNER_DATASET = 'ml_metadata'
+REUSE_PLANNER_DATASET = 'properties'
 # DEV ONLY END
 
 
@@ -237,13 +237,13 @@ def planner(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
         json_output, text_output = _parse_final_llm_response(content)
 
         # check if file was actually created by tool execution
-        # TODO: planner should not surface errors on FinalResponse
+        # TODO: planner should not surface errors on GraphResponse
         # directly. Future: evaluator node inspects planner output,
         # retries up to max attempts, and only the evaluator sets
-        # errors on FinalResponse when all retries are exhausted.
+        # errors on GraphResponse when all retries are exhausted.
         if planner_output_path and not Path(planner_output_path).exists():
             # file not created - tool execution failed
-            err_final = FinalResponse(
+            err_final = GraphResponse(
                 errors=[
                     {
                         'node': 'planner',
