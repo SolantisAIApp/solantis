@@ -9,6 +9,10 @@ class ApiSettings(BaseSettings):
         default='http://localhost:3000',
         alias='CORS_ORIGINS',
     )
+    cors_origin_regex: str | None = Field(
+        default=None,
+        alias='CORS_ORIGIN_REGEX',
+    )
 
     @property
     def cors_origins_list(self) -> list[str]:
