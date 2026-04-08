@@ -1,4 +1,4 @@
-# Horizon Backend
+# Horizon Backend ⚡️
 
 Backend service for Horizon - Python/FastAPI + Celery + LangGraph
 

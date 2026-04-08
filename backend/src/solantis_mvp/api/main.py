@@ -10,8 +10,8 @@ from starlette.middleware.base import (
 from starlette.requests import Request
 from starlette.responses import Response
 
+from solantis_mvp.api.config import settings
 from solantis_mvp.api.routes.tasks import router as tasks_router
-from solantis_mvp.config import settings
 
 # enable debug logging to the console
 logging.basicConfig(level=logging.INFO)
@@ -70,6 +70,7 @@ app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
+    allow_origin_regex=settings.cors_origin_regex,
     allow_credentials=True,
     allow_methods=['POST', 'GET'],
     allow_headers=['*'],

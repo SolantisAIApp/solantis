@@ -6,12 +6,12 @@ from typing import Optional
 from langchain_core.messages import AIMessage
 from langgraph.runtime import Runtime
 
-from solantis_mvp.config import settings as app_settings
 from solantis_mvp.helpers.file_storage import (
     REUSE_DATASETS,  # TODO: DEBUG ONLY - Remove before production.
     dev_fetch_reuse_artifact,  # TODO: DEBUG ONLY - Remove before production.
     upload_to_s3,
 )
+from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
 from solantis_mvp.worker.helpers.prompt_builder import (
     build_prompt_messages,

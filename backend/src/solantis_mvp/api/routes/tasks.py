@@ -15,6 +15,7 @@ from fastapi import (
 from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
 from pydantic import BaseModel
 
+from solantis_mvp.api.config import settings as app_settings
 from solantis_mvp.api.constants import (
     MAX_SOURCE_SIZE_BYTES,
     MAX_TARGET_SIZE_BYTES,
@@ -22,7 +23,6 @@ from solantis_mvp.api.constants import (
     TARGET_EXTENSIONS,
 )
 from solantis_mvp.api.helpers.validation import validate_uploaded_file
-from solantis_mvp.config import settings as app_settings
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
 from solantis_mvp.worker.celery_app import app as celery_app
 
