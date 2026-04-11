@@ -2,7 +2,7 @@ name: Deploy API to ECS Staging
 
 on:
   push:
-    branches: [main, feat/mvp]
+    branches: [main]
     paths:
       - 'backend/Dockerfile.api'
       - 'backend/pyproject.toml'
@@ -179,9 +179,41 @@ jobs:
 
           echo "✅ API health check passed"
 
+  notify-ready-for-prod:
+    needs: [smoke-tests-staging]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const sha = context.sha
+            const owner = context.repo.owner
+            const repo = context.repo.repo
+
+            const stagingUrl = `https://console.aws.amazon.com/ecs/home?region=${{ env.AWS_REGION }}#/clusters/${{ env.ECS_CLUSTER }}/services/${{ env.ECS_SERVICE }}/details`
+
+            const prodWorkflowUrl = `https://github.com/${owner}/${repo}/actions/workflows/deploy-api-production.yml`
+
+            await github.rest.issues.create({
+              owner,
+              repo,
+              title: `Approve production deploy (api) ${sha.substring(0, 7)}`,
+              assignees: ['alexahepburn'],
+              labels: ['deployment', 'prod-approval-pending'],
+              body: [
+                `@alexahepburn Staging smoke tests passed for \`${sha}\`.`,
+                ``,
+                `**Staging ECS:** ${stagingUrl}`,
+                `**Run production deployment:** ${prodWorkflowUrl}`
+              ].join('\n')
+            })
+
   scale-down-after-deploy:
     name: 'Shutdown staging after ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} min delay (scale ECS to 0 + delete ALB + DNS)'
-    needs: [smoke-tests-staging]
+    needs: [notify-ready-for-prod]
     runs-on: ubuntu-latest
 
     steps:
@@ -221,38 +253,3 @@ jobs:
           MGMT_AWS_ACCESS_KEY_ID: ${{ secrets.MGMT_AWS_ACCESS_KEY_ID }}
           MGMT_AWS_SECRET_ACCESS_KEY: ${{ secrets.MGMT_AWS_SECRET_ACCESS_KEY }}
         run: bash .github/scripts/teardown-staging-api.sh
-
-  notify-ready-for-prod:
-    needs: [scale-down-after-deploy]
-    # only notify for prod approval on main; feat/mvp deploys to staging
-    # but is not ready to promote yet
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-
-    steps:
-      - uses: actions/github-script@v8
-        with:
-          script: |
-            const sha = context.sha
-            const owner = context.repo.owner
-            const repo = context.repo.repo
-
-            const stagingUrl = `https://console.aws.amazon.com/ecs/home?region=${{ env.AWS_REGION }}#/clusters/${{ env.ECS_CLUSTER }}/services/${{ env.ECS_SERVICE }}/details`
-
-            const prodWorkflowUrl = `https://github.com/${owner}/${repo}/actions/workflows/deploy-api-production.yml`
-
-            await github.rest.issues.create({
-              owner,
-              repo,
-              title: `Approve production deploy (api) ${sha.substring(0, 7)}`,
-              assignees: ['alexahepburn'],
-              labels: ['deployment', 'prod-approval-pending'],
-              body: [
-                `@alexahepburn Staging smoke tests passed for \`${sha}\`.`,
-                ``,
-                `**Staging ECS:** ${stagingUrl}`,
-                `**Run production deployment:** ${prodWorkflowUrl}`
-              ].join('\n')
-            })

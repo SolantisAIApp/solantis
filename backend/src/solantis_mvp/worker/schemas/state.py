@@ -244,18 +244,16 @@ class WorkflowState(BaseModel):
 
     Field consumers (all bypassed in stub mode):
     - working_target_uri: read by confidence_scorer + graph_output_handler
-    - json_output: read by graph_output_handler
-    - text_output: read by graph_output_handler
+    - text_output: read by graph_output_handler — feeds final_response.
+      text_summary_md but no longer produced by any node, so always None
+      until #329 lands the multi-source summary construction.
     - postprocess: written by confidence_scorer; read by graph_output_handler
       and helpers/output_data.validate_imputation_quality
-    - retry: written by graph_output_handler
     """
 
     working_target_uri: Optional[str] = None
-    json_output: Optional[Dict] = None
     text_output: Optional[str] = None
     postprocess: Optional[Dict[str, Any]] = None
-    retry: Optional[Dict[str, Any]] = None
 
 
 class GraphError(BaseModel):
