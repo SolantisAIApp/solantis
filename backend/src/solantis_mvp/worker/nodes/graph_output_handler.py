@@ -4,11 +4,7 @@ from pathlib import Path
 
 import polars as pl
 
-from solantis_mvp.helpers.file_storage import (
-    REUSE_DATASETS,  # TODO: DEBUG ONLY - Remove before production.
-    dev_fetch_reuse_artifact,  # TODO: DEBUG ONLY - Remove before production.
-    upload_to_s3,
-)
+from solantis_mvp.helpers.file_storage import upload_to_s3
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
@@ -24,33 +20,39 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
     write_dataframe_to_tmp,
 )
-from solantis_mvp.worker.nodes.planner import (  # noqa: E501  TODO: DEBUG ONLY
-    REUSE_PLANNER_DATASET,
-    REUSE_PLANNER_OUTPUT,
-)
 from solantis_mvp.worker.schemas.state import (
     FinalResponse,
-    GraphState,
+    SampleGraphState,
 )
 
 log = logging.getLogger('horizon.graph')
 
 
-def graph_output_handler(state: GraphState) -> dict:
+def graph_output_handler(state: SampleGraphState) -> dict:
     """Build the final graph response for the API."""
-    # type guards: both are Optional on GraphState but guaranteed
+    # early return when the imputation core subgraph produced no result
+    # and no error — keeps the API contract intact while the subgraph is
+    # still a passthrough.
+    # TODO: remove once the imputation core subgraph is implemented.
+    if state.final_dataset_uri is None and state.error is None:
+        return {
+            'final_response': FinalResponse(
+                text_summary_md=(
+                    'Graph completed. No imputation was performed — '
+                    'the imputation subgraph is not yet implemented.'
+                ),
+            ),
+        }
+
+    # type guards: both are Optional on SampleGraphState but guaranteed
     # to exist by the time this node runs — load_null_profiler sets
-    # raw_state, planner sets workflow_state, and all graph edges
+    # raw_state, sampler sets workflow_state, and all graph edges
     # between them are unconditional
     assert state.workflow_state is not None
     assert state.raw_state is not None
 
-    # TODO: currently passes through on the first planner failure.
-    # Future: evaluator retries the planner up to max attempts,
-    # then routes here once retries are exhausted — this node
-    # should still handle the final error response for the API.
     if state.workflow_state.working_target_uri is None:
-        return {'workflow_state': state.workflow_state}
+        return {}
 
     # get user_id and run_id to construct S3 paths
     user_id = state.input_state.user_id
@@ -206,14 +208,6 @@ def graph_output_handler(state: GraphState) -> dict:
     # Format and store text summary markdown for UI
     raw_text = state.workflow_state.text_output
     text_summary_md = format_text_summary_md(raw_text)
-    # TODO: DEBUG ONLY - REMOVE BEFORE PROD start
-    # returns the planner text output associated with the reused planner dataset
-    if not text_summary_md and REUSE_PLANNER_OUTPUT:
-        reuse_cfg = REUSE_DATASETS[REUSE_PLANNER_DATASET]
-        if 'text' in reuse_cfg:
-            text_path = dev_fetch_reuse_artifact(reuse_cfg['text'])
-            text_summary_md = Path(text_path).read_text()
-    # TODO: DEBUG ONLY - REMOVE BEFORE PROD end
 
     # Persist text summary markdown to S3
     if text_summary_md:
@@ -275,22 +269,10 @@ def graph_output_handler(state: GraphState) -> dict:
             folder='intermediary',
             max_retries=1,
         )
-    # TODO: This returns the sample to the user, must be replaced with the
-    # full dataset after logic for second run with same plan on full dataset
-    # is implemented.
-    # Update workflow state with final response
-    updated_workflow_state = state.workflow_state.model_copy(
-        update={
-            'retry': retry_result,
-            # TODO: For the sample run, dataset download URIs are omitted
-            # The full dataset run will return presigned HTTPS URLs here.
-            # For the sample review stage only the JSON preview is returned.
-            'final_response': FinalResponse(
-                preview=preview_dict,
-                text_summary_md=text_summary_md,
-                run_stats=run_stats,
-            ),
-        },
-    )
-
-    return {'workflow_state': updated_workflow_state}
+    return {
+        'final_response': FinalResponse(
+            preview=preview_dict,
+            text_summary_md=text_summary_md,
+            run_stats=run_stats,
+        ),
+    }
