@@ -18,7 +18,7 @@ from solantis_mvp.worker.schemas.state import (
 )
 
 
-def stream_graph(
+def stream_sample_graph(
     input_state: InputState,
     *,
     ctx: Optional[ContextSchema] = None,
