@@ -19,6 +19,7 @@ backend/.venv/
 backend/.mypy_cache/
 backend/.ruff_cache/
 backend/.pytest_cache/
+backend/uv.lock
 
 # Frontend
 .pnpm-store/
