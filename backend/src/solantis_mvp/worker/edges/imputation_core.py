@@ -2,22 +2,21 @@ from solantis_mvp.worker.schemas.state import SampleGraphState
 
 
 def route_imputation_core_result(state: SampleGraphState) -> str:
-    """Conditional edge after the imputation core subgraph.
+    """Route after the imputation core subgraph based on its outputs.
 
     Takes SampleGraphState (the parent state), not ImputationCoreState:
-    LangGraph calls routing functions on the parent graph with the parent
-    state. The subgraph's outputs (`error`, `final_dataset_uri`) are
-    already merged into the parent here via the shared-state schema
-    pattern (matching field names propagate automatically).
+    LangGraph calls routing functions on the parent graph, and the
+    subgraph's outputs are already merged into the parent here via the
+    shared-state schema pattern.
 
-    - error set         → graph_output_handler (renders error response)
-    - final_dataset_uri → confidence_scorer (happy path)
-    - neither           → graph_output_handler (stub-mode passthrough,
-                          delete this branch once the real subgraph lands)
+    - error set         → graph_output_handler
+    - final_dataset_uri → confidence_scorer
+    - neither           → graph_output_handler (stub passthrough)
     """
     if state.error is not None:
         return 'graph_output_handler'
     if state.final_dataset_uri is not None:
         return 'confidence_scorer'
-    # stub-mode branch — delete once real subgraph lands
+    # TODO: stub branch — remove once the imputation core subgraph
+    # actually produces final_dataset_uri or error.
     return 'graph_output_handler'
