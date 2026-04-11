@@ -2,7 +2,7 @@ name: Deploy Worker to ECS Staging
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/mvp]
     paths:
       - 'backend/Dockerfile.worker'
       - 'backend/pyproject.toml'
@@ -148,8 +148,37 @@ jobs:
             exit 1
           fi
 
-  notify-ready-for-prod:
+  scale-down-after-deploy:
     needs: [smoke-tests-staging]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Wait and scale down to 0
+        run: |
+          if [ "${{ env.SCALE_TO_ZERO_AFTER_DEPLOY }}" != "true" ]; then
+            echo "SCALE_TO_ZERO_AFTER_DEPLOY is false — skipping"
+            exit 0
+          fi
+          echo "Waiting ${{ env.SCALE_DOWN_DELAY_MINUTES }} minutes before scaling down..."
+          sleep $(( ${{ env.SCALE_DOWN_DELAY_MINUTES }} * 60 ))
+          aws ecs update-service \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --service ${{ env.ECS_SERVICE }} \
+            --desired-count 0
+          echo "Service scaled down to 0"
+
+  notify-ready-for-prod:
+    needs: [scale-down-after-deploy]
+    # only notify for prod approval on main; feat/mvp deploys to staging
+    # but is not ready to promote yet
+    if: github.ref == 'refs/heads/main'
 
     runs-on: ubuntu-latest
     permissions:
@@ -180,29 +209,3 @@ jobs:
                 `**Run production deployment:** ${prodWorkflowUrl}`
               ].join('\n')
             })
-
-  scale-down-after-deploy:
-    needs: [notify-ready-for-prod]
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Wait and scale down to 0
-        run: |
-          if [ "${{ env.SCALE_TO_ZERO_AFTER_DEPLOY }}" != "true" ]; then
-            echo "SCALE_TO_ZERO_AFTER_DEPLOY is false — skipping"
-            exit 0
-          fi
-          echo "Waiting ${{ env.SCALE_DOWN_DELAY_MINUTES }} minutes before scaling down..."
-          sleep $(( ${{ env.SCALE_DOWN_DELAY_MINUTES }} * 60 ))
-          aws ecs update-service \
-            --cluster ${{ env.ECS_CLUSTER }} \
-            --service ${{ env.ECS_SERVICE }} \
-            --desired-count 0
-          echo "Service scaled down to 0"
