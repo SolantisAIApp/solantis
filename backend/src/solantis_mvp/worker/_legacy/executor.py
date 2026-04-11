@@ -1,3 +1,6 @@
+# mypy: ignore-errors
+# ruff: noqa
+# Reference-only — see worker/_legacy/README.md. Do not import.
 """Executor node - executes tool calls using ToolNode."""
 
 from langgraph.prebuilt import ToolNode  # use convenience class for V0

@@ -1,3 +1,6 @@
+# mypy: ignore-errors
+# ruff: noqa
+# Reference-only — see worker/_legacy/README.md. Do not import.
 import json
 import re
 from pathlib import Path
