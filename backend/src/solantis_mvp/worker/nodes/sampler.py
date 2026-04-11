@@ -32,7 +32,7 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
 from solantis_mvp.worker.schemas.context import ContextSchema
 from solantis_mvp.worker.schemas.state import (
     DatasetProfile,
-    GraphState,
+    SampleGraphState,
     WorkflowState,
 )
 
@@ -66,7 +66,9 @@ def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:
     return (sum(avg_lengths) / len(avg_lengths)) > TEXT_HEAVY_AVG_STR_LENGTH
 
 
-def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
+def sampler(
+    state: SampleGraphState, *, runtime: Runtime[ContextSchema]
+) -> dict:
     """Prepare the target dataset for the planner prompt.
 
     Reads the local target file, adds a stable row identifier,
@@ -205,11 +207,10 @@ def sampler(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
 
     aligned = str(aligned_path)
     return {
-        'workflow_state': WorkflowState(
-            working_target_uri=aligned,
-            sampled_target_uri=aligned,  # kept for confidence scorer
-            json_sample=json_sample,
-            workflow_null_report=workflow_null_report,
-            workflow_dataset_profile=workflow_dataset_profile,
-        ),
+        'target_dataset_url': aligned,
+        'sample_json': json_sample,
+        'sample_validated_null_report': workflow_null_report,
+        'sample_dataset_profile': workflow_dataset_profile,
+        # legacy field still read by confidence_scorer + graph_output_handler
+        'workflow_state': WorkflowState(working_target_uri=aligned),
     }
