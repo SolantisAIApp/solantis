@@ -10,10 +10,10 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
     write_dataframe_to_tmp,
 )
-from solantis_mvp.worker.schemas.state import GraphState
+from solantis_mvp.worker.schemas.state import SampleGraphState
 
 
-def confidence_scorer(state: GraphState) -> dict:
+def confidence_scorer(state: SampleGraphState) -> dict:
     # type guards: workflow_state and raw_state guaranteed by earlier nodes
     assert state.workflow_state is not None
     assert state.raw_state is not None
@@ -35,11 +35,11 @@ def confidence_scorer(state: GraphState) -> dict:
     # get dataset profile from state (created by profiler node)
     dataset_profile = state.raw_state.dataset_profile
 
-    if state.workflow_state.sampled_target_uri is None:
+    if state.target_dataset_url is None:
         raise ValueError(
-            'sampled_target_uri required for confidence_scorer (set by sampler)'
+            'target_dataset_url required for confidence_scorer (set by sampler)'
         )
-    sampled_target_uri = state.workflow_state.sampled_target_uri
+    sampled_target_uri = state.target_dataset_url
 
     # build imputation metadata: all imputed cells with optional ws
     imputation_metadata_df = build_imputation_metadata_dfs(
