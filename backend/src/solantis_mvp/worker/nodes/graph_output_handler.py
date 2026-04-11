@@ -206,6 +206,8 @@ def graph_output_handler(state: SampleGraphState) -> dict:
     )
 
     # Format and store text summary markdown for UI
+    # TODO(#329): replace with more advanced user-facing text summary
+    # construction from imputation core subgraph outputs.
     raw_text = state.workflow_state.text_output
     text_summary_md = format_text_summary_md(raw_text)
 
@@ -249,26 +251,6 @@ def graph_output_handler(state: SampleGraphState) -> dict:
         folder='outputs',
     )
 
-    # Persist raw planner JSON output to S3 for analysis and debugging
-    json_output = state.workflow_state.json_output
-    if json_output:
-        json_output_path = generate_tmp_path(
-            user_id=user_id,
-            run_id=run_id,
-            file_type='target',
-            node_name='graph_output_handler',
-            step_name='planner_json_output',
-            ext='json',
-        )
-        Path(json_output_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(json_output_path).write_text(json.dumps(json_output))
-        upload_to_s3(
-            local_path=json_output_path,
-            bucket=app_settings.aws_data_bucket,
-            region=app_settings.aws_region,
-            folder='intermediary',
-            max_retries=1,
-        )
     return {
         'final_response': FinalResponse(
             preview=preview_dict,
