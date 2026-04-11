@@ -1,5 +1,5 @@
 from solantis_mvp.worker.celery_app import app as celery_app
-from solantis_mvp.worker.graph.stream_graph import stream_graph
+from solantis_mvp.worker.graph.sample_graph.stream_graph import stream_graph
 from solantis_mvp.worker.schemas.state import InputState
 
 
