@@ -1,9 +1,7 @@
 from pathlib import Path
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from langchain_core.messages import AnyMessage
-from langgraph.graph import add_messages
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 
@@ -237,37 +235,83 @@ class FinalResponse(BaseModel):
 
 
 class WorkflowState(BaseModel):
-    """State for the core imputation workflow
-    in the data transformation stage.
+    """Holding pen for legacy planner/executor fields.
+
+    Not written by any live node in stub mode. The real imputation core
+    subgraph (epic #309) will replace these fields with its own
+    representation; this whole class will be deleted in the cleanup story
+    that wires the real subgraph in.
+
+    Field consumers (all bypassed in stub mode):
+    - working_target_uri: read by confidence_scorer + graph_output_handler
+    - json_output: read by graph_output_handler
+    - text_output: read by graph_output_handler
+    - postprocess: written by confidence_scorer; read by graph_output_handler
+      and helpers/output_data.validate_imputation_quality
+    - retry: written by graph_output_handler
     """
 
-    # current working target dataset URI - updated as nodes process the dataset
     working_target_uri: Optional[str] = None
-    sampled_target_uri: Optional[str] = None
-    # JSON string sample of the sampled target dataset
-    json_sample: Optional[str] = None
-    # raw LLM output from planner — persisted to S3, not sent to API
     json_output: Optional[Dict] = None
     text_output: Optional[str] = None
-    # processing metadata from confidence scorer — consumed by output handler
     postprocess: Optional[Dict[str, Any]] = None
-    # retry feedback for planner — contains rationale text for retry prompt
     retry: Optional[Dict[str, Any]] = None
-    # null report and dataset profile for pre-processed target dataset
-    # (post-nullification, post-optional-sampling)
-    workflow_null_report: Optional['WorkflowNullReport'] = None
-    workflow_dataset_profile: Optional['DatasetProfile'] = None
-    # final structured response for UI
-    final_response: Optional[FinalResponse] = None
 
 
-class GraphState(BaseModel):
+class GraphError(BaseModel):
+    """Structured error produced by the imputation core subgraph."""
+
+    error_type: Literal[
+        'planning_failure',
+        'template_failure',
+        'code_failure',
+        'qc_failure',
+        'timeout',
+        'runtime_error',
+    ]
+    source_node: str  # which node produced the error
+    step_id: Optional[str] = None  # which step it relates to, if applicable
+    reason: str  # human readable explanation
+    attempts_made: int  # how many retries happened before failure
+
+
+class ImputationCoreState(BaseModel):
+    """State for the imputation core subgraph. Fields shared with
+    SampleGraphState pass through via key-name match.
+    """
+
+    # inputs (read from parent)
+    target_dataset_url: Optional[str] = None
+    sample_json: Optional[str] = None
+    sample_validated_null_report: Optional['WorkflowNullReport'] = None
+    sample_dataset_profile: Optional['DatasetProfile'] = None
+    source_uris: Optional[list[str]] = []
+    user_context: Optional[str] = None
+
+    # outputs (written back to parent)
+    error: Optional[GraphError] = None
+    final_dataset_uri: Optional[str] = None
+
+    # ... future internal subgraph fields go here, not shared with parent
+
+
+class SampleGraphState(BaseModel):
     input_state: InputState
     raw_state: Optional[RawState] = None
     workflow_state: Optional[WorkflowState] = None
-    messages: Annotated[list[AnyMessage], add_messages] = Field(
-        default_factory=list
-    )
+
+    # subgraph-shared fields (key-match passthrough with ImputationCoreState)
+    target_dataset_url: Optional[str] = None
+    sample_json: Optional[str] = None
+    sample_validated_null_report: Optional[WorkflowNullReport] = None
+    sample_dataset_profile: Optional[DatasetProfile] = None
+    source_uris: Optional[list[str]] = []
+    user_context: Optional[str] = None
+    error: Optional[GraphError] = None
+    final_dataset_uri: Optional[str] = None
+
+    # postprocessing output (consumed by stream_graph for the API response)
+    final_response: Optional[FinalResponse] = None
 
 
 class RunCfg(BaseModel):
