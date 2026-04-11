@@ -26,7 +26,7 @@ from solantis_mvp.worker.schemas.profiler_models import (
     MarkerClassificationOutput,
     SourceSemanticHandles,
 )
-from solantis_mvp.worker.schemas.state import GraphState, RawState
+from solantis_mvp.worker.schemas.state import RawState, SampleGraphState
 
 log = logging.getLogger('horizon.graph')
 
@@ -61,7 +61,7 @@ meaningful difference.
 <output>Return only the generated name for each source.</output>""".strip()
 
 
-def profiler(state: GraphState) -> dict:
+def profiler(state: SampleGraphState) -> dict:
     """Validate missing value report markers and profile the dataset.
 
     Reads: raw_state.local_target_uri, raw_state.missing_value_report
