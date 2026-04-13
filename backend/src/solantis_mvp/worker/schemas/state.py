@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, field_validator, model_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
+from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
 
 
 class InputState(BaseModel):
@@ -284,13 +285,18 @@ class ImputationCoreState(BaseModel):
     sample_validated_null_report: Optional['WorkflowNullReport'] = None
     sample_dataset_profile: Optional['DatasetProfile'] = None
     source_uris: Optional[list[str]] = []
+    sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
+
+    # planner writes here, plan reviewer reads from here
+    pending_plan: Optional[ImputationPlan] = None
+
+    # plan reviewer rejection — planner reads from here
+    plan_review_feedback: Optional[list[str]] = None
 
     # outputs (written back to parent)
     error: Optional[GraphError] = None
     final_dataset_uri: Optional[str] = None
-
-    # ... future internal subgraph fields go here, not shared with parent
 
 
 class SampleGraphState(BaseModel):
@@ -304,6 +310,7 @@ class SampleGraphState(BaseModel):
     sample_validated_null_report: Optional[WorkflowNullReport] = None
     sample_dataset_profile: Optional[DatasetProfile] = None
     source_uris: Optional[list[str]] = []
+    sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     error: Optional[GraphError] = None
     final_dataset_uri: Optional[str] = None
