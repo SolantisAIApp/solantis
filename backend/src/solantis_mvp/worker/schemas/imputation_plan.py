@@ -111,6 +111,8 @@ class ImputationStep(BaseModel):
             "the previous version and why, based on the reviewer's feedback."
         ),
     )
+    # TODO: change the description, this should be populated in full dataset
+    # mode, but not in sample mode
     reuse_status: Optional[Literal['reuse', 'adapt', 'new']] = Field(
         default=None,
         description='Do not populate.',
@@ -179,6 +181,8 @@ class ImputationPlan(BaseModel):
             'acknowledged in the plan.'
         )
     )
+    # TODO: change the description, this should be populated in full dataset
+    # mode, but not in sample mode
     sample_plan_diff: Optional[str] = Field(
         default=None,
         description='Do not populate.',
