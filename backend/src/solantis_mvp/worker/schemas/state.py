@@ -322,6 +322,11 @@ class SampleGraphState(BaseModel):
     # postprocessing output (consumed by stream_graph for the API response)
     final_response: Optional[FinalResponse] = None
 
+    # TODO: DEBUG ONLY — remove before merging into MVP branch
+    # added to see planner output in API response, remove this field
+    pending_plan: Optional[ImputationPlan] = None
+    # TODO: DEBUG ONLY — remove before merging END
+
 
 class RunCfg(BaseModel):
     """Run configuration for the graph."""

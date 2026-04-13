@@ -11,6 +11,7 @@ from typing import cast
 import polars as pl
 from langchain_core.messages import HumanMessage, ToolMessage
 
+from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
 from solantis_mvp.worker.helpers.planner_tools import (
     explore_source_column,
@@ -32,7 +33,7 @@ from solantis_mvp.worker.schemas.state import (
 log = logging.getLogger('horizon.graph')
 
 # define max number of LLM calls allowed for the planner
-MAX_ITERATIONS = 15
+MAX_ITERATIONS = 25
 
 # define all tools available to the planner
 EXPLORATION_TOOLS = [
@@ -131,14 +132,16 @@ def _build_messages(
         List of LangChain BaseMessage objects (system + user) with
         all placeholders substituted, ready for LLM invocation.
     """
+    system_prompt_version = settings.planner_system_prompt_version
+    system_key = f'v{system_prompt_version}_planner_system'
+
     if mode == 'fix':
-        prompt_ids = [
-            'v0_planner_system',
-            'v0_planner_sample_initial_fix_user',
-        ]
+        fix_prompt_version = settings.planner_initial_fix_user_prompt_version
+        user_key = f'v{fix_prompt_version}_planner_sample_initial_fix_user'
+        prompt_ids = [system_key, user_key]
         # pass values from state to insert into the prompt
         values_by_prompt = {
-            'v0_planner_sample_initial_fix_user': {
+            user_key: {
                 'sample_json': state.sample_json or '',
                 'null_report': (
                     state.sample_validated_null_report.model_dump_json(indent=2)
@@ -165,12 +168,11 @@ def _build_messages(
     else:
         # if mode is not fix, this is the intital plan for the sample dataset
         # TODO: a branch for full dataset replanning needs to be added above
-        prompt_ids = [
-            'v0_planner_system',
-            'v0_planner_sample_initial_user',
-        ]
+        initial_prompt_version = settings.planner_initial_user_prompt_version
+        user_key = f'v{initial_prompt_version}_planner_sample_initial_user'
+        prompt_ids = [system_key, user_key]
         values_by_prompt = {
-            'v0_planner_sample_initial_user': {
+            user_key: {
                 'sample_json': state.sample_json or '',
                 'null_report': (
                     state.sample_validated_null_report.model_dump_json(indent=2)
@@ -295,7 +297,6 @@ def planner(state: ImputationCoreState) -> dict:
 
     iteration = 0
     plan: ImputationPlan | None = None
-
     try:
         # --- tool-calling loop ---
         # runs until the LLM emits ImputationPlan, stops calling tools,
@@ -313,6 +314,18 @@ def planner(state: ImputationCoreState) -> dict:
                         response.usage_metadata, default=str, indent=None
                     ),
                 )
+
+            # log the LLM's reasoning text (content blocks before tool calls)
+            if isinstance(response.content, list):
+                reasoning = ' '.join(
+                    block['text']
+                    for block in response.content
+                    if isinstance(block, dict) and block.get('type') == 'text'
+                )
+            else:
+                reasoning = response.content
+            if reasoning:
+                log.warning('[planner] reasoning: %s', reasoning)
 
             # check if the LLM emitted the terminal ImputationPlan tool
             plan_tool_call = next(
@@ -339,7 +352,13 @@ def planner(state: ImputationCoreState) -> dict:
 
             # execute each exploration tool call and feed results back
             for tool_call in response.tool_calls:
-                log.info('[planner] calling tool=%s', tool_call['name'])
+                # log each tool call name and full arguments
+                log.warning(
+                    '[planner] calling tool=%s args=%s',
+                    tool_call['name'],
+                    json.dumps(tool_call['args'], default=str),
+                )
+
                 result = _invoke_tool(tool_call, target_df, sources_metadata)
                 messages.append(
                     ToolMessage(content=result, tool_call_id=tool_call['id'])
