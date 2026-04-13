@@ -244,11 +244,11 @@ PROFILER_SOURCE_NAMING_USER = ChatPromptTemplate.from_messages(
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # planner
     'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
-    'v0_planner_sample_initial': _load_prompt(
-        'planner', 'v0_planner_sample_initial'
+    'v0_planner_sample_initial_user': _load_prompt(
+        'planner', 'v0_planner_sample_initial_user'
     ),
-    'v0_planner_sample_initial_fix': _load_prompt(
-        'planner', 'v0_planner_sample_initial_fix'
+    'v0_planner_sample_initial_fix_user': _load_prompt(
+        'planner', 'v0_planner_sample_initial_fix_user'
     ),
     # profiler / source naming — inline
     # TODO: adapt as new versions are added
