@@ -200,14 +200,23 @@ def profiler(state: SampleGraphState) -> dict:
                 source_handle_prompt
             ),
         )
+        # create a map of original handles to semantic handles and descriptions
+        # from structured LLM output
         semantic_map = {
-            item.original_handle: item.semantic_handle
+            item.original_handle: (item.semantic_handle, item.description)
             for item in semantic_handles.sources
         }
         updated_sources_metadata = [
             src.model_copy(
-                update={'semantic_handle': semantic_map.get(src.source_handle)}
+                update={
+                    'semantic_handle': semantic_map[src.source_handle][0],
+                    'description': semantic_map[src.source_handle][1],
+                }
             )
+            # add the semantic handle and description to the source metadata
+            # for each source that was successfully named
+            if src.source_handle in semantic_map
+            else src
             for src in raw_state.sources_metadata
         ]
     else:
