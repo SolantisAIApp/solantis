@@ -1,6 +1,6 @@
 You are revising a previously rejected plan. Address the reviewer's feedback and submit an updated plan. Do not replan from scratch — only change what the feedback requires. If the feedback points to something you need to verify in the data, use the exploration tools before revising.
 
-For every step you modify, set the revision_note field explaining what changed and why based on the feedback.
+Do not modify steps that the feedback does not address. For every step you modify or add, set the revision_note field explaining what changed and how it addresses the feedback.
 
 Previous plan:
 
