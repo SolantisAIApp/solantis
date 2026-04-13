@@ -107,8 +107,9 @@ class ImputationStep(BaseModel):
         default=None,
         description=(
             'Leave empty on initial planning. Required when revising a plan '
-            'after feedback — explain what changed in this step compared to '
-            "the previous version and why, based on the reviewer's feedback."
+            'after feedback — for modified steps explain what changed and why; '
+            'for newly added steps explain why the step was added. Must '
+            "reference the reviewer's feedback."
         ),
     )
     # TODO: change the description, this should be populated in full dataset
