@@ -248,6 +248,7 @@ PROFILER_SOURCE_NAMING_USER = ChatPromptTemplate.from_messages(
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # planner
     'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
+    'v1_planner_system': _load_prompt('planner', 'v1_planner_system'),
     'v0_planner_sample_initial_user': _load_prompt(
         'planner', 'v0_planner_sample_initial_user'
     ),
