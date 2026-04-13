@@ -299,6 +299,9 @@ class ImputationCoreState(BaseModel):
     error: Optional[GraphError] = None
     final_dataset_uri: Optional[str] = None
 
+    # only populated in full dataset graph
+    sample_plan: Optional[ImputationPlan] = None
+
 
 class SampleGraphState(BaseModel):
     input_state: InputState
