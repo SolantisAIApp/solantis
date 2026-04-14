@@ -41,6 +41,9 @@ frontend/dist/
 **/.DS_Store
 backend/src/solantis_mvp/worker/secrets/horizon-sa.json
 
+# Legacy
+backend/src/solantis_mvp/worker/_legacy/
+
 # Cursor
 .cursor/
 debug-*.log
