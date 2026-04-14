@@ -293,7 +293,15 @@ def planner(state: ImputationCoreState) -> dict:
     llm = get_planner_llm()
     # ImputationPlan is bound as a tool so the LLM can emit it as a
     # tool call; we detect it in the loop and treat it as the final output
-    llm_with_tools = llm.bind_tools(EXPLORATION_TOOLS + [ImputationPlan])
+    llm_with_tools = llm.bind_tools(EXPLORATION_TOOLS + [ImputationPlan]).bind(
+        # Anthropic prompt caching: caches the stable prefix across
+        # iterations so only new messages are processed at full cost.
+        # Cached content: system prompt, tool schemas, and the user
+        # prompt (sample JSON, null report, dataset profile, sources
+        # summary, user context, and in fix mode the failed plan +
+        # reviewer feedback), plus prior conversation turns.
+        cache_control={'type': 'ephemeral'},
+    )
 
     iteration = 0
     plan: ImputationPlan | None = None
