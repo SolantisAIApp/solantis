@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from solantis_mvp.worker.schemas.state import SampleGraphState
 
 
@@ -15,8 +17,10 @@ def route_imputation_core_result(state: SampleGraphState) -> str:
     """
     if state.error is not None:
         return 'graph_output_handler'
-    if state.final_dataset_uri is not None:
+
+    if (
+        state.final_dataset_uri is not None
+        and Path(state.final_dataset_uri).exists()
+    ):
         return 'confidence_scorer'
-    # TODO: stub branch — remove once the imputation core subgraph
-    # actually produces final_dataset_uri or error.
     return 'graph_output_handler'
