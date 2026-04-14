@@ -101,13 +101,17 @@ def stream_sample_graph(
                 'run_id': graph_state.input_state.run_id,
             }
             # TODO: Debug only — remove before merging
-            pending_plan = outputs.get('pending_plan') if outputs else None
-            if pending_plan:
-                result['pending_plan'] = (
-                    pending_plan.model_dump()
-                    if hasattr(pending_plan, 'model_dump')
-                    else pending_plan
+            plan = outputs.get('plan') if outputs else None
+            if plan:
+                result['plan'] = (
+                    plan.model_dump() if hasattr(plan, 'model_dump') else plan
                 )
+            step_statuses = outputs.get('step_statuses') if outputs else None
+            if step_statuses:
+                result['step_statuses'] = [
+                    step.model_dump() if hasattr(step, 'model_dump') else step
+                    for step in step_statuses
+                ]
             # TODO: Debug log end
             return result
 
