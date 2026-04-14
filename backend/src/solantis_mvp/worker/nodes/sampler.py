@@ -207,10 +207,16 @@ def sampler(
 
     aligned = str(aligned_path)
     return {
+        # local parquet path for planner tools to read
         'target_dataset_url': aligned,
+        # compact JSON rows for planner prompt context
         'sample_json': json_sample,
+        # null summary for planner prompt context
         'sample_validated_null_report': workflow_null_report,
+        # dataset profile for planner prompt context
         'sample_dataset_profile': workflow_dataset_profile,
+        # enriched source metadata for planner source exploration tools
+        'sources_metadata': raw_state.sources_metadata,
         # legacy field still read by confidence_scorer + graph_output_handler
         'workflow_state': WorkflowState(working_target_uri=aligned),
     }

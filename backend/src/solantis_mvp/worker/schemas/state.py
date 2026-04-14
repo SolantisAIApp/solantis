@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, field_validator, model_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
+from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
 
 
 class InputState(BaseModel):
@@ -178,6 +179,7 @@ class SourceMetadata(BaseModel):
     source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
     original_filename: str  # original filename as submitted by the user
     semantic_handle: Optional[str] = None  # LLM-generated, planner-facing
+    description: Optional[str] = None  # LLM-generated prose description
     # populated by the profiler node — shape varies by source type:
     # tabular (CSV/Parquet): {'n_rows': int, 'n_cols': int,
     #                         'column_names': list[str],
@@ -284,13 +286,21 @@ class ImputationCoreState(BaseModel):
     sample_validated_null_report: Optional['WorkflowNullReport'] = None
     sample_dataset_profile: Optional['DatasetProfile'] = None
     source_uris: Optional[list[str]] = []
+    sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
+
+    # planner writes here, plan reviewer reads from here
+    pending_plan: Optional[ImputationPlan] = None
+
+    # plan reviewer rejection — planner reads from here
+    plan_review_feedback: Optional[list[str]] = None
 
     # outputs (written back to parent)
     error: Optional[GraphError] = None
     final_dataset_uri: Optional[str] = None
 
-    # ... future internal subgraph fields go here, not shared with parent
+    # only populated in full dataset graph
+    sample_plan: Optional[ImputationPlan] = None
 
 
 class SampleGraphState(BaseModel):
@@ -304,12 +314,18 @@ class SampleGraphState(BaseModel):
     sample_validated_null_report: Optional[WorkflowNullReport] = None
     sample_dataset_profile: Optional[DatasetProfile] = None
     source_uris: Optional[list[str]] = []
+    sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     error: Optional[GraphError] = None
     final_dataset_uri: Optional[str] = None
 
     # postprocessing output (consumed by stream_graph for the API response)
     final_response: Optional[FinalResponse] = None
+
+    # TODO: DEBUG ONLY — remove before merging into MVP branch
+    # added to see planner output in API response, remove this field
+    pending_plan: Optional[ImputationPlan] = None
+    # TODO: DEBUG ONLY — remove before merging END
 
 
 class RunCfg(BaseModel):

@@ -94,12 +94,22 @@ def stream_sample_graph(
 
         # outcomes 1, 2, 3: graph_output_handler set final_response on state
         if final_response:
-            return {
+            result = {
                 'final_response': final_response.model_dump()
                 if hasattr(final_response, 'model_dump')
                 else final_response,
                 'run_id': graph_state.input_state.run_id,
             }
+            # TODO: Debug only — remove before merging
+            pending_plan = outputs.get('pending_plan') if outputs else None
+            if pending_plan:
+                result['pending_plan'] = (
+                    pending_plan.model_dump()
+                    if hasattr(pending_plan, 'model_dump')
+                    else pending_plan
+                )
+            # TODO: Debug log end
+            return result
 
         # outcome 4: defensive fallback, no final_response on state
         return {'run_id': graph_state.input_state.run_id}

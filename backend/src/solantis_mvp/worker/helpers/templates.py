@@ -198,11 +198,12 @@ PROFILER_SOURCE_NAMING_SYSTEM = ChatPromptTemplate.from_messages(
         (
             'system',
             """<role>
-You assign short semantic names to source datasets.
+You assign short semantic names and descriptions to source datasets.
 </role>
 <objective>
 For each source, generate one unique snake_case identifier that
-describes what the source most likely contains in the real world.
+describes what the source most likely contains in the real world,
+and a one-sentence prose description of its contents.
 </objective>
 <naming_rules>
 - Use valid Python-style snake_case.
@@ -225,7 +226,10 @@ by the preview. If two sources appear very similar, keep the names
 semantically consistent and distinguish them using the smallest
 meaningful difference.
 </ambiguity_handling>
-<output>Return only the generated name for each source.</output>""".strip(),
+<output>Return the generated name and a one-sentence description for each
+source. The description should summarise the real-world content of the
+source (e.g. "Customer order records with order dates, amounts, and
+product IDs").</output>""".strip(),
         )
     ]
 )
@@ -242,10 +246,15 @@ PROFILER_SOURCE_NAMING_USER = ChatPromptTemplate.from_messages(
 
 
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
-    # planner — file-based, all available versions registered
-    'planner_v0_system': _load_prompt('planner', 'v0_system'),
-    'planner_v0_user': _load_prompt('planner', 'v0_user'),
-    'planner_v1_user': _load_prompt('planner', 'v1_user'),
+    # planner
+    'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
+    'v1_planner_system': _load_prompt('planner', 'v1_planner_system'),
+    'v0_planner_sample_initial_user': _load_prompt(
+        'planner', 'v0_planner_sample_initial_user'
+    ),
+    'v0_planner_sample_initial_fix_user': _load_prompt(
+        'planner', 'v0_planner_sample_initial_fix_user'
+    ),
     # profiler / source naming — inline
     # TODO: adapt as new versions are added
     'profiler_marker_validator_system': PROFILER_MARKER_VALIDATOR_SYSTEM,
