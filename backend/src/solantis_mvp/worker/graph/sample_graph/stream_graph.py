@@ -106,12 +106,6 @@ def stream_sample_graph(
                 result['plan'] = (
                     plan.model_dump() if hasattr(plan, 'model_dump') else plan
                 )
-            step_statuses = outputs.get('step_statuses') if outputs else None
-            if step_statuses:
-                result['step_statuses'] = [
-                    step.model_dump() if hasattr(step, 'model_dump') else step
-                    for step in step_statuses
-                ]
             # TODO: Debug log end
             return result
 
