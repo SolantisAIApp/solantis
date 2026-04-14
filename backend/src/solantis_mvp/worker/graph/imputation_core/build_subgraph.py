@@ -27,7 +27,13 @@ def build_imputation_core_subgraph() -> Runnable:
         step_dispatcher,
         destinations=('templating_engineer', END),
     )
-    builder.add_node('templating_engineer', templating_engineer)
+    # templating_engineer receives StepWorkerState via Send from
+    # step_dispatcher, not the parent ImputationCoreState, so its
+    # signature doesn't match what StateGraph.add_node expects
+    builder.add_node(
+        'templating_engineer',
+        templating_engineer,  # type: ignore[arg-type]
+    )
 
     builder.set_entry_point('planner')
     builder.add_conditional_edges(
