@@ -330,15 +330,10 @@ class SampleGraphState(BaseModel):
     user_context: Optional[str] = None
     error: Optional[GraphError] = None
     final_dataset_uri: Optional[str] = None
+    plan: Optional[ImputationPlan] = None
 
     # postprocessing output (consumed by stream_graph for the API response)
     final_response: Optional[FinalResponse] = None
-
-    # TODO: DEBUG ONLY — remove before merging into MVP branch
-    # added to surface subgraph plan + step statuses in the API response
-    plan: Optional[ImputationPlan] = None
-    step_statuses: list[StepStatus] = []
-    # TODO: DEBUG ONLY — remove before merging END
 
 
 class RunCfg(BaseModel):
