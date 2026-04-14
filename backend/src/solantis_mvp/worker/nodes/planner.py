@@ -6,10 +6,11 @@ structured ImputationPlan as a terminal tool call.
 
 import json
 import logging
-from typing import cast
+from typing import Literal, TypedDict, cast
 
 import polars as pl
 from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages.tool import ToolCall
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
@@ -31,6 +32,16 @@ from solantis_mvp.worker.schemas.state import (
 )
 
 log = logging.getLogger('horizon.graph')
+
+PlanMode = Literal['initial', 'fix', 'full_dataset']
+
+
+class PlannerOutput(TypedDict, total=False):
+    """Partial state update returned by the planner node."""
+
+    pending_plan: ImputationPlan
+    error: GraphError
+
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
@@ -91,7 +102,7 @@ def _build_sources_summary(sources_metadata: list[SourceMetadata]) -> str:
     return '\n'.join(entries) if entries else 'No source datasets available.'
 
 
-def _detect_mode(state: ImputationCoreState) -> str:
+def _detect_mode(state: ImputationCoreState) -> PlanMode:
     """Determine planning mode from state.
 
     Args:
@@ -117,7 +128,7 @@ def _detect_mode(state: ImputationCoreState) -> str:
 
 
 def _build_messages(
-    mode: str,
+    mode: PlanMode,
     state: ImputationCoreState,
     sources_summary: str,
 ) -> list:
@@ -193,7 +204,7 @@ def _build_messages(
 
 
 def _invoke_tool(
-    tool_call: dict,
+    tool_call: ToolCall,
     target_df: pl.DataFrame,
     sources_metadata: list[SourceMetadata],
 ) -> str:
@@ -226,7 +237,7 @@ def _invoke_tool(
 
 def _strip_reserved_fields(
     plan: ImputationPlan,
-    mode: str,
+    mode: PlanMode,
 ) -> None:
     """Reset "do not populate" fields to None in-place.
 
@@ -248,7 +259,7 @@ def _strip_reserved_fields(
         plan.sample_plan_diff = None
 
 
-def planner(state: ImputationCoreState) -> dict:
+def planner(state: ImputationCoreState) -> PlannerOutput:
     """Planner node: explore datasets via tools, emit an ImputationPlan.
 
     The LLM is given exploration tools and the ImputationPlan schema as
