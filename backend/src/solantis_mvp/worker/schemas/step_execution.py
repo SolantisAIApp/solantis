@@ -17,6 +17,36 @@ class StepStatus(BaseModel):
     error_details: Optional[str] = None
 
 
+def merge_step_statuses(
+    existing: list[StepStatus],
+    updates: list[StepStatus],
+) -> list[StepStatus]:
+    """Reducer: merge partial StepStatus updates into one list by step_id.
+
+    Args:
+        existing: list[StepStatus] — current full list of step statuses.
+        updates: list[StepStatus] — delta of updated step statuses from
+        one graph step.
+
+    Returns:
+        list[StepStatus] — same type as inputs; length equals the number
+        of distinct step_id values after upserting updates into existing
+        (same step_id → value from updates wins).
+    """
+    # build a lookup keyed by step_id so updates can be matched to the
+    # corresponding existing entry in a single pass
+    merged: dict[str, StepStatus] = {
+        status.step_id: status for status in existing
+    }
+    # for each incoming update, either overwrite the matching existing
+    # entry or insert a brand new one — the key used is its step_id
+    for status in updates:
+        merged[status.step_id] = status
+    # return the merged statuses in insertion order (existing first,
+    # then any newly appended step_ids from updates)
+    return list(merged.values())
+
+
 class TemplateAttempt(BaseModel):
     """Feedback and resolution from a template attempt."""
 
