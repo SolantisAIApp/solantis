@@ -1,10 +1,14 @@
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, field_validator, model_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
+from solantis_mvp.worker.schemas.step_execution import (
+    StepStatus,
+    merge_step_statuses,
+)
 
 
 class InputState(BaseModel):
@@ -282,6 +286,7 @@ class ImputationCoreState(BaseModel):
 
     # inputs (read from parent)
     target_dataset_url: Optional[str] = None
+    run_id: Optional[str] = None
     sample_json: Optional[str] = None
     sample_validated_null_report: Optional['WorkflowNullReport'] = None
     sample_dataset_profile: Optional['DatasetProfile'] = None
@@ -294,6 +299,12 @@ class ImputationCoreState(BaseModel):
 
     # plan reviewer rejection — planner reads from here
     plan_review_feedback: Optional[list[str]] = None
+
+    # plan reviewer writes here on approval — this is the official plan
+    plan: Optional[ImputationPlan] = None
+
+    # per-step execution tracker — dispatcher and workers write here
+    step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
 
     # outputs (written back to parent)
     error: Optional[GraphError] = None
@@ -310,6 +321,7 @@ class SampleGraphState(BaseModel):
 
     # subgraph-shared fields (key-match passthrough with ImputationCoreState)
     target_dataset_url: Optional[str] = None
+    run_id: Optional[str] = None
     sample_json: Optional[str] = None
     sample_validated_null_report: Optional[WorkflowNullReport] = None
     sample_dataset_profile: Optional[DatasetProfile] = None
@@ -323,8 +335,9 @@ class SampleGraphState(BaseModel):
     final_response: Optional[FinalResponse] = None
 
     # TODO: DEBUG ONLY — remove before merging into MVP branch
-    # added to see planner output in API response, remove this field
-    pending_plan: Optional[ImputationPlan] = None
+    # added to surface subgraph plan + step statuses in the API response
+    plan: Optional[ImputationPlan] = None
+    step_statuses: list[StepStatus] = []
     # TODO: DEBUG ONLY — remove before merging END
 
 
