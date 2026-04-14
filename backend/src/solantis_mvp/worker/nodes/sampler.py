@@ -209,6 +209,9 @@ def sampler(
     return {
         # local parquet path for planner tools to read
         'target_dataset_url': aligned,
+        # propagated to ImputationCoreState so the step dispatcher can
+        # construct deterministic per-step output uris
+        'run_id': state.input_state.run_id,
         # compact JSON rows for planner prompt context
         'sample_json': json_sample,
         # null summary for planner prompt context
