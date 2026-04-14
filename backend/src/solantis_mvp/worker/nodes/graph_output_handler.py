@@ -30,16 +30,22 @@ log = logging.getLogger('horizon.graph')
 
 def graph_output_handler(state: SampleGraphState) -> dict:
     """Build the final graph response for the API."""
-    # early return when the imputation core subgraph produced no result
-    # and no error — keeps the API contract intact while the subgraph is
-    # still a passthrough.
-    # TODO: remove once the imputation core subgraph is implemented.
-    if state.final_dataset_uri is None and state.error is None:
+    # early return when the imputation core subgraph produced no real
+    # result and no error — keeps the API contract intact while the
+    # engineer nodes are still stubs and no parquet is written.
+    # TODO: remove once the engineer nodes produce a real parquet file
+    # at final_dataset_uri on every run.
+    real_output = (
+        state.final_dataset_uri is not None
+        and Path(state.final_dataset_uri).exists()
+    )
+    if not real_output and state.error is None:
         return {
             'final_response': FinalResponse(
                 text_summary_md=(
-                    'Graph completed. No imputation was performed — '
-                    'the imputation subgraph is not yet implemented.'
+                    'Graph completed in stub mode — step execution '
+                    '(templating / coding / executor) is not yet '
+                    'implemented, no dataset was produced.'
                 ),
             ),
         }
