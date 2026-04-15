@@ -8,7 +8,10 @@ from solantis_mvp.worker.constants import (
     STRING_TYPES,
 )
 from solantis_mvp.worker.helpers.sanitize import cast_polars_scalar_to_float
-from solantis_mvp.worker.schemas.state import ColumnProfile, DatasetProfile
+from solantis_mvp.worker.schemas.dataset_profile import (
+    ColumnProfile,
+    DatasetProfile,
+)
 
 
 def _looks_like_zip_code(
