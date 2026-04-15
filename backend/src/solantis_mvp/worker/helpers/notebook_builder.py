@@ -1,6 +1,7 @@
 """Build and execute per-step Jupyter notebooks for the templating engineer."""
 
 import logging
+import pprint
 from typing import Optional
 
 import nbformat
@@ -50,7 +51,10 @@ def _profile_markdown() -> str:
 
 def _profile_code(dataset_profile: Optional[DatasetProfile]) -> str:
     """Returns source code for the profile cell.
-    Displays the dataset profile as a JSON string.
+
+    Embeds the dataset profile as a Python dict literal — pprint handles
+    string escaping (quotes, unicode) so the cell parses regardless of
+    profile contents.
     """
     # should never happen, but keep the check for safety
     if dataset_profile is None:
@@ -59,12 +63,10 @@ def _profile_code(dataset_profile: Optional[DatasetProfile]) -> str:
             'dataset_profile = None\n'
             'dataset_profile'
         )
-    profile_json = dataset_profile.model_dump_json()
-    return (
-        'import json\n\n'
-        f'dataset_profile = json.loads({profile_json!r})\n'
-        'dataset_profile'
+    profile_literal = pprint.pformat(
+        dataset_profile.model_dump(), width=88, sort_dicts=False
     )
+    return f'dataset_profile = {profile_literal}\ndataset_profile'
 
 
 def _null_report_markdown() -> str:
