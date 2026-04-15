@@ -17,6 +17,12 @@ class WorkerSettings(BaseSettings):
     planner_initial_fix_user_prompt_version: str = Field(
         alias='PLANNER_INITIAL_FIX_USER_PROMPT_VERSION',
     )
+    templating_engineer_system_prompt_version: str = Field(
+        alias='TEMPLATING_ENGINEER_SYSTEM_PROMPT_VERSION',
+    )
+    templating_engineer_user_prompt_version: str = Field(
+        alias='TEMPLATING_ENGINEER_USER_PROMPT_VERSION',
+    )
 
     # LLM API keys - all optional, validated at usage time
     anthropic_api_key: str | None = Field(
