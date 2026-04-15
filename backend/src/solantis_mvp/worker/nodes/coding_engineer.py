@@ -30,7 +30,10 @@ def coding_engineer(worker_state: StepWorkerState) -> dict:
     # templating_engineer has a file to read. Remove once executor lands.
     # pretents that the input URI from step 1 is it's output URI - this would
     # be written by the executor node once implemented
-    shutil.copyfile(step.input_dataset_uri, step.output_dataset_uri)
+    shutil.copyfile(
+        step.input_dataset_uri,  # type: ignore[arg-type]
+        step.output_dataset_uri,  # type: ignore[arg-type]
+    )
     # TODO: END dev only
     return {
         'step_statuses': [

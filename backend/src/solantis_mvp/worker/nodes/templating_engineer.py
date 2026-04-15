@@ -10,6 +10,7 @@ import logging
 
 import nbformat
 from langchain_core.messages import ToolMessage
+from langchain_core.runnables import Runnable
 from langgraph.types import Command, Send
 
 from solantis_mvp.worker.config import settings
@@ -37,7 +38,7 @@ MAX_ATTEMPTS = 3
 
 
 def _run_templating_agent_loop(
-    llm,
+    llm: Runnable,
     tools: list,
     notebook_uri: str,
     injected_args: dict,
