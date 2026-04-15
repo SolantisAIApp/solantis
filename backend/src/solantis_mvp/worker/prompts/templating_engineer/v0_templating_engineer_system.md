@@ -32,7 +32,7 @@ The `source` column is a `pl.List(pl.Struct([("column", pl.Utf8), ("provenance",
 
 Example — a row where `city` and `country` are imputed:
 ```
-[{"column": "city", "provenance": "geo_reference"}, {"column": "country", "provenance": "geo_reference"}]
+[{{"column": "city", "provenance": "geo_reference"}}, {{"column": "country", "provenance": "geo_reference"}}]
 ```
 
 ### Step-specific checks

@@ -10,7 +10,7 @@ import logging
 
 import nbformat
 from langchain_core.messages import ToolMessage
-from langgraph.types import Command
+from langgraph.types import Command, Send
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_templating_engineer_llm
@@ -40,6 +40,7 @@ def _run_templating_agent_loop(
     llm,
     tools: list,
     notebook_uri: str,
+    injected_args: dict,
 ) -> tuple[bool, str | None]:
     """Run the manual tool-calling loop for the templating engineer agent.
 
@@ -83,6 +84,18 @@ def _run_templating_agent_loop(
                 json.dumps(response.usage_metadata, default=str, indent=None),
             )
 
+        # log the LLM's reasoning text (content blocks before tool calls)
+        if isinstance(response.content, list):
+            reasoning = ' '.join(
+                block['text']
+                for block in response.content
+                if isinstance(block, dict) and block.get('type') == 'text'
+            )
+        else:
+            reasoning = response.content
+        if reasoning:
+            log.warning('[templating_engineer] reasoning: %s', reasoning)
+
         # if the agent did not return tool calls, check if the last
         # modify_notebook_cell tool call was successful and exit the loop if
         # it was, otherwise return an error message
@@ -104,7 +117,7 @@ def _run_templating_agent_loop(
             )
 
         for tool_call in response.tool_calls:
-            log.info(
+            log.warning(
                 '[templating_engineer] calling tool=%s args=%s',
                 tool_call['name'],
                 json.dumps(tool_call['args'], default=str),
@@ -115,8 +128,18 @@ def _run_templating_agent_loop(
                     {'error': f'Unknown tool: {tool_call["name"]}'}
                 )
             else:
-                # invoke the tool function with the tool call arguments
-                result_str = tool_fn.invoke(tool_call['args'])
+                # merge LLM-supplied args with node-injected args
+                # (notebook_uri, hidden from the LLM via InjectedToolArg)
+                merged_args = {**tool_call['args'], **injected_args}
+                result_str = tool_fn.invoke(merged_args)
+
+            # log a preview of the tool result so the loop's trace is
+            # readable without dumping the full JSON payload
+            log.info(
+                '[templating_engineer] tool=%s result=%s',
+                tool_call['name'],
+                result_str[:400] + ('…' if len(result_str) > 400 else ''),
+            )
 
             # if the tool call is for modify_notebook_cell, update the last
             # modify_notebook_cell tool call result
@@ -182,19 +205,16 @@ def templating_engineer(worker_state: StepWorkerState) -> Command:
         # build the step notebook
         notebook_path = build_step_notebook(step, worker_state.dataset_profile)
 
-        # define tools and pass notebook uri as an internal argument
-        read_tool = read_notebook_cell.bind(notebook_uri=notebook_path)
-        modify_tool = modify_notebook_cell.bind(notebook_uri=notebook_path)
-
+        tools = [read_notebook_cell, modify_notebook_cell]
         llm = get_templating_engineer_llm()
-        llm_with_tools = llm.bind_tools([read_tool, modify_tool]).bind(
+        llm_with_tools = llm.bind_tools(tools).bind(
             cache_control={'type': 'ephemeral'},
         )
-        # run the templating agent tool loop
         success, last_failure_reason = _run_templating_agent_loop(
             llm=llm_with_tools,
-            tools=[read_tool, modify_tool],
+            tools=tools,
             notebook_uri=notebook_path,
+            injected_args={'notebook_uri': notebook_path},
         )
 
         if success:
@@ -203,9 +223,15 @@ def templating_engineer(worker_state: StepWorkerState) -> Command:
                 step.step_id,
                 attempt_number,
             )
-            # on success, route to the coding engineer and pass the notebook uri
+            next_worker_state = worker_state.model_copy(
+                update={
+                    'notebook_uri': notebook_path,
+                    'notebook_status': 'ready',
+                }
+            )
+            # send updated StepWorkerState to the coding engineer
             return Command(
-                goto='coding_engineer',
+                goto=Send('coding_engineer', next_worker_state),
                 update={
                     'step_statuses': [
                         StepStatus(

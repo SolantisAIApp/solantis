@@ -2,6 +2,10 @@
 
 import logging
 
+# TODO: dev only — used by the MVP passthrough below. Remove with it.
+import shutil
+
+# TODO: END dev only
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
     StepWorkerState,
@@ -22,6 +26,12 @@ def coding_engineer(worker_state: StepWorkerState) -> dict:
     # currently returns the step as received from the templating engineer and
     # sets status to 'completed' so the step dispatcher can dispatch the next
     # step
+    # TODO: dev only — copy input parquet to output path so the next step's
+    # templating_engineer has a file to read. Remove once executor lands.
+    # pretents that the input URI from step 1 is it's output URI - this would
+    # be written by the executor node once implemented
+    shutil.copyfile(step.input_dataset_uri, step.output_dataset_uri)
+    # TODO: END dev only
     return {
         'step_statuses': [
             StepStatus(
