@@ -4,6 +4,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, field_validator, model_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
+from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -149,30 +150,6 @@ class WorkflowNullReport(BaseModel):
     columns: list[
         WorkflowColNullReport
     ]  # sorted desc by null_count; only cols with nulls
-
-
-class ColumnProfile(BaseModel):
-    """Characteristics profile for a single column."""
-
-    dtype: str
-    kind: Literal['numeric', 'categorical', 'string', 'date', 'other']
-
-    # Numeric-specific (optional)
-    lower_bound: Optional[float] = None
-    upper_bound: Optional[float] = None
-
-    # Categorical-specific (optional)
-    domain: Optional[List[Any]] = None
-
-    # String-specific (optional)
-    max_length: Optional[int] = None
-    avg_length: Optional[int] = None
-
-
-class DatasetProfile(BaseModel):
-    """Dataset characteristics profile from cleaned data."""
-
-    columns: Dict[str, Dict[str, Any]]
 
 
 # create schema for a user-supplied source with metadata
