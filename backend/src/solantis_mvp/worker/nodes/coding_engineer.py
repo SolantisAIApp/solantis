@@ -31,7 +31,7 @@ def coding_engineer(worker_state: StepWorkerState) -> dict:
     # pretents that the input URI from step 1 is it's output URI - this would
     # be written by the executor node once implemented
     shutil.copyfile(
-        step.input_dataset_uri,  # type: ignore[arg-type]
+        step.input_dataset_uri,  # type: ignore[arg-type,type-var]
         step.output_dataset_uri,  # type: ignore[arg-type]
     )
     # TODO: END dev only
