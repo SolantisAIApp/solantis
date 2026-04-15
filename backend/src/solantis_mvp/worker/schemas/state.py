@@ -215,6 +215,10 @@ class FinalResponse(BaseModel):
     text_summary_md: Optional[str] = None  # cleaned markdown summary
     run_stats: Optional[Dict[str, Any]] = None  # deterministic run statistics
     errors: Optional[List[Dict[str, Any]]] = None  # error state for API
+    # TODO: dev only — per-step notebook paths so the user can open and
+    # inspect what templating/coding agents produced. Remove before prod.
+    notebook_uris: List[str] = []
+    # TODO end: dev only
 
 
 class WorkflowState(BaseModel):
