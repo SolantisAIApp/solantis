@@ -4,6 +4,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel
 
+from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import ImputationStep
 
 
@@ -15,6 +16,9 @@ class StepStatus(BaseModel):
     output_dataset_uri: Optional[str] = None
     attempts: int = 0
     error_details: Optional[str] = None
+    # TODO: dev only — surface the per-step notebook path to
+    # inspect them in graph output during development.
+    notebook_uri: Optional[str] = None
 
 
 def merge_step_statuses(
@@ -67,6 +71,7 @@ class StepWorkerState(BaseModel):
     """
 
     step: ImputationStep
+    dataset_profile: DatasetProfile
     notebook_uri: Optional[str] = None
     notebook_status: Literal['draft', 'ready', 'done'] = 'draft'
     template_attempts: list[TemplateAttempt] = []
