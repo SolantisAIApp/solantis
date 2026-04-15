@@ -4,6 +4,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, field_validator, model_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
+from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -151,30 +152,6 @@ class WorkflowNullReport(BaseModel):
     ]  # sorted desc by null_count; only cols with nulls
 
 
-class ColumnProfile(BaseModel):
-    """Characteristics profile for a single column."""
-
-    dtype: str
-    kind: Literal['numeric', 'categorical', 'string', 'date', 'other']
-
-    # Numeric-specific (optional)
-    lower_bound: Optional[float] = None
-    upper_bound: Optional[float] = None
-
-    # Categorical-specific (optional)
-    domain: Optional[List[Any]] = None
-
-    # String-specific (optional)
-    max_length: Optional[int] = None
-    avg_length: Optional[int] = None
-
-
-class DatasetProfile(BaseModel):
-    """Dataset characteristics profile from cleaned data."""
-
-    columns: Dict[str, Dict[str, Any]]
-
-
 # create schema for a user-supplied source with metadata
 class SourceMetadata(BaseModel):
     """Metadata for a source dataset."""
@@ -238,6 +215,10 @@ class FinalResponse(BaseModel):
     text_summary_md: Optional[str] = None  # cleaned markdown summary
     run_stats: Optional[Dict[str, Any]] = None  # deterministic run statistics
     errors: Optional[List[Dict[str, Any]]] = None  # error state for API
+    # TODO: dev only — per-step notebook paths so the user can open and
+    # inspect what templating/coding agents produced. Remove before prod.
+    notebook_uris: List[str] = []
+    # TODO end: dev only
 
 
 class WorkflowState(BaseModel):
@@ -331,6 +312,11 @@ class SampleGraphState(BaseModel):
     error: Optional[GraphError] = None
     final_dataset_uri: Optional[str] = None
     plan: Optional[ImputationPlan] = None
+    # TODO: dev only — passthrough of ImputationCoreState.step_statuses so
+    # graph_output_handler can surface per-step notebook paths on
+    # FinalResponse. Remove before prod.
+    step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
+    # TODO end: dev only
 
     # postprocessing output (consumed by stream_graph for the API response)
     final_response: Optional[FinalResponse] = None

@@ -39,6 +39,20 @@ def graph_output_handler(state: SampleGraphState) -> dict:
         state.final_dataset_uri is not None
         and Path(state.final_dataset_uri).exists()
     )
+    # TODO: dev only — force stub-mode early return while coding_engineer +
+    # executor are stubbed. The MVP passthrough makes final_dataset_uri
+    # exist on disk but the file lacks confidence_evidence/source columns,
+    # so the full output path below crashes. Remove once executor lands.
+    real_output = False
+    # TODO: END dev only
+    # TODO: dev only — surface per-step notebook paths in the final
+    # response. Remove before prod.
+    notebook_uris = [
+        status.notebook_uri
+        for status in state.step_statuses
+        if status.notebook_uri
+    ]
+
     if not real_output and state.error is None:
         return {
             'final_response': FinalResponse(
@@ -47,8 +61,10 @@ def graph_output_handler(state: SampleGraphState) -> dict:
                     '(templating / coding / executor) is not yet '
                     'implemented, no dataset was produced.'
                 ),
+                notebook_uris=notebook_uris,
             ),
         }
+    # TODO: END dev
 
     # type guards: both are Optional on SampleGraphState but guaranteed
     # to exist by the time this node runs — load_null_profiler sets
@@ -262,5 +278,6 @@ def graph_output_handler(state: SampleGraphState) -> dict:
             preview=preview_dict,
             text_summary_md=text_summary_md,
             run_stats=run_stats,
+            notebook_uris=notebook_uris,
         ),
     }

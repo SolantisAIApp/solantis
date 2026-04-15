@@ -249,11 +249,19 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # planner
     'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
     'v1_planner_system': _load_prompt('planner', 'v1_planner_system'),
+    'v2_planner_system': _load_prompt('planner', 'v2_planner_system'),
     'v0_planner_sample_initial_user': _load_prompt(
         'planner', 'v0_planner_sample_initial_user'
     ),
     'v0_planner_sample_initial_fix_user': _load_prompt(
         'planner', 'v0_planner_sample_initial_fix_user'
+    ),
+    # templating engineer
+    'v0_templating_engineer_system': _load_prompt(
+        'templating_engineer', 'v0_templating_engineer_system'
+    ),
+    'v0_templating_engineer_user': _load_prompt(
+        'templating_engineer', 'v0_templating_engineer_user'
     ),
     # profiler / source naming — inline
     # TODO: adapt as new versions are added

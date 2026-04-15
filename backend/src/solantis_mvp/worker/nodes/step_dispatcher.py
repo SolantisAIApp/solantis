@@ -119,6 +119,12 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             'completed steps — subgraph would stall here'
         )
 
+    if state.sample_dataset_profile is None:
+        log.warning(
+            '⚠️  [step_dispatcher] sample_dataset_profile is not set — '
+            'workers will scaffold notebooks without a dataset profile cell'
+        )
+
     sends: list[Send] = []
     status_updates: list[StepStatus] = []
     for ready_step in ready_steps:
@@ -132,8 +138,12 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 ),
             }
         )
-        # initialize worker state with ImputationStep definition
-        worker_state = StepWorkerState(step=dispatched_step)
+        # initialize worker state with ImputationStep definition and the
+        # dataset profile propagated from parent state
+        worker_state = StepWorkerState(
+            step=dispatched_step,
+            dataset_profile=state.sample_dataset_profile,
+        )
 
         # append Send for one imputation step to batch for scheduled sends
         sends.append(Send('templating_engineer', worker_state))
