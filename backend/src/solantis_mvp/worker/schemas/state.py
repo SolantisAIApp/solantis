@@ -312,6 +312,11 @@ class SampleGraphState(BaseModel):
     error: Optional[GraphError] = None
     final_dataset_uri: Optional[str] = None
     plan: Optional[ImputationPlan] = None
+    # TODO: dev only — passthrough of ImputationCoreState.step_statuses so
+    # graph_output_handler can surface per-step notebook paths on
+    # FinalResponse. Remove before prod.
+    step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
+    # TODO end: dev only
 
     # postprocessing output (consumed by stream_graph for the API response)
     final_response: Optional[FinalResponse] = None

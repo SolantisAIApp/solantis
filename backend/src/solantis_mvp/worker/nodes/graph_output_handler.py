@@ -39,6 +39,15 @@ def graph_output_handler(state: SampleGraphState) -> dict:
         state.final_dataset_uri is not None
         and Path(state.final_dataset_uri).exists()
     )
+    # TODO: dev only — surface per-step notebook paths in the final
+    # response. Remove before prod.
+    notebook_uris = [
+        status.notebook_uri
+        for status in state.step_statuses
+        if status.notebook_uri
+    ]
+    # TODO end: dev only
+
     if not real_output and state.error is None:
         return {
             'final_response': FinalResponse(
@@ -47,6 +56,7 @@ def graph_output_handler(state: SampleGraphState) -> dict:
                     '(templating / coding / executor) is not yet '
                     'implemented, no dataset was produced.'
                 ),
+                notebook_uris=notebook_uris,
             ),
         }
 
@@ -262,5 +272,6 @@ def graph_output_handler(state: SampleGraphState) -> dict:
             preview=preview_dict,
             text_summary_md=text_summary_md,
             run_stats=run_stats,
+            notebook_uris=notebook_uris,
         ),
     }
