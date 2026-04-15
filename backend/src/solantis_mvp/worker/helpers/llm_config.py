@@ -11,8 +11,7 @@ def get_planner_llm() -> ChatAnthropic:
     """Get LLM configured for planner node.
 
     Planner uses:
-    - claude-sonnet-4-5-20250929: Claude Sonnet 4.5
-      (excellent coding, stable in agents)
+    - claude-sonnet-4-6: Claude Sonnet 4.6
     - temperature=0.0: Deterministic planning
 
     Returns:
@@ -27,7 +26,7 @@ def get_planner_llm() -> ChatAnthropic:
         )
 
     return ChatAnthropic(
-        model='claude-sonnet-4-5-20250929',  # type: ignore[call-arg]
+        model='claude-sonnet-4-6',  # type: ignore[call-arg]
         temperature=0.0,
         max_retries=5,
         api_key=SecretStr(settings.anthropic_api_key),
@@ -76,6 +75,32 @@ def get_planner_llm() -> ChatAnthropic:
     #     # output_version='responses/v1',
     #     api_key=SecretStr(settings.openrouter_api_key),
     # )
+
+
+def get_templating_engineer_llm() -> ChatAnthropic:
+    """Get LLM configured for the templating engineer node.
+
+    Uses Claude Sonnet 4.6
+
+    Returns:
+        Configured ChatAnthropic instance ready for tool binding.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
+    """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the templating engineer '
+            'LLM but not set'
+        )
+
+    return ChatAnthropic(
+        model='claude-sonnet-4-6',  # type: ignore[call-arg]
+        temperature=0.0,
+        max_tokens=4096,
+        max_retries=5,
+        api_key=SecretStr(settings.anthropic_api_key),
+    )
 
 
 # TODO: evaluate whether a smaller open-source model is sufficient for
