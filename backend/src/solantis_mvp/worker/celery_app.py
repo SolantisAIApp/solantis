@@ -27,5 +27,12 @@ app.conf.result_backend_transport_options = {
     'global_keyprefix': f'{prefix_base}result:',
 }
 
+# route execute_notebook tasks to the dedicated 'notebook' queue,
+# consumed by a separate worker with its own resource limits
+# run_graph queue is the default queue
+app.conf.task_routes = {
+    'execute_notebook': {'queue': 'notebook'},
+}
+
 # results expire after configured TTL for automatic cleanup
 app.conf.result_expires = TTL_SECONDS
