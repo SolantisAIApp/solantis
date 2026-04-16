@@ -10,8 +10,9 @@ app = Celery(
     broker=settings.broker_url,
     backend=settings.result_backend_url,
     include=[
-        'solantis_mvp.worker.tasks.run_graph'
-    ],  # import task when worker starts
+        'solantis_mvp.worker.tasks.run_graph',
+        'solantis_mvp.worker.tasks.execute_notebook',
+    ],
 )
 
 # set custom keys for Redis broker and result backend for easy querying and
