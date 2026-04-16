@@ -261,6 +261,18 @@ def download_s3_to_tmp(s3_key: str, bucket: str) -> str:
     return local_path
 
 
+def build_notebook_s3_key(local_path: str) -> str:
+    """Build an S3 key for a notebook or data file under the notebooks/ prefix.
+
+    Args:
+        local_path: Local filesystem path (e.g. /tmp/step_1_notebook.ipynb).
+
+    Returns:
+        S3 key like "notebooks/step_1_notebook.ipynb".
+    """
+    return f'notebooks/{Path(local_path).name}'
+
+
 def upload_file_to_s3(local_path: str, s3_key: str, bucket: str) -> None:
     """Upload a local file to S3 at the given key.
 
