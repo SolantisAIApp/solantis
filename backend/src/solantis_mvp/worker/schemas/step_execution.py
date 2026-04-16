@@ -62,7 +62,10 @@ class CodeAttempt(BaseModel):
     """Error and fix applied from a code attempt."""
 
     error: str
-    fix_applied: str
+    # populated by coding_engineer on re-entry after executor failure —
+    # diff of cells changed during correction. Used by code_reviewer
+    # node post-MVP to give targeted feedback. Not used in MVP.
+    cell_diff: Optional[str] = None
 
 
 class StepWorkerState(BaseModel):
