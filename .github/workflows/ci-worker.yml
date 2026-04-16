@@ -48,7 +48,7 @@ jobs:
         run: |
           poetry run python -c "from solantis_mvp.worker.celery_app import app; print(f'✅ Celery app loaded: {app}')"
 
-      - name: Start Celery worker
+      - name: Start Celery workers
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src:${{ github.workspace }}/backend
           REDIS_BROKER_URL: redis://localhost:6379/0
@@ -62,12 +62,17 @@ jobs:
           CODING_ENGINEER_USER_PROMPT_VERSION: "0"
           CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION: "0"
         run: |
-          poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis &
+          poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis,tests.integration.test_notebook_worker_redis &
           WORKER_PID=$!
           echo "WORKER_PID=$WORKER_PID" >> $GITHUB_ENV
+
+          poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q notebook --loglevel=info --concurrency=1 --include=tests.integration.test_notebook_worker_redis &
+          NOTEBOOK_WORKER_PID=$!
+          echo "NOTEBOOK_WORKER_PID=$NOTEBOOK_WORKER_PID" >> $GITHUB_ENV
+
           sleep 5
 
-      - name: Run integration test
+      - name: Run integration tests
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
           REDIS_BROKER_URL: redis://localhost:6379/0
@@ -82,10 +87,14 @@ jobs:
           CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION: "0"
         run: |
           poetry run python tests/integration/test_celery_redis.py
+          poetry run python tests/integration/test_notebook_worker_redis.py
 
-      - name: Stop worker
+      - name: Stop workers
         if: always()
         run: |
           if [ ! -z "$WORKER_PID" ]; then
             kill $WORKER_PID || true
+          fi
+          if [ ! -z "$NOTEBOOK_WORKER_PID" ]; then
+            kill $NOTEBOOK_WORKER_PID || true
           fi
