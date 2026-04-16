@@ -56,7 +56,7 @@ jobs:
           TEMPLATING_ENGINEER_SYSTEM_PROMPT_VERSION: "0"
           TEMPLATING_ENGINEER_USER_PROMPT_VERSION: "0"
         run: |
-          poetry run celery -A solantis_mvp.worker.celery_app:app worker --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis &
+          poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis &
           WORKER_PID=$!
           echo "WORKER_PID=$WORKER_PID" >> $GITHUB_ENV
           sleep 5
