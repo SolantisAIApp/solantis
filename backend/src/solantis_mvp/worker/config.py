@@ -23,6 +23,15 @@ class WorkerSettings(BaseSettings):
     templating_engineer_user_prompt_version: str = Field(
         alias='TEMPLATING_ENGINEER_USER_PROMPT_VERSION',
     )
+    coding_engineer_system_prompt_version: str = Field(
+        alias='CODING_ENGINEER_SYSTEM_PROMPT_VERSION',
+    )
+    coding_engineer_user_prompt_version: str = Field(
+        alias='CODING_ENGINEER_USER_PROMPT_VERSION',
+    )
+    coding_engineer_correction_user_prompt_version: str = Field(
+        alias='CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION',
+    )
 
     # LLM API keys - all optional, validated at usage time
     anthropic_api_key: str | None = Field(
