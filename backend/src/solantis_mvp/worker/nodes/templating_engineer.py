@@ -239,6 +239,8 @@ def templating_engineer(worker_state: StepWorkerState) -> Command:
                             step_id=step.step_id,
                             status='in_progress',
                             attempts=attempt_number,
+                            # dispatch notebook to the coding engineer so it
+                            # can keep working on it
                             notebook_uri=notebook_path,
                         )
                     ],

@@ -241,6 +241,42 @@ def upload_to_s3(
         return None
 
 
+def download_s3_to_tmp(s3_key: str, bucket: str) -> str:
+    """Download an S3 object to /tmp/ and return the local path.
+
+    Uses the S3 key's filename component as the local filename so that
+    paths hardcoded in notebooks (e.g. /tmp/step_1_input.parquet)
+    resolve correctly.
+
+    Args:
+        s3_key: Full S3 object key.
+        bucket: S3 bucket name.
+
+    Returns:
+        Local filesystem path where the file was written.
+    """
+    local_path = f'/tmp/{Path(s3_key).name}'
+    s3.download_file(bucket, s3_key, local_path)
+    logger.info('⬇️  Downloaded s3://%s/%s → %s', bucket, s3_key, local_path)
+    return local_path
+
+
+def upload_file_to_s3(local_path: str, s3_key: str, bucket: str) -> None:
+    """Upload a local file to S3 at the given key.
+
+    Unlike upload_to_s3() which derives the S3 key from the local path
+    structure, this function takes an explicit key — suitable for files
+    outside the /tmp/solantis_mvp/ convention.
+
+    Args:
+        local_path: Path to the local file.
+        s3_key: Full S3 object key to upload to.
+        bucket: S3 bucket name.
+    """
+    s3.upload_file(local_path, bucket, s3_key)
+    logger.info('⬆️  Uploaded %s → s3://%s/%s', local_path, bucket, s3_key)
+
+
 # ============================================================================
 # DEV / DEBUG ONLY — Remove everything below this line before production.
 #
