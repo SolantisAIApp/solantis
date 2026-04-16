@@ -42,6 +42,9 @@ jobs:
           PLANNER_INITIAL_FIX_USER_PROMPT_VERSION: "0"
           TEMPLATING_ENGINEER_SYSTEM_PROMPT_VERSION: "0"
           TEMPLATING_ENGINEER_USER_PROMPT_VERSION: "0"
+          CODING_ENGINEER_SYSTEM_PROMPT_VERSION: "0"
+          CODING_ENGINEER_USER_PROMPT_VERSION: "0"
+          CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION: "0"
         run: |
           poetry run python -c "from solantis_mvp.worker.celery_app import app; print(f'✅ Celery app loaded: {app}')"
 
@@ -55,6 +58,9 @@ jobs:
           PLANNER_INITIAL_FIX_USER_PROMPT_VERSION: "0"
           TEMPLATING_ENGINEER_SYSTEM_PROMPT_VERSION: "0"
           TEMPLATING_ENGINEER_USER_PROMPT_VERSION: "0"
+          CODING_ENGINEER_SYSTEM_PROMPT_VERSION: "0"
+          CODING_ENGINEER_USER_PROMPT_VERSION: "0"
+          CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION: "0"
         run: |
           poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis &
           WORKER_PID=$!
@@ -71,6 +77,9 @@ jobs:
           PLANNER_INITIAL_FIX_USER_PROMPT_VERSION: "0"
           TEMPLATING_ENGINEER_SYSTEM_PROMPT_VERSION: "0"
           TEMPLATING_ENGINEER_USER_PROMPT_VERSION: "0"
+          CODING_ENGINEER_SYSTEM_PROMPT_VERSION: "0"
+          CODING_ENGINEER_USER_PROMPT_VERSION: "0"
+          CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION: "0"
         run: |
           poetry run python tests/integration/test_celery_redis.py
 
