@@ -306,3 +306,111 @@ def build_step_notebook(
     )
     # return the path to the notebook
     return notebook_path
+
+
+def _find_validation_markdown_index(nb: nbformat.NotebookNode) -> int:
+    """Find the index of the validation markdown cell.
+
+    This is the markdown cell immediately before the first code cell
+    tagged "validation".
+    """
+    for i, cell in enumerate(nb.cells):
+        if cell.cell_type == 'code' and 'validation' in (
+            cell.metadata.get('tags') or []
+        ):
+            if i > 0 and nb.cells[i - 1].cell_type == 'markdown':
+                return i - 1
+            return i
+    raise ValueError('No validation code cell found in notebook')
+
+
+def insert_task_cell(
+    notebook_path: str,
+    step: ImputationStep,
+) -> None:
+    """Insert a task instruction markdown cell into the notebook.
+
+    Creates a markdown cell tagged "task" describing the step's
+    objective, target columns, strategy, source context, and source
+    handle. Inserts it before the validation markdown cell.
+
+    Args:
+        notebook_path: Path to the .ipynb file.
+        step: The imputation step with task details.
+    """
+    nb = nbformat.read(notebook_path, as_version=4)
+
+    target_columns = ', '.join(step.target_columns)
+
+    content = (
+        '## Task\n'
+        '\n'
+        f'{step.description}\n'
+        '\n'
+        '### Target columns\n'
+        '\n'
+        f'{target_columns}\n'
+        '\n'
+        '### Strategy\n'
+        '\n'
+        f'{step.strategy}\n'
+        '\n'
+        '### Source context\n'
+        '\n'
+        f'{step.source_context}\n'
+        '\n'
+        '### Source handle\n'
+        '\n'
+        f'`{step.source_handle}`'
+    )
+
+    cell = nbformat.v4.new_markdown_cell(source=content)
+    cell.metadata['tags'] = ['task']
+
+    insert_idx = _find_validation_markdown_index(nb)
+
+    # insert the task cell before the validation markdown cell
+    nb.cells.insert(insert_idx, cell)
+
+    nbformat.write(nb, notebook_path)
+    log.info(
+        '📋 [notebook_builder] inserted task cell at index %d in %r',
+        insert_idx,
+        notebook_path,
+    )
+
+
+def insert_seed_code_cell(notebook_path: str) -> None:
+    """Insert an empty seed code cell tagged "code" into the notebook.
+
+    Inserts immediately after the last cell tagged "task", before the
+    validation markdown. This is the first cell in the agent's working
+    space — write tools will fill or replace it on first use.
+
+    Args:
+        notebook_path: Path to the .ipynb file.
+    """
+    nb = nbformat.read(notebook_path, as_version=4)
+
+    task_idx = None
+    for i, cell in enumerate(nb.cells):
+        if 'task' in (cell.metadata.get('tags') or []):
+            task_idx = i
+    if task_idx is None:
+        raise ValueError(
+            'No task cell found — insert_task_cell must be called first'
+        )
+
+    cell = nbformat.v4.new_code_cell(source='# your code goes here')
+    cell.metadata['tags'] = ['code']
+
+    # insert the seed code cell after the task cell and above
+    # the validation markdown cell
+    nb.cells.insert(task_idx + 1, cell)
+
+    nbformat.write(nb, notebook_path)
+    log.info(
+        '🌱 [notebook_builder] inserted seed code cell at index %d in %r',
+        task_idx + 1,
+        notebook_path,
+    )
