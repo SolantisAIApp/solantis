@@ -9,6 +9,7 @@ from nbclient import NotebookClient
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import ImputationStep
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('horizon.graph')
 
@@ -92,6 +93,57 @@ def _null_report_code() -> str:
     )
 
 
+def _source_markdown(source: SourceMetadata) -> str:
+    handle = source.semantic_handle or source.source_handle
+    desc = source.description or 'No description available.'
+    return (
+        '## Source dataset\n'
+        '\n'
+        f'**Source handle:** `{handle}`\n'
+        '\n'
+        f'{desc}\n'
+        '\n'
+        '`source_df` — the source dataset for this step (read-only, '
+        'do not modify).'
+    )
+
+
+def _source_code(source_uri: str) -> str:
+    return f'source_df = pl.read_parquet({source_uri!r})\nsource_df'
+
+
+def _source_metadata_markdown() -> str:
+    return '## Source metadata\nColumn names, dtypes, and shape.'
+
+
+def _source_metadata_code(source: SourceMetadata) -> str:
+    if source.schema_info is None:
+        return (
+            '# source schema not available\nsource_schema = None\nsource_schema'
+        )
+    schema_literal = pprint.pformat(
+        source.schema_info, width=88, sort_dicts=False
+    )
+    return f'source_schema = {schema_literal}\nsource_schema'
+
+
+def _find_source_for_step(
+    step: ImputationStep,
+    sources_metadata: list[SourceMetadata],
+) -> SourceMetadata | None:
+    """Match step.source_handle to a SourceMetadata entry.
+
+    Returns None for target_internal and web_lookup strategies, or if
+    no matching source is found.
+    """
+    if step.source_handle in ('target_internal', 'web_lookup'):
+        return None
+    for src in sources_metadata:
+        if src.semantic_handle == step.source_handle:
+            return src
+    return None
+
+
 def _validation_markdown(step: ImputationStep) -> str:
     """Returns markdown for the validation cell.
 
@@ -144,14 +196,19 @@ def _code_cell(source: str, tag: str) -> nbformat.NotebookNode:
 def build_step_notebook(
     step: ImputationStep,
     dataset_profile: Optional[DatasetProfile],
+    sources_metadata: Optional[list[SourceMetadata]] = None,
 ) -> str:
     """Create, execute, and persist a per-step Jupyter notebook.
 
-    Builds five tagged code cells (input, dataset profile, null report,
-    empty validation, output) each preceded by a context markdown cell.
-    Executes input and context code cells via nbclient so their outputs
-    are frozen into the .ipynb file; validation and output cells are not
-    executed. Overwrites any existing file at the target path.
+    Builds tagged code cells (input, dataset profile, null report,
+    optionally source load + source metadata, empty validation, output)
+    each preceded by a context markdown cell. Executes input and context
+    code cells via nbclient so their outputs are frozen into the .ipynb
+    file; validation and output cells are left unexecuted.
+
+    Source cells are only added when the step uses a source-based
+    strategy (step.source_handle matches a semantic_handle in
+    sources_metadata). Skipped for target_internal and web_lookup.
 
     Args:
         step: the dispatched imputation step, providing input/output
@@ -159,6 +216,9 @@ def build_step_notebook(
             validation criteria, source context, and expected confidence.
         dataset_profile: sample dataset profile propagated from parent
             state. If None, the profile cell renders a placeholder.
+        sources_metadata: source dataset metadata from parent state.
+            Used to find and load the source dataset for source-based
+            strategies.
 
     Returns:
         Absolute filesystem path to the written notebook.
@@ -180,19 +240,38 @@ def build_step_notebook(
     # create a new notebook object
     notebook = nbformat.v4.new_notebook()
 
-    # add the cells to the notebook
-    notebook.cells = [
+    # build cell list — source cells are conditional on strategy
+    cells = [
         _context_md_cell(_input_markdown()),
         _code_cell(_input_code(step.input_dataset_uri), 'input'),
         _context_md_cell(_profile_markdown()),
         _code_cell(_profile_code(dataset_profile), 'context'),
         _context_md_cell(_null_report_markdown()),
         _code_cell(_null_report_code(), 'context'),
-        _context_md_cell(_validation_markdown(step)),
-        _code_cell('', 'validation'),
-        _context_md_cell(_output_markdown()),
-        _code_cell(_output_code(step.output_dataset_uri), 'output'),
     ]
+
+    # add source cells for source-based strategies
+    source = _find_source_for_step(step, sources_metadata or [])
+    if source is not None:
+        cells.extend(
+            [
+                _context_md_cell(_source_markdown(source)),
+                _code_cell(_source_code(source.uri), 'context'),
+                _context_md_cell(_source_metadata_markdown()),
+                _code_cell(_source_metadata_code(source), 'context'),
+            ]
+        )
+
+    cells.extend(
+        [
+            _context_md_cell(_validation_markdown(step)),
+            _code_cell('', 'validation'),
+            _context_md_cell(_output_markdown()),
+            _code_cell(_output_code(step.output_dataset_uri), 'output'),
+        ]
+    )
+
+    notebook.cells = cells
 
     # Execute input and context code cells so their outputs are frozen
     # into the notebook for the agent to read later. The validation and
