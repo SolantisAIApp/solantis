@@ -44,6 +44,7 @@ The validation markdown cell contains the step's `validation_criteria`, `target_
 - Use `assert` statements that raise `AssertionError` on failure. Include a descriptive message in every assert.
 - Available libraries: `polars` (imported as `pl`), `polars.testing`, Python standard library. Do not import anything else.
 - Two variables are available from earlier cells: `df_input` (a clone of the pre-imputation dataset, read-only) and `df` (the working copy). `df` is currently a clone of `df_input`. The engineer working after you will modify `df` before your validation cell runs. Write assertions that verify the expected post-imputation state.
+- `source_df` may be available when the step uses a source-based strategy. If present, it contains the source dataset used as imputation source (read-only). Use it in step-specific assertions to verify that imputed values are consistent with the source data.
 - Write clean, readable code. Add brief comments to label each check. Group Global Baseline Checks together, then step-specific checks.
 
 ## Completion
