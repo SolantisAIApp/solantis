@@ -79,6 +79,25 @@ scale_down_worker_prod:
 scale_up_worker_prod:
 	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-worker-service --desired-count 1
 
+# ECS Notebook Executor Scaling Commands
+scale_down_notebook_staging:
+	aws ecs update-service --profile staging --cluster horizonapp-staging --service solantisapp-staging-notebook-executor-service --desired-count 0
+
+scale_up_notebook_staging:
+	aws ecs update-service --profile staging --cluster horizonapp-staging --service solantisapp-staging-notebook-executor-service --desired-count 1
+
+scale_down_notebook_prod:
+	aws ecs update-service --profile prod --cluster horizonapp-prod --service solantisapp-prod-notebook-executor-service --desired-count 0
+
+scale_up_notebook_prod:
+	aws ecs update-service --profile prod --cluster horizonapp-prod --service solantisapp-prod-notebook-executor-service --desired-count 1
+
+check_notebook_task_count_staging:
+	@aws ecs describe-services --profile staging --cluster horizonapp-staging --services solantisapp-staging-notebook-executor-service --query 'services[0].[runningCount,desiredCount]' --output text | awk '{print "Running: " $$1 " | Desired: " $$2}'
+
+check_notebook_task_count_prod:
+	@aws ecs describe-services --profile prod --cluster horizonapp-prod --services solantisapp-prod-notebook-executor-service --query 'services[0].[runningCount,desiredCount]' --output text | awk '{print "Running: " $$1 " | Desired: " $$2}'
+
 REPO_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
 
 # API start/stop — creates ALB + HTTPS + Route53 + scales ECS up, or tears it all down
