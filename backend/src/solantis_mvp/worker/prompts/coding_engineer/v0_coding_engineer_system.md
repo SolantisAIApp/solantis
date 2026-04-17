@@ -59,16 +59,12 @@ The validation cell enforces two categories of requirement:
 
 **Global requirements** apply to every step. One that needs explicit attention is the source annotation: for every row where a target column was missing in the input but non-null in `df`, the `source` column must contain an entry identifying the imputed column and where the value came from. This is non-negotiable.
 
-The `source` column type is `pl.List(pl.Struct([("column", pl.Utf8), ("provenance", pl.Utf8)]))`.
+The `source` column type is `pl.List(pl.Struct({{"column": pl.Utf8, "provenance": pl.Utf8}}))`.
 
 - `"column"` — the name of the target column that was imputed.
 - `"provenance"` — the source handle identifying where the value came from. Use the exact source handle listed in the task instruction cell for source-based strategies, `"target_internal"` for values derived from within the target dataset, or `"web_lookup"` for values retrieved from the web.
 
-Example — a row where `city` and `country` are imputed from a source with handle `geo_reference`:
-
-```
-[{{"column": "city", "provenance": "geo_reference"}}, {{"column": "country", "provenance": "geo_reference"}}]
-```
+The `source` column does not exist in `df` — you must create it. Initialize it as a null column with the correct dtype before writing annotations. Each imputed row must have exactly one annotation entry per imputed column — no duplicates.
 
 When `source_df` is provided in the notebook, it is the imputation source for this step. All imputed values must come from `source_df` — do not derive values from other sources or generate them.
 
@@ -83,6 +79,7 @@ Other global rules — dtype preservation, unchanged row count, no overwrites of
 - Add a comment in each code cell explaining what the cell does and why.
 - Available libraries: `polars` (imported as `pl`), `polars.testing`, `requests`, Python standard library. Do not import anything else.
 - Imputed values must match the existing column's dtype and formatting. If a column contains uppercase strings, impute uppercase. If dates use a specific format, match it.
+- Prefer polars expressions over Python-level iteration (`map_elements`, `to_pandas()`, list comprehensions over rows). Polars expressions are faster and more readable.
 
 ## Completion
 
