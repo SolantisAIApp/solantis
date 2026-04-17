@@ -263,6 +263,16 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v0_templating_engineer_user': _load_prompt(
         'templating_engineer', 'v0_templating_engineer_user'
     ),
+    # coding engineer
+    'v0_coding_engineer_system': _load_prompt(
+        'coding_engineer', 'v0_coding_engineer_system'
+    ),
+    'v0_coding_engineer_user': _load_prompt(
+        'coding_engineer', 'v0_coding_engineer_user'
+    ),
+    'v0_coding_engineer_correction_user': _load_prompt(
+        'coding_engineer', 'v0_coding_engineer_correction_user'
+    ),
     # profiler / source naming — inline
     # TODO: adapt as new versions are added
     'profiler_marker_validator_system': PROFILER_MARKER_VALIDATOR_SYSTEM,
