@@ -8,6 +8,8 @@ task on the 'notebook' queue, and returns the structured result.
 
 import logging
 
+from celery.result import allow_join_result
+
 from solantis_mvp.config import Settings
 from solantis_mvp.helpers.file_storage import (
     build_notebook_s3_key,
@@ -65,9 +67,13 @@ def run_notebook(
     # dispatch to the 'notebook' Celery queue and block until the
     # notebook worker returns. The result is a dict with 'passed'
     # (bool), and on failure: 'cell_index' (int) + 'error' (str).
-    result = execute_notebook.delay(
-        notebook_s3_key, data_s3_keys, stop_before_tag
-    ).get(timeout=300)
+    # allow_join_result is safe here because the child task runs on
+    # a separate worker (-Q notebook), so blocking cannot deadlock
+    # the parent worker's concurrency pool.
+    with allow_join_result():
+        result = execute_notebook.delay(
+            notebook_s3_key, data_s3_keys, stop_before_tag
+        ).get(timeout=300)
 
     log.info(
         '📥 [notebook_executor] result passed=%s',
