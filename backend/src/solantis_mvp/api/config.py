@@ -14,6 +14,11 @@ class ApiSettings(BaseSettings):
         alias='CORS_ORIGIN_REGEX',
     )
 
+    # ECS service names for autoscaling — only set in staging/prod
+    ecs_cluster: str = Field(default='', alias='ECS_CLUSTER')
+    ecs_graph_service: str = Field(default='', alias='ECS_GRAPH_SERVICE')
+    ecs_notebook_service: str = Field(default='', alias='ECS_NOTEBOOK_SERVICE')
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Parse CORS origins from comma-separated string."""
