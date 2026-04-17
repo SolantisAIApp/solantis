@@ -58,7 +58,7 @@ def enqueue_task(
     request: Request,
     response: Response,
     target_file: UploadFile = File(...),
-    source_files: list[UploadFile] = File(...),
+    source_files: list[UploadFile] = File(default=[]),
 ) -> EnqueueResponse:
     """
     Receives uploaded files from the user (multipart/form-data),
