@@ -103,6 +103,14 @@ class ImputationStep(BaseModel):
             "column X dtype must remain object'."
         )
     )
+    source_handle: str = Field(
+        description=(
+            'Identifies the data source for this step. For source-based '
+            'strategies: use the semantic handle of the source dataset. '
+            'For target-internal strategies: "target_internal". '
+            'For web-based strategies: "web_lookup".'
+        )
+    )
     revision_note: Optional[str] = Field(
         default=None,
         description=(
