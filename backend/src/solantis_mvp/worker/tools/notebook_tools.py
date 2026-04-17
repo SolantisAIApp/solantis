@@ -9,7 +9,7 @@ import json
 import logging
 from typing import Annotated, Any, List
 
-import jupytext
+import jupytext  # type: ignore[import-untyped]
 import nbformat
 from langchain_core.tools import InjectedToolArg, tool
 
