@@ -427,7 +427,8 @@ def _resolve_source_handle(
     for src in sources_metadata:
         effective_handle = (
             src.source_handle
-            if src.semantic_handle is None and src.source_handle == 'target'
+            if src.semantic_handle is None
+            and src.source_handle == 'target_internal'
             else src.semantic_handle
         )
         if effective_handle == handle_or_path:
@@ -436,7 +437,8 @@ def _resolve_source_handle(
     # handle not found
     available_handles = [
         src.source_handle
-        if src.semantic_handle is None and src.source_handle == 'target'
+        if src.semantic_handle is None
+        and src.source_handle == 'target_internal'
         else src.semantic_handle
         for src in sources_metadata
     ]

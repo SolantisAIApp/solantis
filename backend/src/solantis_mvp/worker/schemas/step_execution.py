@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import ImputationStep
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 
 class StepStatus(BaseModel):
@@ -62,7 +63,10 @@ class CodeAttempt(BaseModel):
     """Error and fix applied from a code attempt."""
 
     error: str
-    fix_applied: str
+    # populated by coding_engineer on re-entry after executor failure —
+    # diff of cells changed during correction. Used by code_reviewer
+    # node post-MVP to give targeted feedback. Not used in MVP.
+    cell_diff: Optional[str] = None
 
 
 class StepWorkerState(BaseModel):
@@ -76,4 +80,5 @@ class StepWorkerState(BaseModel):
     notebook_status: Literal['draft', 'ready', 'done'] = 'draft'
     template_attempts: list[TemplateAttempt] = []
     code_attempts: list[CodeAttempt] = []
+    sources_metadata: list[SourceMetadata] = []
     code_review_feedback: Optional[str] = None

@@ -43,7 +43,7 @@ start_celery_worker:
 	else \
 		echo 'No .env found — using code defaults. To customize, copy .env.example -> .env'; \
 	fi; \
-	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -l info --concurrency=1 || { \
+	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery -l info --concurrency=1 || { \
 		echo; \
 		echo 'Celery exited. If you saw Redis errors, start Redis or set REDIS_* in .env (see .env.example).'; \
 		exit 1; \
@@ -52,7 +52,19 @@ start_celery_worker:
 # start celery worker without .env file (uses code defaults)
 start_celery_worker_clean:
 	@echo 'Starting without .env (using code defaults)'
-	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -l info --concurrency=1
+	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery -l info --concurrency=1
+
+# start notebook executor worker (isolated notebook execution on 'notebook' queue)
+start_notebook_worker:
+	@if [ -f .env ]; then \
+		echo 'Loading .env'; \
+		set -a; . ./.env; set +a; \
+	fi; \
+	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q notebook -l info --concurrency=1 || { \
+		echo; \
+		echo 'Celery exited. If you saw Redis errors, start Redis or set REDIS_* in .env (see .env.example).'; \
+		exit 1; \
+	}
 
 # ECS Worker Scaling Commands
 scale_down_worker_staging:

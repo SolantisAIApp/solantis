@@ -13,7 +13,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     cast_polars_scalar_to_float,
     json_safe_nested_primitives,
 )
-from solantis_mvp.worker.schemas.state import SourceMetadata
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('horizon.graph')
 

@@ -10,8 +10,9 @@ app = Celery(
     broker=settings.broker_url,
     backend=settings.result_backend_url,
     include=[
-        'solantis_mvp.worker.tasks.run_graph'
-    ],  # import task when worker starts
+        'solantis_mvp.worker.tasks.run_graph',
+        'solantis_mvp.worker.tasks.execute_notebook',
+    ],
 )
 
 # set custom keys for Redis broker and result backend for easy querying and
@@ -24,6 +25,13 @@ app.conf.broker_transport_options = {
 }
 app.conf.result_backend_transport_options = {
     'global_keyprefix': f'{prefix_base}result:',
+}
+
+# route execute_notebook tasks to the dedicated 'notebook' queue,
+# consumed by a separate worker with its own resource limits
+# run_graph queue is the default queue
+app.conf.task_routes = {
+    'execute_notebook': {'queue': 'notebook'},
 }
 
 # results expire after configured TTL for automatic cleanup

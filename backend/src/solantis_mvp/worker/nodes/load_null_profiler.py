@@ -114,12 +114,12 @@ def load_null_profiler(
                 f'Error loading source {idx} from S3: {e}'
             ) from e
 
-    # Add target dataset itself as a source with handle "target"
+    # Add target dataset itself as a source with handle "target_internal"
     # This allows the LLM to reference values imputed from the target dataset
     sources_metadata.append(
         SourceMetadata(
             uri=str(tmp_path),
-            source_handle='target',
+            source_handle='target_internal',
             original_filename='target',
         )
     )

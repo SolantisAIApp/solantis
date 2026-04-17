@@ -87,6 +87,14 @@ class ImputationStep(BaseModel):
             'from this field alone.'
         )
     )
+    source_handle: str = Field(
+        description=(
+            'Identifies the data source for this step. For source-based '
+            'strategies: use the semantic handle of the source dataset. '
+            'For target-internal strategies: "target_internal". '
+            'For web-based strategies: "web_lookup".'
+        )
+    )
     validation_criteria: str = Field(
         description=(
             "Concrete validation checks for this step's output, written as "
@@ -103,6 +111,7 @@ class ImputationStep(BaseModel):
             "column X dtype must remain object'."
         )
     )
+
     revision_note: Optional[str] = Field(
         default=None,
         description=(

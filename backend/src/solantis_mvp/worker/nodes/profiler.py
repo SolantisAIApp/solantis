@@ -146,7 +146,7 @@ def profiler(state: SampleGraphState) -> dict:
     non_target_sources = [
         src
         for src in raw_state.sources_metadata
-        if src.source_handle != 'target'
+        if src.source_handle != 'target_internal'
     ]
 
     if non_target_sources:
@@ -204,7 +204,7 @@ def profiler(state: SampleGraphState) -> dict:
     }
     enriched_sources_metadata = []
     for src in updated_sources_metadata:
-        if src.source_handle == 'target':
+        if src.source_handle == 'target_internal':
             enriched_sources_metadata.append(
                 src.model_copy(update={'schema_info': target_schema_info})
             )

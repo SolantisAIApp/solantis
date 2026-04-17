@@ -143,6 +143,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         worker_state = StepWorkerState(
             step=dispatched_step,
             dataset_profile=state.sample_dataset_profile,
+            sources_metadata=state.sources_metadata or [],
         )
 
         # append Send for one imputation step to batch for scheduled sends

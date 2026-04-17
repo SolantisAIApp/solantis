@@ -5,6 +5,7 @@ from solantis_mvp.worker.edges.imputation_core_subgraph import (
     route_planner_error_or_review,
 )
 from solantis_mvp.worker.nodes.coding_engineer import coding_engineer
+from solantis_mvp.worker.nodes.executor import executor
 from solantis_mvp.worker.nodes.plan_reviewer import plan_reviewer
 from solantis_mvp.worker.nodes.planner import planner
 from solantis_mvp.worker.nodes.step_dispatcher import step_dispatcher
@@ -28,19 +29,26 @@ def build_imputation_core_subgraph() -> Runnable:
         step_dispatcher,
         destinations=('templating_engineer', END),
     )
-    # templating_engineer and coding_engineer receive StepWorkerState via
-    # Send from step_dispatcher, not the parent ImputationCoreState, so
-    # their signatures don't match what StateGraph.add_node expects.
-    # templating_engineer routes via Command — coding_engineer on success,
-    # step_dispatcher on failure.
+    # templating_engineer, coding_engineer, and executor receive
+    # StepWorkerState via Send, not the parent ImputationCoreState,
+    # so their signatures don't match what StateGraph.add_node expects.
     builder.add_node(
         'templating_engineer',
         templating_engineer,  # type: ignore[arg-type]
         destinations=('coding_engineer', 'step_dispatcher'),
     )
+    # coding_engineer always routes to executor via Command
     builder.add_node(
         'coding_engineer',
         coding_engineer,  # type: ignore[arg-type]
+        destinations=('executor',),
+    )
+    # executor routes to step_dispatcher on success or final failure,
+    # or back to coding_engineer for correction
+    builder.add_node(
+        'executor',
+        executor,  # type: ignore[arg-type]
+        destinations=('coding_engineer', 'step_dispatcher'),
     )
 
     builder.set_entry_point('planner')
@@ -53,8 +61,5 @@ def build_imputation_core_subgraph() -> Runnable:
         },
     )
     builder.add_edge('plan_reviewer', 'step_dispatcher')
-    # close the loop: after a worker returns, the dispatcher runs again
-    # to either dispatch the next ready step or finalize the subgraph
-    builder.add_edge('coding_engineer', 'step_dispatcher')
 
     return builder.compile()
