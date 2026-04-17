@@ -15,8 +15,12 @@ env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: 'horizonapp-staging/worker'
   ECS_CLUSTER: horizonapp-staging
+  # Graph worker (main imputation graph, -Q celery)
   ECS_TASK_DEFINITION: horizonapp-staging-worker
   ECS_SERVICE: horizonapp-staging-worker-service
+  # Notebook executor (isolated notebook execution, -Q notebook)
+  ECS_NOTEBOOK_TASK_DEFINITION: solantisapp-staging-notebook-executor
+  ECS_NOTEBOOK_SERVICE: solantisapp-staging-notebook-executor-service
   CONTAINER_NAME: worker
   # Set to true to scale service to 0 after smoke tests pass.
   # Set to false to keep the service running after deployment.
@@ -73,33 +77,37 @@ jobs:
           aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Scale up service if at 0 tasks
+      - name: Scale up services if at 0 tasks
         run: |
-          desired=$(aws ecs describe-services \
+          for service in "${{ env.ECS_SERVICE }}" "${{ env.ECS_NOTEBOOK_SERVICE }}"; do
+            desired=$(aws ecs describe-services \
+              --cluster ${{ env.ECS_CLUSTER }} \
+              --services "$service" \
+              --query 'services[0].desiredCount' \
+              --output text)
+            if [ "$desired" = "0" ]; then
+              echo "$service at 0 tasks — scaling up to 1"
+              aws ecs update-service \
+                --cluster ${{ env.ECS_CLUSTER }} \
+                --service "$service" \
+                --desired-count 1
+            else
+              echo "$service already at $desired task(s) — skipping scale-up"
+            fi
+          done
+          # wait for both services to stabilize
+          aws ecs wait services-stable \
             --cluster ${{ env.ECS_CLUSTER }} \
-            --services ${{ env.ECS_SERVICE }} \
-            --query 'services[0].desiredCount' \
-            --output text)
-          if [ "$desired" = "0" ]; then
-            echo "Service at 0 tasks — scaling up to 1"
-            aws ecs update-service \
-              --cluster ${{ env.ECS_CLUSTER }} \
-              --service ${{ env.ECS_SERVICE }} \
-              --desired-count 1
-            aws ecs wait services-stable \
-              --cluster ${{ env.ECS_CLUSTER }} \
-              --services ${{ env.ECS_SERVICE }}
-          else
-            echo "Service already at $desired task(s) — skipping scale-up"
-          fi
+            --services ${{ env.ECS_SERVICE }} ${{ env.ECS_NOTEBOOK_SERVICE }}
 
-      - name: Download task definition
+      # --- Graph worker ---
+      - name: Download graph worker task definition
         run: |
           aws ecs describe-task-definition \
             --task-definition ${{ env.ECS_TASK_DEFINITION }} \
             --query taskDefinition > task-definition.json
 
-      - name: Fill in the new image ID in the Amazon ECS task definition
+      - name: Render graph worker task definition
         id: task-def
         uses: aws-actions/amazon-ecs-render-task-definition@v1
         with:
@@ -107,11 +115,34 @@ jobs:
           container-name: ${{ env.CONTAINER_NAME }}
           image: ${{ needs.build-and-push.outputs.image }}
 
-      - name: Deploy Amazon ECS task definition
+      - name: Deploy graph worker
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: ${{ steps.task-def.outputs.task-definition }}
           service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+      # --- Notebook executor ---
+      - name: Download notebook executor task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition ${{ env.ECS_NOTEBOOK_TASK_DEFINITION }} \
+            --query taskDefinition > notebook-task-definition.json
+
+      - name: Render notebook executor task definition
+        id: notebook-task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: notebook-task-definition.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ needs.build-and-push.outputs.image }}
+
+      - name: Deploy notebook executor
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.notebook-task-def.outputs.task-definition }}
+          service: ${{ env.ECS_NOTEBOOK_SERVICE }}
           cluster: ${{ env.ECS_CLUSTER }}
           wait-for-service-stability: true
 
@@ -130,23 +161,28 @@ jobs:
           aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - run: |
+      - name: Check both services are healthy
+        run: |
           set -euo pipefail
-          status=$(aws ecs describe-services \
-            --cluster '${{ env.ECS_CLUSTER }}' \
-            --services '${{ env.ECS_SERVICE }}' \
-            --query 'services[0].status' \
-            --output text)
+          for service in "${{ env.ECS_SERVICE }}" "${{ env.ECS_NOTEBOOK_SERVICE }}"; do
+            status=$(aws ecs describe-services \
+              --cluster '${{ env.ECS_CLUSTER }}' \
+              --services "$service" \
+              --query 'services[0].status' \
+              --output text)
 
-          running=$(aws ecs describe-services \
-            --cluster '${{ env.ECS_CLUSTER }}' \
-            --services '${{ env.ECS_SERVICE }}' \
-            --query 'services[0].runningCount' \
-            --output text)
+            running=$(aws ecs describe-services \
+              --cluster '${{ env.ECS_CLUSTER }}' \
+              --services "$service" \
+              --query 'services[0].runningCount' \
+              --output text)
 
-          if [ "$status" != 'ACTIVE' ] || [ "$running" = '0' ]; then
-            exit 1
-          fi
+            if [ "$status" != 'ACTIVE' ] || [ "$running" = '0' ]; then
+              echo "❌ $service is unhealthy (status=$status, running=$running)"
+              exit 1
+            fi
+            echo "✅ $service is healthy (status=$status, running=$running)"
+          done
 
   notify-ready-for-prod:
     needs: [smoke-tests-staging]
@@ -201,8 +237,10 @@ jobs:
           fi
           echo "Waiting ${{ env.SCALE_DOWN_DELAY_MINUTES }} minutes before scaling down..."
           sleep $(( ${{ env.SCALE_DOWN_DELAY_MINUTES }} * 60 ))
-          aws ecs update-service \
-            --cluster ${{ env.ECS_CLUSTER }} \
-            --service ${{ env.ECS_SERVICE }} \
-            --desired-count 0
-          echo "Service scaled down to 0"
+          for service in "${{ env.ECS_SERVICE }}" "${{ env.ECS_NOTEBOOK_SERVICE }}"; do
+            aws ecs update-service \
+              --cluster ${{ env.ECS_CLUSTER }} \
+              --service "$service" \
+              --desired-count 0
+            echo "$service scaled down to 0"
+          done

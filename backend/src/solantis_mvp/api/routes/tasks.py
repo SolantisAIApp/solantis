@@ -22,6 +22,10 @@ from solantis_mvp.api.constants import (
     SOURCE_EXTENSIONS,
     TARGET_EXTENSIONS,
 )
+from solantis_mvp.api.helpers.ecs_scaler import (
+    ensure_workers_running,
+    scale_down_if_idle,
+)
 from solantis_mvp.api.helpers.validation import validate_uploaded_file
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
 from solantis_mvp.worker.celery_app import app as celery_app
@@ -123,6 +127,14 @@ def enqueue_task(
             status_code=503,
             detail='Failed to upload source file(s) to storage',
         )
+
+    # scale up ECS workers if at 0 — non-blocking, task is queued
+    # in Redis immediately regardless of whether workers are running
+    try:
+        # only scales up if running in prod, otherwise does nothing
+        ensure_workers_running()
+    except Exception:
+        logger.warning('ECS scale-up failed', exc_info=True)
 
     try:
         r = celery_app.send_task(
@@ -239,3 +251,20 @@ def cancel_task(task_id: str) -> CancelResponse:
     except Exception as e:
         logger.error(f'Error cancelling task {task_id}: {str(e)}')
         raise HTTPException(status_code=500, detail='Failed to cancel task')
+
+
+@router.post('/scale-down', status_code=200)
+def scale_down_workers() -> dict[str, str]:
+    """Scale both worker ECS services to 0 if idle. Prod only.
+
+    Triggered by CloudWatch EventBridge every 15 minutes in production.
+    Checks Redis queue depth and active workers before scaling down.
+    Returns immediately with no action in non-prod environments.
+    """
+    try:
+        # scales down if no tasks are in the queue and no workers are running
+        # for both graph and notebook services
+        return scale_down_if_idle()
+    except Exception:
+        logger.error('Scale-down check failed', exc_info=True)
+        raise HTTPException(status_code=500, detail='Scale-down check failed')
