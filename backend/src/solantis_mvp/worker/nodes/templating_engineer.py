@@ -204,7 +204,9 @@ def templating_engineer(worker_state: StepWorkerState) -> Command:
         )
 
         # build the step notebook
-        notebook_path = build_step_notebook(step, worker_state.dataset_profile)
+        notebook_path = build_step_notebook(
+            step, worker_state.dataset_profile, worker_state.sources_metadata
+        )
 
         tools = [read_notebook_cell, modify_notebook_cell]
         llm = get_templating_engineer_llm()
