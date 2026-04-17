@@ -7,6 +7,7 @@ status='failed'.
 """
 
 import logging
+import shutil
 
 from langgraph.types import Command, Send
 
@@ -48,9 +49,12 @@ def executor(worker_state: StepWorkerState) -> Command:
     # TODO: mock start — replace with real notebook execution via
     # run_notebook(notebook_uri, data_uris, stop_before_tag=None)
     # which runs the full notebook including the output cell.
-    # For now, default to success so the happy path works end-to-end.
+    # For now, default to success and copy input to output so
+    # downstream steps can read the file.
     execution_passed = True
     execution_error = 'Mock executor: notebook execution failed'
+    if step.input_dataset_uri and step.output_dataset_uri:
+        shutil.copyfile(step.input_dataset_uri, step.output_dataset_uri)
     # TODO: mock end
 
     if execution_passed:
