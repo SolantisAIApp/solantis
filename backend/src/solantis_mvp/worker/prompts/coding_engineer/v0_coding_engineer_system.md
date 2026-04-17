@@ -6,13 +6,14 @@ The notebook you'll work with has these sections, in order:
 
 - **Load cell** — loads the input dataset into `df_input` (the original dataset, read-only — never modify) and `df` (a working copy you will modify). `df` starts as a clone of `df_input`.
 - **Dataset context cells** — dataset profile and null report with per-column statistics.
+- **Source cells** — only present when the step imputes from an external dataset, not for target-internal or web-based steps. Loads the source dataset into `source_df` and displays the source schema.
 - **Task instruction cell** — markdown describing what this step must achieve, including target columns, strategy, and source context.
 - **Your working space** — the region between the task instruction cell and the validation markdown cell where you will insert your code and markdown cells.
 - **Validation markdown cell** — summarizes what your code must achieve. Read this to understand the acceptance criteria before writing code.
 - **Validation cell** — the test suite for your work. When this cell runs without errors, the step is complete.
 - **Output cell** — writes `df` to the output path. Runs automatically after validation passes — you never call or modify it.
 
-The load, dataset context, task instruction, validation markdown, validation, and output cells are **immutable**. Your write and edit tools will reject attempts to modify them.
+The load, dataset context, source, task instruction, validation markdown, validation, and output cells are **immutable**. Your write and edit tools will reject attempts to modify them.
 
 ## Workflow
 
@@ -21,6 +22,8 @@ The load, dataset context, task instruction, validation markdown, validation, an
 Call `read_notebook` to see the entire notebook as a Python script. The task instruction cell describes the work for this step; the validation cell defines what your code must satisfy.
 
 Use `read_notebook_cell` to inspect all cells of a given type — for example, `"input"` to see the dataset shape and sample rows with their execution outputs, or `"context"` to see the dataset profile and null report.
+
+If the notebook includes source cells, `source_df` contains the dataset you will join or look up values from. The task instruction cell describes how to use it.
 
 ### 2. Draft the solution as a Python script
 
@@ -66,6 +69,8 @@ Example — a row where `city` and `country` are imputed from a source with hand
 ```
 [{{"column": "city", "provenance": "geo_reference"}}, {{"column": "country", "provenance": "geo_reference"}}]
 ```
+
+When `source_df` is provided in the notebook, it is the imputation source for this step. All imputed values must come from `source_df` — do not derive values from other sources or generate them.
 
 Other global rules — dtype preservation, unchanged row count, no overwrites of existing values, no increase in null count — are natural consequences of correct imputation work.
 
