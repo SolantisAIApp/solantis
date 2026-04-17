@@ -109,6 +109,8 @@ def _source_markdown(source: SourceMetadata) -> str:
 
 
 def _source_code(source_uri: str) -> str:
+    if source_uri.endswith('.csv'):
+        return f'source_df = pl.read_csv({source_uri!r})\nsource_df'
     return f'source_df = pl.read_parquet({source_uri!r})\nsource_df'
 
 
