@@ -437,24 +437,21 @@ def write_markdown_cell(
 
     nb = nbformat.read(notebook_uri, as_version=4)
 
-    # check if the seed cell (last "code"-tagged cell) is still empty
+    # check if the seed cell (last "code"-tagged cell) is still
+    # the placeholder — if so, replace it instead of inserting
+    _SEED_PLACEHOLDER = '# your code goes here'
     code_cells = [
         (i, cell)
         for i, cell in enumerate(nb.cells)
         if 'code' in (cell.metadata.get('tags') or [])
     ]
     if code_cells:
-        # get the last code cell
         last_idx, last_cell = code_cells[-1]
-        # check if the cell is empty, if so replace it with the new
-        # markdown cell
-        if not last_cell.source.strip():
-            # replace the empty seed cell with this markdown cell
+        src = last_cell.source.strip()
+        if not src or src == _SEED_PLACEHOLDER:
             new_cell = nbformat.v4.new_markdown_cell(source=markdown)
             new_cell.metadata['tags'] = ['code']
-            # replace the empty seed cell with the new markdown cell
             nb.cells[last_idx] = new_cell
-            # write the notebook to the file system path
             nbformat.write(nb, notebook_uri)
             return json.dumps({'index': last_idx, 'tag': 'code'})
 
@@ -502,7 +499,9 @@ def write_code_cell(
 
     nb = nbformat.read(notebook_uri, as_version=4)
 
-    # check if the seed cell (last "code"-tagged cell) is still empty
+    # check if the seed cell (last "code"-tagged cell) is still
+    # the placeholder — if so, replace it instead of inserting
+    _SEED_PLACEHOLDER = '# your code goes here'
     code_cells = [
         (i, cell)
         for i, cell in enumerate(nb.cells)
@@ -510,8 +509,8 @@ def write_code_cell(
     ]
     if code_cells:
         last_idx, last_cell = code_cells[-1]
-        if not last_cell.source.strip():
-            # replace the empty seed cell
+        src = last_cell.source.strip()
+        if not src or src == _SEED_PLACEHOLDER:
             new_cell = nbformat.v4.new_code_cell(source=code)
             new_cell.metadata['tags'] = ['code']
             nb.cells[last_idx] = new_cell
