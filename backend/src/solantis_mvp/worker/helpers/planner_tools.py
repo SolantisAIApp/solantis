@@ -182,7 +182,7 @@ def list_sources(
     before drilling into specific ones. No arguments needed."""
     sources = []
     for source in sources_metadata:
-        if source.source_handle == 'target':
+        if source.source_handle == 'target_internal':
             continue
         handle = source.semantic_handle or source.source_handle
         info: dict = {

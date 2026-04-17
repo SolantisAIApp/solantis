@@ -87,7 +87,7 @@ def _build_sources_summary(sources_metadata: list[SourceMetadata]) -> str:
     entries = []
     # construct summary only for external sources, not the target itself
     for source in sources_metadata:
-        if source.source_handle == 'target':
+        if source.source_handle == 'target_internal':
             continue
         # get LLM friendly handle or fallback to original handle
         handle = source.semantic_handle or source.source_handle
