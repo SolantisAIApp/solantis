@@ -12,7 +12,7 @@ from typing import Annotated, Optional
 import polars as pl
 from langchain_core.tools import InjectedToolArg, tool
 
-from solantis_mvp.worker.schemas.state import SourceMetadata
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 MAX_SAMPLE_ROWS = 50
 MAX_VALUE_COUNTS = 20

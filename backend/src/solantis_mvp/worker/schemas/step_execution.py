@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import ImputationStep
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 
 class StepStatus(BaseModel):
@@ -79,4 +80,5 @@ class StepWorkerState(BaseModel):
     notebook_status: Literal['draft', 'ready', 'done'] = 'draft'
     template_attempts: list[TemplateAttempt] = []
     code_attempts: list[CodeAttempt] = []
+    sources_metadata: list[SourceMetadata] = []
     code_review_feedback: Optional[str] = None

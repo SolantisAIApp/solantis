@@ -6,6 +6,7 @@ from pydantic import BaseModel, field_validator, model_validator
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
     merge_step_statuses,
@@ -150,24 +151,6 @@ class WorkflowNullReport(BaseModel):
     columns: list[
         WorkflowColNullReport
     ]  # sorted desc by null_count; only cols with nulls
-
-
-# create schema for a user-supplied source with metadata
-class SourceMetadata(BaseModel):
-    """Metadata for a source dataset."""
-
-    uri: str  # /tmp path, will be written to by the load_null_profiler node
-    source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
-    original_filename: str  # original filename as submitted by the user
-    semantic_handle: Optional[str] = None  # LLM-generated, planner-facing
-    description: Optional[str] = None  # LLM-generated prose description
-    # populated by the profiler node — shape varies by source type:
-    # tabular (CSV/Parquet): {'n_rows': int, 'n_cols': int,
-    #                         'column_names': list[str],
-    #                         'column_dtypes': dict[str, str]}
-    # JSON:                  {'n_records': int, 'fields': list[str]}
-    # document:              {'n_pages': int, 'detected_language': str}
-    schema_info: Optional[Dict[str, Any]] = None
 
 
 class RawState(BaseModel):
