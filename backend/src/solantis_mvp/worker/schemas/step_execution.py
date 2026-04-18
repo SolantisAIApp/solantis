@@ -17,8 +17,6 @@ class StepStatus(BaseModel):
     output_dataset_uri: Optional[str] = None
     attempts: int = 0
     error_details: Optional[str] = None
-    # TODO: dev only — surface the per-step notebook path to
-    # inspect them in graph output during development.
     notebook_uri: Optional[str] = None
 
 
