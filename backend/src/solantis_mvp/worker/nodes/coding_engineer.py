@@ -263,6 +263,8 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
         'notebook_uri': worker_state.notebook_uri,
         'step_id': step.step_id,
         'data_uris': [input_uri],
+        'user_id': worker_state.user_id,
+        'run_id': worker_state.run_id,
     }
 
     # on re-entry after executor failure, build correction context

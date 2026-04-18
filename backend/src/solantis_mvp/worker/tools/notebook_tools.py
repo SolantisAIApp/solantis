@@ -665,6 +665,8 @@ def edit_markdown_cell(
 def validate(
     notebook_uri: Annotated[str, InjectedToolArg],
     data_uris: Annotated[list[str], InjectedToolArg],
+    user_id: Annotated[str, InjectedToolArg],
+    run_id: Annotated[str, InjectedToolArg],
 ) -> str:
     """Execute the notebook and check if the validation cell passes.
 
@@ -687,6 +689,8 @@ def validate(
     result = run_notebook(
         notebook_uri=notebook_uri,
         data_uris=data_uris,
+        user_id=user_id,
+        run_id=run_id,
         stop_before_tag='output',
     )
     return json.dumps(result)
