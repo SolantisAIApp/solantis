@@ -267,19 +267,15 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
 
     # on re-entry after executor failure, build correction context
     # from the last code attempt's error. The executor stores the
-    # traceback in CodeAttempt.error; the cell_index is 'unknown'
-    # because the mock executor does not run the notebook yet.
-    # TODO: mock start — replace 'unknown' with the real cell_index
-    # from the executor's run_notebook result once executor is
-    # fully implemented
+    # traceback in CodeAttempt.error and the failing cell index in
+    # CodeAttempt.cell_index.
     correction_context = None
     if is_correction:
         last_attempt = worker_state.code_attempts[-1]
         correction_context = {
-            'failed_cell_index': 'unknown',
+            'failed_cell_index': last_attempt.cell_index,
             'error_traceback': last_attempt.error,
         }
-    # TODO: mock end
 
     success, forced_submission, failure_reason = _run_coding_agent_loop(
         llm=llm_with_tools,
