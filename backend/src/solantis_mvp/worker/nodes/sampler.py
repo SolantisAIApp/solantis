@@ -207,8 +207,10 @@ def sampler(
         # local parquet path for planner tools to read
         'target_dataset_uri': aligned,
         # propagated to ImputationCoreState so the step dispatcher can
-        # construct deterministic per-step output uris
+        # construct deterministic per-step output uris and pass
+        # user_id/run_id to step workers for S3 namespacing
         'run_id': state.input_state.run_id,
+        'user_id': state.input_state.user_id,
         # compact JSON rows for planner prompt context
         'sample_json': json_sample,
         # null summary for planner prompt context
