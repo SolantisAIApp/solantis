@@ -13,9 +13,6 @@ from solantis_mvp.worker.helpers.output_data import (
     sample_to_preview,
     validate_imputation_quality,
 )
-from solantis_mvp.worker.helpers.text_formatting import (
-    format_text_summary_md,
-)
 from solantis_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
     write_dataframe_to_tmp,
@@ -30,77 +27,58 @@ log = logging.getLogger('horizon.graph')
 
 def graph_output_handler(state: SampleGraphState) -> dict:
     """Build the final graph response for the API."""
-    # early return when the imputation core subgraph produced no real
-    # result and no error — keeps the API contract intact while the
-    # engineer nodes are still stubs and no parquet is written.
-    # TODO: remove once the engineer nodes produce a real parquet file
-    # at final_dataset_uri on every run.
-    real_output = (
-        state.final_dataset_uri is not None
-        and Path(state.final_dataset_uri).exists()
-    )
-    # TODO: dev only — force stub-mode early return while coding_engineer +
-    # executor are stubbed. The MVP passthrough makes final_dataset_uri
-    # exist on disk but the file lacks confidence_evidence/source columns,
-    # so the full output path below crashes. Remove once executor lands.
-    real_output = False
-    # TODO: END dev only
-    # TODO: dev only — surface per-step notebook paths in the final
-    # response. Remove before prod.
-    notebook_uris = [
-        status.notebook_uri
-        for status in state.step_statuses
-        if status.notebook_uri
-    ]
-
-    if not real_output and state.error is None:
-        return {
-            'final_response': FinalResponse(
-                text_summary_md=(
-                    'Graph completed in stub mode — step execution '
-                    '(templating / coding / executor) is not yet '
-                    'implemented, no dataset was produced.'
-                ),
-                notebook_uris=notebook_uris,
-            ),
-        }
-    # TODO: END dev
 
     # type guards: both are Optional on SampleGraphState but guaranteed
     # to exist by the time this node runs — load_null_profiler sets
-    # raw_state, sampler sets workflow_state, and all graph edges
-    # between them are unconditional
-    assert state.workflow_state is not None
+    # raw_state, confidence_scorer sets scoring_result, and all graph
+    # edges between them are unconditional
     assert state.raw_state is not None
-
-    if state.workflow_state.working_target_uri is None:
-        return {}
+    if state.scoring_result is None:
+        raise ValueError(
+            'scoring_result is not set — confidence_scorer must '
+            'run before graph_output_handler'
+        )
 
     # get user_id and run_id to construct S3 paths
     user_id = state.input_state.user_id
     run_id = state.input_state.run_id
 
-    # read the last node's output dataset from tmp (local path)
+    # read the scored dataset from confidence_scorer output
     full_df = pl.read_parquet(
-        state.workflow_state.working_target_uri,
+        state.scoring_result.scored_dataset_uri,
     )
 
-    # revert semantic handles → original filenames in the provenance column
-    # so the user sees the names of the files they uploaded, not the
-    # LLM-generated internal names used during imputation.
-    # updates the source column in the output dataframe in place.
+    # revert semantic handles → original filenames in the provenance
+    # field so the user sees the names of the files they uploaded,
+    # not the LLM-generated internal names used during imputation.
+    # source is List(Struct({column, provenance})) — each row may
+    # have multiple entries so we map over every struct in the list.
     handle_revert_map = {
         src.semantic_handle: src.original_filename
         for src in state.raw_state.sources_metadata
         if src.semantic_handle is not None
     }
     if 'source' in full_df.columns and handle_revert_map:
-        source_col = pl.col('source')
+        # build a replacement expression for the provenance field
+        # by chaining str.replace_all for each handle → filename
+        reverted_provenance = pl.element().struct.field('provenance')
         for semantic, original in handle_revert_map.items():
-            source_col = source_col.str.replace_all(
+            reverted_provenance = reverted_provenance.str.replace_all(
                 semantic, original, literal=True
             )
-        full_df = full_df.with_columns(source_col.alias('source'))
+        # apply the replacement to every struct in each row's list
+        # using list.eval: rebuilds each struct with the original
+        # column field unchanged and the provenance field replaced
+        full_df = full_df.with_columns(
+            pl.col('source')
+            .list.eval(
+                pl.struct(
+                    pl.element().struct.field('column'),
+                    reverted_provenance.alias('provenance'),
+                )
+            )
+            .alias('source')
+        )
 
     # Compute run stats
     run_stats = build_run_stats(
@@ -110,15 +88,13 @@ def graph_output_handler(state: SampleGraphState) -> dict:
     )
 
     # Validate imputation quality
-    # TODO: V0 — log issues and continue regardless. Future: conditional
-    # edge uses retry object with rationale to route back to planner for
-    # planner re-imputation.
-    retry_result = validate_imputation_quality(
+    # TODO: use quality_issues to resolve fixable dataset issues
+    # using the postprocess struct (dtype casts, incompatibilities)
+    quality_issues = validate_imputation_quality(
         run_stats=run_stats,
-        postprocess=state.workflow_state.postprocess,
+        postprocess=state.scoring_result.postprocess,
     )
-    # Construct rationale string for planner retry prompt
-    if retry_result is not None:
+    if quality_issues is not None:
         log.error(
             '\n'
             + '=' * 72
@@ -126,7 +102,7 @@ def graph_output_handler(state: SampleGraphState) -> dict:
             + '  DATA QUALITY VALIDATION FAILED\n'
             + '=' * 72
             + '\n'
-            + retry_result['rationale']
+            + quality_issues['rationale']
             + '\n'
             + '=' * 72,
         )
@@ -228,10 +204,9 @@ def graph_output_handler(state: SampleGraphState) -> dict:
     )
 
     # Format and store text summary markdown for UI
-    # TODO(#329): replace with more advanced user-facing text summary
-    # construction from imputation core subgraph outputs.
-    raw_text = state.workflow_state.text_output
-    text_summary_md = format_text_summary_md(raw_text)
+    # TODO(#329): build text_summary_md from plan.data_understanding,
+    # step summaries, and confidence stats
+    text_summary_md = None
 
     # Persist text summary markdown to S3
     if text_summary_md:
@@ -278,6 +253,5 @@ def graph_output_handler(state: SampleGraphState) -> dict:
             preview=preview_dict,
             text_summary_md=text_summary_md,
             run_stats=run_stats,
-            notebook_uris=notebook_uris,
         ),
     }

@@ -37,7 +37,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
 
     Args:
         state: Current ImputationCoreState with plan, step_statuses,
-            target_dataset_url, and run_id populated.
+            target_dataset_uri, and run_id populated.
 
     Returns:
         A LangGraph Command — either terminating the subgraph (with an
@@ -62,7 +62,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             update={
                 'error': GraphError(
                     error_type='code_failure',
-                    source_node='step_dispatcher',
+                    source_node='executor',
                     step_id=first_failed.step_id,
                     reason=(
                         first_failed.error_details
@@ -100,14 +100,14 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             last_status.output_dataset_uri,
         )
         return Command(
-            update={'final_dataset_uri': last_status.output_dataset_uri},
+            update={'imputed_dataset_uri': last_status.output_dataset_uri},
             goto=END,
         )
 
     # branch 3 — dispatch every ready step to the templating engineer.
-    if state.run_id is None:
+    if state.run_id is None or state.user_id is None:
         raise ValueError(
-            'run_id is not set on state — cannot construct output uris'
+            'run_id and user_id must be set on state — cannot dispatch steps'
         )
 
     # get ready list[ImputationStep]
@@ -142,6 +142,8 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         # dataset profile propagated from parent state
         worker_state = StepWorkerState(
             step=dispatched_step,
+            run_id=state.run_id,
+            user_id=state.user_id,
             dataset_profile=state.sample_dataset_profile,
             sources_metadata=state.sources_metadata or [],
         )

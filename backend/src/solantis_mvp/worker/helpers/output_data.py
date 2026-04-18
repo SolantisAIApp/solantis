@@ -1,4 +1,3 @@
-import json
 import logging
 from pathlib import Path
 from typing import Any, Optional
@@ -62,18 +61,17 @@ def _build_cell_meta(
         }
 
         # extract provenance per imputed column from the source
-        # column — a JSON string written by the planner like:
-        # [{"column": "price", "provenance": "sales_data"}]
-        source_json = row.get('source')
+        # column — a List(Struct) with column and provenance
+        # written by the coding engineer
+        source_annotations = row.get('source')
         provenance_by_column: dict[str, str | None] = {}
-        if source_json:
+        if source_annotations:
             try:
-                source_annotations = json.loads(source_json)
                 provenance_by_column = {
                     entry['column']: entry.get('provenance')
                     for entry in source_annotations
                 }
-            except (json.JSONDecodeError, TypeError):
+            except (TypeError, KeyError):
                 pass
 
         # build metadata object for this row — only imputed columns

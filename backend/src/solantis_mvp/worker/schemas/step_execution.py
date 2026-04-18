@@ -17,8 +17,6 @@ class StepStatus(BaseModel):
     output_dataset_uri: Optional[str] = None
     attempts: int = 0
     error_details: Optional[str] = None
-    # TODO: dev only — surface the per-step notebook path to
-    # inspect them in graph output during development.
     notebook_uri: Optional[str] = None
 
 
@@ -63,6 +61,7 @@ class CodeAttempt(BaseModel):
     """Error and fix applied from a code attempt."""
 
     error: str
+    cell_index: int
     # populated by coding_engineer on re-entry after executor failure —
     # diff of cells changed during correction. Used by code_reviewer
     # node post-MVP to give targeted feedback. Not used in MVP.
@@ -75,6 +74,8 @@ class StepWorkerState(BaseModel):
     """
 
     step: ImputationStep
+    run_id: str
+    user_id: str
     dataset_profile: Optional[DatasetProfile] = None
     notebook_uri: Optional[str] = None
     notebook_status: Literal['draft', 'ready', 'done'] = 'draft'

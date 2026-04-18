@@ -33,7 +33,6 @@ from solantis_mvp.worker.schemas.context import ContextSchema
 from solantis_mvp.worker.schemas.state import (
     DatasetProfile,
     SampleGraphState,
-    WorkflowState,
 )
 
 log = logging.getLogger('horizon.graph')
@@ -105,14 +104,12 @@ def sampler(
     # wide: >= 40 cols; text_heavy: profile string/categorical share + avg_len
     is_wide = n_cols >= WIDE_DATASET_COL_THRESHOLD
     text_heavy = _is_text_heavy(dataset_profile, n_cols)
-    # TODO: DEBUG ONLY — remove before production
     log.warning(
         f'🐛 [DEBUG][sampler] dataset classification: '
         f'{n_rows}x{n_cols} | '
         f'narrow/medium={not is_wide} wide={is_wide} '
         f'text_heavy={text_heavy}'
     )
-    # TODO: DEBUG ONLY END
 
     aligned_df = nullify_markers_and_align_to_profile(
         df,
@@ -208,10 +205,12 @@ def sampler(
     aligned = str(aligned_path)
     return {
         # local parquet path for planner tools to read
-        'target_dataset_url': aligned,
+        'target_dataset_uri': aligned,
         # propagated to ImputationCoreState so the step dispatcher can
-        # construct deterministic per-step output uris
+        # construct deterministic per-step output uris and pass
+        # user_id/run_id to step workers for S3 namespacing
         'run_id': state.input_state.run_id,
+        'user_id': state.input_state.user_id,
         # compact JSON rows for planner prompt context
         'sample_json': json_sample,
         # null summary for planner prompt context
@@ -220,6 +219,4 @@ def sampler(
         'sample_dataset_profile': workflow_dataset_profile,
         # enriched source metadata for planner source exploration tools
         'sources_metadata': raw_state.sources_metadata,
-        # legacy field still read by confidence_scorer + graph_output_handler
-        'workflow_state': WorkflowState(working_target_uri=aligned),
     }

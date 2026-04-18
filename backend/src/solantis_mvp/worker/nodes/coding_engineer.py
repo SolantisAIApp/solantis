@@ -263,23 +263,21 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
         'notebook_uri': worker_state.notebook_uri,
         'step_id': step.step_id,
         'data_uris': [input_uri],
+        'user_id': worker_state.user_id,
+        'run_id': worker_state.run_id,
     }
 
     # on re-entry after executor failure, build correction context
     # from the last code attempt's error. The executor stores the
-    # traceback in CodeAttempt.error; the cell_index is 'unknown'
-    # because the mock executor does not run the notebook yet.
-    # TODO: mock start — replace 'unknown' with the real cell_index
-    # from the executor's run_notebook result once executor is
-    # fully implemented
+    # traceback in CodeAttempt.error and the failing cell index in
+    # CodeAttempt.cell_index.
     correction_context = None
     if is_correction:
         last_attempt = worker_state.code_attempts[-1]
         correction_context = {
-            'failed_cell_index': 'unknown',
+            'failed_cell_index': last_attempt.cell_index,
             'error_traceback': last_attempt.error,
         }
-    # TODO: mock end
 
     success, forced_submission, failure_reason = _run_coding_agent_loop(
         llm=llm_with_tools,
@@ -309,6 +307,8 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
 
     # always route to executor — the executor handles success/failure
     # signaling to step_dispatcher via parent state updates
+    # copies the entire worker state, and updates the notebook_status to 'done'
+    # notebook_uri is passed through as the agent edited notebook.
     updated_state = worker_state.model_copy(update={'notebook_status': 'done'})
     return Command(
         goto=Send('executor', updated_state),

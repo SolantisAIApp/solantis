@@ -286,18 +286,18 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
     messages = _build_messages(mode, state, sources_summary)
 
     # if the target dataset URL is not set, return an error
-    if not state.target_dataset_url:
+    if not state.target_dataset_uri:
         return {
             'error': GraphError(
                 error_type='planning_failure',
                 source_node='planner',
-                reason='target_dataset_url is not set on state',
+                reason='target_dataset_uri is not set on state',
                 attempts_made=0,
             )
         }
 
     # load target parquet into memory for tool injection
-    target_df = pl.read_parquet(state.target_dataset_url)
+    target_df = pl.read_parquet(state.target_dataset_uri)
 
     # --- set up LLM with tools + ImputationPlan as terminal tool ---
 

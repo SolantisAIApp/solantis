@@ -1,17 +1,16 @@
 """Executor node: runs the completed notebook and handles pass/fail routing.
 
 On success, routes to step_dispatcher with status='completed'.
-On failure with code_attempts < 2, routes back to coding_engineer
-for correction. On second failure, routes to step_dispatcher with
-status='failed'.
+On failure with code_attempts below the limit, routes back to
+coding_engineer for correction. Once the limit is reached, routes
+to step_dispatcher with status='failed'.
 """
 
 import logging
-import shutil
 
 from langgraph.types import Command, Send
 
-from solantis_mvp.worker.schemas.state import GraphError
+from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 from solantis_mvp.worker.schemas.step_execution import (
     CodeAttempt,
     StepStatus,
@@ -20,10 +19,10 @@ from solantis_mvp.worker.schemas.step_execution import (
 
 log = logging.getLogger('horizon.graph')
 
-# maximum number of executor failures before giving up — on the
-# second failure we route to step_dispatcher with status='failed'
-# instead of routing back to coding_engineer
-MAX_EXECUTOR_FAILURES = 2
+# maximum number of code attempts before giving up — once this limit
+# is reached we route to step_dispatcher with status='failed' instead
+# of routing back to coding_engineer
+MAX_CODE_ATTEMPTS = 7
 
 
 def executor(worker_state: StepWorkerState) -> Command:
@@ -39,6 +38,12 @@ def executor(worker_state: StepWorkerState) -> Command:
     """
     step = worker_state.step
 
+    if worker_state.notebook_uri is None:
+        raise ValueError(
+            f'step {step.step_id}: notebook_uri is not set — '
+            'coding_engineer must set it before executor runs'
+        )
+
     log.info(
         '🚀 [executor] step=%r notebook=%r attempts_so_far=%d',
         step.step_id,
@@ -46,16 +51,18 @@ def executor(worker_state: StepWorkerState) -> Command:
         len(worker_state.code_attempts),
     )
 
-    # TODO: mock start — replace with real notebook execution via
-    # run_notebook(notebook_uri, data_uris, stop_before_tag=None)
-    # which runs the full notebook including the output cell.
-    # For now, default to success and copy input to output so
-    # downstream steps can read the file.
-    execution_passed = True
-    execution_error = 'Mock executor: notebook execution failed'
-    if step.input_dataset_uri and step.output_dataset_uri:
-        shutil.copyfile(step.input_dataset_uri, step.output_dataset_uri)
-    # TODO: mock end
+    # run all cells in the notebook including the output cell
+    data_uris = [step.input_dataset_uri] if step.input_dataset_uri else []
+    result = run_notebook(
+        notebook_uri=worker_state.notebook_uri,
+        data_uris=data_uris,
+        user_id=worker_state.user_id,
+        run_id=worker_state.run_id,
+        stop_before_tag=None,
+    )
+    execution_passed = result.get('passed', False)
+    execution_error = result.get('error', 'Unknown execution error')
+    cell_index = result.get('cell_index', -1)
 
     if execution_passed:
         log.info(
@@ -68,9 +75,11 @@ def executor(worker_state: StepWorkerState) -> Command:
                 'step_statuses': [
                     StepStatus(
                         step_id=step.step_id,
+                        # signals success to step_dispatcher
                         status='completed',
                         output_dataset_uri=step.output_dataset_uri,
                         notebook_uri=worker_state.notebook_uri,
+                        attempts=len(worker_state.code_attempts),
                     )
                 ],
             },
@@ -78,10 +87,10 @@ def executor(worker_state: StepWorkerState) -> Command:
 
     # execution failed — decide whether to retry or give up
     updated_attempts = worker_state.code_attempts + [
-        CodeAttempt(error=execution_error)
+        CodeAttempt(error=execution_error, cell_index=cell_index)
     ]
 
-    if len(updated_attempts) < MAX_EXECUTOR_FAILURES:
+    if len(updated_attempts) < MAX_CODE_ATTEMPTS:
         # correctable failure — route back to coding_engineer with
         # the error appended to code_attempts so it can compose
         # the correction prompt
@@ -90,7 +99,7 @@ def executor(worker_state: StepWorkerState) -> Command:
             'routing back to coding_engineer: %s',
             step.step_id,
             len(updated_attempts),
-            MAX_EXECUTOR_FAILURES,
+            MAX_CODE_ATTEMPTS,
             execution_error[:200],
         )
         updated_state = worker_state.model_copy(
@@ -100,7 +109,7 @@ def executor(worker_state: StepWorkerState) -> Command:
             goto=Send('coding_engineer', updated_state),
         )
 
-    # second failure — give up and signal failure to step_dispatcher
+    # retry limit reached — give up and signal failure to step_dispatcher
     log.error(
         '❌ [executor] step=%r failed after %d attempts, giving up: %s',
         step.step_id,
@@ -116,15 +125,11 @@ def executor(worker_state: StepWorkerState) -> Command:
                     status='failed',
                     attempts=len(updated_attempts),
                     notebook_uri=worker_state.notebook_uri,
+                    error_details=(
+                        f'Execution failed in cell {cell_index}: '
+                        f'{execution_error}'
+                    ),
                 )
             ],
-            'error': GraphError(
-                error_type='code_failure',
-                source_node='executor',
-                step_id=step.step_id,
-                reason=f'notebook execution failed after '
-                f'{len(updated_attempts)} attempts: {execution_error}',
-                attempts_made=len(updated_attempts),
-            ),
         },
     )
