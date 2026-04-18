@@ -228,6 +228,7 @@ class ImputationCoreState(BaseModel):
     # inputs (read from parent)
     target_dataset_uri: Optional[str] = None
     run_id: Optional[str] = None
+    user_id: Optional[str] = None
     sample_json: Optional[str] = None
     sample_validated_null_report: Optional['WorkflowNullReport'] = None
     sample_dataset_profile: Optional['DatasetProfile'] = None
@@ -262,6 +263,7 @@ class SampleGraphState(BaseModel):
     # subgraph-shared fields (key-match passthrough with ImputationCoreState)
     target_dataset_uri: Optional[str] = None
     run_id: Optional[str] = None
+    user_id: Optional[str] = None
     sample_json: Optional[str] = None
     sample_validated_null_report: Optional[WorkflowNullReport] = None
     sample_dataset_profile: Optional[DatasetProfile] = None
