@@ -48,22 +48,37 @@ def graph_output_handler(state: SampleGraphState) -> dict:
         state.scoring_result.scored_dataset_uri,
     )
 
-    # revert semantic handles → original filenames in the provenance column
-    # so the user sees the names of the files they uploaded, not the
-    # LLM-generated internal names used during imputation.
-    # updates the source column in the output dataframe in place.
+    # revert semantic handles → original filenames in the provenance
+    # field so the user sees the names of the files they uploaded,
+    # not the LLM-generated internal names used during imputation.
+    # source is List(Struct({column, provenance})) — each row may
+    # have multiple entries so we map over every struct in the list.
     handle_revert_map = {
         src.semantic_handle: src.original_filename
         for src in state.raw_state.sources_metadata
         if src.semantic_handle is not None
     }
     if 'source' in full_df.columns and handle_revert_map:
-        source_col = pl.col('source')
+        # build a replacement expression for the provenance field
+        # by chaining str.replace_all for each handle → filename
+        reverted_provenance = pl.element().struct.field('provenance')
         for semantic, original in handle_revert_map.items():
-            source_col = source_col.str.replace_all(
+            reverted_provenance = reverted_provenance.str.replace_all(
                 semantic, original, literal=True
             )
-        full_df = full_df.with_columns(source_col.alias('source'))
+        # apply the replacement to every struct in each row's list
+        # using list.eval: rebuilds each struct with the original
+        # column field unchanged and the provenance field replaced
+        full_df = full_df.with_columns(
+            pl.col('source')
+            .list.eval(
+                pl.struct(
+                    pl.element().struct.field('column'),
+                    reverted_provenance.alias('provenance'),
+                )
+            )
+            .alias('source')
+        )
 
     # Compute run stats
     run_stats = build_run_stats(
