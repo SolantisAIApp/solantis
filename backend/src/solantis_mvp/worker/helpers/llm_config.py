@@ -1,6 +1,5 @@
 """LLM configuration helpers for different nodes."""
 
-# from langchain_openai import ChatOpenAI  # Kept for easy rollback
 from langchain_anthropic import ChatAnthropic
 from pydantic import SecretStr
 
@@ -150,5 +149,27 @@ def get_profiler_marker_validator_llm() -> ChatAnthropic:
         model='claude-haiku-4-5-20251001',  # type: ignore[call-arg]
         temperature=0.0,
         max_retries=5,
+        api_key=SecretStr(settings.anthropic_api_key),
+    )
+
+
+def get_summary_llm() -> ChatAnthropic:
+    """Get LLM configured for text summary generation.
+
+    Uses Haiku for simple text formatting — no tools, no
+    structured output, just prompt in markdown out.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
+    """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the summary LLM but not set'
+        )
+
+    return ChatAnthropic(
+        model='claude-haiku-4-5-20251001',  # type: ignore[call-arg]
+        temperature=0.0,
+        max_retries=3,
         api_key=SecretStr(settings.anthropic_api_key),
     )

@@ -187,13 +187,29 @@ class RawState(BaseModel):
         return v
 
 
-class FinalResponse(BaseModel):
-    """Final structured response for UI rendering."""
+class SampleRunResult(BaseModel):
+    """Sample graph result stored in Redis via Celery result backend.
 
+    Consumed by:
+    - FastAPI GET /tasks/result/{task_id} — serves user-facing fields
+      (preview, text_summary_md, run_stats, errors) to the frontend
+    - Full dataset graph — reads plan, step_notebooks,
+      step_output_datasets, full_dataset_uri, source_uris, and
+      sources_metadata
+    """
+
+    # user-facing
     preview: Optional[Dict[str, Any]] = None
     text_summary_md: Optional[str] = None
     run_stats: Optional[Dict[str, Any]] = None
     errors: Optional[List[Dict[str, Any]]] = None
+    # full dataset graph inputs
+    plan: Optional[ImputationPlan] = None
+    step_notebooks: Optional[Dict[str, str]] = None
+    step_output_datasets: Optional[Dict[str, str]] = None
+    full_dataset_uri: Optional[str] = None
+    source_uris: Optional[List[str]] = None
+    sources_metadata: Optional[List[SourceMetadata]] = None
 
 
 class ScoringResult(BaseModel):
@@ -276,7 +292,7 @@ class SampleGraphState(BaseModel):
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
 
     scoring_result: Optional[ScoringResult] = None
-    final_response: Optional[FinalResponse] = None
+    final_response: Optional[SampleRunResult] = None
 
 
 class RunCfg(BaseModel):

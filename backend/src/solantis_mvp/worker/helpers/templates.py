@@ -245,6 +245,31 @@ PROFILER_SOURCE_NAMING_USER = ChatPromptTemplate.from_messages(
 )
 
 
+# step summary prompt for graph_output_handler — the LLM
+# receives a structured list of plan steps and produces a
+# concise bullet list for data engineers
+STEP_SUMMARY_SYSTEM = ChatPromptTemplate.from_messages(
+    [
+        (
+            'system',
+            'You summarize data imputation steps into a concise '
+            'bullet list for data engineers. Return only the '
+            'bullet list in markdown, no headers, no introduction.',
+        )
+    ]
+)
+
+STEP_SUMMARY_USER = ChatPromptTemplate.from_messages(
+    [
+        (
+            'user',
+            'Summarize what these imputation steps do '
+            'in a bullet list:\n\n{step_descriptions}',
+        )
+    ]
+)
+
+
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # planner
     'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
@@ -285,4 +310,7 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'profiler_marker_validator_user': PROFILER_MARKER_VALIDATOR_USER,
     'profiler_source_naming_system': PROFILER_SOURCE_NAMING_SYSTEM,
     'profiler_source_naming_user': PROFILER_SOURCE_NAMING_USER,
+    # graph output handler / step summary — inline
+    'step_summary_system': STEP_SUMMARY_SYSTEM,
+    'step_summary_user': STEP_SUMMARY_USER,
 }

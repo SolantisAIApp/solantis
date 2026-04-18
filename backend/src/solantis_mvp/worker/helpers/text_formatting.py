@@ -24,8 +24,7 @@ def format_text_summary_md(raw_text: str | None) -> str:
     """Clean raw LLM prose into markdown paragraph.
 
     Args:
-        raw_text: Raw text_output from FinalResponse (prose after
-                  JSON block removal). May be None.
+        raw_text: Raw text to clean up. May be None.
 
     Returns:
         Cleaned markdown string or empty string if input is None/blank
