@@ -38,6 +38,12 @@ def executor(worker_state: StepWorkerState) -> Command:
     """
     step = worker_state.step
 
+    if worker_state.notebook_uri is None:
+        raise ValueError(
+            f'step {step.step_id}: notebook_uri is not set — '
+            'coding_engineer must set it before executor runs'
+        )
+
     log.info(
         '🚀 [executor] step=%r notebook=%r attempts_so_far=%d',
         step.step_id,

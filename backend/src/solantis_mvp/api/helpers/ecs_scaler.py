@@ -1,6 +1,6 @@
 import logging
 
-import boto3
+import boto3  # type: ignore[import-untyped]
 import redis
 
 from solantis_mvp.api.config import settings

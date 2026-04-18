@@ -105,9 +105,9 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         )
 
     # branch 3 — dispatch every ready step to the templating engineer.
-    if state.run_id is None:
+    if state.run_id is None or state.user_id is None:
         raise ValueError(
-            'run_id is not set on state — cannot construct output uris'
+            'run_id and user_id must be set on state — cannot dispatch steps'
         )
 
     # get ready list[ImputationStep]
