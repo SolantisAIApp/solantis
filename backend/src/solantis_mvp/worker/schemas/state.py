@@ -190,40 +190,17 @@ class RawState(BaseModel):
 class FinalResponse(BaseModel):
     """Final structured response for UI rendering."""
 
-    # TODO: Presigned download URLs — only populated in the full dataset
-    # graph run. Not yet implemented.
-    result_dataset_parquet_uri: Optional[str] = None
-    result_dataset_csv_uri: Optional[str] = None
-    preview: Optional[Dict[str, Any]] = None  # preview data for table rendering
-    text_summary_md: Optional[str] = None  # cleaned markdown summary
-    run_stats: Optional[Dict[str, Any]] = None  # deterministic run statistics
-    errors: Optional[List[Dict[str, Any]]] = None  # error state for API
-    # TODO: dev only — per-step notebook paths so the user can open and
-    # inspect what templating/coding agents produced. Remove before prod.
-    notebook_uris: List[str] = []
-    # TODO end: dev only
+    preview: Optional[Dict[str, Any]] = None
+    text_summary_md: Optional[str] = None
+    run_stats: Optional[Dict[str, Any]] = None
+    errors: Optional[List[Dict[str, Any]]] = None
 
 
-class WorkflowState(BaseModel):
-    """Holding pen for legacy planner/executor fields.
+class ScoringResult(BaseModel):
+    """Output of the confidence_scorer node."""
 
-    Not written by any live node in stub mode. The real imputation core
-    subgraph (epic #309) will replace these fields with its own
-    representation; this whole class will be deleted in the cleanup story
-    that wires the real subgraph in.
-
-    Field consumers (all bypassed in stub mode):
-    - working_target_uri: read by confidence_scorer + graph_output_handler
-    - text_output: read by graph_output_handler — feeds final_response.
-      text_summary_md but no longer produced by any node, so always None
-      until #329 lands the multi-source summary construction.
-    - postprocess: written by confidence_scorer; read by graph_output_handler
-      and helpers/output_data.validate_imputation_quality
-    """
-
-    working_target_uri: Optional[str] = None
-    text_output: Optional[str] = None
-    postprocess: Optional[Dict[str, Any]] = None
+    scored_dataset_uri: str
+    postprocess: Dict[str, Any]
 
 
 class GraphError(BaseModel):
@@ -249,7 +226,7 @@ class ImputationCoreState(BaseModel):
     """
 
     # inputs (read from parent)
-    target_dataset_url: Optional[str] = None
+    target_dataset_uri: Optional[str] = None
     run_id: Optional[str] = None
     sample_json: Optional[str] = None
     sample_validated_null_report: Optional['WorkflowNullReport'] = None
@@ -272,7 +249,7 @@ class ImputationCoreState(BaseModel):
 
     # outputs (written back to parent)
     error: Optional[GraphError] = None
-    final_dataset_uri: Optional[str] = None
+    imputed_dataset_uri: Optional[str] = None
 
     # only populated in full dataset graph
     sample_plan: Optional[ImputationPlan] = None
@@ -281,10 +258,9 @@ class ImputationCoreState(BaseModel):
 class SampleGraphState(BaseModel):
     input_state: InputState
     raw_state: Optional[RawState] = None
-    workflow_state: Optional[WorkflowState] = None
 
     # subgraph-shared fields (key-match passthrough with ImputationCoreState)
-    target_dataset_url: Optional[str] = None
+    target_dataset_uri: Optional[str] = None
     run_id: Optional[str] = None
     sample_json: Optional[str] = None
     sample_validated_null_report: Optional[WorkflowNullReport] = None
@@ -293,15 +269,11 @@ class SampleGraphState(BaseModel):
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     error: Optional[GraphError] = None
-    final_dataset_uri: Optional[str] = None
+    imputed_dataset_uri: Optional[str] = None
     plan: Optional[ImputationPlan] = None
-    # TODO: dev only — passthrough of ImputationCoreState.step_statuses so
-    # graph_output_handler can surface per-step notebook paths on
-    # FinalResponse. Remove before prod.
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
-    # TODO end: dev only
 
-    # postprocessing output (consumed by stream_graph for the API response)
+    scoring_result: Optional[ScoringResult] = None
     final_response: Optional[FinalResponse] = None
 
 
