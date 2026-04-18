@@ -68,6 +68,7 @@ def executor(worker_state: StepWorkerState) -> Command:
                 'step_statuses': [
                     StepStatus(
                         step_id=step.step_id,
+                        # signals success to step_dispatcher
                         status='completed',
                         output_dataset_uri=step.output_dataset_uri,
                         notebook_uri=worker_state.notebook_uri,

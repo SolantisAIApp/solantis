@@ -309,6 +309,8 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
 
     # always route to executor — the executor handles success/failure
     # signaling to step_dispatcher via parent state updates
+    # copies the entire worker state, and updates the notebook_status to 'done'
+    # notebook_uri is passed through as the agent edited notebook.
     updated_state = worker_state.model_copy(update={'notebook_status': 'done'})
     return Command(
         goto=Send('executor', updated_state),

@@ -63,6 +63,7 @@ class CodeAttempt(BaseModel):
     """Error and fix applied from a code attempt."""
 
     error: str
+    cell_index: int
     # populated by coding_engineer on re-entry after executor failure —
     # diff of cells changed during correction. Used by code_reviewer
     # node post-MVP to give targeted feedback. Not used in MVP.
