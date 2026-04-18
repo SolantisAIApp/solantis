@@ -74,6 +74,8 @@ class StepWorkerState(BaseModel):
     """
 
     step: ImputationStep
+    run_id: str
+    user_id: str
     dataset_profile: Optional[DatasetProfile] = None
     notebook_uri: Optional[str] = None
     notebook_status: Literal['draft', 'ready', 'done'] = 'draft'
