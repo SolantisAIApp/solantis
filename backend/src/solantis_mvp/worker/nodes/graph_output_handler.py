@@ -13,9 +13,6 @@ from solantis_mvp.worker.helpers.output_data import (
     sample_to_preview,
     validate_imputation_quality,
 )
-from solantis_mvp.worker.helpers.text_formatting import (
-    format_text_summary_md,
-)
 from solantis_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
     write_dataframe_to_tmp,
@@ -76,15 +73,13 @@ def graph_output_handler(state: SampleGraphState) -> dict:
     )
 
     # Validate imputation quality
-    # TODO: V0 — log issues and continue regardless. Future: conditional
-    # edge uses retry object with rationale to route back to planner for
-    # planner re-imputation.
-    retry_result = validate_imputation_quality(
+    # TODO: use quality_issues to resolve fixable dataset issues
+    # using the postprocess struct (dtype casts, incompatibilities)
+    quality_issues = validate_imputation_quality(
         run_stats=run_stats,
-        postprocess=state.workflow_state.postprocess,
+        postprocess=state.scoring_result.postprocess,
     )
-    # Construct rationale string for planner retry prompt
-    if retry_result is not None:
+    if quality_issues is not None:
         log.error(
             '\n'
             + '=' * 72
@@ -92,7 +87,7 @@ def graph_output_handler(state: SampleGraphState) -> dict:
             + '  DATA QUALITY VALIDATION FAILED\n'
             + '=' * 72
             + '\n'
-            + retry_result['rationale']
+            + quality_issues['rationale']
             + '\n'
             + '=' * 72,
         )
@@ -194,10 +189,9 @@ def graph_output_handler(state: SampleGraphState) -> dict:
     )
 
     # Format and store text summary markdown for UI
-    # TODO(#329): replace with more advanced user-facing text summary
-    # construction from imputation core subgraph outputs.
-    raw_text = state.workflow_state.text_output
-    text_summary_md = format_text_summary_md(raw_text)
+    # TODO(#329): build text_summary_md from plan.data_understanding,
+    # step summaries, and confidence stats
+    text_summary_md = None
 
     # Persist text summary markdown to S3
     if text_summary_md:
