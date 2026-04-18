@@ -37,7 +37,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
 
     Args:
         state: Current ImputationCoreState with plan, step_statuses,
-            target_dataset_url, and run_id populated.
+            target_dataset_uri, and run_id populated.
 
     Returns:
         A LangGraph Command — either terminating the subgraph (with an
@@ -100,7 +100,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             last_status.output_dataset_uri,
         )
         return Command(
-            update={'final_dataset_uri': last_status.output_dataset_uri},
+            update={'imputed_dataset_uri': last_status.output_dataset_uri},
             goto=END,
         )
 

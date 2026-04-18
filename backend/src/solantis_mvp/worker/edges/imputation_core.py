@@ -10,12 +10,12 @@ def route_imputation_core_result(state: SampleGraphState) -> str:
     shared-state schema pattern.
 
     - error set         → graph_output_handler
-    - final_dataset_uri → confidence_scorer
-    - neither           → graph_output_handler (stub passthrough)
+    - imputed_dataset_uri → confidence_scorer
+    - neither           → graph_output_handler
     """
     if state.error is not None:
         return 'graph_output_handler'
 
-    if state.final_dataset_uri is not None:
+    if state.imputed_dataset_uri is not None:
         return 'confidence_scorer'
     return 'graph_output_handler'

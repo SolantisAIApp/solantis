@@ -1,6 +1,6 @@
 """Read-only exploration tools for the planner agent.
 
-Target tools operate on the sampled parquet at target_dataset_url.
+Target tools operate on the sampled parquet at target_dataset_uri.
 Source tools operate on local files referenced by sources_metadata.
 Web search is a stub pending a real provider integration.
 """
