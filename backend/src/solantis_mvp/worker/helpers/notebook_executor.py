@@ -25,6 +25,8 @@ _settings = Settings()
 def run_notebook(
     notebook_uri: str,
     data_uris: list[str],
+    user_id: str,
+    run_id: str,
     stop_before_tag: str | None = None,
 ) -> dict:
     """Execute a notebook in an isolated Celery worker.
@@ -38,6 +40,8 @@ def run_notebook(
         data_uris: Local paths to data files the notebook depends
             on (e.g. input parquet). Uploaded to S3 so the notebook
             worker can download them.
+        user_id: User identifier for S3 namespacing.
+        run_id: Run identifier for S3 namespacing.
         stop_before_tag: Passed through to execute_notebook. The
             validate tool passes "output"; the executor passes None.
 
@@ -48,13 +52,13 @@ def run_notebook(
     bucket = _settings.aws_data_bucket
 
     # upload notebook to S3
-    notebook_s3_key = build_notebook_s3_key(notebook_uri)
+    notebook_s3_key = build_notebook_s3_key(notebook_uri, user_id, run_id)
     upload_file_to_s3(notebook_uri, notebook_s3_key, bucket)
 
     # upload data files the notebook reads
     data_s3_keys: list[str] = []
     for data_uri in data_uris:
-        data_s3_key = build_notebook_s3_key(data_uri)
+        data_s3_key = build_notebook_s3_key(data_uri, user_id, run_id)
         upload_file_to_s3(data_uri, data_s3_key, bucket)
         data_s3_keys.append(data_s3_key)
 
