@@ -1,6 +1,5 @@
 """LLM configuration helpers for different nodes."""
 
-# from langchain_openai import ChatOpenAI  # Kept for easy rollback
 from langchain_anthropic import ChatAnthropic
 from pydantic import SecretStr
 
@@ -11,8 +10,7 @@ def get_planner_llm() -> ChatAnthropic:
     """Get LLM configured for planner node.
 
     Planner uses:
-    - claude-sonnet-4-5-20250929: Claude Sonnet 4.5
-      (excellent coding, stable in agents)
+    - claude-sonnet-4-6: Claude Sonnet 4.6
     - temperature=0.0: Deterministic planning
 
     Returns:
@@ -27,7 +25,7 @@ def get_planner_llm() -> ChatAnthropic:
         )
 
     return ChatAnthropic(
-        model='claude-sonnet-4-5-20250929',  # type: ignore[call-arg]
+        model='claude-sonnet-4-6',  # type: ignore[call-arg]
         temperature=0.0,
         max_retries=5,
         api_key=SecretStr(settings.anthropic_api_key),
@@ -78,6 +76,58 @@ def get_planner_llm() -> ChatAnthropic:
     # )
 
 
+def get_templating_engineer_llm() -> ChatAnthropic:
+    """Get LLM configured for the templating engineer node.
+
+    Uses Claude Sonnet 4.6
+
+    Returns:
+        Configured ChatAnthropic instance ready for tool binding.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
+    """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the templating engineer '
+            'LLM but not set'
+        )
+
+    return ChatAnthropic(
+        model='claude-sonnet-4-6',  # type: ignore[call-arg]
+        temperature=0.0,
+        max_tokens=4096,
+        max_retries=5,
+        api_key=SecretStr(settings.anthropic_api_key),
+    )
+
+
+def get_coding_engineer_llm() -> ChatAnthropic:
+    """Get LLM configured for the coding engineer node.
+
+    Uses Claude Sonnet 4.6
+
+    Returns:
+        Configured ChatAnthropic instance ready for tool binding.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
+    """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the coding engineer '
+            'LLM but not set'
+        )
+
+    return ChatAnthropic(
+        model='claude-sonnet-4-6',  # type: ignore[call-arg]
+        temperature=0.0,
+        max_tokens=4096,
+        max_retries=5,
+        api_key=SecretStr(settings.anthropic_api_key),
+    )
+
+
 # TODO: evaluate whether a smaller open-source model is sufficient for
 # marker validation — the task is more constrained than planning so a
 # lighter model may work. using Claude for MVP due to time constraints.
@@ -99,5 +149,27 @@ def get_profiler_marker_validator_llm() -> ChatAnthropic:
         model='claude-haiku-4-5-20251001',  # type: ignore[call-arg]
         temperature=0.0,
         max_retries=5,
+        api_key=SecretStr(settings.anthropic_api_key),
+    )
+
+
+def get_summary_llm() -> ChatAnthropic:
+    """Get LLM configured for text summary generation.
+
+    Uses Haiku for simple text formatting — no tools, no
+    structured output, just prompt in markdown out.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
+    """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the summary LLM but not set'
+        )
+
+    return ChatAnthropic(
+        model='claude-haiku-4-5-20251001',  # type: ignore[call-arg]
+        temperature=0.0,
+        max_retries=3,
         api_key=SecretStr(settings.anthropic_api_key),
     )

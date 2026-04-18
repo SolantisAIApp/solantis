@@ -6,12 +6,31 @@ from solantis_mvp.config import Settings as BaseSettings
 class WorkerSettings(BaseSettings):
     app_version: str = Field(default='0.0.0', alias='APP_VERSION')
 
-    # Prompt versioning - set in the environment
+    # Prompt versioning — version number only (e.g. '0'), used to
+    # construct template keys like v{n}_planner_system
     planner_system_prompt_version: str = Field(
         alias='PLANNER_SYSTEM_PROMPT_VERSION',
     )
-    planner_user_prompt_version: str = Field(
-        alias='PLANNER_USER_PROMPT_VERSION',
+    planner_initial_user_prompt_version: str = Field(
+        alias='PLANNER_INITIAL_USER_PROMPT_VERSION',
+    )
+    planner_initial_fix_user_prompt_version: str = Field(
+        alias='PLANNER_INITIAL_FIX_USER_PROMPT_VERSION',
+    )
+    templating_engineer_system_prompt_version: str = Field(
+        alias='TEMPLATING_ENGINEER_SYSTEM_PROMPT_VERSION',
+    )
+    templating_engineer_user_prompt_version: str = Field(
+        alias='TEMPLATING_ENGINEER_USER_PROMPT_VERSION',
+    )
+    coding_engineer_system_prompt_version: str = Field(
+        alias='CODING_ENGINEER_SYSTEM_PROMPT_VERSION',
+    )
+    coding_engineer_user_prompt_version: str = Field(
+        alias='CODING_ENGINEER_USER_PROMPT_VERSION',
+    )
+    coding_engineer_correction_user_prompt_version: str = Field(
+        alias='CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION',
     )
 
     # LLM API keys - all optional, validated at usage time

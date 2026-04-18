@@ -1,27 +1,135 @@
-"""Executor node - executes tool calls using ToolNode."""
+"""Executor node: runs the completed notebook and handles pass/fail routing.
 
-from langgraph.prebuilt import ToolNode  # use convenience class for V0
-from langgraph.runtime import Runtime
+On success, routes to step_dispatcher with status='completed'.
+On failure with code_attempts below the limit, routes back to
+coding_engineer for correction. Once the limit is reached, routes
+to step_dispatcher with status='failed'.
+"""
 
-from solantis_mvp.worker.schemas.context import ContextSchema
-from solantis_mvp.worker.schemas.state import GraphState
+import logging
+
+from langgraph.types import Command, Send
+
+from solantis_mvp.worker.helpers.notebook_executor import run_notebook
+from solantis_mvp.worker.schemas.step_execution import (
+    CodeAttempt,
+    StepStatus,
+    StepWorkerState,
+)
+
+log = logging.getLogger('horizon.graph')
+
+# maximum number of code attempts before giving up — once this limit
+# is reached we route to step_dispatcher with status='failed' instead
+# of routing back to coding_engineer
+MAX_CODE_ATTEMPTS = 7
 
 
-def executor(state: GraphState, *, runtime: Runtime[ContextSchema]) -> dict:
-    """Execute tool calls from planner node using ToolNode.
+def executor(worker_state: StepWorkerState) -> Command:
+    """Execute the notebook and route based on the result.
 
-    Wraps LangGraph's ToolNode to work with runtime context tools.
-    Currently only executes python_repl tool tool calls.
+    Args:
+        worker_state: StepWorkerState with notebook_status='done'
+            and notebook_uri set.
+
+    Returns:
+        Command routing to step_dispatcher (success or final failure)
+        or coding_engineer (correctable failure).
     """
-    # Get python_repl tool from context
-    tools = [t for t in runtime.context.tools if t.name == 'python_repl']
+    step = worker_state.step
 
-    # Create ToolNode with filtered tools
-    tool_node = ToolNode(tools)
+    if worker_state.notebook_uri is None:
+        raise ValueError(
+            f'step {step.step_id}: notebook_uri is not set — '
+            'coding_engineer must set it before executor runs'
+        )
 
-    # when this node is invoked, it will automatically:
-    # - extract tool_calls from last AIMessage
-    # - execute each tool call
-    # - return ToolMessages with the results of the tool calls, and append them
-    # to the `messages` in the state
-    return tool_node.invoke(state)
+    log.info(
+        '🚀 [executor] step=%r notebook=%r attempts_so_far=%d',
+        step.step_id,
+        worker_state.notebook_uri,
+        len(worker_state.code_attempts),
+    )
+
+    # run all cells in the notebook including the output cell
+    data_uris = [step.input_dataset_uri] if step.input_dataset_uri else []
+    result = run_notebook(
+        notebook_uri=worker_state.notebook_uri,
+        data_uris=data_uris,
+        user_id=worker_state.user_id,
+        run_id=worker_state.run_id,
+        stop_before_tag=None,
+    )
+    execution_passed = result.get('passed', False)
+    execution_error = result.get('error', 'Unknown execution error')
+    cell_index = result.get('cell_index', -1)
+
+    if execution_passed:
+        log.info(
+            '✅ [executor] step=%r notebook execution passed',
+            step.step_id,
+        )
+        return Command(
+            goto='step_dispatcher',
+            update={
+                'step_statuses': [
+                    StepStatus(
+                        step_id=step.step_id,
+                        # signals success to step_dispatcher
+                        status='completed',
+                        output_dataset_uri=step.output_dataset_uri,
+                        notebook_uri=worker_state.notebook_uri,
+                        attempts=len(worker_state.code_attempts),
+                    )
+                ],
+            },
+        )
+
+    # execution failed — decide whether to retry or give up
+    updated_attempts = worker_state.code_attempts + [
+        CodeAttempt(error=execution_error, cell_index=cell_index)
+    ]
+
+    if len(updated_attempts) < MAX_CODE_ATTEMPTS:
+        # correctable failure — route back to coding_engineer with
+        # the error appended to code_attempts so it can compose
+        # the correction prompt
+        log.warning(
+            '⚠️  [executor] step=%r failed (attempt %d/%d), '
+            'routing back to coding_engineer: %s',
+            step.step_id,
+            len(updated_attempts),
+            MAX_CODE_ATTEMPTS,
+            execution_error[:200],
+        )
+        updated_state = worker_state.model_copy(
+            update={'code_attempts': updated_attempts}
+        )
+        return Command(
+            goto=Send('coding_engineer', updated_state),
+        )
+
+    # retry limit reached — give up and signal failure to step_dispatcher
+    log.error(
+        '❌ [executor] step=%r failed after %d attempts, giving up: %s',
+        step.step_id,
+        len(updated_attempts),
+        execution_error[:200],
+    )
+    return Command(
+        goto='step_dispatcher',
+        update={
+            'step_statuses': [
+                StepStatus(
+                    step_id=step.step_id,
+                    status='failed',
+                    attempts=len(updated_attempts),
+                    notebook_uri=worker_state.notebook_uri,
+                    error_details=(
+                        f'Execution failed in cell {cell_index}: '
+                        f'{execution_error}'
+                    ),
+                )
+            ],
+        },
+    )

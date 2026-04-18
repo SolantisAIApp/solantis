@@ -5,7 +5,7 @@ from typing import Any
 
 import polars as pl
 
-from solantis_mvp.worker.schemas.state import SourceMetadata
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 
 def _build_tabular_content_sample(source_path: Path) -> str:

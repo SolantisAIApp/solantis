@@ -16,14 +16,14 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
 )
 from solantis_mvp.worker.schemas.context import ContextSchema
 from solantis_mvp.worker.schemas.state import (
-    GraphState,
     RawState,
+    SampleGraphState,
     SourceMetadata,
 )
 
 
 def load_null_profiler(
-    state: GraphState, *, runtime: Runtime[ContextSchema]
+    state: SampleGraphState, *, runtime: Runtime[ContextSchema]
 ) -> dict:
     """LangGraph node:
     Downloads target and sources to /tmp, profiles nulls in target,
@@ -114,12 +114,12 @@ def load_null_profiler(
                 f'Error loading source {idx} from S3: {e}'
             ) from e
 
-    # Add target dataset itself as a source with handle "target"
+    # Add target dataset itself as a source with handle "target_internal"
     # This allows the LLM to reference values imputed from the target dataset
     sources_metadata.append(
         SourceMetadata(
             uri=str(tmp_path),
-            source_handle='target',
+            source_handle='target_internal',
             original_filename='target',
         )
     )
@@ -144,4 +144,7 @@ def load_null_profiler(
     except ValidationError as e:
         raise DataWriteError(f'Invalid RawState: {e}') from e
 
-    return {'raw_state': new_raw_state}
+    return {
+        'raw_state': new_raw_state,
+        'source_uris': source_uris,
+    }

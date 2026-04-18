@@ -9,8 +9,12 @@ env:
   STAGING_ECR_REPOSITORY: 'horizonapp-staging/worker'
   PROD_ECR_REPOSITORY: 'horizonapp-prod/worker'
   PROD_ECS_CLUSTER: horizonapp-prod
+  # Graph worker (main imputation graph, -Q celery)
   PROD_ECS_TASK_DEFINITION: horizonapp-prod-worker
   PROD_ECS_SERVICE: horizonapp-prod-worker-service
+  # Notebook executor (isolated notebook execution, -Q notebook)
+  PROD_ECS_NOTEBOOK_TASK_DEFINITION: solantisapp-prod-notebook-executor
+  PROD_ECS_NOTEBOOK_SERVICE: solantisapp-prod-notebook-executor-service
   CONTAINER_NAME: worker
   STAGING_WORKFLOW_FILE: 'deploy-worker-staging.yml'
 
@@ -103,14 +107,15 @@ jobs:
 
           echo "PROD_IMAGE=$PROD_IMAGE" >> "$GITHUB_ENV"
 
-      - name: Download task definition
+      # --- Graph worker ---
+      - name: Download graph worker task definition
         run: |
           set -euo pipefail
           aws ecs describe-task-definition \
             --task-definition ${{ env.PROD_ECS_TASK_DEFINITION }} \
             --query taskDefinition > task-definition.json
 
-      - name: Update task definition with new image
+      - name: Render graph worker task definition
         id: task-def
         uses: aws-actions/amazon-ecs-render-task-definition@v1
         with:
@@ -118,11 +123,35 @@ jobs:
           container-name: ${{ env.CONTAINER_NAME }}
           image: ${{ env.PROD_IMAGE }}
 
-      - name: Deploy to production ECS
+      - name: Deploy graph worker
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: ${{ steps.task-def.outputs.task-definition }}
           service: ${{ env.PROD_ECS_SERVICE }}
+          cluster: ${{ env.PROD_ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+      # --- Notebook executor ---
+      - name: Download notebook executor task definition
+        run: |
+          set -euo pipefail
+          aws ecs describe-task-definition \
+            --task-definition ${{ env.PROD_ECS_NOTEBOOK_TASK_DEFINITION }} \
+            --query taskDefinition > notebook-task-definition.json
+
+      - name: Render notebook executor task definition
+        id: notebook-task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: notebook-task-definition.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ env.PROD_IMAGE }}
+
+      - name: Deploy notebook executor
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.notebook-task-def.outputs.task-definition }}
+          service: ${{ env.PROD_ECS_NOTEBOOK_SERVICE }}
           cluster: ${{ env.PROD_ECS_CLUSTER }}
           wait-for-service-stability: true
 
@@ -131,24 +160,25 @@ jobs:
           set -euo pipefail
           sleep 30
 
-          status=$(aws ecs describe-services \
-            --cluster '${{ env.PROD_ECS_CLUSTER }}' \
-            --services '${{ env.PROD_ECS_SERVICE }}' \
-            --query 'services[0].status' \
-            --output text)
+          for service in "${{ env.PROD_ECS_SERVICE }}" "${{ env.PROD_ECS_NOTEBOOK_SERVICE }}"; do
+            status=$(aws ecs describe-services \
+              --cluster '${{ env.PROD_ECS_CLUSTER }}' \
+              --services "$service" \
+              --query 'services[0].status' \
+              --output text)
 
-          running=$(aws ecs describe-services \
-            --cluster '${{ env.PROD_ECS_CLUSTER }}' \
-            --services '${{ env.PROD_ECS_SERVICE }}' \
-            --query 'services[0].runningCount' \
-            --output text)
+            running=$(aws ecs describe-services \
+              --cluster '${{ env.PROD_ECS_CLUSTER }}' \
+              --services "$service" \
+              --query 'services[0].runningCount' \
+              --output text)
 
-          if [ "$status" != 'ACTIVE' ] || [ "$running" = '0' ]; then
-            echo "Production deployment health check failed"
-            exit 1
-          fi
-
-          echo "✅ Production deployment is healthy"
+            if [ "$status" != 'ACTIVE' ] || [ "$running" = '0' ]; then
+              echo "❌ $service health check failed (status=$status, running=$running)"
+              exit 1
+            fi
+            echo "✅ $service is healthy (status=$status, running=$running)"
+          done
 
       - name: Get running task ARN
         id: get-task

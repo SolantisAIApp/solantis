@@ -1,0 +1,299 @@
+"""Read-only exploration tools for the planner agent.
+
+Target tools operate on the sampled parquet at target_dataset_uri.
+Source tools operate on local files referenced by sources_metadata.
+Web search is a stub pending a real provider integration.
+"""
+
+import json
+from pathlib import Path
+from typing import Annotated, Optional
+
+import polars as pl
+from langchain_core.tools import InjectedToolArg, tool
+
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+
+MAX_SAMPLE_ROWS = 50
+MAX_VALUE_COUNTS = 20
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _read_source_file(uri: str) -> pl.DataFrame:
+    """Read a local source file as a Polars DataFrame.
+
+    Supports CSV and Parquet based on file extension.
+    """
+    ext = Path(uri).suffix.lower()
+    if ext == '.parquet':
+        return pl.read_parquet(uri)
+    if ext == '.csv':
+        return pl.read_csv(uri, infer_schema_length=10_000)
+    raise ValueError(f'Unsupported source file type: {ext}')
+
+
+def _resolve_source(
+    handle: str,
+    sources_metadata: list[SourceMetadata],
+) -> SourceMetadata:
+    """Resolve a source handle to its SourceMetadata entry.
+
+    Matches against semantic_handle first, then source_handle.
+    """
+    for source in sources_metadata:
+        if source.semantic_handle == handle or source.source_handle == handle:
+            return source
+    available = [
+        source.semantic_handle or source.source_handle
+        for source in sources_metadata
+    ]
+    raise ValueError(
+        f'Unknown source handle {handle!r}. Available sources: {available}'
+    )
+
+
+def _uniqueness_ratio(series: pl.Series) -> float:
+    """Fraction of non-null values that are unique."""
+    non_null = series.drop_nulls()
+    if len(non_null) == 0:
+        return 0.0
+    return round(non_null.n_unique() / len(non_null), 4)
+
+
+def _compact_value_counts(series: pl.Series, top_n: int) -> list[dict]:
+    """Return top_n most frequent values with counts."""
+    counts = series.drop_nulls().value_counts(sort=True).head(top_n)
+    col_name = series.name
+    return [
+        {'value': str(row[col_name]), 'count': row['count']}
+        for row in counts.to_dicts()
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Target tools
+# ---------------------------------------------------------------------------
+
+
+@tool
+def explore_target_schema(
+    target_df: Annotated[pl.DataFrame, InjectedToolArg],
+) -> str:
+    """Returns column names, data types, null counts, and uniqueness
+    ratios (unique non-null values / total non-null values) for the
+    target dataset. Use this first to understand the structure of the
+    target before exploring specific columns. No arguments needed."""
+    schema = []
+    for col_name in target_df.columns:
+        if col_name == 'solantis_id':
+            continue
+        series = target_df[col_name]
+        schema.append(
+            {
+                'column': col_name,
+                'dtype': str(series.dtype),
+                'null_count': int(series.null_count()),
+                'uniqueness_ratio': _uniqueness_ratio(series),
+            }
+        )
+    return json.dumps(
+        {
+            'n_rows': target_df.height,
+            'n_cols': len(schema),
+            'columns': schema,
+        }
+    )
+
+
+@tool
+def explore_target_rows(
+    n_rows: int,
+    target_df: Annotated[pl.DataFrame, InjectedToolArg],
+    columns: Optional[list[str]] = None,
+) -> str:
+    """Returns sample rows from the target dataset. Use this to see
+    actual values and patterns in the data.
+
+    Args:
+        n_rows: Number of rows to return (capped at 50).
+        columns: Column names to include. Returns all columns if not set.
+    """
+    n_rows = min(n_rows, MAX_SAMPLE_ROWS)
+    df = target_df
+    if columns:
+        df = df.select(columns)
+    sample = df.sample(min(n_rows, df.height), seed=42)
+    return json.dumps(
+        {'sample_rows': sample.to_dicts()},
+        default=str,
+    )
+
+
+@tool
+def explore_target_column(
+    column: str,
+    target_df: Annotated[pl.DataFrame, InjectedToolArg],
+) -> str:
+    """Returns detailed statistics for a single column in the target
+    dataset: null count, unique count, uniqueness ratio, top 20 most
+    frequent values, and basic numeric statistics if applicable. Use
+    this after explore_target_schema to drill into specific columns.
+
+    Args:
+        column: Exact column name from the target dataset.
+    """
+    series = target_df[column]
+    non_null = series.drop_nulls()
+
+    stats = {
+        'column': column,
+        'dtype': str(series.dtype),
+        'total_rows': target_df.height,
+        'null_count': int(series.null_count()),
+        'unique_count': int(series.n_unique()),
+        'uniqueness_ratio': _uniqueness_ratio(series),
+        'top_values': _compact_value_counts(series, MAX_VALUE_COUNTS),
+    }
+
+    if non_null.dtype in (pl.Float64, pl.Float32, pl.Int64, pl.Int32):
+        stats['min'] = float(non_null.min())  # type: ignore[arg-type]
+        stats['max'] = float(non_null.max())  # type: ignore[arg-type]
+        stats['mean'] = round(float(non_null.mean()), 4)  # type: ignore[arg-type]
+
+    return json.dumps(stats, default=str)
+
+
+# ---------------------------------------------------------------------------
+# Source tools
+# ---------------------------------------------------------------------------
+
+
+@tool
+def list_sources(
+    sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
+) -> str:
+    """Lists all available source datasets with their handles,
+    descriptions, file types, column schemas, and candidate key columns
+    (high uniqueness). Use this first to see what sources are available
+    before drilling into specific ones. No arguments needed."""
+    sources = []
+    for source in sources_metadata:
+        if source.source_handle == 'target_internal':
+            continue
+        handle = source.semantic_handle or source.source_handle
+        info: dict = {
+            'handle': handle,
+            'original_filename': source.original_filename,
+        }
+        # text description of the source
+        if source.description:
+            info['description'] = source.description
+        if source.schema_info:
+            info['n_rows'] = source.schema_info.get('n_rows')
+            info['n_cols'] = source.schema_info.get('n_cols')
+            info['columns'] = source.schema_info.get('column_names', [])
+            # identify candidate keys: columns with >0.9 uniqueness
+            try:
+                uri = source.uri
+                df = _read_source_file(uri)
+                candidate_keys = [
+                    col
+                    for col in df.columns
+                    if _uniqueness_ratio(df[col]) > 0.9
+                ]
+                info['candidate_key_columns'] = candidate_keys
+            except Exception:
+                info['candidate_key_columns'] = []
+        sources.append(info)
+    return json.dumps({'sources': sources}, default=str)
+
+
+@tool
+def explore_source_rows(
+    source_handle: str,
+    n_rows: int,
+    sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
+) -> str:
+    """Returns sample rows from a specific source dataset.
+
+    Args:
+        source_handle: Handle returned by list_sources.
+        n_rows: Number of rows to return (capped at 50).
+    """
+    n_rows = min(n_rows, MAX_SAMPLE_ROWS)
+    source = _resolve_source(source_handle, sources_metadata)
+    df = _read_source_file(source.uri)
+    sample = df.sample(min(n_rows, df.height), seed=42)
+    return json.dumps(
+        {'source': source_handle, 'sample_rows': sample.to_dicts()},
+        default=str,
+    )
+
+
+@tool
+def explore_source_column(
+    source_handle: str,
+    column: str,
+    sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
+) -> str:
+    """Returns value counts (top 20) and basic statistics for a
+    specific column in a specific source dataset. Includes numeric
+    statistics (min, max, mean) when applicable.
+
+    Args:
+        source_handle: Handle returned by list_sources.
+        column: Exact column name from the source dataset.
+    """
+    source = _resolve_source(source_handle, sources_metadata)
+    df = _read_source_file(source.uri)
+    series = df[column]
+    non_null = series.drop_nulls()
+    stats = {
+        'source': source_handle,
+        'column': column,
+        'dtype': str(series.dtype),
+        'total_rows': df.height,
+        'null_count': int(series.null_count()),
+        'unique_count': int(series.n_unique()),
+        'uniqueness_ratio': _uniqueness_ratio(series),
+        'top_values': _compact_value_counts(series, MAX_VALUE_COUNTS),
+    }
+
+    if non_null.dtype in (pl.Float64, pl.Float32, pl.Int64, pl.Int32):
+        stats['min'] = float(non_null.min())  # type: ignore[arg-type]
+        stats['max'] = float(non_null.max())  # type: ignore[arg-type]
+        stats['mean'] = round(float(non_null.mean()), 4)  # type: ignore[arg-type]
+
+    return json.dumps(stats, default=str)
+
+
+# ---------------------------------------------------------------------------
+# Web search (stub)
+# ---------------------------------------------------------------------------
+
+
+# TODO: implement the full version of this tool, input parameters should be
+# expanded and the tool should me made more focused on the specific web search
+# task - to retrieve values for a specific column in a specific target dataset
+@tool
+def web_search(query: str) -> str:
+    """Search the web for factual information. Use only when source
+    files and target data cannot provide the needed values. Use to
+    assess whether specific factual data is findable online, not to
+    retrieve actual values during planning.
+
+    Args:
+        query: Search query describing the factual information needed.
+    """
+    return (
+        'Web search is not yet available. Use target and source dataset '
+        'information to construct your plan. As a last resort, you may '
+        'draw on general knowledge for well-established facts you are '
+        'highly confident about, but never guess or assume — if you are '
+        'not certain, note the gap in the plan rather than filling it '
+        'with uncertain information.'
+    )

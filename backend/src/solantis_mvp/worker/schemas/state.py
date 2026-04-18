@@ -1,11 +1,16 @@
 from pathlib import Path
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from langchain_core.messages import AnyMessage
-from langgraph.graph import add_messages
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
+from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
+from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+from solantis_mvp.worker.schemas.step_execution import (
+    StepStatus,
+    merge_step_statuses,
+)
 
 
 class InputState(BaseModel):
@@ -148,47 +153,6 @@ class WorkflowNullReport(BaseModel):
     ]  # sorted desc by null_count; only cols with nulls
 
 
-class ColumnProfile(BaseModel):
-    """Characteristics profile for a single column."""
-
-    dtype: str
-    kind: Literal['numeric', 'categorical', 'string', 'date', 'other']
-
-    # Numeric-specific (optional)
-    lower_bound: Optional[float] = None
-    upper_bound: Optional[float] = None
-
-    # Categorical-specific (optional)
-    domain: Optional[List[Any]] = None
-
-    # String-specific (optional)
-    max_length: Optional[int] = None
-    avg_length: Optional[int] = None
-
-
-class DatasetProfile(BaseModel):
-    """Dataset characteristics profile from cleaned data."""
-
-    columns: Dict[str, Dict[str, Any]]
-
-
-# create schema for a user-supplied source with metadata
-class SourceMetadata(BaseModel):
-    """Metadata for a source dataset."""
-
-    uri: str  # /tmp path, will be written to by the load_null_profiler node
-    source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
-    original_filename: str  # original filename as submitted by the user
-    semantic_handle: Optional[str] = None  # LLM-generated, planner-facing
-    # populated by the profiler node — shape varies by source type:
-    # tabular (CSV/Parquet): {'n_rows': int, 'n_cols': int,
-    #                         'column_names': list[str],
-    #                         'column_dtypes': dict[str, str]}
-    # JSON:                  {'n_records': int, 'fields': list[str]}
-    # document:              {'n_pages': int, 'detected_language': str}
-    schema_info: Optional[Dict[str, Any]] = None
-
-
 class RawState(BaseModel):
     local_target_uri: str
     missing_value_report: MissingValueReport
@@ -223,51 +187,112 @@ class RawState(BaseModel):
         return v
 
 
-class FinalResponse(BaseModel):
-    """Final structured response for UI rendering."""
+class SampleRunResult(BaseModel):
+    """Sample graph result stored in Redis via Celery result backend.
 
-    # TODO: Presigned download URLs — only populated in the full dataset
-    # graph run. Not yet implemented.
-    result_dataset_parquet_uri: Optional[str] = None
-    result_dataset_csv_uri: Optional[str] = None
-    preview: Optional[Dict[str, Any]] = None  # preview data for table rendering
-    text_summary_md: Optional[str] = None  # cleaned markdown summary
-    run_stats: Optional[Dict[str, Any]] = None  # deterministic run statistics
-    errors: Optional[List[Dict[str, Any]]] = None  # error state for API
-
-
-class WorkflowState(BaseModel):
-    """State for the core imputation workflow
-    in the data transformation stage.
+    Consumed by:
+    - FastAPI GET /tasks/result/{task_id} — serves user-facing fields
+      (preview, text_summary_md, run_stats, errors) to the frontend
+    - Full dataset graph — reads plan, step_notebooks,
+      step_output_datasets, full_dataset_uri, source_uris, and
+      sources_metadata
     """
 
-    # current working target dataset URI - updated as nodes process the dataset
-    working_target_uri: Optional[str] = None
-    sampled_target_uri: Optional[str] = None
-    # JSON string sample of the sampled target dataset
-    json_sample: Optional[str] = None
-    # raw LLM output from planner — persisted to S3, not sent to API
-    json_output: Optional[Dict] = None
-    text_output: Optional[str] = None
-    # processing metadata from confidence scorer — consumed by output handler
-    postprocess: Optional[Dict[str, Any]] = None
-    # retry feedback for planner — contains rationale text for retry prompt
-    retry: Optional[Dict[str, Any]] = None
-    # null report and dataset profile for pre-processed target dataset
-    # (post-nullification, post-optional-sampling)
-    workflow_null_report: Optional['WorkflowNullReport'] = None
-    workflow_dataset_profile: Optional['DatasetProfile'] = None
-    # final structured response for UI
-    final_response: Optional[FinalResponse] = None
+    # user-facing
+    preview: Optional[Dict[str, Any]] = None
+    text_summary_md: Optional[str] = None
+    run_stats: Optional[Dict[str, Any]] = None
+    errors: Optional[List[Dict[str, Any]]] = None
+    # full dataset graph inputs
+    plan: Optional[ImputationPlan] = None
+    step_notebooks: Optional[Dict[str, str]] = None
+    step_output_datasets: Optional[Dict[str, str]] = None
+    full_dataset_uri: Optional[str] = None
+    source_uris: Optional[List[str]] = None
+    sources_metadata: Optional[List[SourceMetadata]] = None
 
 
-class GraphState(BaseModel):
+class ScoringResult(BaseModel):
+    """Output of the confidence_scorer node."""
+
+    scored_dataset_uri: str
+    postprocess: Dict[str, Any]
+
+
+class GraphError(BaseModel):
+    """Structured error produced by the imputation core subgraph."""
+
+    error_type: Literal[
+        'planning_failure',
+        'template_failure',
+        'code_failure',
+        'qc_failure',
+        'timeout',
+        'runtime_error',
+    ]
+    source_node: str  # which node produced the error
+    step_id: Optional[str] = None  # which step it relates to, if applicable
+    reason: str  # human readable explanation
+    attempts_made: int  # how many retries happened before failure
+
+
+class ImputationCoreState(BaseModel):
+    """State for the imputation core subgraph. Fields shared with
+    SampleGraphState pass through via key-name match.
+    """
+
+    # inputs (read from parent)
+    target_dataset_uri: Optional[str] = None
+    run_id: Optional[str] = None
+    user_id: Optional[str] = None
+    sample_json: Optional[str] = None
+    sample_validated_null_report: Optional['WorkflowNullReport'] = None
+    sample_dataset_profile: Optional['DatasetProfile'] = None
+    source_uris: Optional[list[str]] = []
+    sources_metadata: Optional[list[SourceMetadata]] = []
+    user_context: Optional[str] = None
+
+    # planner writes here, plan reviewer reads from here
+    pending_plan: Optional[ImputationPlan] = None
+
+    # plan reviewer rejection — planner reads from here
+    plan_review_feedback: Optional[list[str]] = None
+
+    # plan reviewer writes here on approval — this is the official plan
+    plan: Optional[ImputationPlan] = None
+
+    # per-step execution tracker — dispatcher and workers write here
+    step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
+
+    # outputs (written back to parent)
+    error: Optional[GraphError] = None
+    imputed_dataset_uri: Optional[str] = None
+
+    # only populated in full dataset graph
+    sample_plan: Optional[ImputationPlan] = None
+
+
+class SampleGraphState(BaseModel):
     input_state: InputState
     raw_state: Optional[RawState] = None
-    workflow_state: Optional[WorkflowState] = None
-    messages: Annotated[list[AnyMessage], add_messages] = Field(
-        default_factory=list
-    )
+
+    # subgraph-shared fields (key-match passthrough with ImputationCoreState)
+    target_dataset_uri: Optional[str] = None
+    run_id: Optional[str] = None
+    user_id: Optional[str] = None
+    sample_json: Optional[str] = None
+    sample_validated_null_report: Optional[WorkflowNullReport] = None
+    sample_dataset_profile: Optional[DatasetProfile] = None
+    source_uris: Optional[list[str]] = []
+    sources_metadata: Optional[list[SourceMetadata]] = []
+    user_context: Optional[str] = None
+    error: Optional[GraphError] = None
+    imputed_dataset_uri: Optional[str] = None
+    plan: Optional[ImputationPlan] = None
+    step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
+
+    scoring_result: Optional[ScoringResult] = None
+    final_response: Optional[SampleRunResult] = None
 
 
 class RunCfg(BaseModel):

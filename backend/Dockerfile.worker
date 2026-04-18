@@ -24,4 +24,4 @@ ENV PYTHONPATH=/app/src
 # Switch to non-root user
 USER celery
 
-CMD ["celery", "-A", "solantis_mvp.worker.celery_app:app", "worker", "-l", "debug", "--concurrency=1"]
+CMD ["celery", "-A", "solantis_mvp.worker.celery_app:app", "worker", "-Q", "celery", "-l", "debug", "--concurrency=1"]

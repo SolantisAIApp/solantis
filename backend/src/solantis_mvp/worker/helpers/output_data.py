@@ -1,4 +1,3 @@
-import json
 import logging
 from pathlib import Path
 from typing import Any, Optional
@@ -9,11 +8,19 @@ from solantis_mvp.worker.constants import (
     MIN_IMPUTATION_CONFIDENCE,
     TEMPORAL_TYPES,
 )
+from solantis_mvp.worker.helpers.llm_config import get_summary_llm
+from solantis_mvp.worker.helpers.prompt_builder import (
+    build_prompt_messages,
+)
 from solantis_mvp.worker.helpers.sanitize import (
     cast_polars_scalar_to_float,
     json_safe_nested_primitives,
 )
-from solantis_mvp.worker.schemas.state import SourceMetadata
+from solantis_mvp.worker.schemas.imputation_plan import (
+    ImputationPlan,
+    ImputationStep,
+)
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('horizon.graph')
 
@@ -62,18 +69,17 @@ def _build_cell_meta(
         }
 
         # extract provenance per imputed column from the source
-        # column — a JSON string written by the planner like:
-        # [{"column": "price", "provenance": "sales_data"}]
-        source_json = row.get('source')
+        # column — a List(Struct) with column and provenance
+        # written by the coding engineer
+        source_annotations = row.get('source')
         provenance_by_column: dict[str, str | None] = {}
-        if source_json:
+        if source_annotations:
             try:
-                source_annotations = json.loads(source_json)
                 provenance_by_column = {
                     entry['column']: entry.get('provenance')
                     for entry in source_annotations
                 }
-            except (json.JSONDecodeError, TypeError):
+            except (TypeError, KeyError):
                 pass
 
         # build metadata object for this row — only imputed columns
@@ -429,3 +435,126 @@ def validate_imputation_quality(
     return {
         'rationale': _build_retry_rationale(run_stats, postprocess),
     }
+
+
+def _format_step_descriptions(
+    steps: list[ImputationStep],
+) -> str:
+    """Format plan steps as structured context for the summary LLM.
+
+    Formats each step as a line with step_id, description, strategy,
+    and target columns so the LLM can produce a concise bullet list.
+
+    Args:
+        steps: List of ImputationStep from the executed plan.
+
+    Returns:
+        Formatted string with one step per line.
+    """
+    step_lines = []
+    for step in steps:
+        step_lines.append(
+            f'- Step {step.step_id}: {step.description} '
+            f'(strategy: {step.strategy}, '
+            f'target columns: {", ".join(step.target_columns)})'
+        )
+    return '\n'.join(step_lines)
+
+
+def _build_step_summary_fallback(
+    steps: list[ImputationStep],
+) -> str:
+    """Deterministic fallback for step summary when LLM fails.
+
+    Produces a bullet list using step descriptions trimmed to
+    a single line of at most 120 characters each.
+
+    Args:
+        steps: List of ImputationStep from the executed plan.
+
+    Returns:
+        Markdown bullet list string.
+    """
+    lines = []
+    for step in steps:
+        desc = step.description
+        # trim to one line
+        if '\n' in desc:
+            desc = desc.split('\n')[0]
+        if len(desc) > 120:
+            desc = desc[:117] + '...'
+        lines.append(f'- **{step.step_id}**: {desc}')
+    return '\n'.join(lines)
+
+
+def build_text_summary_md(
+    plan: Optional[ImputationPlan],
+    run_stats: dict,
+) -> str:
+    """Build the user-facing text summary as markdown.
+
+    Assembles three sections:
+    1. Dataset understanding — deterministic from plan
+    2. Imputation steps — LLM-generated bullet list via
+       OpenRouter, with deterministic fallback on failure
+    3. Results — deterministic sentence from run_stats
+
+    Args:
+        plan: The executed ImputationPlan, or None if no plan
+            was produced.
+        run_stats: Aggregate run statistics from build_run_stats.
+
+    Returns:
+        Markdown string with all sections joined.
+    """
+    sections = []
+
+    # 1. dataset understanding from planner output
+    if plan and plan.data_understanding:
+        sections.append(
+            f'## Dataset Understanding\n\n{plan.data_understanding}'
+        )
+
+    # 2. step summary — try LLM, fall back to deterministic
+    if plan and plan.steps:
+        step_summary = None
+        try:
+            llm = get_summary_llm()
+            step_context = _format_step_descriptions(plan.steps)
+            # use prompt templates registered in templates.py
+            messages = build_prompt_messages(
+                ['step_summary_system', 'step_summary_user'],
+                {
+                    'step_summary_user': {
+                        'step_descriptions': step_context,
+                    }
+                },
+            )
+            response = llm.invoke(messages)
+            content = response.content
+            if isinstance(content, str):
+                step_summary = content.strip()
+        except Exception as e:
+            log.warning(
+                '[graph_output_handler] LLM step summary '
+                'failed, using fallback: %s',
+                e,
+            )
+
+        if not step_summary:
+            step_summary = _build_step_summary_fallback(plan.steps)
+
+        sections.append(f'## Imputation Steps\n\n{step_summary}')
+
+    # 3. deterministic results sentence from run_stats
+    imputation_stats = run_stats.get('imputation_stats', {})
+    avg_confidence = imputation_stats.get('average_confidence', 0)
+    imputed_pct = imputation_stats.get('imputed_cells_pct', 0)
+    sections.append(
+        f'## Results\n\n'
+        f'Imputation has been performed with an average '
+        f'confidence of {avg_confidence} with {imputed_pct}% '
+        f'of missing cells filled.'
+    )
+
+    return '\n\n'.join(sections)

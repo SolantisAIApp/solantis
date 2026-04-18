@@ -43,7 +43,7 @@ start_celery_worker:
 	else \
 		echo 'No .env found — using code defaults. To customize, copy .env.example -> .env'; \
 	fi; \
-	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -l info --concurrency=1 || { \
+	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery -l info --concurrency=1 || { \
 		echo; \
 		echo 'Celery exited. If you saw Redis errors, start Redis or set REDIS_* in .env (see .env.example).'; \
 		exit 1; \
@@ -52,7 +52,19 @@ start_celery_worker:
 # start celery worker without .env file (uses code defaults)
 start_celery_worker_clean:
 	@echo 'Starting without .env (using code defaults)'
-	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -l info --concurrency=1
+	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery -l info --concurrency=1
+
+# start notebook executor worker (isolated notebook execution on 'notebook' queue)
+start_notebook_worker:
+	@if [ -f .env ]; then \
+		echo 'Loading .env'; \
+		set -a; . ./.env; set +a; \
+	fi; \
+	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q notebook -l info --concurrency=1 || { \
+		echo; \
+		echo 'Celery exited. If you saw Redis errors, start Redis or set REDIS_* in .env (see .env.example).'; \
+		exit 1; \
+	}
 
 # ECS Worker Scaling Commands
 scale_down_worker_staging:
@@ -66,6 +78,25 @@ scale_down_worker_prod:
 
 scale_up_worker_prod:
 	aws ecs update-service --profile prod --cluster horizonapp-prod --service horizonapp-prod-worker-service --desired-count 1
+
+# ECS Notebook Executor Scaling Commands
+scale_down_notebook_staging:
+	aws ecs update-service --profile staging --cluster horizonapp-staging --service solantisapp-staging-notebook-executor-service --desired-count 0
+
+scale_up_notebook_staging:
+	aws ecs update-service --profile staging --cluster horizonapp-staging --service solantisapp-staging-notebook-executor-service --desired-count 1
+
+scale_down_notebook_prod:
+	aws ecs update-service --profile prod --cluster horizonapp-prod --service solantisapp-prod-notebook-executor-service --desired-count 0
+
+scale_up_notebook_prod:
+	aws ecs update-service --profile prod --cluster horizonapp-prod --service solantisapp-prod-notebook-executor-service --desired-count 1
+
+check_notebook_task_count_staging:
+	@aws ecs describe-services --profile staging --cluster horizonapp-staging --services solantisapp-staging-notebook-executor-service --query 'services[0].[runningCount,desiredCount]' --output text | awk '{print "Running: " $$1 " | Desired: " $$2}'
+
+check_notebook_task_count_prod:
+	@aws ecs describe-services --profile prod --cluster horizonapp-prod --services solantisapp-prod-notebook-executor-service --query 'services[0].[runningCount,desiredCount]' --output text | awk '{print "Running: " $$1 " | Desired: " $$2}'
 
 REPO_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
 

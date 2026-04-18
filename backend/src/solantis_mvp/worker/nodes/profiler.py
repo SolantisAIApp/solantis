@@ -26,42 +26,12 @@ from solantis_mvp.worker.schemas.profiler_models import (
     MarkerClassificationOutput,
     SourceSemanticHandles,
 )
-from solantis_mvp.worker.schemas.state import GraphState, RawState
+from solantis_mvp.worker.schemas.state import RawState, SampleGraphState
 
 log = logging.getLogger('horizon.graph')
 
-SEMANTIC_HANDLE_SYSTEM_PROMPT = """<role>
-You assign short semantic names to source datasets.
-</role>
-<objective>
-For each source, generate one unique snake_case identifier that
-describes what the source most likely contains in the real world.
-</objective>
-<naming_rules>
-- Use valid Python-style snake_case.
-- Use at most 4 words.
-- Prefer concrete, content-based names such as customer_orders,
-  employee_payroll, support_tickets, or product_catalog.
-- Choose names based on this priority:
-  1. the real-world entities or documents represented
-  2. the domain or business concept
-- Avoid vague or structural terms such as data, dataset, file, table,
-  source, records, content, raw, info, or misc.
-- Do not name the source by file format, storage location, or
-  technical structure unless that is the only meaningful signal.
-- Base the name only on the provided preview.
-- Names must be unique across all sources shown.
-</naming_rules>
-<ambiguity_handling>
-If a source is ambiguous, choose the broadest accurate name supported
-by the preview. If two sources appear very similar, keep the names
-semantically consistent and distinguish them using the smallest
-meaningful difference.
-</ambiguity_handling>
-<output>Return only the generated name for each source.</output>""".strip()
 
-
-def profiler(state: GraphState) -> dict:
+def profiler(state: SampleGraphState) -> dict:
     """Validate missing value report markers and profile the dataset.
 
     Reads: raw_state.local_target_uri, raw_state.missing_value_report
@@ -176,7 +146,7 @@ def profiler(state: GraphState) -> dict:
     non_target_sources = [
         src
         for src in raw_state.sources_metadata
-        if src.source_handle != 'target'
+        if src.source_handle != 'target_internal'
     ]
 
     if non_target_sources:
@@ -200,14 +170,23 @@ def profiler(state: GraphState) -> dict:
                 source_handle_prompt
             ),
         )
+        # create a map of original handles to semantic handles and descriptions
+        # from structured LLM output
         semantic_map = {
-            item.original_handle: item.semantic_handle
+            item.original_handle: (item.semantic_handle, item.description)
             for item in semantic_handles.sources
         }
         updated_sources_metadata = [
             src.model_copy(
-                update={'semantic_handle': semantic_map.get(src.source_handle)}
+                update={
+                    'semantic_handle': semantic_map[src.source_handle][0],
+                    'description': semantic_map[src.source_handle][1],
+                }
             )
+            # add the semantic handle and description to the source metadata
+            # for each source that was successfully named
+            if src.source_handle in semantic_map
+            else src
             for src in raw_state.sources_metadata
         ]
     else:
@@ -225,7 +204,7 @@ def profiler(state: GraphState) -> dict:
     }
     enriched_sources_metadata = []
     for src in updated_sources_metadata:
-        if src.source_handle == 'target':
+        if src.source_handle == 'target_internal':
             enriched_sources_metadata.append(
                 src.model_copy(update={'schema_info': target_schema_info})
             )

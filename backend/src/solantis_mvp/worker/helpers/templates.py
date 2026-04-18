@@ -198,11 +198,12 @@ PROFILER_SOURCE_NAMING_SYSTEM = ChatPromptTemplate.from_messages(
         (
             'system',
             """<role>
-You assign short semantic names to source datasets.
+You assign short semantic names and descriptions to source datasets.
 </role>
 <objective>
 For each source, generate one unique snake_case identifier that
-describes what the source most likely contains in the real world.
+describes what the source most likely contains in the real world,
+and a one-sentence prose description of its contents.
 </objective>
 <naming_rules>
 - Use valid Python-style snake_case.
@@ -225,7 +226,10 @@ by the preview. If two sources appear very similar, keep the names
 semantically consistent and distinguish them using the smallest
 meaningful difference.
 </ambiguity_handling>
-<output>Return only the generated name for each source.</output>""".strip(),
+<output>Return the generated name and a one-sentence description for each
+source. The description should summarise the real-world content of the
+source (e.g. "Customer order records with order dates, amounts, and
+product IDs").</output>""".strip(),
         )
     ]
 )
@@ -241,15 +245,72 @@ PROFILER_SOURCE_NAMING_USER = ChatPromptTemplate.from_messages(
 )
 
 
+# step summary prompt for graph_output_handler — the LLM
+# receives a structured list of plan steps and produces a
+# concise bullet list for data engineers
+STEP_SUMMARY_SYSTEM = ChatPromptTemplate.from_messages(
+    [
+        (
+            'system',
+            'You summarize data imputation steps into a concise '
+            'bullet list for data engineers. Return only the '
+            'bullet list in markdown, no headers, no introduction.',
+        )
+    ]
+)
+
+STEP_SUMMARY_USER = ChatPromptTemplate.from_messages(
+    [
+        (
+            'user',
+            'Summarize what these imputation steps do '
+            'in a bullet list:\n\n{step_descriptions}',
+        )
+    ]
+)
+
+
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
-    # planner — file-based, all available versions registered
-    'planner_v0_system': _load_prompt('planner', 'v0_system'),
-    'planner_v0_user': _load_prompt('planner', 'v0_user'),
-    'planner_v1_user': _load_prompt('planner', 'v1_user'),
+    # planner
+    'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
+    'v1_planner_system': _load_prompt('planner', 'v1_planner_system'),
+    'v2_planner_system': _load_prompt('planner', 'v2_planner_system'),
+    'v0_planner_sample_initial_user': _load_prompt(
+        'planner', 'v0_planner_sample_initial_user'
+    ),
+    'v0_planner_sample_initial_fix_user': _load_prompt(
+        'planner', 'v0_planner_sample_initial_fix_user'
+    ),
+    # templating engineer
+    'v0_templating_engineer_system': _load_prompt(
+        'templating_engineer', 'v0_templating_engineer_system'
+    ),
+    'v1_templating_engineer_system': _load_prompt(
+        'templating_engineer', 'v1_templating_engineer_system'
+    ),
+    'v0_templating_engineer_user': _load_prompt(
+        'templating_engineer', 'v0_templating_engineer_user'
+    ),
+    # coding engineer
+    'v0_coding_engineer_system': _load_prompt(
+        'coding_engineer', 'v0_coding_engineer_system'
+    ),
+    'v1_coding_engineer_system': _load_prompt(
+        'coding_engineer', 'v1_coding_engineer_system'
+    ),
+    'v0_coding_engineer_user': _load_prompt(
+        'coding_engineer', 'v0_coding_engineer_user'
+    ),
+    'v0_coding_engineer_correction_user': _load_prompt(
+        'coding_engineer', 'v0_coding_engineer_correction_user'
+    ),
     # profiler / source naming — inline
     # TODO: adapt as new versions are added
     'profiler_marker_validator_system': PROFILER_MARKER_VALIDATOR_SYSTEM,
     'profiler_marker_validator_user': PROFILER_MARKER_VALIDATOR_USER,
     'profiler_source_naming_system': PROFILER_SOURCE_NAMING_SYSTEM,
     'profiler_source_naming_user': PROFILER_SOURCE_NAMING_USER,
+    # graph output handler / step summary — inline
+    'step_summary_system': STEP_SUMMARY_SYSTEM,
+    'step_summary_user': STEP_SUMMARY_USER,
 }
