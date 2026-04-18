@@ -1,7 +1,7 @@
 """LLM configuration helpers for different nodes."""
 
-# from langchain_openai import ChatOpenAI  # Kept for easy rollback
 from langchain_anthropic import ChatAnthropic
+from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 from solantis_mvp.worker.config import settings
@@ -151,4 +151,27 @@ def get_profiler_marker_validator_llm() -> ChatAnthropic:
         temperature=0.0,
         max_retries=5,
         api_key=SecretStr(settings.anthropic_api_key),
+    )
+
+
+def get_summary_llm() -> ChatOpenAI:
+    """Get LLM configured for text summary generation.
+
+    Uses a free OpenRouter model for simple text formatting —
+    no tools, no structured output, just prompt in markdown out.
+
+    Raises:
+        ValueError: If OPENROUTER_API_KEY is not configured.
+    """
+    if not settings.openrouter_api_key:
+        raise ValueError(
+            'OPENROUTER_API_KEY is required for the summary LLM but not set'
+        )
+
+    return ChatOpenAI(
+        model='google/gemma-3-27b-it:free',
+        temperature=0.0,
+        max_retries=3,
+        base_url='https://openrouter.ai/api/v1',
+        api_key=SecretStr(settings.openrouter_api_key),
     )
