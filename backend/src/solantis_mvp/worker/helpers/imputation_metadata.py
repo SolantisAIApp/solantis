@@ -225,12 +225,10 @@ def build_imputation_metadata_dfs(
             ]
         )
     )
-    # add source structure if source exists, otherwise empty list
-    # this is a list of structs with column and provenance
+    # ensure source column has the expected List(Struct) dtype
+    # with null rows defaulting to an empty list
     df_imputed = df_imputed.with_columns(
-        source=pl.coalesce([pl.col('source'), pl.lit('[]')]).str.json_decode(
-            schema
-        )  # convert JSON string to Polars List(Struct)
+        source=pl.coalesce([pl.col('source'), pl.lit([], dtype=schema)])
     )
 
     # extract (solantis_id, column, source_path) from imputed df source column
