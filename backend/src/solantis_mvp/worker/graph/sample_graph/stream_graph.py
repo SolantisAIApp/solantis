@@ -28,15 +28,12 @@ def stream_sample_graph(
 
     Possible outcomes:
     1. Happy path — graph_output_handler populated `final_response` from a
-       successful imputation. Returned dict has the serialized FinalResponse
-       and the run_id.
-    2. Stub passthrough — imputation core subgraph is still a stub, so
-       graph_output_handler emits a placeholder FinalResponse with just
-       `text_summary_md`. Same return shape as (1).
-    3. Subgraph error — graph_output_handler builds an error FinalResponse
-       from `state.error`. Same return shape. (Not yet wired; the routing
-       branch exists but no node currently produces a GraphError.)
-    4. No final_response on state — should not happen in practice because
+       successful imputation. Returned dict has the serialized
+       SampleRunResult and the run_id.
+    2. Subgraph error — graph_output_handler builds an error
+       SampleRunResult from `state.error` with user-facing message.
+       Same return shape as (1).
+    3. No final_response on state — should not happen in practice because
        graph_output_handler always writes one. Returns just run_id as a
        last-resort fallback.
     5. Exception during graph.stream — logs are uploaded, exception is
