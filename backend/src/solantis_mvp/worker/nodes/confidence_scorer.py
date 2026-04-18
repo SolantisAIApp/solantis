@@ -21,16 +21,12 @@ def confidence_scorer(state: SampleGraphState) -> dict:
     # raise if required fields are missing
     if state.raw_state.dataset_profile is None:
         raise ValueError('dataset_profile required for confidence_scorer')
-    # TODO: replace with evaluator node + conditional edge after
-    # planner. Currently passes through on the first failure.
-    # Future: evaluator retries the planner up to max attempts,
-    # only routing to output_handler (not here) once retries are
-    # exhausted — errors should never reach confidence_scorer.
-    if state.workflow_state.working_target_uri is None:
-        return {'workflow_state': state.workflow_state}
-
-    # proceed with normal processing - planner verified file exists
-    working_target_uri = state.workflow_state.working_target_uri
+    if state.final_dataset_uri is None:
+        raise ValueError(
+            'final_dataset_uri required for confidence_scorer '
+            '(set by step_dispatcher on completion)'
+        )
+    final_dataset_uri = state.final_dataset_uri
 
     # get dataset profile from state (created by profiler node)
     dataset_profile = state.raw_state.dataset_profile
@@ -43,7 +39,7 @@ def confidence_scorer(state: SampleGraphState) -> dict:
 
     # build imputation metadata: all imputed cells with optional ws
     imputation_metadata_df = build_imputation_metadata_dfs(
-        target_imputed_path=working_target_uri,
+        target_imputed_path=final_dataset_uri,
         sampled_target_uri=sampled_target_uri,
         target_profile=dataset_profile,
     )
@@ -57,7 +53,7 @@ def confidence_scorer(state: SampleGraphState) -> dict:
     # compute confidence scores and add `confidence_evidence` col to imputed df
     imputed_df = add_confidence_to_imputed(
         signal_scores=signals_struct,
-        imputed_file_path=working_target_uri,
+        imputed_file_path=final_dataset_uri,
     )
 
     # the planner LLM adds a `confidence` column with its self-reported
