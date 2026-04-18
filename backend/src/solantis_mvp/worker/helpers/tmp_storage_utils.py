@@ -19,7 +19,7 @@ log = logging.getLogger('horizon.graph')
 def generate_tmp_path(
     user_id: str,
     run_id: str,
-    file_type: Literal['target', 'source', 'notebook'],
+    file_type: Literal['target', 'source'],
     node_name: str,
     step_name: str,
     ext: str,
@@ -27,36 +27,28 @@ def generate_tmp_path(
     """Generate standardized temporary file path.
 
     Creates paths following the pattern:
-    /tmp/solantis_mvp/{user_id}/{run_id}/{file_type}/{filename}
-
-    For 'target' and 'source' file types the filename includes version
-    and timestamp:
-    v{version}_{node}_{step}_{timestamp}.{ext}
-
-    For 'notebook' the filename is stable across the step lifecycle:
-    {step_name}_notebook.{ext}
+    /tmp/solantis_mvp/{user_id}/{run_id}/{file_type}/v{version}_{node}_{step}_{timestamp}.{ext}
 
     Args:
         user_id: User identifier
         run_id: Unique run identifier
-        file_type: 'target', 'source', or 'notebook'
+        file_type: Either 'target' or 'source'
         node_name: Name of the node creating the file
         step_name: Specific operation/step name
-        ext: File extension without dot (e.g., 'parquet', 'csv',
-            'ipynb')
+        ext: File extension without dot (e.g., 'parquet', 'csv')
 
     Returns:
         Absolute path string
     """
-    if file_type == 'notebook':
-        filename = f'{step_name}_notebook.{ext}'
-    else:
-        # get app version from environment this is running in
-        version = settings.app_version
-        # remove dots from version for cleaner filenames
-        version_clean = version.replace('.', '')
-        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
-        filename = f'v{version_clean}_{node_name}_{step_name}_{timestamp}.{ext}'
+    # get app version from environment this is running in
+    version = settings.app_version
+    # remove dots from version for cleaner filenames (e.g., 0.0.0 -> 000)
+    version_clean = version.replace('.', '')
+
+    timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+
+    # build filename dynamically
+    filename = f'v{version_clean}_{node_name}_{step_name}_{timestamp}.{ext}'
 
     # build full path from base tmp directory and append filename
     path = Path('/tmp/solantis_mvp') / user_id / run_id / file_type / filename
