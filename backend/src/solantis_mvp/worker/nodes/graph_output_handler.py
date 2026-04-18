@@ -4,7 +4,10 @@ from pathlib import Path
 
 import polars as pl
 
-from solantis_mvp.helpers.file_storage import upload_to_s3
+from solantis_mvp.helpers.file_storage import (
+    build_notebook_s3_key,
+    upload_to_s3,
+)
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
@@ -282,17 +285,37 @@ def graph_output_handler(state: SampleGraphState) -> dict:
     )
 
     # collect step artifacts from completed steps for the
-    # full dataset graph
+    # full dataset graph — convert local /tmp/ paths to S3 URIs
+    # so they are accessible from a different worker instance
+    data_bucket = app_settings.aws_data_bucket
     step_notebooks = {
-        s.step_id: s.notebook_uri
-        for s in state.step_statuses
-        if s.status == 'completed' and s.notebook_uri
+        status.step_id: (
+            f's3://{data_bucket}/'
+            + build_notebook_s3_key(status.notebook_uri, user_id, run_id)
+        )
+        for status in state.step_statuses
+        if status.status == 'completed' and status.notebook_uri
     }
     step_output_datasets = {
-        s.step_id: s.output_dataset_uri
-        for s in state.step_statuses
-        if s.status == 'completed' and s.output_dataset_uri
+        status.step_id: (
+            f's3://{data_bucket}/'
+            + build_notebook_s3_key(status.output_dataset_uri, user_id, run_id)
+        )
+        for status in state.step_statuses
+        if status.status == 'completed' and status.output_dataset_uri
     }
+
+    # convert source metadata URIs from local /tmp/ paths to
+    # their original S3 URIs for full dataset graph access
+    sources_with_s3_uris = None
+    if state.raw_state.sources_metadata and state.source_uris:
+        # build a map from original filename to S3 URI
+        s3_uri_by_filename = {Path(uri).stem: uri for uri in state.source_uris}
+        sources_with_s3_uris = []
+        for src in state.raw_state.sources_metadata:
+            stem = Path(src.original_filename).stem
+            s3_uri = s3_uri_by_filename.get(stem, src.uri)
+            sources_with_s3_uris.append(src.model_copy(update={'uri': s3_uri}))
 
     return {
         'final_response': SampleRunResult(
@@ -304,6 +327,6 @@ def graph_output_handler(state: SampleGraphState) -> dict:
             step_output_datasets=step_output_datasets,
             full_dataset_uri=state.input_state.target_uri,
             source_uris=state.source_uris,
-            sources_metadata=(state.raw_state.sources_metadata),
+            sources_metadata=sources_with_s3_uris,
         ),
     }
