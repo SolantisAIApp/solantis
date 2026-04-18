@@ -62,7 +62,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             update={
                 'error': GraphError(
                     error_type='code_failure',
-                    source_node='step_dispatcher',
+                    source_node='executor',
                     step_id=first_failed.step_id,
                     reason=(
                         first_failed.error_details
