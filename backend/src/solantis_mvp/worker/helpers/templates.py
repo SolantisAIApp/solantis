@@ -270,6 +270,9 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v0_coding_engineer_system': _load_prompt(
         'coding_engineer', 'v0_coding_engineer_system'
     ),
+    'v1_coding_engineer_system': _load_prompt(
+        'coding_engineer', 'v1_coding_engineer_system'
+    ),
     'v0_coding_engineer_user': _load_prompt(
         'coding_engineer', 'v0_coding_engineer_user'
     ),
