@@ -50,6 +50,8 @@ def executor(worker_state: StepWorkerState) -> Command:
     result = run_notebook(
         notebook_uri=worker_state.notebook_uri,
         data_uris=data_uris,
+        user_id=worker_state.user_id,
+        run_id=worker_state.run_id,
         stop_before_tag=None,
     )
     execution_passed = result.get('passed', False)
