@@ -142,6 +142,8 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         # dataset profile propagated from parent state
         worker_state = StepWorkerState(
             step=dispatched_step,
+            run_id=state.run_id,
+            user_id=state.user_id,
             dataset_profile=state.sample_dataset_profile,
             sources_metadata=state.sources_metadata or [],
         )
