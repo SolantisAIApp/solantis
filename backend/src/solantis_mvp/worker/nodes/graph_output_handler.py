@@ -33,21 +33,22 @@ def graph_output_handler(state: SampleGraphState) -> dict:
 
     # type guards: both are Optional on SampleGraphState but guaranteed
     # to exist by the time this node runs — load_null_profiler sets
-    # raw_state, sampler sets workflow_state, and all graph edges
-    # between them are unconditional
-    assert state.workflow_state is not None
+    # raw_state, confidence_scorer sets scoring_result, and all graph
+    # edges between them are unconditional
     assert state.raw_state is not None
-
-    if state.workflow_state.working_target_uri is None:
-        return {}
+    if state.scoring_result is None:
+        raise ValueError(
+            'scoring_result is not set — confidence_scorer must '
+            'run before graph_output_handler'
+        )
 
     # get user_id and run_id to construct S3 paths
     user_id = state.input_state.user_id
     run_id = state.input_state.run_id
 
-    # read the last node's output dataset from tmp (local path)
+    # read the scored dataset from confidence_scorer output
     full_df = pl.read_parquet(
-        state.workflow_state.working_target_uri,
+        state.scoring_result.scored_dataset_uri,
     )
 
     # revert semantic handles → original filenames in the provenance column
