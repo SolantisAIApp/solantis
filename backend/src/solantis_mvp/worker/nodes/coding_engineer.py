@@ -258,11 +258,17 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
     # build injected args — these are merged into every tool call
     # and hidden from the LLM via InjectedToolArg. Each tool only
     # uses the args matching its signature; extras are ignored.
+    # source dataset URIs are included so the validate tool can
+    # upload them for the notebook executor to access during
+    # validation runs - all data uris are uploaded to S3 by the notebook runner
     input_uri = step.input_dataset_uri or ''
+    data_uris = [input_uri]
+    for src in worker_state.sources_metadata:
+        data_uris.append(src.uri)
     injected_args = {
         'notebook_uri': worker_state.notebook_uri,
         'step_id': step.step_id,
-        'data_uris': [input_uri],
+        'data_uris': data_uris,
         'user_id': worker_state.user_id,
         'run_id': worker_state.run_id,
     }
