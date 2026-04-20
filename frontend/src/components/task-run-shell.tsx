@@ -89,6 +89,30 @@ const TaskRunShell = ({
   }
 
   if (data.state === 'SUCCESS') {
+    // check for graph-level errors — the Celery task succeeded
+    // but the graph itself may have failed (e.g. code_failure,
+    // planning_failure). These are returned in final_response.errors.
+    const graphErrors = data.result?.final_response?.errors;
+    if (graphErrors && graphErrors.length > 0) {
+      const errorMessage =
+        (graphErrors[0] as { message?: string })?.message ||
+        'An error occurred during processing';
+      return (
+        // @ts-expect-error
+        <motion.div {...scaleSpring} className='space-y-4'>
+          <Alert variant='destructive'>
+            <AlertCircle className='h-4 w-4' />
+            <AlertTitle>Task Failed</AlertTitle>
+            <AlertDescription>{errorMessage}</AlertDescription>
+          </Alert>
+
+          <Button onClick={onReset} className='w-full' variant='outline'>
+            Try Again
+          </Button>
+        </motion.div>
+      );
+    }
+
     return (
       // @ts-expect-error
       <motion.div
