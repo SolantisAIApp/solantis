@@ -79,6 +79,7 @@ def executor(worker_state: StepWorkerState) -> Command:
         # download the output parquet from S3 back to the graph
         # worker so confidence_scorer and downstream steps can
         # read it locally
+        assert step.output_dataset_uri is not None
         output_s3_key = build_notebook_s3_key(
             step.output_dataset_uri,
             worker_state.user_id,
