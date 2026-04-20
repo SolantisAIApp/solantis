@@ -28,6 +28,7 @@ def run_notebook(
     user_id: str,
     run_id: str,
     stop_before_tag: str | None = None,
+    output_data_uri: str | None = None,
 ) -> dict:
     """Execute a notebook in an isolated Celery worker.
 
@@ -44,6 +45,10 @@ def run_notebook(
         run_id: Run identifier for S3 namespacing.
         stop_before_tag: Passed through to execute_notebook. The
             validate tool passes "output"; the executor passes None.
+        output_data_uri: Local path to the output data file the
+            notebook will write. If set, the notebook executor
+            uploads this file to S3 on success so the graph worker
+            can download it back.
 
     Returns:
         {"passed": True} on success.
@@ -62,6 +67,14 @@ def run_notebook(
         upload_file_to_s3(data_uri, data_s3_key, bucket)
         data_s3_keys.append(data_s3_key)
 
+    # build S3 key for the output data file if provided, notebook executor
+    # will upload the file to S3 on success
+    output_data_s3_key = None
+    if output_data_uri is not None:
+        output_data_s3_key = build_notebook_s3_key(
+            output_data_uri, user_id, run_id
+        )
+
     log.info(
         '📤 [notebook_executor] dispatching notebook=%s stop_before=%s',
         notebook_s3_key,
@@ -76,7 +89,10 @@ def run_notebook(
     # the parent worker's concurrency pool.
     with allow_join_result():
         result = execute_notebook.delay(
-            notebook_s3_key, data_s3_keys, stop_before_tag
+            notebook_s3_key,
+            data_s3_keys,
+            stop_before_tag,
+            output_data_s3_key,
         ).get(timeout=300)
 
     log.info(
