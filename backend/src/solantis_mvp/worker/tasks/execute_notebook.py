@@ -8,6 +8,7 @@ and the executor node dispatch work here via the notebook_executor helper.
 import ast
 import logging
 import traceback
+from pathlib import Path
 
 import nbformat
 from celery.exceptions import SoftTimeLimitExceeded
@@ -79,6 +80,7 @@ def execute_notebook(
     notebook_s3_key: str,
     data_s3_keys: list[str],
     stop_before_tag: str | None = None,
+    output_data_s3_key: str | None = None,
 ) -> dict:
     """Execute a notebook in an isolated kernel.
 
@@ -94,6 +96,10 @@ def execute_notebook(
         stop_before_tag: If set, skip cells with this tag and all
             cells after. The validate tool passes "output" to skip
             the output cell; the executor passes None to run all.
+        output_data_s3_key: If set, upload the output data file
+            written by the notebook's output cell back to S3 on
+            success. The filename is extracted from the S3 key to
+            find the local file at /tmp/{filename}.
 
     Returns:
         {"passed": True} on success.
@@ -151,6 +157,20 @@ def execute_notebook(
         # all cells passed — save outputs and upload executed notebook
         nbformat.write(nb, notebook_path)
         upload_file_to_s3(notebook_path, notebook_s3_key, bucket)
+
+        # upload the output data file if requested — the executor
+        # passes output_data_s3_key so the graph worker can
+        # download the result parquet back from S3
+        if output_data_s3_key is not None:
+            output_filename = Path(output_data_s3_key).name
+            output_local_path = f'/tmp/{output_filename}'
+            if Path(output_local_path).exists():
+                upload_file_to_s3(
+                    output_local_path,
+                    output_data_s3_key,
+                    bucket,
+                )
+
         return {'passed': True}
 
     except SoftTimeLimitExceeded:
