@@ -2,6 +2,7 @@
 
 import logging
 import pprint
+from pathlib import Path
 from typing import Optional
 
 import nbformat
@@ -12,6 +13,26 @@ from solantis_mvp.worker.schemas.imputation_plan import ImputationStep
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('horizon.graph')
+
+
+def _ensure_symlink(source_path: str, link_path: str) -> None:
+    """Create a symlink at link_path pointing to source_path.
+
+    No-op if source_path and link_path are the same, or if
+    link_path already exists. Allows cell code using
+    /tmp/{filename} to resolve on the graph worker where files
+    live at deeper paths.
+
+    Args:
+        source_path: Actual file location on the graph worker.
+        link_path: Flat /tmp/{filename} path used in cell code.
+    """
+    if Path(source_path).resolve() == Path(link_path).resolve():
+        return
+    link = Path(link_path)
+    if link.exists() or link.is_symlink():
+        link.unlink()
+    link.symlink_to(Path(source_path).resolve())
 
 
 def _input_markdown() -> str:
@@ -33,10 +54,14 @@ def _input_code(input_dataset_uri: str) -> str:
     Reads the step's input dataset into `df_input` (read-only reference)
     and creates `df` as a working copy for the coding agent.
     Displays `df_input`.
+
+    Uses /tmp/{filename} so the path resolves on the notebook
+    executor where download_s3_to_tmp writes files.
     """
+    path = f'/tmp/{Path(input_dataset_uri).name}'
     return (
         'import polars as pl\n\n'
-        f'df_input = pl.read_parquet({input_dataset_uri!r})\n'
+        f'df_input = pl.read_parquet({path!r})\n'
         'df = df_input.clone()\n'
         'df_input'
     )
@@ -109,9 +134,15 @@ def _source_markdown(source: SourceMetadata) -> str:
 
 
 def _source_code(source_uri: str) -> str:
+    """Returns source code for the source dataset cell.
+
+    Uses /tmp/{filename} so the path resolves on the notebook
+    executor where download_s3_to_tmp writes files.
+    """
+    path = f'/tmp/{Path(source_uri).name}'
     if source_uri.endswith('.csv'):
-        return f'source_df = pl.read_csv({source_uri!r})\nsource_df'
-    return f'source_df = pl.read_parquet({source_uri!r})\nsource_df'
+        return f'source_df = pl.read_csv({path!r})\nsource_df'
+    return f'source_df = pl.read_parquet({path!r})\nsource_df'
 
 
 def _source_metadata_markdown() -> str:
@@ -178,7 +209,13 @@ def _output_markdown() -> str:
 
 
 def _output_code(output_dataset_uri: str) -> str:
-    return f'df.write_parquet({output_dataset_uri!r})'
+    """Returns source code for the output cell.
+
+    Uses /tmp/{filename} so the path resolves on the notebook
+    executor where download_s3_to_tmp writes files.
+    """
+    path = f'/tmp/{Path(output_dataset_uri).name}'
+    return f'df.write_parquet({path!r})'
 
 
 def _context_md_cell(source: str) -> nbformat.NotebookNode:
@@ -239,6 +276,17 @@ def build_step_notebook(
     # e.g. step_id "step_1" -> /tmp/step_1_notebook.ipynb
     notebook_path = f'/tmp/{step.step_id}_notebook.ipynb'
 
+    # Cell code references /tmp/{filename} so it resolves on
+    # both the graph worker and the notebook executor. On the
+    # graph worker the actual files may live at deeper paths
+    # (e.g. /tmp/solantis_mvp/{user_id}/{run_id}/...) so we
+    # create symlinks at /tmp/{filename} before executing the
+    # input and context cells during scaffolding.
+    _ensure_symlink(
+        step.input_dataset_uri,
+        f'/tmp/{Path(step.input_dataset_uri).name}',
+    )
+
     # create a new notebook object
     notebook = nbformat.v4.new_notebook()
 
@@ -255,6 +303,11 @@ def build_step_notebook(
     # add source cells for source-based strategies
     source = _find_source_for_step(step, sources_metadata or [])
     if source is not None:
+        # symlink source file for graph worker execution
+        _ensure_symlink(
+            source.uri,
+            f'/tmp/{Path(source.uri).name}',
+        )
         cells.extend(
             [
                 _context_md_cell(_source_markdown(source)),
