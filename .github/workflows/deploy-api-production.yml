@@ -11,6 +11,7 @@ env:
   PROD_ECS_CLUSTER: horizonapp-prod
   PROD_ECS_TASK_DEFINITION: horizonapp-prod-api
   PROD_ECS_SERVICE: horizonapp-prod-api-service
+  PROD_API_HOSTNAME: api.solantis.app
   CONTAINER_NAME: api
   STAGING_WORKFLOW_FILE: 'deploy-api-staging.yml'
 
@@ -149,13 +150,10 @@ jobs:
             exit 1
           fi
 
-          # Get ALB DNS name and test /ping endpoint
-          alb_dns=$(aws elbv2 describe-load-balancers \
-            --names horizonapp-prod-api-alb \
-            --query 'LoadBalancers[0].DNSName' \
-            --output text)
-
-          response=$(curl -s -o /dev/null -w "%{http_code}" http://$alb_dns/ping)
+          # validate FastAPI over HTTPS at the stable prod hostname (DNS + TLS + app)
+          url="https://${PROD_API_HOSTNAME}/ping"
+          echo "GET $url"
+          response=$(curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 30 --max-time 60 "$url")
 
           if [ "$response" != "200" ]; then
             echo "❌ /ping endpoint returned $response"
