@@ -47,3 +47,5 @@ backend/src/solantis_mvp/worker/_legacy/
 # Cursor
 .cursor/
 debug-*.log
+.vercel
+.env*.local
