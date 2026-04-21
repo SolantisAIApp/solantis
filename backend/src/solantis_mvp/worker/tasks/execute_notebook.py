@@ -11,9 +11,11 @@ import traceback
 from pathlib import Path
 
 import nbformat
-import papermill as pm
+import papermill as pm  # type: ignore[import-untyped]
 from celery.exceptions import SoftTimeLimitExceeded
-from papermill.exceptions import PapermillExecutionError
+from papermill.exceptions import (  # type: ignore[import-untyped]
+    PapermillExecutionError,
+)
 
 from solantis_mvp.config import Settings
 from solantis_mvp.helpers.file_storage import download_s3_to_tmp
