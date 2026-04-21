@@ -836,6 +836,18 @@ docs = ["pydoctor (>=25.4.0)"]
 test = ["pytest"]
 
 [[package]]
+name = "entrypoints"
+version = "0.4"
+description = "Discover and load entry points from installed packages."
+optional = false
+python-versions = ">=3.6"
+groups = ["main"]
+files = [
+    {file = "entrypoints-0.4-py3-none-any.whl", hash = "sha256:f174b5ff827504fd3cd97cc3f8649f3693f51538c7e4bdf3ef002c8429d42f9f"},
+    {file = "entrypoints-0.4.tar.gz", hash = "sha256:b706eddaa9218a19ebcd67b56818f05bb27589b1ca9e8d797b74affad4ccacd4"},
+]
+
+[[package]]
 name = "executing"
 version = "2.2.1"
 description = "Get the currently executing AST node of a frame, and other information"
@@ -2871,6 +2883,42 @@ files = [
 [package.dependencies]
 numpy = ">=1.23.5"
 types-pytz = ">=2022.1.1"
+
+[[package]]
+name = "papermill"
+version = "2.7.0"
+description = "Parameterize and run Jupyter and nteract Notebooks"
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+files = [
+    {file = "papermill-2.7.0-py3-none-any.whl", hash = "sha256:e1855e6670100a02bb4f8a6870484a5c10b84a8d2e49c49921c90209940c7514"},
+    {file = "papermill-2.7.0.tar.gz", hash = "sha256:ec10b37594a060662f57269e1ebd108c209d204450f00fdfeb70a1c7cfb7fbc8"},
+]
+
+[package.dependencies]
+aiohttp = {version = ">=3.9", markers = "python_version == \"3.12\""}
+boto3 = {version = "*", optional = true, markers = "extra == \"s3\""}
+click = "*"
+entrypoints = "*"
+nbclient = ">=0.2"
+nbformat = ">=5.2"
+pyyaml = "*"
+requests = "*"
+tenacity = ">=5.0.2"
+tqdm = ">=4.32.2"
+
+[package.extras]
+all = ["azure-datalake-store (>=0.0.30,<1.0.0a0)", "azure-identity (>=1.3.1)", "azure-storage-blob (>=12.1)", "black (>=19.3b0)", "boto3", "gcsfs (>=0.2)", "pyarrow (>=2)", "pygithub (>=1.55)", "requests (>=2.21)"]
+azure = ["azure-datalake-store (>=0.0.30,<1.0.0a0)", "azure-identity (>=1.3.1)", "azure-storage-blob (>=12.1)", "requests (>=2.21)"]
+black = ["black (>=19.3b0)"]
+dev = ["attrs (>=17.4)", "azure-datalake-store (>=0.0.30,<1.0.0a0)", "azure-identity (>=1.3.1)", "azure-storage-blob (>=12.1)", "black (>=19.3b0)", "boto3", "botocore", "bumpversion", "check-manifest", "codecov", "coverage", "gcsfs (>=0.2)", "google-compute-engine", "ipython (>=5,<9)", "ipywidgets", "moto (>=5,<5.1)", "notebook", "pip (>=18.1)", "pre-commit", "pyarrow (>=2)", "pygithub (>=1.55)", "pytest (>=4.1)", "pytest-cov (>=2.6.1)", "pytest-env (>=0.6.2)", "pytest-mock (>=1.10)", "recommonmark", "requests (>=2.21)", "setuptools (>=38.6)", "tox", "twine (>=1.11)", "wheel (>=0.31)"]
+docs = ["azure-datalake-store (>=0.0.30,<1.0.0a0)", "azure-identity (>=1.3.1)", "azure-storage-blob (>=12.1)", "black (>=19.3b0)", "boto3", "furo (>=2023.9.10)", "gcsfs (>=0.2)", "moto (>=4.2.8)", "myst-parser (>=2)", "pyarrow (>=2)", "pygithub (>=1.55)", "requests (>=2.21)", "sphinx (>=7.2.6)", "sphinx-copybutton (>=0.5.2)"]
+gcs = ["gcsfs (>=0.2)"]
+github = ["pygithub (>=1.55)"]
+hdfs = ["pyarrow (>=2)"]
+s3 = ["boto3"]
+test = ["attrs (>=17.4)", "azure-datalake-store (>=0.0.30,<1.0.0a0)", "azure-identity (>=1.3.1)", "azure-storage-blob (>=12.1)", "black (>=19.3b0)", "boto3", "botocore", "bumpversion", "check-manifest", "codecov", "coverage", "gcsfs (>=0.2)", "google-compute-engine", "ipython (>=5,<9)", "ipywidgets", "moto (>=5,<5.1)", "notebook", "pip (>=18.1)", "pre-commit", "pyarrow (>=2)", "pygithub (>=1.55)", "pytest (>=4.1)", "pytest-cov (>=2.6.1)", "pytest-env (>=0.6.2)", "pytest-mock (>=1.10)", "recommonmark", "requests (>=2.21)", "setuptools (>=38.6)", "tox", "twine (>=1.11)", "wheel (>=0.31)"]
 
 [[package]]
 name = "parso"
@@ -5232,4 +5280,4 @@ cffi = ["cffi (>=1.17) ; python_version >= \"3.13\" and platform_python_implemen
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.14"
-content-hash = "cd3810b1472f68e8d15744a81f6e4fb2a898b4faf0b2d988da733edfa034a6e9"
+content-hash = "cd2ca37487c0b6b964f82ffd9b8b7604a54372d47990d9a076aba9d63c86fdb7"
