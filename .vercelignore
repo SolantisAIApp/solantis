@@ -1,0 +1,8 @@
+backend/
+test_data/
+notebooks/
+.github/
+.claude/
+node_modules/
+*.parquet
+*.ipynb

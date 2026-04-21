@@ -1,7 +1,11 @@
 from celery import Celery
 
 from solantis_mvp.config import Settings
-from solantis_mvp.worker.constants import TTL_SECONDS
+from solantis_mvp.worker.constants import (
+    CELERY_BROKER_POOL_LIMIT,
+    CELERY_REDIS_MAX_CONNECTIONS,
+    TTL_SECONDS,
+)
 
 settings = Settings()
 
@@ -36,3 +40,6 @@ app.conf.task_routes = {
 
 # results expire after configured TTL for automatic cleanup
 app.conf.result_expires = TTL_SECONDS
+
+app.conf.broker_pool_limit = CELERY_BROKER_POOL_LIMIT
+app.conf.redis_max_connections = CELERY_REDIS_MAX_CONNECTIONS
