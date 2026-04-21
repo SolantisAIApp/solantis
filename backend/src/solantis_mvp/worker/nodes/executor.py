@@ -56,20 +56,26 @@ def executor(worker_state: StepWorkerState) -> Command:
         len(worker_state.code_attempts),
     )
 
-    # run all cells in the notebook including the output cell —
-    # include source dataset files so the notebook executor can
-    # access them for source-based imputation strategies
-    data_uris = [step.input_dataset_uri] if step.input_dataset_uri else []
-    for src in worker_state.sources_metadata:
-        data_uris.append(src.uri)
+    # run all cells in the notebook including the output cell.
+    # parameters override the defaults in the notebook's parameters
+    # cell so the same notebook can be reused across runs with
+    # different input/output paths.
+    parameters = {
+        'input_path': step.input_dataset_uri,
+        'output_path': step.output_dataset_uri,
+        'dataset_profile': (
+            worker_state.dataset_profile.model_dump()
+            if worker_state.dataset_profile is not None
+            else None
+        ),
+    }
 
     result = run_notebook(
         notebook_uri=worker_state.notebook_uri,
-        data_uris=data_uris,
         user_id=worker_state.user_id,
         run_id=worker_state.run_id,
         stop_before_tag=None,
-        output_data_uri=step.output_dataset_uri,
+        parameters=parameters,
     )
     execution_passed = result.get('passed', False)
     execution_error = result.get('error', 'Unknown execution error')
