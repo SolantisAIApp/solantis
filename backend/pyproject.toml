@@ -48,7 +48,7 @@ tiktoken = "^0.12.0"
 
 # Notebook scaffolding + execution for templating/coding engineer nodes
 nbformat = "^5.10"
-nbclient = "^0.10"
+papermill = {extras = ["s3"], version = "^2.6"}
 jupytext = "^1.16"
 
 [build-system]
