@@ -100,15 +100,25 @@ class ImputationStep(BaseModel):
             "Concrete validation checks for this step's output, written as "
             'conditions that can be directly translated into assert statements '
             'in Python. Each check must reference specific column names and '
-            'expected outcomes. Include at minimum: '
-            '(1) a completeness check — how many nulls should be resolved, '
-            '(2) a correctness check — how to verify imputed values are valid, '
-            '(3) a safety check — confirm no pre-existing values were modified '
-            'and no column types changed. '
-            "Example: 'column X null count should drop from 150 to at most 30; "
-            'all imputed values in X must appear in source column Y; '
-            'non-null values in X before imputation must remain unchanged; '
-            "column X dtype must remain object'."
+            'expected outcomes. '
+            'Use proportions in any quantitative check, never absolute counts '
+            "— e.g. '≥90% of nulls in X filled', not 'at least 45 rows of X "
+            "filled'. "
+            'Proportions are measured per target column, against the nulls in '
+            "that column on the step's input dataset. "
+            'Include at minimum: '
+            '(1) completeness — the proportion of the nulls in the target '
+            "column on the step's input dataset that should end up non-null, "
+            '(2) correctness — a structural property imputed values must '
+            'satisfy (e.g. membership in a source column, a deterministic '
+            'relationship), '
+            "(3) safety — values non-null in the target column on the step's "
+            'input dataset remain unchanged, and column types are unchanged. '
+            'Example: for a step imputing column X from source column Y, '
+            "'at least 90% of nulls in X on this step's input dataset are "
+            'filled; every imputed value in X appears in source.Y; values '
+            "non-null in X on this step's input dataset remain unchanged; "
+            "column X dtype is unchanged'."
         )
     )
 
