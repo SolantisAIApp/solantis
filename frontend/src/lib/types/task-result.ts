@@ -67,7 +67,6 @@ interface FinalResultBase {
 export interface SampleResult extends FinalResultBase {
   plan: Record<string, unknown> | null;
   step_notebooks: Record<string, string> | null;
-  step_output_datasets: Record<string, string> | null;
   full_dataset_uri: string | null;
   source_uris: string[] | null;
   sources_metadata: Record<string, unknown>[] | null;
