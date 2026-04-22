@@ -19,7 +19,10 @@ class ImputationStep(BaseModel):
             'Clear, specific description of what this step does — what values '
             'are being recovered, from where, and how. A data engineer '
             "who reads only this field should understand the step's objective "
-            'without needing other context.'
+            'without needing other context. '
+            'Describe the transformation rule — the columns, source, and '
+            'matching logic — without referencing specific row IDs, expected '
+            'values, or counts observed in the sample.'
         )
     )
     target_columns: list[str] = Field(
@@ -79,12 +82,17 @@ class ImputationStep(BaseModel):
             'columns that contain the values to fill. '
             'For target-internal strategies: describe the deterministic '
             'pattern or column relationship used to derive values. '
-            'For web-based strategies: describe what entity to look up '
-            '(and which target column identifies it) and what fact to '
-            'retrieve. '
+            'For web-based strategies: name the entity to look up (e.g., a '
+            'company), the target column that identifies each entity '
+            'instance (e.g., company_name), and the query to retrieve '
+            'information about the entity (e.g., headquarters country). '
             'This field must contain enough detail to fully specify the '
             'data access — a reader should be able to implement the step '
-            'from this field alone.'
+            'from this field alone. '
+            'Observations about the source itself can be concrete; the '
+            'source-to-target relationship must be described as a rule, '
+            'not by enumerating specific row IDs or expected values from '
+            'the sample.'
         )
     )
     source_handle: str = Field(
