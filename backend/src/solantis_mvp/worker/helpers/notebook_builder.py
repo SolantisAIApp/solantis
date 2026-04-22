@@ -305,10 +305,16 @@ def build_step_notebook(
     # add source cells for source-based strategies
     source = _find_source_for_step(step, sources_metadata or [])
     if source is not None:
+        if source.s3_uri is None:
+            raise ValueError(
+                f'source {source.source_handle!r} has no s3_uri — '
+                'load_null_profiler must set it for the notebook '
+                'worker to read the source at execution time'
+            )
         cells.extend(
             [
                 _context_md_cell(_source_markdown(source)),
-                _code_cell(_source_code(source.uri), 'context'),
+                _code_cell(_source_code(source.s3_uri), 'context'),
                 _context_md_cell(_source_metadata_markdown()),
                 _code_cell(_source_metadata_code(source), 'context'),
             ]
