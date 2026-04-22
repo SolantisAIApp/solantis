@@ -10,10 +10,7 @@ import logging
 
 from langgraph.types import Command, Send
 
-from solantis_mvp.helpers.file_storage import (
-    build_notebook_s3_key,
-    download_s3_to_tmp,
-)
+from solantis_mvp.helpers.file_storage import build_notebook_s3_key
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 from solantis_mvp.worker.schemas.step_execution import (
@@ -82,18 +79,16 @@ def executor(worker_state: StepWorkerState) -> Command:
     cell_index = result.get('cell_index', -1)
 
     if execution_passed:
-        # download the output parquet from S3 back to the graph
-        # worker so confidence_scorer and downstream steps can
-        # read it locally
         assert step.output_dataset_uri is not None
-        output_s3_key = build_notebook_s3_key(
-            step.output_dataset_uri,
-            worker_state.user_id,
-            worker_state.run_id,
-        )
-        download_s3_to_tmp(
-            output_s3_key,
-            app_settings.aws_data_bucket,
+        # S3 URI of the clean input notebook (reusable template).
+        # Not the _executed.ipynb, which is only for traceability.
+        notebook_s3_uri = (
+            f's3://{app_settings.aws_data_bucket}/'
+            + build_notebook_s3_key(
+                worker_state.notebook_uri,
+                worker_state.user_id,
+                worker_state.run_id,
+            )
         )
         log.info(
             '✅ [executor] step=%r notebook execution passed',
@@ -108,7 +103,7 @@ def executor(worker_state: StepWorkerState) -> Command:
                         # signals success to step_dispatcher
                         status='completed',
                         output_dataset_uri=step.output_dataset_uri,
-                        notebook_uri=worker_state.notebook_uri,
+                        notebook_uri=notebook_s3_uri,
                         attempts=len(worker_state.code_attempts),
                     )
                 ],
