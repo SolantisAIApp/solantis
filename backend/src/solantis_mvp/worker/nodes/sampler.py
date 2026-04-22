@@ -15,6 +15,7 @@ from solantis_mvp.worker.constants import (
     WIDE_DATASET_COL_THRESHOLD,
     DatasetSizeCategory,  # type annotation
 )
+from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
 from solantis_mvp.worker.helpers.missing_value_report import (
     build_workflow_null_report,
@@ -175,13 +176,17 @@ def sampler(
     )
     write_dataframe_to_tmp(aligned_df, aligned_path, format='parquet')
 
-    upload_to_s3(
+    aligned_s3_uri = upload_to_s3(
         local_path=aligned_path,
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
         max_retries=1,  # No retry - intermediary is non-critical
     )
+    if aligned_s3_uri is None:
+        raise DataWriteError(
+            f'Failed to upload aligned sample parquet to S3: {aligned_path}'
+        )
 
     # write and upload json sample alongside the parquet for inspection
     json_sample_path = generate_tmp_path(
@@ -206,6 +211,8 @@ def sampler(
     return {
         # local parquet path for planner tools to read
         'target_dataset_uri': aligned,
+        # s3:// URI of the same aligned sample, for the notebook worker
+        'target_s3_uri': aligned_s3_uri,
         # propagated to ImputationCoreState so the step dispatcher can
         # construct deterministic per-step output uris and pass
         # user_id/run_id to step workers for S3 namespacing

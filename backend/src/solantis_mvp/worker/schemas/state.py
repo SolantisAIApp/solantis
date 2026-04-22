@@ -194,8 +194,7 @@ class SampleRunResult(BaseModel):
     - FastAPI GET /tasks/result/{task_id} — serves user-facing fields
       (preview, text_summary_md, run_stats, errors) to the frontend
     - Full dataset graph — reads plan, step_notebooks,
-      step_output_datasets, full_dataset_uri, source_uris, and
-      sources_metadata
+      full_dataset_uri, source_uris, and sources_metadata
     """
 
     # user-facing
@@ -206,7 +205,6 @@ class SampleRunResult(BaseModel):
     # full dataset graph inputs
     plan: Optional[ImputationPlan] = None
     step_notebooks: Optional[Dict[str, str]] = None
-    step_output_datasets: Optional[Dict[str, str]] = None
     full_dataset_uri: Optional[str] = None
     source_uris: Optional[List[str]] = None
     sources_metadata: Optional[List[SourceMetadata]] = None
@@ -243,6 +241,9 @@ class ImputationCoreState(BaseModel):
 
     # inputs (read from parent)
     target_dataset_uri: Optional[str] = None
+    # s3:// URI of the same dataset as target_dataset_uri, for the
+    # notebook worker to read (it can't see the graph worker's /tmp)
+    target_s3_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     sample_json: Optional[str] = None
@@ -278,6 +279,7 @@ class SampleGraphState(BaseModel):
 
     # subgraph-shared fields (key-match passthrough with ImputationCoreState)
     target_dataset_uri: Optional[str] = None
+    target_s3_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     sample_json: Optional[str] = None

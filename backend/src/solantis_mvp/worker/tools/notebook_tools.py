@@ -664,7 +664,7 @@ def edit_markdown_cell(
 @tool
 def validate(
     notebook_uri: Annotated[str, InjectedToolArg],
-    data_uris: Annotated[list[str], InjectedToolArg],
+    parameters: Annotated[dict, InjectedToolArg],
     user_id: Annotated[str, InjectedToolArg],
     run_id: Annotated[str, InjectedToolArg],
 ) -> str:
@@ -688,9 +688,9 @@ def validate(
     """
     result = run_notebook(
         notebook_uri=notebook_uri,
-        data_uris=data_uris,
         user_id=user_id,
         run_id=run_id,
         stop_before_tag='output',
+        parameters=parameters,
     )
     return json.dumps(result)

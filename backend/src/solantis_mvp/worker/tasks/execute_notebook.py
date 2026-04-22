@@ -11,15 +11,14 @@ import traceback
 from pathlib import Path
 
 import nbformat
+import papermill as pm  # type: ignore[import-untyped]
 from celery.exceptions import SoftTimeLimitExceeded
-from nbclient import NotebookClient
-from nbclient.exceptions import CellExecutionError
+from papermill.exceptions import (  # type: ignore[import-untyped]
+    PapermillExecutionError,
+)
 
 from solantis_mvp.config import Settings
-from solantis_mvp.helpers.file_storage import (
-    download_s3_to_tmp,
-    upload_file_to_s3,
-)
+from solantis_mvp.helpers.file_storage import download_s3_to_tmp
 from solantis_mvp.worker.celery_app import app as celery_app
 
 log = logging.getLogger('horizon.notebook_executor')
@@ -78,28 +77,25 @@ def _find_stop_index(
 )
 def execute_notebook(
     notebook_s3_key: str,
-    data_s3_keys: list[str],
     stop_before_tag: str | None = None,
-    output_data_s3_key: str | None = None,
+    parameters: dict | None = None,
 ) -> dict:
-    """Execute a notebook in an isolated kernel.
+    """Execute a notebook via Papermill in an isolated kernel.
 
-    Downloads notebook and data files from S3, runs cells sequentially
-    with a fresh kernel, uploads the executed notebook back to S3,
-    and returns a structured result.
+    Downloads the notebook from S3 for syntax check and (if needed)
+    cell pre-filtering, then runs it through Papermill which injects
+    the given parameters at the parameters-tagged cell. Data files
+    are read and written by the notebook directly from S3 via polars.
 
     Args:
         notebook_s3_key: S3 key for the notebook file.
-        data_s3_keys: S3 keys for data files the notebook reads
-            (e.g. input parquet). Downloaded to /tmp/ so local paths
-            in the notebook resolve.
-        stop_before_tag: If set, skip cells with this tag and all
-            cells after. The validate tool passes "output" to skip
-            the output cell; the executor passes None to run all.
-        output_data_s3_key: If set, upload the output data file
-            written by the notebook's output cell back to S3 on
-            success. The filename is extracted from the S3 key to
-            find the local file at /tmp/{filename}.
+        stop_before_tag: If set, pre-filter cells so Papermill executes
+            only cells before the first cell carrying this tag. The
+            validate tool passes "output" to skip the output cell; the
+            executor passes None to run all cells.
+        parameters: If set, passed to Papermill to override defaults
+            declared in the parameters-tagged cell. Typical keys:
+            input_path, output_path, dataset_profile.
 
     Returns:
         {"passed": True} on success.
@@ -108,70 +104,56 @@ def execute_notebook(
     bucket = _settings.aws_data_bucket
 
     try:
-        # download notebook and all data files it depends on
         notebook_path = download_s3_to_tmp(notebook_s3_key, bucket)
-        for data_key in data_s3_keys:
-            download_s3_to_tmp(data_key, bucket)
-
         nb = nbformat.read(notebook_path, as_version=4)
 
-        # fast-fail on syntax errors before starting a kernel
+        # Fast-fail on syntax errors before starting a kernel.
         syntax_error = _syntax_check_cells(nb)
         if syntax_error is not None:
             return syntax_error
 
-        # determine which cells to execute based on stop_before_tag
+        # Slice cells with nbformat and hand the filtered notebook
+        # to Papermill.
         stop_idx = _find_stop_index(nb, stop_before_tag)
-        executable_indices = [
-            i
-            for i, cell in enumerate(nb.cells)
-            if cell.cell_type == 'code' and (stop_idx is None or i < stop_idx)
-        ]
+        if stop_idx is not None:
+            nb.cells = nb.cells[:stop_idx]
+            # Write the filtered notebook to a temp path so Papermill
+            # has a file on disk to read.
+            # e.g. /tmp/step_1_notebook-filtered.ipynb
+            input_path = f'/tmp/{Path(notebook_s3_key).stem}-filtered.ipynb'
+            nbformat.write(nb, input_path)
+            # Validate path: throwaway output, only return dict matters.
+            # e.g. /tmp/step_1_notebook-executed.ipynb
+            output_path = f'/tmp/{Path(notebook_s3_key).stem}-executed.ipynb'
+        else:
+            input_path = notebook_path
+            # Write the executed notebook to a separate S3 key so the
+            # input notebook stays a clean, parameter-injectable
+            # template for reuse in later runs. The executed copy is
+            # kept for traceability only — not read back by the
+            # pipeline or reused in future runs.
+            # e.g. user_id/run_id/intermediary/step_1_notebook_executed.ipynb
+            executed_s3_key = notebook_s3_key[: -len('.ipynb')] + (
+                '_executed.ipynb'
+            )
+            output_path = f's3://{bucket}/{executed_s3_key}'
 
-        # execute in a fresh kernel — each task invocation gets clean state
-        client = NotebookClient(
-            nb,
-            timeout=120,
-            allow_errors=False,
-            record_timing=False,
+        pm.execute_notebook(
+            input_path,
+            output_path,
+            parameters=parameters or {},
+            kernel_name='python3',
+            start_timeout=120,
         )
 
-        with client.setup_kernel():
-            # run cells top to bottom
-            for cell_index in executable_indices:
-                try:
-                    client.execute_cell(
-                        cell=nb.cells[cell_index],
-                        cell_index=cell_index,
-                    )
-                except CellExecutionError as exc:
-                    # save partial outputs for debugging, upload back
-                    nbformat.write(nb, notebook_path)
-                    upload_file_to_s3(notebook_path, notebook_s3_key, bucket)
-                    return {
-                        'passed': False,
-                        'cell_index': cell_index,
-                        'error': str(exc),
-                    }
-
-        # all cells passed — save outputs and upload executed notebook
-        nbformat.write(nb, notebook_path)
-        upload_file_to_s3(notebook_path, notebook_s3_key, bucket)
-
-        # upload the output data file if requested — the executor
-        # passes output_data_s3_key so the graph worker can
-        # download the result parquet back from S3
-        if output_data_s3_key is not None:
-            output_filename = Path(output_data_s3_key).name
-            output_local_path = f'/tmp/{output_filename}'
-            if Path(output_local_path).exists():
-                upload_file_to_s3(
-                    output_local_path,
-                    output_data_s3_key,
-                    bucket,
-                )
-
         return {'passed': True}
+
+    except PapermillExecutionError as exc:
+        return {
+            'passed': False,
+            'cell_index': exc.cell_index,
+            'error': f'{exc.ename}: {exc.evalue}',
+        }
 
     except SoftTimeLimitExceeded:
         return {

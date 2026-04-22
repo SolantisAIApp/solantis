@@ -261,6 +261,24 @@ def download_s3_to_tmp(s3_key: str, bucket: str) -> str:
     return local_path
 
 
+def s3_uri_to_key(s3_uri: str) -> str:
+    """Returns the key portion of an ``s3://bucket/key/path`` URI.
+
+    Args:
+        s3_uri: An s3:// URI.
+
+    Returns:
+        Key portion (everything after the bucket name).
+
+    Raises:
+        ValueError: If the input does not start with ``s3://``.
+    """
+    if not s3_uri.startswith('s3://'):
+        raise ValueError(f'not an s3:// URI: {s3_uri}')
+    _, _, key = s3_uri[len('s3://') :].partition('/')
+    return key
+
+
 def build_notebook_s3_key(
     local_path: str,
     user_id: str,

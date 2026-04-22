@@ -9,6 +9,8 @@ class SourceMetadata(BaseModel):
     """Metadata for a source dataset."""
 
     uri: str  # /tmp path, will be written to by the load_null_profiler node
+    # s3:// URI of the same file, for cross-worker access
+    s3_uri: Optional[str] = None
     source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
     original_filename: str  # original filename as submitted by the user
     semantic_handle: Optional[str] = None  # LLM-generated, planner-facing

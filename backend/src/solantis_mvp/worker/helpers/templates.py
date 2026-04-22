@@ -264,7 +264,7 @@ STEP_SUMMARY_USER = ChatPromptTemplate.from_messages(
         (
             'user',
             'Summarize what these imputation steps do '
-            'in a bullet list:\n\n{step_descriptions}',
+            'in a bullet list:\n\n{step_rules}',
         )
     ]
 )
@@ -275,6 +275,8 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
     'v1_planner_system': _load_prompt('planner', 'v1_planner_system'),
     'v2_planner_system': _load_prompt('planner', 'v2_planner_system'),
+    'v3_planner_system': _load_prompt('planner', 'v3_planner_system'),
+    'v4_planner_system': _load_prompt('planner', 'v4_planner_system'),
     'v0_planner_sample_initial_user': _load_prompt(
         'planner', 'v0_planner_sample_initial_user'
     ),
