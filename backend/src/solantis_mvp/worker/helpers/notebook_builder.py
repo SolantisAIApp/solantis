@@ -292,6 +292,13 @@ def build_step_notebook(
 
     # create a new notebook object
     notebook = nbformat.v4.new_notebook()
+    # Papermill requires kernelspec + language_info to infer the kernel.
+    notebook.metadata['kernelspec'] = {
+        'display_name': 'Python 3',
+        'language': 'python',
+        'name': 'python3',
+    }
+    notebook.metadata['language_info'] = {'name': 'python'}
 
     # build cell list — parameters cell comes first (Papermill
     # convention), then input + context, then validation + output.

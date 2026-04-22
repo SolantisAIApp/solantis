@@ -141,7 +141,7 @@ def _run_coding_agent_loop(
                 )
             else:
                 # merge LLM-supplied args with node-injected args
-                # (notebook_uri, step_id, data_uris — hidden from the
+                # (notebook_uri, step_id, parameters — hidden from the
                 # LLM via InjectedToolArg)
                 merged_args = {**tool_call['args'], **injected_args}
                 result_str = tool_fn.invoke(merged_args)
