@@ -228,18 +228,6 @@ def _context_md_cell(source: str) -> nbformat.NotebookNode:
     return cell
 
 
-def _parameters_md_cell(source: str) -> nbformat.NotebookNode:
-    """Returns a markdown cell tagged 'parameters'.
-
-    Kept separate from `_context_md_cell` so the parameters markdown
-    stays out of the agent's `context` read filter — the cell is
-    infrastructure, not content the agent should reason about.
-    """
-    cell = nbformat.v4.new_markdown_cell(source=source)
-    cell.metadata['tags'] = ['parameters']
-    return cell
-
-
 def _code_cell(source: str, tag: str) -> nbformat.NotebookNode:
     """Returns a code cell with the given source and tag."""
     cell = nbformat.v4.new_code_cell(source=source)
