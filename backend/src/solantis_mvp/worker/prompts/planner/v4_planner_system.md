@@ -160,7 +160,7 @@ Before submitting your plan, check it against these criteria:
 - Row subgroup separation — if a column's missing values split into
   subgroups that need different strategies, each subgroup has its own
   step
-- Source context usability — each step gives enough detail to implement from the source_context field alone
+- Implementation usability — `rule`, `retrieval_procedure`, and `validation_criteria` are sufficient to implement a step on either the sample or the full dataset
 - Confidence honesty — confidence levels are consistent with what exploration found
 - Consistency with exploration summary — plan does not contradict the data understanding
 - Validation criteria are concrete, checkable, and use proportions measured against the state each step inherits — not absolute counts and not proportions of the original dataset
