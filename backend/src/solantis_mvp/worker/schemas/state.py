@@ -241,6 +241,9 @@ class ImputationCoreState(BaseModel):
 
     # inputs (read from parent)
     target_dataset_uri: Optional[str] = None
+    # s3:// URI of the same dataset as target_dataset_uri, for the
+    # notebook worker to read (it can't see the graph worker's /tmp)
+    target_s3_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     sample_json: Optional[str] = None
@@ -276,6 +279,7 @@ class SampleGraphState(BaseModel):
 
     # subgraph-shared fields (key-match passthrough with ImputationCoreState)
     target_dataset_uri: Optional[str] = None
+    target_s3_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     sample_json: Optional[str] = None
