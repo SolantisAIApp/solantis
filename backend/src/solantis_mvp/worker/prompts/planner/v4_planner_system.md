@@ -164,4 +164,4 @@ Before submitting your plan, check it against these criteria:
 - Confidence honesty — confidence levels are consistent with what exploration found
 - Consistency with exploration summary — plan does not contradict the data understanding
 - Validation criteria are concrete, checkable, and use proportions measured against the state each step inherits — not absolute counts and not proportions of the original dataset
-- Plan fields describe patterns, not sample instances — no specific row IDs, no enumerated expected values, no absolute counts in description, source_context, or validation_criteria
+- Rule-based fields are free of sample specifics — `rule`, `retrieval_procedure`, and `validation_criteria` contain no row IDs, counts, or observed values from the sample. Those live in `sample_observations` and `source_observations`.
