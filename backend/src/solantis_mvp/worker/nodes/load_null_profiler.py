@@ -103,6 +103,7 @@ def load_null_profiler(
             sources_metadata.append(
                 SourceMetadata(
                     uri=str(src_tmp_path),
+                    s3_uri=source_uri,
                     source_handle=source_handle,
                     # recover original filename: handle already strips
                     # timestamp and run_id suffix appended by upload_raw_to_s3
