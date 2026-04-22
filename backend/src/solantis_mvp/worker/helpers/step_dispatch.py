@@ -78,14 +78,16 @@ def resolve_input_uri(
         step: The ImputationStep whose input uri is being resolved.
             Expected to be a ready step (pending with dependencies
             satisfied), as returned by find_ready_steps.
-        state: Current ImputationCoreState with target_dataset_uri and
+        state: Current ImputationCoreState with target_s3_uri and
             populated step_statuses.
 
     Returns:
-        The dataset uri the step should use as its input.
+        The dataset uri the step should use as its input (always an
+        s3:// URI so both the graph worker and the notebook worker
+        can resolve it).
 
     Raises:
-        ValueError: If target_dataset_uri is missing on state for a
+        ValueError: If target_s3_uri is missing on state for a
             dependency-free step, or if a dependency step has no
             output_dataset_uri recorded yet.
         NotImplementedError: If the step depends on more than one
@@ -93,14 +95,15 @@ def resolve_input_uri(
             single-dependency steps and merging multiple upstream
             outputs is not yet supported.
     """
-    # steps with no dependencies read the original target dataset
+    # steps with no dependencies read the original target dataset —
+    # use the s3:// URI so the notebook worker can resolve it
     if not step.depends_on:
-        if state.target_dataset_uri is None:
+        if state.target_s3_uri is None:
             raise ValueError(
-                'target_dataset_uri is not set — cannot resolve input uri '
+                'target_s3_uri is not set — cannot resolve input uri '
                 f'for step {step.step_id!r}'
             )
-        return state.target_dataset_uri
+        return state.target_s3_uri
 
     # TODO: this only handles a single dependency — when the planner
     # starts producing steps with multiple upstream dependencies, the

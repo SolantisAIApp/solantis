@@ -14,6 +14,11 @@ import logging
 from langgraph.graph import END
 from langgraph.types import Command, Send
 
+from solantis_mvp.helpers.file_storage import (
+    download_s3_to_tmp,
+    s3_uri_to_key,
+)
+from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.step_dispatch import (
     find_ready_steps,
     resolve_input_uri,
@@ -95,12 +100,18 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 f'final step {last_step.step_id!r} completed without '
                 'output_dataset_uri'
             )
+        # Download the final output from S3 to /tmp/ so downstream
+        # nodes (confidence_scorer, graph_output_handler) read locally.
+        final_local_path = download_s3_to_tmp(
+            s3_uri_to_key(last_status.output_dataset_uri),
+            app_settings.aws_data_bucket,
+        )
         log.info(
             '🏁 [step_dispatcher] all steps completed — final uri: %s',
-            last_status.output_dataset_uri,
+            final_local_path,
         )
         return Command(
-            update={'imputed_dataset_uri': last_status.output_dataset_uri},
+            update={'imputed_dataset_uri': final_local_path},
             goto=END,
         )
 
@@ -134,7 +145,9 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             update={
                 'input_dataset_uri': resolve_input_uri(ready_step, state),
                 'output_dataset_uri': (
-                    f'/tmp/{ready_step.step_id}_{state.run_id}.parquet'
+                    f's3://{app_settings.aws_data_bucket}/'
+                    f'{state.user_id}/{state.run_id}/intermediary/'
+                    f'{ready_step.step_id}_{state.run_id}.parquet'
                 ),
             }
         )
