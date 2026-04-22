@@ -437,12 +437,12 @@ def validate_imputation_quality(
     }
 
 
-def _format_step_descriptions(
+def _format_step_rules(
     steps: list[ImputationStep],
 ) -> str:
     """Format plan steps as structured context for the summary LLM.
 
-    Formats each step as a line with step_id, description, strategy,
+    Formats each step as a line with step_id, rule, strategy,
     and target columns so the LLM can produce a concise bullet list.
 
     Args:
@@ -454,7 +454,7 @@ def _format_step_descriptions(
     step_lines = []
     for step in steps:
         step_lines.append(
-            f'- Step {step.step_id}: {step.description} '
+            f'- Step {step.step_id}: {step.rule} '
             f'(strategy: {step.strategy}, '
             f'target columns: {", ".join(step.target_columns)})'
         )
@@ -466,7 +466,7 @@ def _build_step_summary_fallback(
 ) -> str:
     """Deterministic fallback for step summary when LLM fails.
 
-    Produces a bullet list using step descriptions trimmed to
+    Produces a bullet list using step rules trimmed to
     a single line of at most 120 characters each.
 
     Args:
@@ -477,13 +477,13 @@ def _build_step_summary_fallback(
     """
     lines = []
     for step in steps:
-        desc = step.description
+        rule = step.rule
         # trim to one line
-        if '\n' in desc:
-            desc = desc.split('\n')[0]
-        if len(desc) > 120:
-            desc = desc[:117] + '...'
-        lines.append(f'- **{step.step_id}**: {desc}')
+        if '\n' in rule:
+            rule = rule.split('\n')[0]
+        if len(rule) > 120:
+            rule = rule[:117] + '...'
+        lines.append(f'- **{step.step_id}**: {rule}')
     return '\n'.join(lines)
 
 
@@ -520,13 +520,13 @@ def build_text_summary_md(
         step_summary = None
         try:
             llm = get_summary_llm()
-            step_context = _format_step_descriptions(plan.steps)
+            step_rules = _format_step_rules(plan.steps)
             # use prompt templates registered in templates.py
             messages = build_prompt_messages(
                 ['step_summary_system', 'step_summary_user'],
                 {
                     'step_summary_user': {
-                        'step_descriptions': step_context,
+                        'step_rules': step_rules,
                     }
                 },
             )
