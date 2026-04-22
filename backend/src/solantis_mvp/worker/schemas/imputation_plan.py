@@ -26,21 +26,19 @@ class ImputationStep(BaseModel):
     )
 
     # --- Observation ---
-    sample_observations: Optional[str] = Field(
-        default=None,
+    sample_observations: str = Field(
         description=(
             'What you observed in the sample about the missing values '
             'this step will fill: which rows, IDs, specific values, '
             'counts, patterns you noticed. Record facts, not rules.'
-        ),
+        )
     )
-    source_observations: Optional[str] = Field(
-        default=None,
+    source_observations: str = Field(
         description=(
             'Evidence from exploration that the source can supply the '
             'values this step needs — the concrete facts that justify '
             'your choice of source and method. Record facts, not rules.'
-        ),
+        )
     )
 
     # --- Generalization ---
@@ -158,6 +156,7 @@ class ImputationStep(BaseModel):
             'relationship), '
             "(3) safety — values non-null in the target column on the step's "
             'input dataset remain unchanged, and column types are unchanged. '
+            'Do not cite sample values or restate the rule. '
             'Example: for a step imputing column X from source column Y, '
             "'at least 90% of nulls in X on this step's input dataset are "
             'filled; every imputed value in X appears in source.Y; values '
