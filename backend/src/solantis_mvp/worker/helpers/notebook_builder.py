@@ -14,19 +14,19 @@ from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 log = logging.getLogger('horizon.graph')
 
 
-def _parameters_markdown() -> str:
-    return '## Parameters'
-
-
 def _parameters_code(
     step: ImputationStep,
     dataset_profile: Optional[DatasetProfile],
 ) -> str:
     """Returns source code for the parameters cell.
 
-    The generated cell uses only assignment statements (no trailing
-    expression, no prints), so when the notebook runs, Jupyter leaves the
-    cell's output area empty.
+    Args:
+        step: Imputation step with input/output dataset URIs.
+        dataset_profile: Dataset profile, or None if unavailable.
+
+    Returns:
+        Python source code assigning input_path, output_path, and
+        dataset_profile.
     """
     if dataset_profile is None:
         profile_literal = 'None'
@@ -35,6 +35,7 @@ def _parameters_code(
             dataset_profile.model_dump(), width=88, sort_dicts=False
         )
     return (
+        '# Parameters\n'
         f'input_path = {step.input_dataset_uri!r}\n'
         f'output_path = {step.output_dataset_uri!r}\n'
         f'dataset_profile = {profile_literal}'
@@ -304,7 +305,6 @@ def build_step_notebook(
     # convention), then input + context, then validation + output.
     # Source cells are conditional on strategy.
     cells = [
-        _parameters_md_cell(_parameters_markdown()),
         _code_cell(_parameters_code(step, dataset_profile), 'parameters'),
         _context_md_cell(_input_markdown()),
         _code_cell(_input_code(), 'input'),
