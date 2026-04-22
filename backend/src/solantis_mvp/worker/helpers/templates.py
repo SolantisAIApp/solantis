@@ -264,7 +264,7 @@ STEP_SUMMARY_USER = ChatPromptTemplate.from_messages(
         (
             'user',
             'Summarize what these imputation steps do '
-            'in a bullet list:\n\n{step_descriptions}',
+            'in a bullet list:\n\n{step_rules}',
         )
     ]
 )
