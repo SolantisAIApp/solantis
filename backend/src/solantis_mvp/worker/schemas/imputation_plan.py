@@ -8,21 +8,11 @@ class ImputationStep(BaseModel):
     that share the same source relationship and can be filled independently
     of each other."""
 
+    # --- Identification ---
     step_id: str = Field(
         description=(
             "Unique identifier for this step, e.g. 'step_1', 'step_2'. "
             'Must be referenced in depends_on by downstream steps.'
-        )
-    )
-    description: str = Field(
-        description=(
-            'Clear, specific description of what this step does — what values '
-            'are being recovered, from where, and how. A data engineer '
-            "who reads only this field should understand the step's objective "
-            'without needing other context. '
-            'Describe the transformation rule — the columns, source, and '
-            'matching logic — without referencing specific row IDs, expected '
-            'values, or counts observed in the sample.'
         )
     )
     target_columns: list[str] = Field(
@@ -34,6 +24,50 @@ class ImputationStep(BaseModel):
             'different strategies, they belong in separate steps.'
         )
     )
+
+    # --- Observation ---
+    sample_observations: Optional[str] = Field(
+        default=None,
+        description=(
+            'What you observed in the sample about the missing values '
+            'this step will fill: which rows, IDs, specific values, '
+            'counts, patterns you noticed. Record facts, not rules.'
+        ),
+    )
+    source_observations: Optional[str] = Field(
+        default=None,
+        description=(
+            'Evidence from exploration that the source can supply the '
+            'values this step needs — the concrete facts that justify '
+            'your choice of source and method. Record facts, not rules.'
+        ),
+    )
+
+    # --- Generalization ---
+    rule: str = Field(
+        description=(
+            'The general relationship that makes this step work. '
+            'Write it as a claim that holds for the whole dataset, not '
+            'just the rows you observed. Name three things: which '
+            'target column has the missing values, where the correct '
+            'values can be found (another column, another dataset, a '
+            'public fact, etc.), and what connects the two — typically '
+            'a shared key, a matching value, a formula, or an '
+            'identifier. A rule states the general relationship, not '
+            'specific facts from the sample. '
+            'Good: "In the employee records, each `department_id` is '
+            "managed by a single person; the manager's name is stored "
+            'in the `departments` source table, keyed by '
+            '`department_id`. Missing `manager_name` values in the '
+            'target can be recovered by matching `department_id` '
+            'against the source." '
+            'Bad: "Employees E042 and E058 have missing `manager_name` '
+            "and `department_id`='D12'; other employees with "
+            "`department_id`='D12' have `manager_name`='Alex Chen'."
+        )
+    )
+
+    # --- Mechanics ---
     strategy: str = Field(
         description=(
             'The imputation approach for this step. Must be a deterministic '
@@ -44,6 +78,44 @@ class ImputationStep(BaseModel):
             "columns via known relationship), 'web_lookup' (retrieve factual "
             'data from the web). Name the approach specifically enough that '
             'a data engineer knows what to implement.'
+        )
+    )
+    source_handle: str = Field(
+        description=(
+            'Identifies the data source for this step. For source-based '
+            'strategies: use the semantic handle of the source dataset. '
+            'For target-internal strategies: "target_internal". '
+            'For web-based strategies: "web_lookup".'
+        )
+    )
+    retrieval_procedure: str = Field(
+        description=(
+            'How to retrieve the fill values from the source and apply '
+            'them to the target. '
+            'For source-based strategies: the join type, the join key '
+            '(target column and source column), and the source '
+            'column(s) holding the fill values. '
+            'For target-internal strategies: the column that determines '
+            'the match and the column whose values are copied (or the '
+            'formula, if values are derived from other columns in the '
+            'same row), and how to handle rows with no match. '
+            'For web-based strategies: the search query constructed '
+            'from an identifier column in the target, how to parse the '
+            'fill value from the result, and how the parsed value is '
+            'written into the target column. '
+            'Do not cite sample values or restate the rule — describe '
+            'the retrieval strategy.'
+        )
+    )
+
+    # --- Judgment ---
+    # TODO: Description must be edited once parallel steps are supported
+    # [post MVP]
+    depends_on: list[str] = Field(
+        description=(
+            'List of step_ids that must complete before this step can run. '
+            'Steps are sequential — each step depends on the previous one. '
+            'First step has an empty list.'
         )
     )
     expected_confidence: Literal['high', 'medium', 'low'] = Field(
@@ -65,44 +137,8 @@ class ImputationStep(BaseModel):
             'Be honest — inflated confidence misleads downstream evaluation.'
         )
     )
-    # TODO: Description must be edited once parallel steps are supported
-    # [post MVP]
-    depends_on: list[str] = Field(
-        description=(
-            'List of step_ids that must complete before this step can run. '
-            'Steps are sequential — each step depends on the previous one. '
-            'First step has an empty list.'
-        )
-    )
-    source_context: str = Field(
-        description=(
-            'Specifies where the values come from and how to access them. '
-            'For source-based strategies: name the source by its handle, '
-            'the join key (target column and source column), and the source '
-            'columns that contain the values to fill. '
-            'For target-internal strategies: describe the deterministic '
-            'pattern or column relationship used to derive values. '
-            'For web-based strategies: name the entity to look up (e.g., a '
-            'company), the target column that identifies each entity '
-            'instance (e.g., company_name), and the query to retrieve '
-            'information about the entity (e.g., headquarters country). '
-            'This field must contain enough detail to fully specify the '
-            'data access — a reader should be able to implement the step '
-            'from this field alone. '
-            'Observations about the source itself can be concrete; the '
-            'source-to-target relationship must be described as a rule, '
-            'not by enumerating specific row IDs or expected values from '
-            'the sample.'
-        )
-    )
-    source_handle: str = Field(
-        description=(
-            'Identifies the data source for this step. For source-based '
-            'strategies: use the semantic handle of the source dataset. '
-            'For target-internal strategies: "target_internal". '
-            'For web-based strategies: "web_lookup".'
-        )
-    )
+
+    # --- Verification ---
     validation_criteria: str = Field(
         description=(
             "Concrete validation checks for this step's output, written as "
@@ -130,6 +166,7 @@ class ImputationStep(BaseModel):
         )
     )
 
+    # --- Revision and system-populated ---
     revision_note: Optional[str] = Field(
         default=None,
         description=(
