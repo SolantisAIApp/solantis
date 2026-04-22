@@ -119,17 +119,24 @@ def execute_notebook(
             nb.cells = nb.cells[:stop_idx]
             # Write the filtered notebook to a temp path so Papermill
             # has a file on disk to read.
+            # e.g. /tmp/step_1_notebook-filtered.ipynb
             input_path = f'/tmp/{Path(notebook_s3_key).stem}-filtered.ipynb'
             nbformat.write(nb, input_path)
-            # Validate path: throwaway output. The executed notebook
-            # isn't persisted; only the return dict matters.
+            # Validate path: throwaway output, only return dict matters.
+            # e.g. /tmp/step_1_notebook-executed.ipynb
             output_path = f'/tmp/{Path(notebook_s3_key).stem}-executed.ipynb'
         else:
             input_path = notebook_path
-            # Executor path: Papermill writes the executed notebook
-            # directly back to S3, overwriting the source notebook
-            # with the executed (possibly error-containing) version.
-            output_path = f's3://{bucket}/{notebook_s3_key}'
+            # Write the executed notebook to a separate S3 key so the
+            # input notebook stays a clean, parameter-injectable
+            # template for reuse in later runs. The executed copy is
+            # kept for traceability only — not read back by the
+            # pipeline or reused in future runs.
+            # e.g. user_id/run_id/intermediary/step_1_notebook_executed.ipynb
+            executed_s3_key = notebook_s3_key[: -len('.ipynb')] + (
+                '_executed.ipynb'
+            )
+            output_path = f's3://{bucket}/{executed_s3_key}'
 
         pm.execute_notebook(
             input_path,
