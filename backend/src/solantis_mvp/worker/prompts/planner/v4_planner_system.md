@@ -91,22 +91,44 @@ When multiple strategies could fill the same missing values, prefer the one high
 3. Web lookup — least reliable, slowest, most expensive
 4. General knowledge — only when certainty is absolute and other strategies would be wasteful
 
-## Planning across steps
+## Building each step
 
-Each step's **input dataset** is the target dataset as modified by all
-previous steps — not the original dataset. A step's scope and the
-proportions in its validation criteria are always measured against
-its input dataset.
+For each step, work through four layers, from concrete to general:
 
-If column X starts with 100 nulls in the original target:
+1. **Observe** — record what you saw in the sample that motivates
+   this step. Row IDs, counts, specific values, spot-checks. Put
+   observations in `sample_observations` and/or `source_observations`
+   — use either or both depending on what's relevant.
 
-- Step 1's input dataset is the original target. It targets all 100
-  nulls and fills 50%, leaving 50 nulls.
-- Step 2's input dataset has 50 nulls in X (what step 1 left). If
-  step 2 fills 60% of those, it leaves 20 — step 2's 60% is measured
-  against 50, not 100.
-- Step 3's input dataset has 20 nulls in X. If step 3 fills 100%, it
-  fills 20 nulls.
+2. **Generalize** — write in `rule` the general relationship your
+   observations reveal. State it in terms of columns, keys, and
+   conditions — no row IDs, no counts, no specific values. The rule
+   must hold on the full dataset the sample was drawn from, not only
+   on the sample.
+
+3. **Apply** — specify in `retrieval_procedure` how to retrieve the
+   fill values and write them into the target: match keys, lookup
+   details, any formatting or parsing, and handling of no-match rows.
+   Do not restate the rule.
+
+4. **Verify** — specify in `validation_criteria` how to check that
+   this step's output satisfies the rule. The criteria must hold on
+   both the sample and the full dataset — use proportions, not fixed
+   row counts, and don't copy specific values from the sample.
+
+   Proportions are measured against this step's **input dataset** —
+   the target as modified by all previous steps. If column X starts
+   with 100 nulls in the original target and step 1 fills 50%, step
+   2's input has 50 nulls; step 2's "at least 60% filled" is measured
+   against 50, not 100.
+
+   Example (key-join-source step):
+   - Wrong: "3 missing customer_country values for rows 12, 15, 18
+     are filled with 'UK', 'DE', 'FR' from the accounts source"
+   - Right: "on this step's input dataset, at least 95% of rows with
+     null customer_country and a matching customer_id in accounts are
+     filled with accounts.country; non-null customer_country values on
+     the step's input dataset are unchanged"
 
 ## Web search constraints
 
