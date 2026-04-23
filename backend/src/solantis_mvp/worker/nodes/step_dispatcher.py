@@ -130,9 +130,9 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             'completed steps — subgraph would stall here'
         )
 
-    if state.sample_dataset_profile is None:
+    if state.dataset_profile is None:
         log.warning(
-            '⚠️  [step_dispatcher] sample_dataset_profile is not set — '
+            '⚠️  [step_dispatcher] dataset_profile is not set — '
             'workers will scaffold notebooks without a dataset profile cell'
         )
 
@@ -157,7 +157,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             step=dispatched_step,
             run_id=state.run_id,
             user_id=state.user_id,
-            dataset_profile=state.sample_dataset_profile,
+            dataset_profile=state.dataset_profile,
             sources_metadata=state.sources_metadata or [],
         )
 
