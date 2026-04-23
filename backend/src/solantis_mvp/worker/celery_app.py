@@ -7,7 +7,7 @@ from solantis_mvp.worker.constants import (
     TTL_SECONDS,
 )
 
-settings = Settings()
+settings = Settings()  # type: ignore[call-arg]
 
 app = Celery(
     'solantis_mvp',

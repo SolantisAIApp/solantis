@@ -23,7 +23,7 @@ from solantis_mvp.worker.celery_app import app as celery_app
 
 log = logging.getLogger('horizon.notebook_executor')
 
-_settings = Settings()
+_settings = Settings()  # type: ignore[call-arg]
 
 
 def _syntax_check_cells(nb: nbformat.NotebookNode) -> dict | None:

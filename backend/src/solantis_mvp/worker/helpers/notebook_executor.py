@@ -22,7 +22,7 @@ from solantis_mvp.worker.tasks.execute_notebook import execute_notebook
 
 log = logging.getLogger('horizon.notebook_executor')
 
-_settings = Settings()
+_settings = Settings()  # type: ignore[call-arg]
 
 
 def run_notebook(
