@@ -129,6 +129,7 @@ class ImputationCoreState(BaseModel):
     source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
+    graph_mode: Optional[Literal['sample', 'full']] = None
 
     # planner writes here, plan reviewer reads from here
     pending_plan: Optional[ImputationPlan] = None
@@ -171,6 +172,9 @@ class BaseGraphState(BaseModel):
     missing_value_report: Optional[AlignedNullReport] = None
     # local /tmp path to the raw user upload (pre-preprocessing)
     local_raw_dataset_uri: Optional[str] = None
+    # graph mode discriminator — namespaces S3 paths so sample and full
+    # runs sharing a run_id don't overwrite each other. Fixed per subclass.
+    graph_mode: Literal['sample', 'full']
 
     # subgraph outputs (key-match writeback from ImputationCoreState)
     plan: Optional[ImputationPlan] = None
@@ -190,6 +194,8 @@ class SampleGraphState(BaseGraphState):
     passthrough.
     """
 
+    graph_mode: Literal['sample', 'full'] = 'sample'
+
     input_state: InputState
     raw_state: Optional[RawState] = None
 
@@ -206,6 +212,8 @@ class FullDatasetGraphState(BaseGraphState):
     missing_value_report on the nullified full dataset before the
     subgraph runs.
     """
+
+    graph_mode: Literal['sample', 'full'] = 'full'
 
     # sample-run artifacts (populated by the Celery task from SampleRunResult)
     sample_plan: Optional[ImputationPlan] = None

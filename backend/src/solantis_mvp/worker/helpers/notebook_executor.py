@@ -9,6 +9,7 @@ upload/download is needed here.
 """
 
 import logging
+from typing import Literal
 
 from celery.result import allow_join_result
 
@@ -28,6 +29,7 @@ def run_notebook(
     notebook_uri: str,
     user_id: str,
     run_id: str,
+    graph_mode: Literal['sample', 'full'],
     stop_before_tag: str | None = None,
     parameters: dict | None = None,
 ) -> dict:
@@ -41,6 +43,7 @@ def run_notebook(
         notebook_uri: Local filesystem path to the .ipynb file.
         user_id: User identifier for S3 namespacing.
         run_id: Run identifier for S3 namespacing.
+        graph_mode: 'sample' or 'full' — partitions S3 artifacts by graph.
         stop_before_tag: Passed through to execute_notebook. The
             validate tool passes "output"; the executor passes None.
         parameters: If set, passed to Papermill to override defaults
@@ -54,7 +57,9 @@ def run_notebook(
     bucket = _settings.aws_data_bucket
 
     # upload notebook to S3
-    notebook_s3_key = build_notebook_s3_key(notebook_uri, user_id, run_id)
+    notebook_s3_key = build_notebook_s3_key(
+        notebook_uri, user_id, run_id, graph_mode
+    )
     upload_file_to_s3(notebook_uri, notebook_s3_key, bucket)
 
     log.info(

@@ -71,6 +71,7 @@ def stream_sample_graph(
         run_id=graph_state.input_state.run_id,
         logs_bucket=app_settings.aws_logs_bucket,
         user_id=graph_state.input_state.user_id,
+        graph_mode=graph_state.graph_mode,
     )
     outputs = None
     logs_uri = None

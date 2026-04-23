@@ -1,3 +1,5 @@
+from typing import Union
+
 from solantis_mvp.helpers.file_storage import upload_to_s3
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.imputation_metadata import (
@@ -13,12 +15,15 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
     write_dataframe_to_tmp,
 )
 from solantis_mvp.worker.schemas.state import (
-    BaseGraphState,
+    FullDatasetGraphState,
+    SampleGraphState,
     ScoringResult,
 )
 
 
-def confidence_scorer(state: BaseGraphState) -> dict:
+def confidence_scorer(
+    state: Union[SampleGraphState, FullDatasetGraphState],
+) -> dict:
     # raise if required fields are missing
     if state.dataset_profile is None:
         raise ValueError('dataset_profile required for confidence_scorer')
@@ -79,6 +84,7 @@ def confidence_scorer(state: BaseGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
+        graph_mode=state.graph_mode,
         max_retries=1,  # No retry - intermediary is non-critical
     )
 

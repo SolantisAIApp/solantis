@@ -146,7 +146,8 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 'input_dataset_uri': resolve_input_uri(ready_step, state),
                 'output_dataset_uri': (
                     f's3://{app_settings.aws_data_bucket}/'
-                    f'{state.user_id}/{state.run_id}/intermediary/'
+                    f'{state.user_id}/{state.run_id}/{state.graph_mode}/'
+                    f'intermediary/'
                     f'{ready_step.step_id}_{state.run_id}.parquet'
                 ),
             }
@@ -157,6 +158,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             step=dispatched_step,
             run_id=state.run_id,
             user_id=state.user_id,
+            graph_mode=state.graph_mode,
             dataset_profile=state.dataset_profile,
             sources_metadata=state.sources_metadata or [],
         )

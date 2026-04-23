@@ -1,6 +1,7 @@
 import json
 import logging
 from pathlib import Path
+from typing import Union
 
 import polars as pl
 
@@ -23,7 +24,7 @@ from solantis_mvp.worker.schemas.run_results import (
     SampleRunResult,
 )
 from solantis_mvp.worker.schemas.state import (
-    BaseGraphState,
+    FullDatasetGraphState,
     SampleGraphState,
 )
 
@@ -40,7 +41,9 @@ _ERROR_MESSAGES = {
 }
 
 
-def graph_output_handler(state: BaseGraphState) -> dict:
+def graph_output_handler(
+    state: Union[SampleGraphState, FullDatasetGraphState],
+) -> dict:
     """Build the final graph response for the API.
 
     Args:
@@ -211,6 +214,7 @@ def graph_output_handler(state: BaseGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
+        graph_mode=state.graph_mode,
     )
 
     # write the cleaned result dataset to tmp as CSV,
@@ -229,6 +233,7 @@ def graph_output_handler(state: BaseGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
+        graph_mode=state.graph_mode,
     )
 
     # Generate and store preview JSON for UI dataset preview
@@ -255,6 +260,7 @@ def graph_output_handler(state: BaseGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
+        graph_mode=state.graph_mode,
     )
 
     # Build text summary markdown for UI — three parts:
@@ -284,6 +290,7 @@ def graph_output_handler(state: BaseGraphState) -> dict:
             bucket=app_settings.aws_data_bucket,
             region=app_settings.aws_region,
             folder='outputs',
+            graph_mode=state.graph_mode,
         )
 
     # Persist run stats to S3 for analysis and debugging
@@ -302,6 +309,7 @@ def graph_output_handler(state: BaseGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
+        graph_mode=state.graph_mode,
     )
 
     # sample-specific: collect step notebook URIs + map local source

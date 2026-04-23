@@ -102,6 +102,7 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
+        graph_mode=state.graph_mode,
         max_retries=1,
     )
     if aligned_s3_uri is None:
