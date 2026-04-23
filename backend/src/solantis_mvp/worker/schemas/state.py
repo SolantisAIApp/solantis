@@ -129,7 +129,7 @@ class ImputationCoreState(BaseModel):
     source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
-    graph_mode: Optional[Literal['sample', 'full']] = None
+    graph_mode: Literal['sample', 'full']
 
     # planner writes here, plan reviewer reads from here
     pending_plan: Optional[ImputationPlan] = None

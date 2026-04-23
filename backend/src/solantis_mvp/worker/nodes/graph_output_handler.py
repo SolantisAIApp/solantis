@@ -66,6 +66,7 @@ def graph_output_handler(
         errors = [{'message': error_detail}]
         # the sample and full graphs return different run-result types,
         # so construct the one matching the graph this node runs in
+        final_response: SampleRunResult | FullRunResult
         if is_sample:
             final_response = SampleRunResult(
                 errors=errors,
