@@ -160,8 +160,8 @@ def _build_messages(
                     else ''
                 ),
                 'dataset_profile': (
-                    state.sample_dataset_profile.model_dump_json(indent=2)
-                    if state.sample_dataset_profile
+                    state.dataset_profile.model_dump_json(indent=2)
+                    if state.dataset_profile
                     else ''
                 ),
                 'sources_summary': sources_summary,
@@ -191,8 +191,8 @@ def _build_messages(
                     else ''
                 ),
                 'dataset_profile': (
-                    state.sample_dataset_profile.model_dump_json(indent=2)
-                    if state.sample_dataset_profile
+                    state.dataset_profile.model_dump_json(indent=2)
+                    if state.dataset_profile
                     else ''
                 ),
                 'sources_summary': sources_summary,
