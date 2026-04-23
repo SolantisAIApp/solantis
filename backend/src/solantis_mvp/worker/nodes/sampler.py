@@ -82,7 +82,7 @@ def sampler(
 
     if raw_state.dataset_profile is None:
         raise ValueError('dataset_profile required for sampler')
-    dataset_profile = raw_state.dataset_profile
+    raw_dataset_profile = raw_state.dataset_profile
 
     # load local target
     df = pl.read_parquet(raw_state.local_target_uri)
@@ -104,7 +104,7 @@ def sampler(
 
     # wide: >= 40 cols; text_heavy: profile string/categorical share + avg_len
     is_wide = n_cols >= WIDE_DATASET_COL_THRESHOLD
-    text_heavy = _is_text_heavy(dataset_profile, n_cols)
+    text_heavy = _is_text_heavy(raw_dataset_profile, n_cols)
     log.warning(
         f'🐛 [DEBUG][sampler] dataset classification: '
         f'{n_rows}x{n_cols} | '
@@ -114,7 +114,7 @@ def sampler(
 
     aligned_df = nullify_markers_and_align_to_profile(
         df,
-        dataset_profile,
+        raw_dataset_profile,
         validated_report=raw_state.validated_missing_value_report,
     )
 
@@ -129,7 +129,7 @@ def sampler(
         aligned_df = create_representative_sample(
             aligned_df,
             raw_state.validated_missing_value_report,
-            dataset_profile,
+            raw_dataset_profile,
             is_wide=is_wide,
             text_heavy=text_heavy,
         )
@@ -154,15 +154,13 @@ def sampler(
     # build null report and dataset profile for the pre-processed target
     # dataset, these reports are in a LLM friendly format
     aligned_null_report = build_aligned_null_report(aligned_df)
-    workflow_dataset_profile = create_dataset_profile(
-        aligned_df, markers_used=[]
-    )
+    dataset_profile = create_dataset_profile(aligned_df, markers_used=[])
 
     # build compact json sample from the (possibly sampled) aligned dataframe
     json_sample = create_json_sample(
         aligned_df,
         aligned_null_report,
-        workflow_dataset_profile,
+        dataset_profile,
         category=category,
     )
 
@@ -223,7 +221,7 @@ def sampler(
         # null summary for planner prompt context
         'sample_validated_null_report': aligned_null_report,
         # dataset profile for planner prompt context
-        'sample_dataset_profile': workflow_dataset_profile,
+        'dataset_profile': dataset_profile,
         # enriched source metadata for planner source exploration tools
         'sources_metadata': raw_state.sources_metadata,
     }
