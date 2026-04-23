@@ -2,10 +2,11 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
-from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
+from solantis_mvp.worker.schemas.profiler_models import (
+    MarkerClassificationOutput,
+)
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
-from solantis_mvp.worker.schemas.state import ValidatedMissingValueReport
 
 
 class SampleRunResult(BaseModel):
@@ -15,8 +16,10 @@ class SampleRunResult(BaseModel):
     - FastAPI GET /tasks/result/{task_id} — serves user-facing fields
       (preview, text_summary_md, run_stats, errors) to the frontend
     - Full dataset graph — reads run_id, user_id, plan, step_notebooks,
-      full_dataset_uri, source_uris, sources_metadata, dataset_profile,
-      and validated_missing_value_report
+      full_dataset_uri, source_uris, sources_metadata, and
+      marker_classification. The full graph rebuilds its own
+      dataset profile + aligned null report from the raw dataset + the
+      profiler's marker classification in the full_run_bootstrapper node.
     """
 
     # user-facing
@@ -33,8 +36,7 @@ class SampleRunResult(BaseModel):
     full_dataset_uri: Optional[str] = None
     source_uris: Optional[List[str]] = None
     sources_metadata: Optional[List[SourceMetadata]] = None
-    dataset_profile: Optional[DatasetProfile] = None
-    validated_missing_value_report: Optional[ValidatedMissingValueReport] = None
+    marker_classification: Optional[MarkerClassificationOutput] = None
 
 
 class FullRunResult(BaseModel):
