@@ -153,13 +153,13 @@ def sampler(
 
     # build null report and dataset profile for the pre-processed target
     # dataset, these reports are in a LLM friendly format
-    aligned_null_report = build_aligned_null_report(aligned_df)
+    missing_value_report = build_aligned_null_report(aligned_df)
     dataset_profile = create_dataset_profile(aligned_df, markers_used=[])
 
     # build compact json sample from the (possibly sampled) aligned dataframe
     json_sample = create_json_sample(
         aligned_df,
-        aligned_null_report,
+        missing_value_report,
         dataset_profile,
         category=category,
     )
@@ -219,7 +219,7 @@ def sampler(
         # compact JSON rows for planner prompt context
         'sample_json': json_sample,
         # null summary for planner prompt context
-        'sample_validated_null_report': aligned_null_report,
+        'missing_value_report': missing_value_report,
         # dataset profile for planner prompt context
         'dataset_profile': dataset_profile,
         # enriched source metadata for planner source exploration tools

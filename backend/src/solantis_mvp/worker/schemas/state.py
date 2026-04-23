@@ -124,7 +124,7 @@ class ImputationCoreState(BaseModel):
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     sample_json: Optional[str] = None
-    sample_validated_null_report: Optional[AlignedNullReport] = None
+    missing_value_report: Optional[AlignedNullReport] = None
     dataset_profile: Optional[DatasetProfile] = None
     source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
@@ -168,6 +168,7 @@ class BaseGraphState(BaseModel):
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     dataset_profile: Optional[DatasetProfile] = None
+    missing_value_report: Optional[AlignedNullReport] = None
     # local /tmp path to the raw user upload (pre-preprocessing)
     local_raw_dataset_uri: Optional[str] = None
 
@@ -192,17 +193,18 @@ class SampleGraphState(BaseGraphState):
     input_state: InputState
     raw_state: Optional[RawState] = None
 
-    # sample-derived artifacts produced by sampler, consumed by subgraph
+    # sample-derived artifact produced by sampler, consumed by subgraph
     sample_json: Optional[str] = None
-    sample_validated_null_report: Optional[AlignedNullReport] = None
 
 
 class FullDatasetGraphState(BaseGraphState):
-    """State for the full-dataset graph. Carries sample-run artifacts
-    (plan + notebooks + marker classification) alongside the raw full
-    dataset. The full_run_bootstrapper node populates dataset_profile and
-    aligned_null_report on the nullified full dataset before the subgraph
-    runs.
+    """State for the full-dataset graph.
+
+    Carries sample-run artifacts (plan + notebooks + marker
+    classification) alongside the raw full dataset. The
+    full_run_bootstrapper node populates dataset_profile and
+    missing_value_report on the nullified full dataset before the
+    subgraph runs.
     """
 
     # sample-run artifacts (populated by the Celery task from SampleRunResult)
@@ -212,8 +214,6 @@ class FullDatasetGraphState(BaseGraphState):
 
     # user-provided full-run knob (not consumed yet, future story)
     confidence_threshold: Optional[float] = None
-
-    aligned_null_report: Optional[AlignedNullReport] = None
 
 
 class RunCfg(BaseModel):

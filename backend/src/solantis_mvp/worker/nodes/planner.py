@@ -155,8 +155,8 @@ def _build_messages(
             user_key: {
                 'sample_json': state.sample_json or '',
                 'null_report': (
-                    state.sample_validated_null_report.model_dump_json(indent=2)
-                    if state.sample_validated_null_report
+                    state.missing_value_report.model_dump_json(indent=2)
+                    if state.missing_value_report
                     else ''
                 ),
                 'dataset_profile': (
@@ -186,8 +186,8 @@ def _build_messages(
             user_key: {
                 'sample_json': state.sample_json or '',
                 'null_report': (
-                    state.sample_validated_null_report.model_dump_json(indent=2)
-                    if state.sample_validated_null_report
+                    state.missing_value_report.model_dump_json(indent=2)
+                    if state.missing_value_report
                     else ''
                 ),
                 'dataset_profile': (
