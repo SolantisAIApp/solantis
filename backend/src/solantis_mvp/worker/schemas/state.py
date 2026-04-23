@@ -168,6 +168,8 @@ class BaseGraphState(BaseModel):
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     dataset_profile: Optional[DatasetProfile] = None
+    # local /tmp path to the raw user upload (pre-preprocessing)
+    local_raw_dataset_uri: Optional[str] = None
 
     # subgraph outputs (key-match writeback from ImputationCoreState)
     plan: Optional[ImputationPlan] = None
