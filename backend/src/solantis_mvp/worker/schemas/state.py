@@ -220,4 +220,3 @@ class RunCfg(BaseModel):
     """Run configuration for the graph."""
 
     thread_id: str
-    checkpoint_ns: str = 'dev'

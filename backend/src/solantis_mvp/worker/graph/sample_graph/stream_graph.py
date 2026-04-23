@@ -52,11 +52,11 @@ def stream_sample_graph(
     graph = build_sample_graph(redis_settings)
 
     if run_cfg is None:
+        # namespace the thread_id so sample and full runs with the same
+        # logical run_id don't collide in the checkpointer (different
+        # state schemas would otherwise clash)
         run_cfg = RunCfg(
-            thread_id=graph_state.input_state.run_id,
-            # NOTE: this doesn't show up in Redis namespace, there is not much
-            # documentation on it, when there's time investigate further.
-            checkpoint_ns=f'true-impute-graph-{app_settings.app_env.value}',
+            thread_id=f'sample:{graph_state.input_state.run_id}',
         )
     cfg = cast(
         RunnableConfig,
