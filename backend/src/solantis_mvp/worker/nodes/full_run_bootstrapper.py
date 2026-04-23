@@ -1,0 +1,118 @@
+import logging
+
+import polars as pl
+
+from solantis_mvp.helpers.file_storage import upload_to_s3
+from solantis_mvp.worker.config import settings as app_settings
+from solantis_mvp.worker.exceptions import DataWriteError
+from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
+from solantis_mvp.worker.helpers.missing_value_report import (
+    build_aligned_null_report,
+)
+from solantis_mvp.worker.helpers.tmp_storage_utils import (
+    generate_tmp_path,
+    write_dataframe_to_tmp,
+)
+from solantis_mvp.worker.schemas.state import FullDatasetGraphState
+
+log = logging.getLogger('horizon.graph')
+
+
+def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
+    """Preprocess the full-dataset target and produce subgraph metadata.
+
+    Args:
+        state: FullDatasetGraphState with local_raw_dataset_uri and
+            marker_classification already populated by the Celery task.
+
+    Returns:
+        {target_dataset_uri, target_s3_uri, dataset_profile,
+        missing_value_report}
+    """
+    if state.marker_classification is None:
+        raise ValueError(
+            'marker_classification required for full_run_bootstrapper'
+        )
+    if state.local_raw_dataset_uri is None:
+        raise ValueError(
+            'local_raw_dataset_uri required for full_run_bootstrapper'
+        )
+    if state.user_id is None or state.run_id is None:
+        raise ValueError(
+            'user_id and run_id required for full_run_bootstrapper'
+        )
+
+    # group LLM-confirmed markers by column. shape:
+    #   {column_name: [marker_string, ...]}
+    # e.g. {'age': ['N/A', 'unknown'], 'income': ['-1']} — column 'age'
+    # treats both 'N/A' and 'unknown' as missing. columns with no
+    # confirmed markers are absent from the dict.
+    confirmed_by_col: dict[str, list[str]] = {}
+    for item in state.marker_classification.classifications:
+        if item.is_missing:
+            confirmed_by_col.setdefault(item.column_name, []).append(
+                item.marker_string
+            )
+
+    # read the raw user-uploaded target (downloaded to /tmp by the
+    # Celery task). still contains string markers in cells that the
+    # profiler classified as missing.
+    df = pl.read_parquet(state.local_raw_dataset_uri)
+
+    # add solantis_id as stable row identifier for the pipeline
+    if 'solantis_id' not in df.columns:
+        df = df.with_columns(
+            pl.arange(0, df.height).alias('solantis_id'),
+        )
+
+    # replace confirmed marker strings with typed null per column.
+    # only applies to string-like columns — numeric columns can't carry
+    # string markers.
+    for col, markers in confirmed_by_col.items():
+        if col not in df.columns:
+            continue
+        if df[col].dtype != pl.Utf8:
+            continue
+        df = df.with_columns(
+            pl.when(pl.col(col).is_in(markers))
+            .then(None)
+            .otherwise(pl.col(col))
+            .alias(col)
+        )
+
+    # build fresh profile + null report on the nullified df
+    dataset_profile = create_dataset_profile(df, markers_used=[])
+    missing_value_report = build_aligned_null_report(df)
+
+    aligned_path = generate_tmp_path(
+        user_id=state.user_id,
+        run_id=state.run_id,
+        file_type='target',
+        node_name='full_run_bootstrapper',
+        step_name='prepare_target',
+        ext='parquet',
+    )
+    write_dataframe_to_tmp(df, aligned_path, format='parquet')
+
+    # upload the nullified target parquet to S3 so the notebook worker
+    # (out-of-process, no access to this worker's /tmp) can read it via
+    # target_s3_uri when executing imputation step notebooks.
+    aligned_s3_uri = upload_to_s3(
+        local_path=aligned_path,
+        bucket=app_settings.aws_data_bucket,
+        region=app_settings.aws_region,
+        folder='intermediary',
+        max_retries=1,
+    )
+    if aligned_s3_uri is None:
+        raise DataWriteError(
+            f'Failed to upload aligned full parquet to S3: {aligned_path}'
+        )
+
+    # return the preprocessed target URIs + its metadata for the subgraph
+    return {
+        'target_dataset_uri': str(aligned_path),
+        'target_s3_uri': aligned_s3_uri,
+        'dataset_profile': dataset_profile,
+        'missing_value_report': missing_value_report,
+    }
