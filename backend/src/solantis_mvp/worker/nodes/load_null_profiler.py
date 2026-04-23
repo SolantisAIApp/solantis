@@ -99,6 +99,7 @@ def load_null_profiler(
     sources_metadata.append(
         SourceMetadata(
             uri=str(tmp_path),
+            s3_uri=target_uri,
             source_handle='target_internal',
             original_filename='target',
             file_type=target_ext.lstrip('.'),
