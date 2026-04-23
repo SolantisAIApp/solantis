@@ -125,7 +125,7 @@ class ImputationCoreState(BaseModel):
     user_id: Optional[str] = None
     sample_json: Optional[str] = None
     sample_validated_null_report: Optional[AlignedNullReport] = None
-    sample_dataset_profile: Optional[DatasetProfile] = None
+    dataset_profile: Optional[DatasetProfile] = None
     source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
@@ -167,6 +167,7 @@ class BaseGraphState(BaseModel):
     source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
+    dataset_profile: Optional[DatasetProfile] = None
 
     # subgraph outputs (key-match writeback from ImputationCoreState)
     plan: Optional[ImputationPlan] = None
@@ -192,7 +193,6 @@ class SampleGraphState(BaseGraphState):
     # sample-derived artifacts produced by sampler, consumed by subgraph
     sample_json: Optional[str] = None
     sample_validated_null_report: Optional[AlignedNullReport] = None
-    sample_dataset_profile: Optional[DatasetProfile] = None
 
 
 class FullDatasetGraphState(BaseGraphState):
@@ -211,8 +211,6 @@ class FullDatasetGraphState(BaseGraphState):
     # user-provided full-run knob (not consumed yet, future story)
     confidence_threshold: Optional[float] = None
 
-    # full-dataset metadata, populated by the full_run_bootstrapper node
-    dataset_profile: Optional[DatasetProfile] = None
     aligned_null_report: Optional[AlignedNullReport] = None
 
 
