@@ -307,10 +307,13 @@ def graph_output_handler(state: SampleGraphState) -> dict:
             preview=preview_dict,
             text_summary_md=text_summary_md,
             run_stats=run_stats,
+            run_id=state.input_state.run_id,
+            user_id=state.input_state.user_id,
             plan=state.plan,
             step_notebooks=step_notebooks,
             full_dataset_uri=state.input_state.target_uri,
             source_uris=state.source_uris,
             sources_metadata=sources_with_s3_uris,
+            marker_classification=state.raw_state.marker_classification,
         ),
     }

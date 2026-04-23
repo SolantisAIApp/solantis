@@ -226,6 +226,7 @@ def profiler(state: SampleGraphState) -> dict:
             'validated_missing_value_report': validated_missing_value_report,
             'dataset_profile': dataset_profile,
             'sources_metadata': enriched_sources_metadata,
+            'marker_classification': classification,
         },
     )
 
