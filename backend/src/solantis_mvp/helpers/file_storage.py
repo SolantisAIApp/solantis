@@ -2,9 +2,14 @@ import logging
 import time
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 import boto3  # type: ignore[import-untyped]
+import polars as pl
 from fastapi import UploadFile
+
+from solantis_mvp.worker.exceptions import DataWriteError
+from solantis_mvp.worker.helpers.tmp_storage_utils import generate_tmp_path
 
 # initialize S3 client
 s3 = boto3.client('s3')
@@ -349,6 +354,66 @@ REUSE_DATASETS = {
         'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/outputs/v000_graph_output_handler_text_summary_20260403132227.md',
     },
 }
+
+
+def download_target_dataset_to_tmp_parquet(
+    user_id: str,
+    run_id: str,
+    s3_uri: str,
+    *,
+    node_name: str,
+    step_name: str,
+) -> str:
+    """Download an S3 target dataset to /tmp as parquet, converting
+    from CSV if needed.
+
+    Args:
+        user_id: User ID used for /tmp path namespacing.
+        run_id: Run ID used for /tmp path namespacing.
+        s3_uri: S3 URI of the target dataset (.parquet or .csv).
+        node_name: Caller node name; used in the generated /tmp path.
+        step_name: Caller step name; used in the generated /tmp path.
+
+    Returns:
+        Absolute local path to the downloaded parquet file under /tmp.
+        Example (using settings.app_version, dots stripped):
+            /tmp/solantis_mvp/{user_id}/{run_id}/target/
+                v{app_version}_{node_name}_{step_name}_{ts}.parquet
+
+    Raises:
+        DataWriteError: If download or CSV → parquet conversion fails.
+    """
+    parsed = urlparse(s3_uri)
+    bucket = parsed.netloc
+    key = parsed.path.lstrip('/')
+    ext = Path(key).suffix.lower()
+
+    tmp_path = generate_tmp_path(
+        user_id=user_id,
+        run_id=run_id,
+        file_type='target',
+        node_name=node_name,
+        step_name=step_name,
+        ext='parquet',
+    )
+    Path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+
+    tmp_dir = Path('/tmp/solantis_mvp')
+
+    try:
+        if ext == '.parquet':
+            s3.download_file(bucket, key, str(tmp_path))
+        else:
+            # download CSV, convert to parquet, clean up
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            csv_tmp = tmp_dir / f'{run_id}_temp.csv'
+            s3.download_file(bucket, key, str(csv_tmp))
+            pl.read_csv(csv_tmp).write_parquet(tmp_path)
+            csv_tmp.unlink()
+    except Exception as e:
+        raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
+
+    return str(tmp_path)
 
 
 def dev_fetch_reuse_artifact(
