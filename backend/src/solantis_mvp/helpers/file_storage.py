@@ -1,7 +1,7 @@
 import logging
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 from urllib.parse import urlparse
 
 import boto3  # type: ignore[import-untyped]
@@ -361,8 +361,8 @@ def download_target_dataset_to_tmp_parquet(
     run_id: str,
     s3_uri: str,
     *,
-    node_name: str,
-    step_name: str,
+    node_name: Optional[str] = None,
+    step_name: Optional[str] = None,
 ) -> str:
     """Download an S3 target dataset to /tmp as parquet, converting
     from CSV if needed.
@@ -371,8 +371,10 @@ def download_target_dataset_to_tmp_parquet(
         user_id: User ID used for /tmp path namespacing.
         run_id: Run ID used for /tmp path namespacing.
         s3_uri: S3 URI of the target dataset (.parquet or .csv).
-        node_name: Caller node name; used in the generated /tmp path.
-        step_name: Caller step name; used in the generated /tmp path.
+        node_name: Optional caller label used in the /tmp filename.
+            Defaults to 'download' for non-node callers (e.g. Celery).
+        step_name: Optional caller step label used in the /tmp filename.
+            Defaults to 'raw_target'.
 
     Returns:
         Absolute local path to the downloaded parquet file under /tmp.
@@ -392,8 +394,8 @@ def download_target_dataset_to_tmp_parquet(
         user_id=user_id,
         run_id=run_id,
         file_type='target',
-        node_name=node_name,
-        step_name=step_name,
+        node_name=node_name or 'download',
+        step_name=step_name or 'raw_target',
         ext='parquet',
     )
     Path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
