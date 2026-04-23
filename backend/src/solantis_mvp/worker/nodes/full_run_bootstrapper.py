@@ -109,10 +109,21 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
             f'Failed to upload aligned full parquet to S3: {aligned_path}'
         )
 
+    # repoint target_internal.uri to this graph's local /tmp download —
+    # the value carried over from the sample run still points at the
+    # sample graph's tmp path
+    updated_sources_metadata = [
+        src.model_copy(update={'uri': state.local_raw_dataset_uri})
+        if src.source_handle == 'target_internal'
+        else src
+        for src in (state.sources_metadata or [])
+    ]
+
     # return the preprocessed target URIs + its metadata for the subgraph
     return {
         'target_dataset_uri': str(aligned_path),
         'target_s3_uri': aligned_s3_uri,
         'dataset_profile': dataset_profile,
         'missing_value_report': missing_value_report,
+        'sources_metadata': updated_sources_metadata,
     }
