@@ -85,6 +85,7 @@ def load_null_profiler(
                     # recover original filename: handle already strips
                     # timestamp and run_id suffix appended by upload_raw_to_s3
                     original_filename=source_handle + src_ext,
+                    file_type=src_ext.lstrip('.'),
                 )
             )
         except Exception as e:
@@ -94,11 +95,13 @@ def load_null_profiler(
 
     # Add target dataset itself as a source with handle "target_internal"
     # This allows the LLM to reference values imputed from the target dataset
+    target_ext = Path(urlparse(target_uri).path).suffix.lower()
     sources_metadata.append(
         SourceMetadata(
             uri=str(tmp_path),
             source_handle='target_internal',
             original_filename='target',
+            file_type=target_ext.lstrip('.'),
         )
     )
 
