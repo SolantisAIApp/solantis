@@ -2,10 +2,12 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import boto3  # type: ignore[import-untyped]
-import polars as pl
 from langgraph.runtime import Runtime
 from pydantic import ValidationError
 
+from solantis_mvp.helpers.file_storage import (
+    download_target_dataset_to_tmp_parquet,
+)
 from solantis_mvp.helpers.sanitize import generate_handle
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.missing_value_report import (
@@ -34,42 +36,17 @@ def load_null_profiler(
     source_uris = state.input_state.source_uris
     run_id = state.input_state.run_id
 
-    # split the S3 uri from state into parts scheme, bucket, and key
-    parsed_target_uri = urlparse(target_uri)
-    bucket = parsed_target_uri.netloc
-    key = parsed_target_uri.path.lstrip('/')
-    ext = Path(key).suffix.lower()
-
-    # generate standardized tmp path for target file
-    tmp_path = generate_tmp_path(
+    # download and convert target dataset to parquet
+    tmp_path = download_target_dataset_to_tmp_parquet(
         user_id=user_id,
         run_id=run_id,
-        file_type='target',
+        s3_uri=target_uri,
         node_name='load_null_profiler',
         step_name='download_raw',
-        ext='parquet',
     )
-    Path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
 
-    # temp directory for intermediate files during download
-    tmp_dir = Path('/tmp/solantis_mvp')
-
-    # initialize S3 client
+    # S3 client for source downloads
     s3 = boto3.client('s3')
-
-    # download and convert target dataset to parquet
-    try:
-        if ext == '.parquet':
-            s3.download_file(bucket, key, str(tmp_path))
-        else:
-            # download CSV, convert to parquet, clean up
-            tmp_dir.mkdir(parents=True, exist_ok=True)
-            csv_tmp = tmp_dir / f'{run_id}_temp.csv'
-            s3.download_file(bucket, key, str(csv_tmp))
-            pl.read_csv(csv_tmp).write_parquet(tmp_path)
-            csv_tmp.unlink()
-    except Exception as e:
-        raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
 
     # download and process user-supplied sources
     sources_metadata = []  # list of dictionaries with metadata for each source
