@@ -18,9 +18,13 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
     generate_tmp_path,
     write_dataframe_to_tmp,
 )
-from solantis_mvp.worker.schemas.state import (
-    SampleGraphState,
+from solantis_mvp.worker.schemas.run_results import (
+    FullRunResult,
     SampleRunResult,
+)
+from solantis_mvp.worker.schemas.state import (
+    BaseGraphState,
+    SampleGraphState,
 )
 
 log = logging.getLogger('horizon.graph')
@@ -36,15 +40,18 @@ _ERROR_MESSAGES = {
 }
 
 
-def graph_output_handler(state: SampleGraphState) -> dict:
+def graph_output_handler(state: BaseGraphState) -> dict:
     """Build the final graph response for the API.
 
-    Handles two paths:
-    - Error: state.error is set — returns SampleRunResult with
-      user-facing error message, all other fields None.
-    - Success: builds preview, run_stats, text_summary_md, and
-      collects step artifacts for the full dataset graph.
+    Args:
+        state: Shared parent state (SampleGraphState or
+            FullDatasetGraphState).
+
+    Returns:
+        {'final_response': SampleRunResult | FullRunResult}
     """
+    is_sample = isinstance(state, SampleGraphState)
+
     # error path — check before any assertions since
     # scoring_result won't be set on error
     if state.error is not None:
@@ -53,22 +60,41 @@ def graph_output_handler(state: SampleGraphState) -> dict:
             'An unexpected error occurred.',
         )
         error_detail = f'{user_message} (error: {state.error.reason})'
-        return {
-            'final_response': SampleRunResult(
-                errors=[{'message': error_detail}]
+        errors = [{'message': error_detail}]
+        # the sample and full graphs return different run-result types,
+        # so construct the one matching the graph this node runs in
+        if is_sample:
+            final_response = SampleRunResult(
+                errors=errors,
+                run_id=state.run_id,
+                user_id=state.user_id,
             )
-        }
+        else:
+            final_response = FullRunResult(
+                errors=errors,
+                run_id=state.run_id,
+                user_id=state.user_id,
+            )
+        return {'final_response': final_response}
 
     # success path — type guards
-    assert state.raw_state is not None
     if state.scoring_result is None:
         raise ValueError(
             'scoring_result is not set — confidence_scorer must '
             'run before graph_output_handler'
         )
+    if state.user_id is None or state.run_id is None:
+        raise ValueError('user_id and run_id required for graph_output_handler')
+    if state.local_raw_dataset_uri is None:
+        raise ValueError(
+            'local_raw_dataset_uri required for graph_output_handler '
+            '(set by load_null_profiler in sample graph, by the Celery '
+            'task in the full-dataset graph)'
+        )
 
-    user_id = state.input_state.user_id
-    run_id = state.input_state.run_id
+    user_id = state.user_id
+    run_id = state.run_id
+    sources_metadata = state.sources_metadata or []
 
     # read the scored dataset from confidence_scorer output
     full_df = pl.read_parquet(
@@ -82,7 +108,7 @@ def graph_output_handler(state: SampleGraphState) -> dict:
     # have multiple entries so we map over every struct in the list.
     handle_revert_map = {
         src.semantic_handle: src.original_filename
-        for src in state.raw_state.sources_metadata
+        for src in sources_metadata
         if src.semantic_handle is not None
     }
     if 'source' in full_df.columns and handle_revert_map:
@@ -110,8 +136,7 @@ def graph_output_handler(state: SampleGraphState) -> dict:
     # Compute run stats
     run_stats = build_run_stats(
         full_df=full_df,
-        target_uri=state.input_state.target_uri,
-        sources_metadata=state.raw_state.sources_metadata,
+        sources_metadata=sources_metadata,
     )
 
     # Validate imputation quality
@@ -142,9 +167,7 @@ def graph_output_handler(state: SampleGraphState) -> dict:
     # cast back to the user's original dtypes so the output schema
     # matches exactly what was uploaded. the pipeline works with
     # profile dtypes internally but the user expects their schema back.
-    raw_schema = pl.read_parquet_schema(
-        state.raw_state.local_target_uri,
-    )
+    raw_schema = pl.read_parquet_schema(state.local_raw_dataset_uri)
 
     # after dropping horizon cols, the output must have exactly the
     # same columns as the raw upload — if not throw and error
@@ -183,7 +206,7 @@ def graph_output_handler(state: SampleGraphState) -> dict:
         clean_result_path,
         format='parquet',
     )
-    upload_to_s3(
+    imputed_parquet_uri = upload_to_s3(
         local_path=clean_result_path,
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
@@ -201,7 +224,7 @@ def graph_output_handler(state: SampleGraphState) -> dict:
         ext='csv',
     )
     write_dataframe_to_tmp(clean_df, clean_csv_path, format='csv')
-    upload_to_s3(
+    imputed_csv_uri = upload_to_s3(
         local_path=clean_csv_path,
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
@@ -281,39 +304,47 @@ def graph_output_handler(state: SampleGraphState) -> dict:
         folder='outputs',
     )
 
-    # collect step notebook URIs from completed steps for the full
-    # dataset graph. status.notebook_uri is already an s3:// URI at
-    # this point (set by the executor).
-    step_notebooks = {
-        status.step_id: status.notebook_uri
-        for status in state.step_statuses
-        if status.status == 'completed' and status.notebook_uri
-    }
-
-    # expose each source's s3:// URI (set by load_null_profiler) so
-    # external consumers get portable paths. target_internal has no
-    # s3_uri and is skipped (it's the target referenced as a pseudo-
-    # source, not a separate file).
-    sources_with_s3_uris = None
-    if state.raw_state.sources_metadata:
-        sources_with_s3_uris = [
-            src.model_copy(update={'uri': src.s3_uri})
-            for src in state.raw_state.sources_metadata
-            if src.s3_uri is not None
-        ]
+    # sample-specific: collect step notebook URIs + map local source
+    # URIs to s3:// for portable handoff to the full-dataset graph
+    if is_sample:
+        step_notebooks = {
+            status.step_id: status.notebook_uri
+            for status in state.step_statuses
+            if status.status == 'completed' and status.notebook_uri
+        }
+        sources_with_s3_uris = None
+        if sources_metadata:
+            sources_with_s3_uris = [
+                src.model_copy(update={'uri': src.s3_uri})
+                for src in sources_metadata
+                if src.s3_uri is not None
+            ]
+        assert isinstance(state, SampleGraphState)
+        assert state.raw_state is not None
+        return {
+            'final_response': SampleRunResult(
+                preview=preview_dict,
+                text_summary_md=text_summary_md,
+                run_stats=run_stats,
+                run_id=run_id,
+                user_id=user_id,
+                plan=state.plan,
+                step_notebooks=step_notebooks,
+                full_dataset_uri=state.input_state.target_uri,
+                source_uris=state.source_uris,
+                sources_metadata=sources_with_s3_uris,
+                marker_classification=state.raw_state.marker_classification,
+            ),
+        }
 
     return {
-        'final_response': SampleRunResult(
+        'final_response': FullRunResult(
             preview=preview_dict,
             text_summary_md=text_summary_md,
             run_stats=run_stats,
-            run_id=state.input_state.run_id,
-            user_id=state.input_state.user_id,
-            plan=state.plan,
-            step_notebooks=step_notebooks,
-            full_dataset_uri=state.input_state.target_uri,
-            source_uris=state.source_uris,
-            sources_metadata=sources_with_s3_uris,
-            marker_classification=state.raw_state.marker_classification,
+            run_id=run_id,
+            user_id=user_id,
+            imputed_parquet_uri=imputed_parquet_uri,
+            imputed_csv_uri=imputed_csv_uri,
         ),
     }
