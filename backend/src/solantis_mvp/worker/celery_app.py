@@ -15,6 +15,7 @@ app = Celery(
     backend=settings.result_backend_url,
     include=[
         'solantis_mvp.worker.tasks.run_graph',
+        'solantis_mvp.worker.tasks.run_full_dataset_graph',
         'solantis_mvp.worker.tasks.execute_notebook',
     ],
 )
