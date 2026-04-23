@@ -1,11 +1,23 @@
 from pathlib import Path
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, Literal, Optional, Union
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, field_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
+from solantis_mvp.worker.schemas.null_reports import (
+    AlignedNullReport,
+    MissingValueReport,
+    ValidatedMissingValueReport,
+)
+from solantis_mvp.worker.schemas.profiler_models import (
+    MarkerClassificationOutput,
+)
+from solantis_mvp.worker.schemas.run_results import (
+    FullRunResult,
+    SampleRunResult,
+)
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -34,125 +46,6 @@ class InputState(BaseModel):
         return v
 
 
-# (start_row, end_row) spans, both indices inclusive
-ColRLE = list[tuple[int, int]]
-
-# same (start_row, end_row) format, named separately for call-site clarity
-DatasetRLE = list[tuple[int, int]]
-
-
-class TypedColMissingReport(BaseModel):
-    """Per-column profile for typed nulls (Polars null and float NaN)."""
-
-    raw_dtype: str
-    null_count: int
-    null_pct: float
-    first_null_row: Optional[int] = None
-    last_null_row: Optional[int] = None
-    # keys: 'null' (from is_null()), 'nan' (from is_nan() on floats)
-    # spans are (start_row, end_row) inclusive
-    rle_by_type: Dict[str, ColRLE]
-
-
-class MarkerColMissingReport(BaseModel):
-    """Per-column profile for string marker nulls (e.g. 'N/A', 'unknown')."""
-
-    raw_dtype: str
-    null_count: int
-    null_pct: float
-    first_null_row: Optional[int] = None
-    last_null_row: Optional[int] = None
-    # keys: marker strings e.g. 'na', 'none', 'unknown'
-    # spans are (start_row, end_row) inclusive
-    rle_by_marker: Dict[str, ColRLE]
-
-
-class TypedNullReport(BaseModel):
-    """Dataset-level report for typed nulls (Polars null and float NaN)."""
-
-    null_count: int
-    null_pct: float
-    rows_with_nulls: DatasetRLE
-    columns: Dict[str, TypedColMissingReport]
-
-
-class MarkerNullReport(BaseModel):
-    """Dataset-level report for string marker nulls."""
-
-    null_count: int
-    null_pct: float
-    markers_used: list[str]
-    high_confidence_markers: list[str]
-    ambiguous_markers: list[str]
-    rows_with_nulls: DatasetRLE
-    columns: Dict[str, MarkerColMissingReport]
-
-    @model_validator(mode='after')
-    def ensure_unique_markers(self) -> 'MarkerNullReport':
-        if len(self.markers_used) != len(set(self.markers_used)):
-            raise ValueError('markers_used must be unique')
-        return self
-
-
-class MissingValueReport(BaseModel):
-    """Dataset missing values profile, split by null type."""
-
-    n_rows: int
-    n_cols: int
-    typed_null_report: TypedNullReport
-    marker_null_report: MarkerNullReport
-
-
-class ValidatedMarkerNullReport(BaseModel):
-    """MarkerNullReport filtered to LLM-confirmed markers only."""
-
-    null_count: int
-    null_pct: float
-    markers_used: list[str]
-    rows_with_nulls: DatasetRLE
-    columns: Dict[str, MarkerColMissingReport]
-
-
-class ValidatedMissingValueReport(BaseModel):
-    """MissingValueReport with marker_null_report filtered to confirmed
-    markers."""
-
-    n_rows: int
-    n_cols: int
-    typed_null_report: TypedNullReport
-    marker_null_report: ValidatedMarkerNullReport
-
-
-class WorkflowColNullReport(BaseModel):
-    """Per-column null summary for the working (aligned + optionally sampled)
-    dataset. Positional indices reference rows in aligned_df."""
-
-    name: str
-    null_count: int
-    null_pct: str  # pre-formatted e.g. "1.9%"
-    pattern: Literal['single_block', 'multi_block', 'scattered']
-    spans: list[
-        tuple[int, int]
-    ]  # (start_row, end_row) inclusive, within aligned_df
-
-
-class WorkflowNullReport(BaseModel):
-    """Null summary for the working dataset — built after nullification and
-    optional sampling. Replaces ValidatedMissingValueReport for the JSON
-    sample and planner prompt paths: marker/typed distinction is gone (all
-    markers already converted to typed nulls), and indices are always valid
-    for aligned_df."""
-
-    n_rows: int
-    n_cols: int  # excludes solantis_id
-    null_count: int
-    null_pct: str  # pre-formatted e.g. "0.24%"
-    rows_with_nulls: list[tuple[int, int]]
-    columns: list[
-        WorkflowColNullReport
-    ]  # sorted desc by null_count; only cols with nulls
-
-
 class RawState(BaseModel):
     local_target_uri: str
     missing_value_report: MissingValueReport
@@ -166,6 +59,12 @@ class RawState(BaseModel):
 
     # dataset characteristics profile, populated by profiler node
     dataset_profile: Optional[DatasetProfile] = None
+
+    # raw profiler LLM classification (confirmed + rejected markers with
+    # rationales), populated by profiler node. Forwarded to SampleRunResult
+    # so the full-dataset graph can rebuild its aligned artifacts from the
+    # raw dataset + this classification.
+    marker_classification: Optional[MarkerClassificationOutput] = None
 
     @field_validator('local_target_uri')
     def tmp_parquet_exists(cls, v: str) -> str:
@@ -185,29 +84,6 @@ class RawState(BaseModel):
                 f'{v} is not a valid Parquet file (magic bytes missing)'
             )
         return v
-
-
-class SampleRunResult(BaseModel):
-    """Sample graph result stored in Redis via Celery result backend.
-
-    Consumed by:
-    - FastAPI GET /tasks/result/{task_id} — serves user-facing fields
-      (preview, text_summary_md, run_stats, errors) to the frontend
-    - Full dataset graph — reads plan, step_notebooks,
-      full_dataset_uri, source_uris, and sources_metadata
-    """
-
-    # user-facing
-    preview: Optional[Dict[str, Any]] = None
-    text_summary_md: Optional[str] = None
-    run_stats: Optional[Dict[str, Any]] = None
-    errors: Optional[List[Dict[str, Any]]] = None
-    # full dataset graph inputs
-    plan: Optional[ImputationPlan] = None
-    step_notebooks: Optional[Dict[str, str]] = None
-    full_dataset_uri: Optional[str] = None
-    source_uris: Optional[List[str]] = None
-    sources_metadata: Optional[List[SourceMetadata]] = None
 
 
 class ScoringResult(BaseModel):
@@ -236,7 +112,8 @@ class GraphError(BaseModel):
 
 class ImputationCoreState(BaseModel):
     """State for the imputation core subgraph. Fields shared with
-    SampleGraphState pass through via key-name match.
+    SampleGraphState and FullDatasetGraphState pass through via key-name
+    match.
     """
 
     # inputs (read from parent)
@@ -247,8 +124,8 @@ class ImputationCoreState(BaseModel):
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     sample_json: Optional[str] = None
-    sample_validated_null_report: Optional['WorkflowNullReport'] = None
-    sample_dataset_profile: Optional['DatasetProfile'] = None
+    sample_validated_null_report: Optional[AlignedNullReport] = None
+    sample_dataset_profile: Optional[DatasetProfile] = None
     source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
@@ -273,28 +150,70 @@ class ImputationCoreState(BaseModel):
     sample_plan: Optional[ImputationPlan] = None
 
 
-class SampleGraphState(BaseModel):
-    input_state: InputState
-    raw_state: Optional[RawState] = None
+class BaseGraphState(BaseModel):
+    """Fields shared between SampleGraphState and FullDatasetGraphState.
 
-    # subgraph-shared fields (key-match passthrough with ImputationCoreState)
+    Nodes and edges that only depend on these fields
+    (route_imputation_core_result, confidence_scorer, graph_output_handler)
+    type their signature against BaseGraphState so they work in both graphs
+    without duplication.
+    """
+
+    # subgraph inputs (key-match passthrough to ImputationCoreState)
     target_dataset_uri: Optional[str] = None
     target_s3_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
-    sample_json: Optional[str] = None
-    sample_validated_null_report: Optional[WorkflowNullReport] = None
-    sample_dataset_profile: Optional[DatasetProfile] = None
     source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
-    error: Optional[GraphError] = None
-    imputed_dataset_uri: Optional[str] = None
+
+    # subgraph outputs (key-match writeback from ImputationCoreState)
     plan: Optional[ImputationPlan] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
+    imputed_dataset_uri: Optional[str] = None
+    error: Optional[GraphError] = None
 
+    # shared postprocess outputs
     scoring_result: Optional[ScoringResult] = None
-    final_response: Optional[SampleRunResult] = None
+    final_response: Optional[Union[SampleRunResult, FullRunResult]] = None
+
+
+class SampleGraphState(BaseGraphState):
+    """State for the sample graph: extends the shared base with the
+    preprocessing stages (load_null_profiler → profiler → sampler) and the
+    sample-derived artifacts the subgraph consumes via key-match
+    passthrough.
+    """
+
+    input_state: InputState
+    raw_state: Optional[RawState] = None
+
+    # sample-derived artifacts produced by sampler, consumed by subgraph
+    sample_json: Optional[str] = None
+    sample_validated_null_report: Optional[AlignedNullReport] = None
+    sample_dataset_profile: Optional[DatasetProfile] = None
+
+
+class FullDatasetGraphState(BaseGraphState):
+    """State for the full-dataset graph. Carries sample-run artifacts
+    (plan + notebooks + marker classification) alongside the raw full
+    dataset. The full_run_bootstrapper node populates dataset_profile and
+    aligned_null_report on the nullified full dataset before the subgraph
+    runs.
+    """
+
+    # sample-run artifacts (populated by the Celery task from SampleRunResult)
+    sample_plan: Optional[ImputationPlan] = None
+    sample_notebooks: Optional[Dict[str, str]] = None
+    marker_classification: Optional[MarkerClassificationOutput] = None
+
+    # user-provided full-run knob (not consumed yet, future story)
+    confidence_threshold: Optional[float] = None
+
+    # full-dataset metadata, populated by the full_run_bootstrapper node
+    dataset_profile: Optional[DatasetProfile] = None
+    aligned_null_report: Optional[AlignedNullReport] = None
 
 
 class RunCfg(BaseModel):

@@ -8,10 +8,8 @@ import polars as pl
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.exceptions import DataWriteError
-from solantis_mvp.worker.schemas.state import (
-    DatasetProfile,
-    ValidatedMissingValueReport,
-)
+from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
+from solantis_mvp.worker.schemas.null_reports import ValidatedMissingValueReport
 
 log = logging.getLogger('horizon.graph')
 

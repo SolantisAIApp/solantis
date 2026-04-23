@@ -138,9 +138,9 @@ JSON_SAMPLE_MAX_TOKENS = 12_000
 # string values longer than this are truncated before token counting
 JSON_SAMPLE_STRING_TRUNCATE_LENGTH = 200
 
-# WorkflowNullReport: avg span length at or below this threshold classifies
+# AlignedNullReport: avg span length at or below this threshold classifies
 # missingness as "scattered" (mostly single-rows); above it is "multi_block"
-WORKFLOW_NULL_SCATTERED_AVG_SPAN_THRESHOLD = 3.0
+ALIGNED_NULL_SCATTERED_AVG_SPAN_THRESHOLD = 3.0
 
 # node name → type classification for logging
 NODE_TYPES: dict[str, str] = {

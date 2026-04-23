@@ -11,7 +11,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     as_normalized_str_series,
     cast_polars_scalar_to_float,
 )
-from solantis_mvp.worker.schemas.state import MarkerNullReport
+from solantis_mvp.worker.schemas.null_reports import MarkerNullReport
 
 # advanced_dataset_exploration tool — operation input schemas
 

@@ -18,7 +18,7 @@ from solantis_mvp.worker.constants import (
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
 from solantis_mvp.worker.helpers.missing_value_report import (
-    build_workflow_null_report,
+    build_aligned_null_report,
 )
 from solantis_mvp.worker.helpers.sampling import (
     create_json_sample,
@@ -153,7 +153,7 @@ def sampler(
 
     # build null report and dataset profile for the pre-processed target
     # dataset, these reports are in a LLM friendly format
-    workflow_null_report = build_workflow_null_report(aligned_df)
+    aligned_null_report = build_aligned_null_report(aligned_df)
     workflow_dataset_profile = create_dataset_profile(
         aligned_df, markers_used=[]
     )
@@ -161,7 +161,7 @@ def sampler(
     # build compact json sample from the (possibly sampled) aligned dataframe
     json_sample = create_json_sample(
         aligned_df,
-        workflow_null_report,
+        aligned_null_report,
         workflow_dataset_profile,
         category=category,
     )
@@ -221,7 +221,7 @@ def sampler(
         # compact JSON rows for planner prompt context
         'sample_json': json_sample,
         # null summary for planner prompt context
-        'sample_validated_null_report': workflow_null_report,
+        'sample_validated_null_report': aligned_null_report,
         # dataset profile for planner prompt context
         'sample_dataset_profile': workflow_dataset_profile,
         # enriched source metadata for planner source exploration tools
