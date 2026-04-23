@@ -275,6 +275,7 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
         'parameters': parameters,
         'user_id': worker_state.user_id,
         'run_id': worker_state.run_id,
+        'graph_mode': worker_state.graph_mode,
     }
 
     # on re-entry after executor failure, build correction context

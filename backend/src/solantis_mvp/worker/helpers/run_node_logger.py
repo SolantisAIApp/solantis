@@ -3,7 +3,7 @@ import json
 import logging
 import tempfile
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Literal, Optional
 
 import boto3  # type: ignore[import-untyped]
 
@@ -65,20 +65,25 @@ def _truncate_field(val: Any, limit: int = 8000) -> Any:
 
 class RunLogger:
     """
-    Minimal per-run JSONL logger that uploads to GCS at the end.
+    Minimal per-run JSONL logger that uploads to S3 at the end.
 
     Usage:
-      logger = RunLogger(run_id, logs_bucket, user_id)
+      logger = RunLogger(run_id, logs_bucket, user_id, graph_mode)
       logger.write({...})
       logger.upload_and_cleanup()
     """
 
     def __init__(
-        self, run_id: str, logs_bucket: Optional[str], user_id: str
+        self,
+        run_id: str,
+        logs_bucket: Optional[str],
+        user_id: str,
+        graph_mode: Literal['sample', 'full'],
     ) -> None:
         self.run_id = run_id
         self.logs_bucket = logs_bucket
         self.user_id = user_id
+        self.graph_mode = graph_mode
         self.ts = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
         # construct filename from run_id and timestamp
         self.log_filename = f'lg_{run_id}_{self.ts}.jsonl'
@@ -234,8 +239,11 @@ class RunLogger:
         # get logs bucket from S3
         bucket = self.logs_bucket.replace('s3://', '').rstrip('/')
 
-        # like s3://{logs_bucket}/logs/{user_id}/runs/{run_id}/lg_{run_id}_{timestamp}.jsonl # noqa: E501
-        key = f'logs/{self.user_id}/runs/{self.run_id}/{self.log_filename}'
+        # s3://{logs_bucket}/{user_id}/{run_id}/{graph_mode}/logs/lg_{run_id}_{ts}.jsonl  # noqa: E501
+        key = (
+            f'{self.user_id}/{self.run_id}/{self.graph_mode}/logs/'
+            f'{self.log_filename}'
+        )
 
         try:
             s3 = boto3.client('s3')

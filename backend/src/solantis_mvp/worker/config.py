@@ -4,8 +4,6 @@ from solantis_mvp.config import Settings as BaseSettings
 
 
 class WorkerSettings(BaseSettings):
-    app_version: str = Field(default='0.0.0', alias='APP_VERSION')
-
     # Prompt versioning — version number only (e.g. '0'), used to
     # construct template keys like v{n}_planner_system
     planner_system_prompt_version: str = Field(

@@ -1,13 +1,15 @@
-from solantis_mvp.worker.schemas.state import SampleGraphState
+from typing import Union
+
+from solantis_mvp.worker.schemas.state import (
+    FullDatasetGraphState,
+    SampleGraphState,
+)
 
 
-def route_imputation_core_result(state: SampleGraphState) -> str:
+def route_imputation_core_result(
+    state: Union[SampleGraphState, FullDatasetGraphState],
+) -> str:
     """Route after the imputation core subgraph based on its outputs.
-
-    Takes SampleGraphState (the parent state), not ImputationCoreState:
-    LangGraph calls routing functions on the parent graph, and the
-    subgraph's outputs are already merged into the parent here via the
-    shared-state schema pattern.
 
     - error set         → graph_output_handler
     - imputed_dataset_uri → confidence_scorer

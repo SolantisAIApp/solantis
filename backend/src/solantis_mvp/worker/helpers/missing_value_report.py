@@ -5,22 +5,18 @@ from typing import Dict, List, Literal, Set, Tuple
 import polars as pl
 
 from solantis_mvp.worker.constants import (
+    ALIGNED_NULL_SCATTERED_AVG_SPAN_THRESHOLD,
     AMBIGUOUS_NULL_MARKERS,
     HIGH_CONFIDENCE_NULL_MARKERS,
     PROFILER_MARKER_ROWS_AMBIGUOUS,
     PROFILER_MARKER_ROWS_COMPRESSED,
     PROFILER_MARKER_ROWS_HIGH_CONF,
     PROFILER_MARKER_SAMPLE_COMPRESS_THRESHOLD,
-    WORKFLOW_NULL_SCATTERED_AVG_SPAN_THRESHOLD,
 )
 from solantis_mvp.worker.helpers.sanitize import as_normalized_str_series
-from solantis_mvp.worker.schemas.profiler_models import (
-    ColumnInfo,
-    ColumnMarkerPairExploration,
-    MarkerRowSample,
-    NullCandidateProfiles,
-)
-from solantis_mvp.worker.schemas.state import (
+from solantis_mvp.worker.schemas.null_reports import (
+    AlignedColNullReport,
+    AlignedNullReport,
     ColRLE,
     MarkerColMissingReport,
     MarkerNullReport,
@@ -29,8 +25,12 @@ from solantis_mvp.worker.schemas.state import (
     TypedNullReport,
     ValidatedMarkerNullReport,
     ValidatedMissingValueReport,
-    WorkflowColNullReport,
-    WorkflowNullReport,
+)
+from solantis_mvp.worker.schemas.profiler_models import (
+    ColumnInfo,
+    ColumnMarkerPairExploration,
+    MarkerRowSample,
+    NullCandidateProfiles,
 )
 
 log = logging.getLogger('horizon.graph')
@@ -505,14 +505,14 @@ def build_validated_report(
     )
 
 
-def build_workflow_null_report(df: pl.DataFrame) -> WorkflowNullReport:
+def build_aligned_null_report(df: pl.DataFrame) -> AlignedNullReport:
     """Build a null report for the pre-processed working target dataset
 
     Args:
         df: Dataframe where all missing markers as converted to typed nulls
 
     Returns:
-        WorkflowNullReport with per-column null summaries sorted by null_count
+        AlignedNullReport with per-column null summaries sorted by null_count
         descending.
     """
     n_rows = df.height
@@ -520,7 +520,7 @@ def build_workflow_null_report(df: pl.DataFrame) -> WorkflowNullReport:
 
     # handle empty dataframe
     if n_rows == 0:
-        return WorkflowNullReport(
+        return AlignedNullReport(
             n_rows=0,
             n_cols=n_cols,
             null_count=0,
@@ -529,7 +529,7 @@ def build_workflow_null_report(df: pl.DataFrame) -> WorkflowNullReport:
             columns=[],
         )
 
-    col_reports: list[WorkflowColNullReport] = []
+    col_reports: list[AlignedColNullReport] = []
     all_spans: list[tuple[int, int]] = []
 
     for col in df.columns:
@@ -557,8 +557,7 @@ def build_workflow_null_report(df: pl.DataFrame) -> WorkflowNullReport:
         if len(spans) == 1:
             pattern = 'single_block'
         elif (
-            null_count / len(spans)
-            <= WORKFLOW_NULL_SCATTERED_AVG_SPAN_THRESHOLD
+            null_count / len(spans) <= ALIGNED_NULL_SCATTERED_AVG_SPAN_THRESHOLD
         ):
             pattern = 'scattered'
         else:
@@ -566,7 +565,7 @@ def build_workflow_null_report(df: pl.DataFrame) -> WorkflowNullReport:
 
         # add column report to the list of reports
         col_reports.append(
-            WorkflowColNullReport(
+            AlignedColNullReport(
                 name=col,
                 null_count=null_count,
                 null_pct=null_pct,
@@ -589,7 +588,7 @@ def build_workflow_null_report(df: pl.DataFrame) -> WorkflowNullReport:
         else '0.00%'
     )
 
-    return WorkflowNullReport(
+    return AlignedNullReport(
         n_rows=n_rows,
         n_cols=n_cols,
         null_count=total_null_count,

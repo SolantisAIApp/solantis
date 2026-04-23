@@ -4,7 +4,11 @@ from pathlib import Path
 import polars as pl
 from langgraph.runtime import Runtime
 
-from solantis_mvp.helpers.file_storage import upload_to_s3
+from solantis_mvp.helpers.file_storage import (
+    generate_tmp_path,
+    upload_to_s3,
+    write_dataframe_to_tmp,
+)
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import (
     COL_COUNT_SAMPLING_THRESHOLD,
@@ -18,7 +22,7 @@ from solantis_mvp.worker.constants import (
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
 from solantis_mvp.worker.helpers.missing_value_report import (
-    build_workflow_null_report,
+    build_aligned_null_report,
 )
 from solantis_mvp.worker.helpers.sampling import (
     create_json_sample,
@@ -26,9 +30,7 @@ from solantis_mvp.worker.helpers.sampling import (
     dataset_needs_sampling,
 )
 from solantis_mvp.worker.helpers.tmp_storage_utils import (
-    generate_tmp_path,
     nullify_markers_and_align_to_profile,
-    write_dataframe_to_tmp,
 )
 from solantis_mvp.worker.schemas.context import ContextSchema
 from solantis_mvp.worker.schemas.state import (
@@ -82,7 +84,7 @@ def sampler(
 
     if raw_state.dataset_profile is None:
         raise ValueError('dataset_profile required for sampler')
-    dataset_profile = raw_state.dataset_profile
+    raw_dataset_profile = raw_state.dataset_profile
 
     # load local target
     df = pl.read_parquet(raw_state.local_target_uri)
@@ -104,7 +106,7 @@ def sampler(
 
     # wide: >= 40 cols; text_heavy: profile string/categorical share + avg_len
     is_wide = n_cols >= WIDE_DATASET_COL_THRESHOLD
-    text_heavy = _is_text_heavy(dataset_profile, n_cols)
+    text_heavy = _is_text_heavy(raw_dataset_profile, n_cols)
     log.warning(
         f'🐛 [DEBUG][sampler] dataset classification: '
         f'{n_rows}x{n_cols} | '
@@ -114,7 +116,7 @@ def sampler(
 
     aligned_df = nullify_markers_and_align_to_profile(
         df,
-        dataset_profile,
+        raw_dataset_profile,
         validated_report=raw_state.validated_missing_value_report,
     )
 
@@ -129,7 +131,7 @@ def sampler(
         aligned_df = create_representative_sample(
             aligned_df,
             raw_state.validated_missing_value_report,
-            dataset_profile,
+            raw_dataset_profile,
             is_wide=is_wide,
             text_heavy=text_heavy,
         )
@@ -153,16 +155,14 @@ def sampler(
 
     # build null report and dataset profile for the pre-processed target
     # dataset, these reports are in a LLM friendly format
-    workflow_null_report = build_workflow_null_report(aligned_df)
-    workflow_dataset_profile = create_dataset_profile(
-        aligned_df, markers_used=[]
-    )
+    missing_value_report = build_aligned_null_report(aligned_df)
+    dataset_profile = create_dataset_profile(aligned_df, markers_used=[])
 
     # build compact json sample from the (possibly sampled) aligned dataframe
     json_sample = create_json_sample(
         aligned_df,
-        workflow_null_report,
-        workflow_dataset_profile,
+        missing_value_report,
+        dataset_profile,
         category=category,
     )
 
@@ -181,6 +181,7 @@ def sampler(
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
+        graph_mode=state.graph_mode,
         max_retries=1,  # No retry - intermediary is non-critical
     )
     if aligned_s3_uri is None:
@@ -204,6 +205,7 @@ def sampler(
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
+        graph_mode=state.graph_mode,
         max_retries=1,
     )
 
@@ -221,9 +223,9 @@ def sampler(
         # compact JSON rows for planner prompt context
         'sample_json': json_sample,
         # null summary for planner prompt context
-        'sample_validated_null_report': workflow_null_report,
+        'missing_value_report': missing_value_report,
         # dataset profile for planner prompt context
-        'sample_dataset_profile': workflow_dataset_profile,
+        'dataset_profile': dataset_profile,
         # enriched source metadata for planner source exploration tools
         'sources_metadata': raw_state.sources_metadata,
     }

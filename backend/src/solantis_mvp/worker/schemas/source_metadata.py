@@ -13,6 +13,10 @@ class SourceMetadata(BaseModel):
     s3_uri: Optional[str] = None
     source_handle: str  # sanitized name for LLM reference (e.g., 'sales_data')
     original_filename: str  # original filename as submitted by the user
+    # lowercase extension of the user's original upload without the dot
+    # (e.g. 'csv', 'parquet', 'json'). populated by load_null_profiler from
+    # the s3 URI. used by build_run_stats to report the input format.
+    file_type: Optional[str] = None
     semantic_handle: Optional[str] = None  # LLM-generated, planner-facing
     description: Optional[str] = None  # LLM-generated prose description
     # populated by the profiler node — shape varies by source type:

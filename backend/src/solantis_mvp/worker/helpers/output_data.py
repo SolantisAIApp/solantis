@@ -241,7 +241,6 @@ def _compute_source_stats(src: SourceMetadata) -> dict:
 
 def build_run_stats(
     full_df: pl.DataFrame,
-    target_uri: str,
     sources_metadata: list[SourceMetadata],
 ) -> dict:
     """Compute deterministic run statistics from graph state.
@@ -249,11 +248,16 @@ def build_run_stats(
     Args:
         full_df: Imputed dataset with horizon metadata columns
             (confidence_evidence, source, solantis_id, planner_confidence).
-        target_uri: S3 URI of the original target file, used to extract
-            file type (csv or parquet).
         sources_metadata: List of source file metadata from load_null_profiler,
-            each with a local /tmp URI and source handle name.
+            each with a local /tmp URI, source handle name, and file_type.
+            The entry with source_handle == 'target_internal' carries the
+            target's file_type for reporting.
     """
+    target_entry = next(
+        (s for s in sources_metadata if s.source_handle == 'target_internal'),
+        None,
+    )
+    target_file_type = target_entry.file_type if target_entry else None
     data_cols = [c for c in full_df.columns if c not in HORIZON_COLS]
 
     # -- Construct imputation stats JSON section --
@@ -329,7 +333,7 @@ def build_run_stats(
                 'average_confidence': round(average_confidence, 2),
             },
             'target_stats': {
-                'type': Path(target_uri).suffix.lstrip('.').lower(),
+                'type': target_file_type,
                 'total_rows': n_rows,
                 'total_columns': n_cols,
                 'rows_with_missing': rows_with_missing,

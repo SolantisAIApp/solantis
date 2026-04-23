@@ -155,13 +155,13 @@ def _build_messages(
             user_key: {
                 'sample_json': state.sample_json or '',
                 'null_report': (
-                    state.sample_validated_null_report.model_dump_json(indent=2)
-                    if state.sample_validated_null_report
+                    state.missing_value_report.model_dump_json(indent=2)
+                    if state.missing_value_report
                     else ''
                 ),
                 'dataset_profile': (
-                    state.sample_dataset_profile.model_dump_json(indent=2)
-                    if state.sample_dataset_profile
+                    state.dataset_profile.model_dump_json(indent=2)
+                    if state.dataset_profile
                     else ''
                 ),
                 'sources_summary': sources_summary,
@@ -186,13 +186,13 @@ def _build_messages(
             user_key: {
                 'sample_json': state.sample_json or '',
                 'null_report': (
-                    state.sample_validated_null_report.model_dump_json(indent=2)
-                    if state.sample_validated_null_report
+                    state.missing_value_report.model_dump_json(indent=2)
+                    if state.missing_value_report
                     else ''
                 ),
                 'dataset_profile': (
-                    state.sample_dataset_profile.model_dump_json(indent=2)
-                    if state.sample_dataset_profile
+                    state.dataset_profile.model_dump_json(indent=2)
+                    if state.dataset_profile
                     else ''
                 ),
                 'sources_summary': sources_summary,
@@ -275,6 +275,37 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
         Dict updating state — either {'pending_plan': ImputationPlan}
         on success, or {'error': GraphError} on failure.
     """
+    # TODO(#359): full-dataset planning is not yet implemented — the
+    # planner currently ignores sample_plan and re-plans from scratch.
+    # Until mode-aware logic lands, short-circuit with a clear error
+    # when invoked in the full-dataset graph.
+    if state.graph_mode == 'full':
+        log.warning(
+            '\n'
+            + '=' * 72
+            + '\n'
+            + '  ⚠️  PLANNER SHORT-CIRCUITED — FULL-DATASET MODE NOT '
+            'YET IMPLEMENTED\n'
+            + '=' * 72
+            + '\n'
+            + '  The full-dataset graph invoked the planner but mode-\n'
+            + '  aware planning (consume sample_plan instead of re-\n'
+            + '  planning from scratch) is scheduled for story #359.\n'
+            + '  Returning a planning_failure error to unwind the run.\n'
+            + '=' * 72,
+        )
+        return {
+            'error': GraphError(
+                error_type='planning_failure',
+                source_node='planner',
+                reason=(
+                    'full-dataset planning not yet implemented (#359) — '
+                    'the planner does not currently consume sample_plan'
+                ),
+                attempts_made=0,
+            )
+        }
+
     # determine planning mode based on state fields
     mode = _detect_mode(state)
     log.info('[planner] mode=%s', mode)

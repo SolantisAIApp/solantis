@@ -130,9 +130,9 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             'completed steps — subgraph would stall here'
         )
 
-    if state.sample_dataset_profile is None:
+    if state.dataset_profile is None:
         log.warning(
-            '⚠️  [step_dispatcher] sample_dataset_profile is not set — '
+            '⚠️  [step_dispatcher] dataset_profile is not set — '
             'workers will scaffold notebooks without a dataset profile cell'
         )
 
@@ -146,7 +146,8 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 'input_dataset_uri': resolve_input_uri(ready_step, state),
                 'output_dataset_uri': (
                     f's3://{app_settings.aws_data_bucket}/'
-                    f'{state.user_id}/{state.run_id}/intermediary/'
+                    f'{state.user_id}/{state.run_id}/{state.graph_mode}/'
+                    f'intermediary/'
                     f'{ready_step.step_id}_{state.run_id}.parquet'
                 ),
             }
@@ -157,7 +158,8 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             step=dispatched_step,
             run_id=state.run_id,
             user_id=state.user_id,
-            dataset_profile=state.sample_dataset_profile,
+            graph_mode=state.graph_mode,
+            dataset_profile=state.dataset_profile,
             sources_metadata=state.sources_metadata or [],
         )
 

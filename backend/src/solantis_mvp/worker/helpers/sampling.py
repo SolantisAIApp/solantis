@@ -13,10 +13,10 @@ from solantis_mvp.worker.constants import (
     JSON_SAMPLE_STRING_TRUNCATE_LENGTH,
     DatasetSizeCategory,
 )
-from solantis_mvp.worker.schemas.state import (
-    DatasetProfile,
+from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
+from solantis_mvp.worker.schemas.null_reports import (
+    AlignedNullReport,
     ValidatedMissingValueReport,
-    WorkflowNullReport,
 )
 
 log = logging.getLogger('horizon.graph')
@@ -162,15 +162,14 @@ def _select_missingness_type_rows(
 
 
 def _build_row_signatures(
-    report: Union[ValidatedMissingValueReport, WorkflowNullReport],
+    report: Union[ValidatedMissingValueReport, AlignedNullReport],
 ) -> tuple[dict[int, frozenset[str]], dict[int, int]]:
     """Expand all column run-length spans from a missing-value report into
     per-row column sets and per-row missing-cell totals.
 
     Args:
-        Either a ``WorkflowNullReport`` (workflow frame after markers are
-        nullified) or a ``ValidatedMissingValueReport`` (typed spans plus
-        per-marker spans).
+        Either an ``AlignedNullReport`` or a ``ValidatedMissingValueReport``
+        (typed spans plus per-marker spans).
 
     Returns:
         Two parallel mappings keyed by row index: which columns are missing on
@@ -179,7 +178,7 @@ def _build_row_signatures(
     """
     missing_columns_by_row: dict[int, set[str]] = {}
 
-    if isinstance(report, WorkflowNullReport):
+    if isinstance(report, AlignedNullReport):
         # for each row for each column in the report, add the column name to
         # the row's set of missing columns
         for col in report.columns:
@@ -811,7 +810,7 @@ def create_representative_sample(
 
 
 def _select_json_missing_rows(
-    report: WorkflowNullReport,
+    report: AlignedNullReport,
     row_signatures: dict[int, frozenset[str]],
     budget: int,
 ) -> set[int]:
@@ -951,7 +950,7 @@ def _truncate_to_token_limit(sample: dict) -> str:
 
 def create_json_sample(
     df: pl.DataFrame,
-    report: WorkflowNullReport,
+    report: AlignedNullReport,
     profile: DatasetProfile,
     category: DatasetSizeCategory,
 ) -> str:

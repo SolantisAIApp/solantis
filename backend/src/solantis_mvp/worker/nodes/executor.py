@@ -71,6 +71,7 @@ def executor(worker_state: StepWorkerState) -> Command:
         notebook_uri=worker_state.notebook_uri,
         user_id=worker_state.user_id,
         run_id=worker_state.run_id,
+        graph_mode=worker_state.graph_mode,
         stop_before_tag=None,
         parameters=parameters,
     )
@@ -88,6 +89,7 @@ def executor(worker_state: StepWorkerState) -> Command:
                 worker_state.notebook_uri,
                 worker_state.user_id,
                 worker_state.run_id,
+                worker_state.graph_mode,
             )
         )
         log.info(
