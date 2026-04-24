@@ -1,12 +1,27 @@
+"""Imputation plan and step schemas, split into base + mode-specific
+subclasses with Pydantic discriminated unions.
+
+- BaseImputationStep / BaseImputationPlan: shared fields.
+- SampleImputationStep / SampleImputationPlan: emitted by the sample
+  planner.
+- FullDatasetImputationStep / FullDatasetImputationPlan: emitted by
+  the full-dataset planner after adapting a SampleImputationPlan.
+
+StepUnion / PlanUnion are Annotated discriminated unions keyed by
+the `step_type` and `plan_type` literals on each subclass.
+"""
+
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+# ---------------------------------------------------------------------------
+# Base classes (shared fields)
+# ---------------------------------------------------------------------------
 
-class ImputationStep(BaseModel):
-    """A single imputation task: one strategy applied to one set of columns
-    that share the same source relationship and can be filled independently
-    of each other."""
+
+class BaseImputationStep(BaseModel):
+    """Shared fields for an imputation step across planning modes."""
 
     # --- Identification ---
     step_id: str = Field(
@@ -40,6 +55,72 @@ class ImputationStep(BaseModel):
             'your choice of source and method. Record facts, not rules.'
         )
     )
+
+    source_handle: str = Field(
+        description=(
+            'Identifies the data source for this step. For source-based '
+            'strategies: use the semantic handle of the source dataset. '
+            'For target-internal strategies: "target_internal". '
+            'For web-based strategies: "web_lookup".'
+        )
+    )
+
+    # --- Dependency (DAG) ---
+    depends_on: list[str] = Field(
+        description=(
+            'List of step_ids that must complete before this step can run. '
+            'Root steps (no prerequisites) have an empty list, and a step '
+            'with prerequisites lists exactly one step_id. Steps whose '
+            'dependency lists do not overlap run in parallel. '
+            'When two steps do not need to run in sequence, do not chain '
+            'them: either give them the same predecessor so they run in '
+            'parallel after it, or leave both with no predecessor so they '
+            'run in parallel from the start.'
+        )
+    )
+
+    # --- Revision (optional on base; required on FullDatasetImputationStep) ---
+    revision_note: Optional[str] = Field(
+        default=None,
+        description=(
+            'Leave empty on initial sample planning. Populate when '
+            'revising a sample plan after reviewer feedback — for '
+            'modified steps, explain what changed and why; for newly '
+            'added steps, explain why the step was added.'
+        ),
+    )
+
+    # --- System-populated URIs (do not populate) ---
+    input_dataset_uri: Optional[str] = Field(
+        default=None,
+        description='Do not populate.',
+    )
+    output_dataset_uri: Optional[str] = Field(
+        default=None,
+        description='Do not populate.',
+    )
+
+
+class BaseImputationPlan(BaseModel):
+    """Shared base for imputation plan variants."""
+
+    pass
+
+
+# ---------------------------------------------------------------------------
+# Sample variants
+# ---------------------------------------------------------------------------
+
+
+class SampleImputationStep(BaseImputationStep):
+    """Imputation step produced by the sample planner.
+
+    Describes a single imputation task — one strategy applied to one
+    set of columns sharing the same source relationship — based on
+    exploration of the representative sample.
+    """
+
+    step_type: Literal['sample'] = 'sample'
 
     # --- Generalization ---
     rule: str = Field(
@@ -78,14 +159,6 @@ class ImputationStep(BaseModel):
             'a data engineer knows what to implement.'
         )
     )
-    source_handle: str = Field(
-        description=(
-            'Identifies the data source for this step. For source-based '
-            'strategies: use the semantic handle of the source dataset. '
-            'For target-internal strategies: "target_internal". '
-            'For web-based strategies: "web_lookup".'
-        )
-    )
     retrieval_procedure: str = Field(
         description=(
             'How to retrieve the fill values from the source and apply '
@@ -107,15 +180,6 @@ class ImputationStep(BaseModel):
     )
 
     # --- Judgment ---
-    # TODO: Description must be edited once parallel steps are supported
-    # [post MVP]
-    depends_on: list[str] = Field(
-        description=(
-            'List of step_ids that must complete before this step can run. '
-            'Steps are sequential — each step depends on the previous one. '
-            'First step has an empty list.'
-        )
-    )
     expected_confidence: Literal['high', 'medium', 'low'] = Field(
         description=(
             'How certain the recovered values will be correct. Assess two '
@@ -165,45 +229,17 @@ class ImputationStep(BaseModel):
         )
     )
 
-    # --- Revision and system-populated ---
-    revision_note: Optional[str] = Field(
-        default=None,
-        description=(
-            'Leave empty on initial planning. Required when revising a plan '
-            'after feedback — for modified steps explain what changed and why; '
-            'for newly added steps explain why the step was added. Must '
-            "reference the reviewer's feedback."
-        ),
-    )
-    # TODO: change the description, this should be populated in full dataset
-    # mode, but not in sample mode
-    reuse_status: Optional[Literal['reuse', 'adapt', 'new']] = Field(
-        default=None,
-        description='Do not populate.',
-    )
-    input_dataset_uri: Optional[str] = Field(
-        default=None,
-        description='Do not populate.',
-    )
-    output_dataset_uri: Optional[str] = Field(
-        default=None,
-        description='Do not populate.',
-    )
-    existing_notebook_uri: Optional[str] = Field(
-        default=None,
-        description='Do not populate.',
-    )
 
+class SampleImputationPlan(BaseImputationPlan):
+    """Plan emitted by the sample planner.
 
-class ImputationPlan(BaseModel):
-    """Call this tool ONLY after you have finished exploring all target and
-    source datasets. Every field must reflect your actual exploration
-    findings."""
+    Call this tool ONLY after you have finished exploring all target
+    and source datasets. Every field must reflect your actual
+    exploration findings.
+    """
 
-    plan_mode: Literal['initial', 'fix', 'full_dataset'] = Field(
-        default='initial',
-        description='Do not populate.',
-    )
+    plan_type: Literal['sample'] = 'sample'
+
     data_understanding: str = Field(
         description=(
             'Narrative summary of what was learned during exploration. Must '
@@ -229,7 +265,7 @@ class ImputationPlan(BaseModel):
             'data — recovery strategies belong in the steps.'
         )
     )
-    steps: list[ImputationStep] = Field(
+    steps: list[SampleImputationStep] = Field(
         description=(
             'Ordered list of imputation steps. Each step targets one or more '
             'columns with one strategy. Steps are ordered by imputation '
@@ -244,10 +280,4 @@ class ImputationPlan(BaseModel):
             'into steps this way, and any trade-offs or limitations '
             'acknowledged in the plan.'
         )
-    )
-    # TODO: change the description, this should be populated in full dataset
-    # mode, but not in sample mode
-    sample_plan_diff: Optional[str] = Field(
-        default=None,
-        description='Do not populate.',
     )
