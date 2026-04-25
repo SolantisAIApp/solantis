@@ -236,9 +236,7 @@ class SampleImputationStep(BaseImputationStep):
 
 
 class SampleImputationPlan(BaseImputationPlan):
-    """Plan emitted by the sample planner.
-
-    Call this tool ONLY after you have finished exploring all target
+    """Call this tool ONLY after you have finished exploring all target
     and source datasets. Every field must reflect your actual
     exploration findings.
     """
@@ -430,5 +428,38 @@ class FullDatasetImputationStep(BaseImputationStep):
             'For reuse_status="new": one or two sentences stating why the '
             'step was added, what null pattern it addresses, and why no '
             'existing step could be adapted to cover it.'
+        )
+    )
+
+
+class FullDatasetImputationPlan(BaseImputationPlan):
+    """Call this tool ONLY after you have finished exploring the full
+    dataset and reviewing each field of the sample plan against what
+    exploration showed. Every field must reflect your actual findings
+    and decisions.
+    """
+
+    plan_type: Literal['full_dataset'] = 'full_dataset'
+
+    data_understanding: str = Field(
+        description=(
+            "Adapt the sample plan's data_understanding rather than "
+            'rewriting it from scratch. Keep what the sample plan got '
+            'right. Where the full dataset shows something different, '
+            'rewrite what is wrong, extend what is incomplete, and add '
+            'what the sample plan did not surface. Remove specific values '
+            'from the sample that do not generalize to the full dataset, '
+            'for example row IDs or counts.'
+        )
+    )
+    missing_value_summary: str = Field(
+        description=(
+            "Adapt the sample plan's missing_value_summary rather than "
+            'rewriting it from scratch. Keep what the sample plan got '
+            'right. Where the full dataset shows different null patterns, '
+            'rewrite what is wrong, extend what is incomplete, and add '
+            'what the sample plan did not surface. Remove specific values '
+            'from the sample that do not generalize to the full dataset, '
+            'for example row IDs or counts.'
         )
     )
