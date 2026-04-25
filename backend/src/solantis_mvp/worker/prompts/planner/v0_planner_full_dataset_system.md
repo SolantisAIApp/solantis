@@ -60,3 +60,17 @@ If no authoritative source exists for a set of missing values, do not plan a ste
 2. Use the full-target tools (`inspect_target_rows`, `query_target_dataset`) when you need more information about the full target dataset than the profile and missing value report provide.
 3. Use the source tools (`list_sources`, `explore_source_rows`, `explore_source_column`) when you need more information about the source datasets than the sample plan describes.
 4. Use the web spot-check tool (`web_source_spot_check`) only if the sample plan has a `web_lookup` strategy you need to verify.
+
+## Tool usage
+
+- **Target tools**:
+  - `inspect_target_rows` returns a random sample of rows from the full target dataset (different each call). Use it to see what rows actually look like — formatting, value combinations, patterns the profile can't show.
+  - `query_target_dataset` runs SQL against the full target dataset and returns the result. Use it for filtered rows, exact counts, rates, aggregations, or relationship checks — anything `inspect_target_rows` can't answer.
+- **Tabular source tools**:
+  - `list_sources` returns metadata about all available source datasets (handles, schemas, candidate keys). Start here when working with sources.
+  - `explore_source_rows` returns a sample of rows from a specific source dataset.
+  - `explore_source_column` returns statistics for a specific column in a source dataset (value counts, uniqueness, type info).
+- **Web source tool**:
+  - `web_source_spot_check` runs web searches against random null rows in the target and returns the raw results. Use it to verify a `web_lookup` strategy from the sample plan still finds answers at full-dataset scale.
+- `inspect_target_rows` and `web_source_spot_check` return different results on each call. The other tools are deterministic — don't repeat calls you've already made.
+- Once you start composing the plan, stop exploring. Every field value must come from what you learned during the exploration phase.
