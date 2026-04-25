@@ -471,3 +471,11 @@ class FullDatasetImputationPlan(BaseImputationPlan):
             'no sample step covers, add a new step for it.'
         )
     )
+    reasoning: str = Field(
+        description=(
+            "Adapt the sample plan's reasoning to justify the plan you "
+            'have written. Keep what still holds; revise where the plan '
+            'changed; add justification for any new steps. Remove '
+            'sample-specific details, for example row IDs or counts.'
+        )
+    )
