@@ -479,3 +479,13 @@ class FullDatasetImputationPlan(BaseImputationPlan):
             'sample-specific details, for example row IDs or counts.'
         )
     )
+    sample_plan_diff: str = Field(
+        description=(
+            'Summary of how this plan differs from the sample plan. '
+            'First list substantive changes to data_understanding, '
+            'missing_value_summary, or reasoning, then list all step '
+            'changes (adapted and new). If nothing changed substantively, '
+            'write "No changes" followed by a short justification of why '
+            'the sample plan applied to the full dataset unchanged.'
+        )
+    )
