@@ -11,7 +11,7 @@ StepUnion / PlanUnion are Annotated discriminated unions keyed by
 the `step_type` and `plan_type` literals on each subclass.
 """
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -489,3 +489,19 @@ class FullDatasetImputationPlan(BaseImputationPlan):
             'the sample plan applied to the full dataset unchanged.'
         )
     )
+
+
+# ---------------------------------------------------------------------------
+# Discriminated unions
+# ---------------------------------------------------------------------------
+
+
+StepUnion = Annotated[
+    Union[SampleImputationStep, FullDatasetImputationStep],
+    Field(discriminator='step_type'),
+]
+
+PlanUnion = Annotated[
+    Union[SampleImputationPlan, FullDatasetImputationPlan],
+    Field(discriminator='plan_type'),
+]
