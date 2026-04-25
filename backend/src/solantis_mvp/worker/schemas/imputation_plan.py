@@ -180,24 +180,29 @@ class SampleImputationStep(BaseImputationStep):
     )
 
     # --- Judgment ---
-    expected_confidence: Literal['high', 'medium', 'low'] = Field(
+    expected_confidence: float = Field(
+        ge=0.0,
+        le=1.0,
         description=(
-            'How certain the recovered values will be correct. Assess two '
-            'factors and take the lower of the two: '
-            '(1) Determinism — how unambiguous is the mapping from source '
+            'Probability the recovered values will be correct, on a 0.0–1.0 '
+            'scale. Assess two factors and take the lower of the two: '
+            'determinism — how unambiguous is the mapping from source '
             'information to imputed value? Is there exactly one correct '
             'answer, or does it require interpretation? '
-            '(2) Coverage — does the method produce correct results '
+            'and coverage — does the method produce correct results '
             'consistently across all observable cases in the data, or are '
             'there known gaps or exceptions? '
-            "'high': one correct answer derivable with certainty, method "
-            'verified against all observable cases. '
-            "'medium': method is sound but involves some ambiguity, "
-            'assumptions, or incomplete coverage. '
-            "'low': method relies on inference, external data of uncertain "
-            'quality, or patterns with known exceptions. '
+            'Anchor your value to the rubric: '
+            '0.95+ when one correct answer is derivable with certainty and '
+            'the method is verified across all observable cases; '
+            '0.80–0.95 when sound but with some ambiguity, assumptions, or '
+            'incomplete coverage; '
+            '0.60–0.80 when relying on inference or patterns with known '
+            'exceptions; '
+            '0.40–0.60 when largely speculative but still grounded in some '
+            'observable signal. '
             'Be honest — inflated confidence misleads downstream evaluation.'
-        )
+        ),
     )
 
     # --- Verification ---
@@ -279,5 +284,88 @@ class SampleImputationPlan(BaseImputationPlan):
             'approaches, why this step ordering, why columns were grouped '
             'into steps this way, and any trade-offs or limitations '
             'acknowledged in the plan.'
+        )
+    )
+
+
+# ---------------------------------------------------------------------------
+# Full dataset variants
+# ---------------------------------------------------------------------------
+
+
+class FullDatasetImputationStep(BaseImputationStep):
+    """Imputation step in a full dataset plan.
+
+    One imputation step applied to the full target dataset, adapted
+    from a step in the sample plan. Rewrite rule, strategy,
+    retrieval_procedure, validation_criteria, and expected_confidence
+    only when the full dataset exploration results invalidate the step
+    as written, or when the sample version contains values, IDs, or
+    counts that do not generalize. Otherwise leave them as they are.
+    Every step must declare a reuse_status and a revision_note
+    explaining the reuse decision.
+    """
+
+    step_type: Literal['full_dataset'] = 'full_dataset'
+
+    # --- Generalization ---
+    rule: str = Field(
+        description=(
+            'A rule names the target column with missing values, where the '
+            'correct values can be found, and what connects the two '
+            '(shared key, matching value, formula, identifier). It states '
+            'the general relationship and does not include specific facts. '
+            "Rewrite the step's rule only when full dataset "
+            'exploration shows the rule no longer holds on the '
+            'full dataset, or when the rule text contains row IDs, counts, '
+            'or specific values from the sample; otherwise keep it as is.'
+        )
+    )
+
+    # --- Mechanics ---
+    strategy: str = Field(
+        description=(
+            'A strategy names the deterministic value recovery method for '
+            'this step (never statistical estimation). Name it specifically '
+            'enough that a data engineer would know how to implement it. '
+            "Rewrite the step's strategy only when full dataset exploration "
+            'shows the original strategy no longer fits, or when the '
+            'strategy text contains row IDs, counts, or specific values '
+            'from the sample; otherwise keep it as is.'
+        )
+    )
+    retrieval_procedure: str = Field(
+        description=(
+            'How to retrieve the fill values from the source and apply '
+            'them to the target. For source-based retrieval: the join '
+            'type, keys, and fill columns. For target-internal retrieval: '
+            'the match column and the column copied (or the formula). For '
+            'web-based retrieval: the query, how to parse the result, and '
+            'how to write it back. Do not restate the rule. '
+            "Rewrite the step's retrieval_procedure only when full dataset "
+            'exploration shows the procedure no longer works as written, '
+            'or when the procedure text contains row IDs, counts, or '
+            'specific values from the sample; otherwise keep it as is.'
+        )
+    )
+
+    # --- Verification ---
+    validation_criteria: str = Field(
+        description=(
+            "Concrete checks for this step's output, written as conditions "
+            'that translate directly to Python asserts. Use proportions '
+            'never absolute counts — measured per target column against '
+            'the nulls remaining in that column when this step starts, '
+            'after earlier dependent steps have run. Include at minimum: '
+            'completeness (proportion filled), correctness (a structural '
+            'property imputed values must satisfy), and safety (non-null '
+            'values and column types unchanged). '
+            "Rewrite the step's validation_criteria only when the checks "
+            "no longer match this step's rule, strategy, "
+            'retrieval_procedure, or expected_confidence, when the '
+            'criteria text contains specific values from the sample, for '
+            'example row IDs or counts, or when the proportion of nulls '
+            'this step can fill at full scale differs from the sample '
+            'plan; otherwise keep it as is.'
         )
     )
