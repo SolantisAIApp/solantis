@@ -1,6 +1,6 @@
 """Helpers for the step dispatcher node."""
 
-from solantis_mvp.worker.schemas.imputation_plan import ImputationStep
+from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.state import ImputationCoreState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
@@ -28,7 +28,7 @@ def get_status(
     raise KeyError(f'no step status found for step_id={step_id!r}')
 
 
-def find_ready_steps(state: ImputationCoreState) -> list[ImputationStep]:
+def find_ready_steps(state: ImputationCoreState) -> list[StepUnion]:
     """Return all plan steps that are ready to run.
 
     A step is ready when its status is pending and every step it
@@ -39,7 +39,7 @@ def find_ready_steps(state: ImputationCoreState) -> list[ImputationStep]:
             step_statuses populated.
 
     Returns:
-        A list of ImputationStep entries ready for dispatch. Empty if
+        A list of StepUnion entries ready for dispatch. Empty if
         no plan is set or no step currently satisfies the readiness
         conditions.
     """
@@ -52,7 +52,7 @@ def find_ready_steps(state: ImputationCoreState) -> list[ImputationStep]:
         for step_status in state.step_statuses
         if step_status.status == 'completed'
     }
-    ready_steps: list[ImputationStep] = []
+    ready_steps: list[StepUnion] = []
     for step in state.plan.steps:
         step_status = get_status(state, step.step_id)
         # skip steps that have already started, completed, or failed
@@ -65,7 +65,7 @@ def find_ready_steps(state: ImputationCoreState) -> list[ImputationStep]:
 
 
 def resolve_input_uri(
-    step: ImputationStep,
+    step: StepUnion,
     state: ImputationCoreState,
 ) -> str:
     """Return the dataset uri this step should read from.
@@ -75,7 +75,7 @@ def resolve_input_uri(
     upstream step.
 
     Args:
-        step: The ImputationStep whose input uri is being resolved.
+        step: The StepUnion whose input uri is being resolved.
             Expected to be a ready step (pending with dependencies
             satisfied), as returned by find_ready_steps.
         state: Current ImputationCoreState with target_s3_uri and

@@ -5,7 +5,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.imputation_plan import ImputationStep
+from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 
@@ -73,7 +73,7 @@ class StepWorkerState(BaseModel):
     pipeline.
     """
 
-    step: ImputationStep
+    step: StepUnion
     run_id: str
     user_id: str
     graph_mode: Literal['sample', 'full']

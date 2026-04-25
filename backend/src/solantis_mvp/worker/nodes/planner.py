@@ -1,7 +1,7 @@
 """Planner node for the imputation core subgraph.
 
 Explores the target and source datasets via tools, then emits a
-structured ImputationPlan as a terminal tool call.
+structured SampleImputationPlan as a terminal tool call.
 """
 
 import json
@@ -24,7 +24,7 @@ from solantis_mvp.worker.helpers.planner_tools import (
     web_search,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
+from solantis_mvp.worker.schemas.imputation_plan import SampleImputationPlan
 from solantis_mvp.worker.schemas.state import (
     GraphError,
     ImputationCoreState,
@@ -39,7 +39,7 @@ PlanMode = Literal['initial', 'fix', 'full_dataset']
 class PlannerOutput(TypedDict, total=False):
     """Partial state update returned by the planner node."""
 
-    pending_plan: ImputationPlan
+    pending_plan: SampleImputationPlan
     error: GraphError
 
 
@@ -236,7 +236,7 @@ def _invoke_tool(
 
 
 def _strip_reserved_fields(
-    plan: ImputationPlan,
+    plan: SampleImputationPlan,
     mode: PlanMode,
 ) -> None:
     """Reset "do not populate" fields to None in-place.
@@ -246,7 +246,7 @@ def _strip_reserved_fields(
     initial/fix mode they are cleared.
 
     Args:
-        plan: The ImputationPlan emitted by the LLM.
+        plan: The SampleImputationPlan emitted by the LLM.
         mode: Planning mode ('initial', 'fix', or 'full_dataset').
     """
     for step in plan.steps:
@@ -260,10 +260,10 @@ def _strip_reserved_fields(
 
 
 def planner(state: ImputationCoreState) -> PlannerOutput:
-    """Planner node: explore datasets via tools, emit an ImputationPlan.
+    """Planner node: explore datasets via tools, emit an SampleImputationPlan.
 
-    The LLM is given exploration tools and the ImputationPlan schema as
-    a terminal tool. It explores freely until it calls ImputationPlan,
+    The LLM is given exploration tools and the SampleImputationPlan schema as
+    a terminal tool. It explores freely until it calls SampleImputationPlan,
     which ends the loop. If it hits the max iteration limit without emitting a
     plan, we force structured output as a fallback.
 
@@ -272,7 +272,7 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
             sources, and optional prior plan / reviewer feedback.
 
     Returns:
-        Dict updating state — either {'pending_plan': ImputationPlan}
+        Dict updating state — either {'pending_plan': SampleImputationPlan}
         on success, or {'error': GraphError} on failure.
     """
     # TODO(#359): full-dataset planning is not yet implemented — the
@@ -330,12 +330,14 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
     # load target parquet into memory for tool injection
     target_df = pl.read_parquet(state.target_dataset_uri)
 
-    # --- set up LLM with tools + ImputationPlan as terminal tool ---
+    # --- set up LLM with tools + SampleImputationPlan as terminal tool ---
 
     llm = get_planner_llm()
-    # ImputationPlan is bound as a tool so the LLM can emit it as a
+    # SampleImputationPlan is bound as a tool so the LLM can emit it as a
     # tool call; we detect it in the loop and treat it as the final output
-    llm_with_tools = llm.bind_tools(EXPLORATION_TOOLS + [ImputationPlan]).bind(
+    llm_with_tools = llm.bind_tools(
+        EXPLORATION_TOOLS + [SampleImputationPlan]
+    ).bind(
         # Anthropic prompt caching: caches the stable prefix across
         # iterations so only new messages are processed at full cost.
         # Cached content: system prompt, tool schemas, and the user
@@ -346,10 +348,10 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
     )
 
     iteration = 0
-    plan: ImputationPlan | None = None
+    plan: SampleImputationPlan | None = None
     try:
         # --- tool-calling loop ---
-        # runs until the LLM emits ImputationPlan, stops calling tools,
+        # runs until the LLM emits SampleImputationPlan, stops calling tools,
         # or we hit MAX_ITERATIONS
         while iteration < MAX_ITERATIONS:
             response = llm_with_tools.invoke(messages)
@@ -377,19 +379,19 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
             if reasoning:
                 log.warning('[planner] reasoning: %s', reasoning)
 
-            # check if the LLM emitted the terminal ImputationPlan tool
+            # check if the LLM emitted the terminal SampleImputationPlan tool
             plan_tool_call = next(
                 (
                     tool_call
                     for tool_call in response.tool_calls
-                    if tool_call['name'] == 'ImputationPlan'
+                    if tool_call['name'] == 'SampleImputationPlan'
                 ),
                 None,
             )
-            # if a ImputationPlan tool call was emitted, unpack the LLM's args
-            # into an ImputationPlan object
+            # if a SampleImputationPlan tool call was emitted, unpack the LLM's
+            # args into an SampleImputationPlan object
             if plan_tool_call:
-                plan = ImputationPlan(**plan_tool_call['args'])
+                plan = SampleImputationPlan(**plan_tool_call['args'])
                 break
 
             # LLM stopped without calling any tools — cannot continue
@@ -422,9 +424,9 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
                 '[planner] hit max_iterations=%d, forcing plan emission',
                 MAX_ITERATIONS,
             )
-            forced_llm = llm.with_structured_output(ImputationPlan)
+            forced_llm = llm.with_structured_output(SampleImputationPlan)
             plan = cast(
-                ImputationPlan,
+                SampleImputationPlan,
                 forced_llm.invoke(
                     messages + [HumanMessage(content='Submit your plan now.')]
                 ),

@@ -8,14 +8,14 @@ import nbformat
 from nbclient import NotebookClient
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.imputation_plan import ImputationStep
+from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('horizon.graph')
 
 
 def _parameters_code(
-    step: ImputationStep,
+    step: StepUnion,
     dataset_profile: Optional[DatasetProfile],
 ) -> str:
     """Returns source code for the parameters cell.
@@ -165,7 +165,7 @@ def _source_metadata_code(source: SourceMetadata) -> str:
 
 
 def _find_source_for_step(
-    step: ImputationStep,
+    step: StepUnion,
     sources_metadata: list[SourceMetadata],
 ) -> SourceMetadata | None:
     """Match step.source_handle to a SourceMetadata entry.
@@ -181,7 +181,7 @@ def _find_source_for_step(
     return None
 
 
-def _validation_markdown(step: ImputationStep) -> str:
+def _validation_markdown(step: StepUnion) -> str:
     """Returns markdown for the validation cell.
 
     Displays the step objective, validation criteria, target columns,
@@ -236,7 +236,7 @@ def _code_cell(source: str, tag: str) -> nbformat.NotebookNode:
 
 
 def build_step_notebook(
-    step: ImputationStep,
+    step: StepUnion,
     dataset_profile: Optional[DatasetProfile],
     sources_metadata: Optional[list[SourceMetadata]] = None,
 ) -> str:
@@ -384,7 +384,7 @@ def _find_validation_markdown_index(nb: nbformat.NotebookNode) -> int:
 
 def insert_task_cell(
     notebook_path: str,
-    step: ImputationStep,
+    step: StepUnion,
 ) -> None:
     """Insert a task instruction markdown cell into the notebook.
 
