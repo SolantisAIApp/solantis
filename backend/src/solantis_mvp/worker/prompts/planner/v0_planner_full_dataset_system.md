@@ -53,3 +53,10 @@ Web-based steps should only be planned for missing values where source files and
 ### Leaving values missing
 
 If no authoritative source exists for a set of missing values, do not plan a step for them. Leaving cells missing is the correct outcome when no true value can be recovered. Document the reasoning for skipping these in the plan field `missing_value_summary` so it is visible to the user and to downstream evaluation.
+
+## Exploration order
+
+1. Read the inline content first: sample plan, full target dataset profile, full target dataset missing value report. Use these as your foundation.
+2. Use the full-target tools (`inspect_target_rows`, `query_target_dataset`) when you need more information about the full target dataset than the profile and missing value report provide.
+3. Use the source tools (`list_sources`, `explore_source_rows`, `explore_source_column`) when you need more information about the source datasets than the sample plan describes.
+4. Use the web spot-check tool (`web_source_spot_check`) only if the sample plan has a `web_lookup` strategy you need to verify.
