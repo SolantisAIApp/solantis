@@ -463,3 +463,11 @@ class FullDatasetImputationPlan(BaseImputationPlan):
             'for example row IDs or counts.'
         )
     )
+    steps: list[FullDatasetImputationStep] = Field(
+        description=(
+            'List of imputation steps, each applying one strategy to one or '
+            'more columns. Every sample step must appear in the list, either '
+            'reused or adapted. If the full dataset shows a null pattern that '
+            'no sample step covers, add a new step for it.'
+        )
+    )
