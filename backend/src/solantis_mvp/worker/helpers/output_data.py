@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Optional
 
@@ -441,8 +442,11 @@ def validate_imputation_quality(
     }
 
 
+# Sequence (read-only) — these helpers iterate steps but never mutate
+# the list, so the covariant Sequence type accepts plan.steps directly
+# without a cast.
 def _format_step_rules(
-    steps: list[StepUnion],
+    steps: Sequence[StepUnion],
 ) -> str:
     """Format plan steps as structured context for the summary LLM.
 
@@ -466,7 +470,7 @@ def _format_step_rules(
 
 
 def _build_step_summary_fallback(
-    steps: list[StepUnion],
+    steps: Sequence[StepUnion],
 ) -> str:
     """Deterministic fallback for step summary when LLM fails.
 

@@ -19,6 +19,7 @@ from solantis_mvp.worker.helpers.output_data import (
     sample_to_preview,
     validate_imputation_quality,
 )
+from solantis_mvp.worker.schemas.imputation_plan import SampleImputationPlan
 from solantis_mvp.worker.schemas.run_results import (
     FullRunResult,
     SampleRunResult,
@@ -330,6 +331,11 @@ def graph_output_handler(
             ]
         assert isinstance(state, SampleGraphState)
         assert state.raw_state is not None
+        # narrow PlanUnion → SampleImputationPlan; sample mode only
+        # ever produces sample plans
+        assert state.plan is None or isinstance(
+            state.plan, SampleImputationPlan
+        )
         return {
             'final_response': SampleRunResult(
                 preview=preview_dict,
