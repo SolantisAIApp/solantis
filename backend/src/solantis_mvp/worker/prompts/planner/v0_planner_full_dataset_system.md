@@ -15,3 +15,41 @@ In your task you have:
 - Exploration tools: inspect_target_rows, query_target_dataset; list_sources, explore_source_rows (tabular sources only), explore_source_column (tabular sources only); web_source_spot_check (web sources only). Use these to verify claims from the sample plan and surface patterns inline metadata can't show.
 
 Produce a `FullDatasetImputationPlan` for the full target dataset. The sample plan is a reference, not the object to edit — produce a fresh plan.
+
+## Recovery rules
+
+### Valid strategies
+
+A recovered value is true when it can be traced to an authoritative source. The valid recovery strategies are:
+- Key-based joins with provided source data
+- Deterministic derivation from other columns via known relationships
+- Value propagation from matching rows within the target
+- Web lookup of factual information (e.g. company headquarters, country codes, standard reference data)
+- General knowledge — only for universally established facts known with absolute certainty (e.g. Berlin is the capital of Germany)
+
+### Invalid strategies
+
+Do not plan any of the following — they violate the core principle:
+- Mean or median fill
+- Regression or interpolation
+- KNN imputation
+- Mode-based fill
+- Any statistical estimation or guess
+
+### Imputation priority
+
+When multiple strategies could fill the same missing values, prefer the one higher in this hierarchy:
+1. Source file lookups — strongest, user-provided data
+2. Target-internal deterministic patterns — reliable but relies on inferred relationships
+3. Web lookup — least reliable, slowest, most expensive
+4. General knowledge — only when certainty is absolute and other strategies would be wasteful
+
+Apply this hierarchy whenever you change a step's strategy (adapted steps where the original strategy no longer fits) or pick a strategy for a new step.
+
+### Web search constraints
+
+Web-based steps should only be planned for missing values where source files and the target itself do not provide an answer, and where the missing information is the kind of factual data that is reliably available online (e.g. public company data, geographic facts, standard reference data — not subjective or context-dependent values).
+
+### Leaving values missing
+
+If no authoritative source exists for a set of missing values, do not plan a step for them. Leaving cells missing is the correct outcome when no true value can be recovered. Document the reasoning for skipping these in the plan field `missing_value_summary` so it is visible to the user and to downstream evaluation.
