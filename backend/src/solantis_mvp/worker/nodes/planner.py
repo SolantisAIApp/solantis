@@ -252,11 +252,6 @@ def _strip_reserved_fields(
     for step in plan.steps:
         step.input_dataset_uri = None
         step.output_dataset_uri = None
-        step.existing_notebook_uri = None
-        if mode != 'full_dataset':
-            step.reuse_status = None
-    if mode != 'full_dataset':
-        plan.sample_plan_diff = None
 
 
 def planner(state: ImputationCoreState) -> PlannerOutput:
@@ -446,7 +441,6 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
 
         # --- post-processing ---
 
-        plan.plan_mode = mode
         # strip fields the LLM was told not to populate but may have
         # filled anyway
         _strip_reserved_fields(plan, mode)
