@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
-from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
+from solantis_mvp.worker.schemas.imputation_plan import SampleImputationPlan
 from solantis_mvp.worker.schemas.profiler_models import (
     MarkerClassificationOutput,
 )
@@ -31,7 +31,7 @@ class SampleRunResult(BaseModel):
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     # full-dataset-graph inputs
-    plan: Optional[ImputationPlan] = None
+    plan: Optional[SampleImputationPlan] = None
     step_notebooks: Optional[Dict[str, str]] = None
     full_dataset_uri: Optional[str] = None
     source_uris: Optional[List[str]] = None
