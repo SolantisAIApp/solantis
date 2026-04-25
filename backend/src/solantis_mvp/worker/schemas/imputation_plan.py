@@ -349,6 +349,35 @@ class FullDatasetImputationStep(BaseImputationStep):
         )
     )
 
+    # --- Judgment ---
+    expected_confidence: float = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            'Probability the recovered values will be correct, on a 0.0–1.0 '
+            'scale. Assess two factors and take the lower of the two: '
+            'determinism — how unambiguous is the mapping from source '
+            'information to imputed value? Is there exactly one correct '
+            'answer, or does it require interpretation? '
+            'and coverage — does the method produce correct results '
+            'consistently across all observable cases in the data, or are '
+            'there known gaps or exceptions? '
+            'Anchor your value to the rubric: '
+            '0.95+ when one correct answer is derivable with certainty and '
+            'the method is verified across all observable cases; '
+            '0.80–0.95 when sound but with some ambiguity, assumptions, or '
+            'incomplete coverage; '
+            '0.60–0.80 when relying on inference or patterns with known '
+            'exceptions; '
+            '0.40–0.60 when largely speculative but still grounded in some '
+            'observable signal. '
+            'Be honest — inflated confidence misleads downstream evaluation. '
+            "Rewrite the step's expected_confidence only when full dataset "
+            'exploration shifts determinism or coverage into a different '
+            'rubric band; otherwise keep it as is.'
+        ),
+    )
+
     # --- Verification ---
     validation_criteria: str = Field(
         description=(
@@ -367,5 +396,39 @@ class FullDatasetImputationStep(BaseImputationStep):
             'example row IDs or counts, or when the proportion of nulls '
             'this step can fill at full scale differs from the sample '
             'plan; otherwise keep it as is.'
+        )
+    )
+
+    # --- Revision (required on this variant) ---
+    reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
+        description=(
+            'Whether this step is kept from the sample plan, adapted from '
+            'a sample-plan step, or newly added. '
+            '"reuse": the sample step applies as-is to the full dataset; '
+            'no content fields were changed. '
+            '"adapt": one or more content fields were rewritten because '
+            'full dataset evidence required it, or to strip sample '
+            'specifics from the text. '
+            '"new": no sample step addresses the null pattern this step '
+            'fills, so a step had to be added to cover it. '
+            'Keep the step_id from the sample plan for "reuse" and "adapt"; '
+            'assign a fresh step_id for "new". '
+            'Prefer "adapt" over "new" when both are viable — adding a new '
+            'step is more expensive than adapting one.'
+        )
+    )
+    revision_note: str = Field(
+        description=(
+            'Required for every step. A short explanation of the reuse '
+            'decision for this step. '
+            'For reuse_status="reuse": one sentence stating why the step '
+            'can be reused on the full dataset, referencing the full '
+            'dataset evidence that confirmed the step. '
+            'For reuse_status="adapt": one or two sentences stating what '
+            'changed in this step and why, referencing the full dataset '
+            'evidence that triggered the change. '
+            'For reuse_status="new": one or two sentences stating why the '
+            'step was added, what null pattern it addresses, and why no '
+            'existing step could be adapted to cover it.'
         )
     )
