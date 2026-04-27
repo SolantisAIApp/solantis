@@ -15,6 +15,12 @@ class WorkerSettings(BaseSettings):
     planner_initial_fix_user_prompt_version: str = Field(
         alias='PLANNER_INITIAL_FIX_USER_PROMPT_VERSION',
     )
+    planner_full_dataset_system_prompt_version: str = Field(
+        alias='PLANNER_FULL_DATASET_SYSTEM_PROMPT_VERSION',
+    )
+    planner_full_dataset_user_prompt_version: str = Field(
+        alias='PLANNER_FULL_DATASET_USER_PROMPT_VERSION',
+    )
     templating_engineer_system_prompt_version: str = Field(
         alias='TEMPLATING_ENGINEER_SYSTEM_PROMPT_VERSION',
     )
