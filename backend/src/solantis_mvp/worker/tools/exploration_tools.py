@@ -11,14 +11,23 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import polars as pl
+from celery.exceptions import (
+    SoftTimeLimitExceeded,
+    WorkerLostError,
+)
+from celery.exceptions import (
+    TimeoutError as CeleryTimeoutError,
+)
 from langchain_core.tools import InjectedToolArg, tool
 
 from solantis_mvp.worker.helpers.web_search import tavily_search
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
 
 MAX_SAMPLE_ROWS = 50
 MAX_VALUE_COUNTS = 20
 WEB_SOURCE_SPOT_CHECK_QUERIES = 3
+SQL_TOOL_TIMEOUT_S = 30  # tool-side wait; Celery task hard-kills at 35s
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +208,50 @@ def inspect_target_rows(
         {'random_full_target_rows': sample.to_dicts()},
         default=str,
     )
+
+
+@tool
+def query_target_dataset(
+    sql: str,
+    target_s3_uri: Annotated[str, InjectedToolArg],
+) -> str:
+    """Run a SELECT against the full target dataset, registered as
+    table `target`. Use this for aggregate results, filtered row sets,
+    and anything else that `inspect_target_rows` can't answer. Results
+    are capped at 50 rows; truncation is noted.
+
+    SQL syntax rules:
+    - Column names are case-sensitive.
+    - NULL comparisons need `IS NULL` / `IS NOT NULL`, not `= NULL`.
+    - String literals use single quotes.
+
+    Args:
+        sql: A single SELECT statement against table `target`. Examples:
+            - Aggregate: "SELECT country, COUNT(*) AS n FROM target
+              GROUP BY country ORDER BY n DESC"
+            - Filtered rows: "SELECT * FROM target WHERE country IS
+              NULL AND ticker IS NOT NULL LIMIT 10"
+
+    Returns:
+        Formatted multi-line string showing the query result as a
+        table (column headers + up to 50 rows of values). If the query
+        failed for any reason, returns a plain string starting with
+        `Query failed:` instead.
+    """
+    async_result = run_sql_query.apply_async(
+        kwargs={'dataset_s3_uri': target_s3_uri, 'sql': sql},
+    )
+    try:
+        return async_result.get(timeout=SQL_TOOL_TIMEOUT_S)
+    except CeleryTimeoutError:
+        async_result.revoke(terminate=True, signal='SIGKILL')
+        return f'Query failed: exceeded {SQL_TOOL_TIMEOUT_S}s time limit'
+    except WorkerLostError as error:
+        return f'Query failed: execution worker crashed ({error})'
+    except SoftTimeLimitExceeded as error:
+        return f'Query failed: worker soft-time-limit exceeded ({error})'
+    except Exception as error:
+        return f'Query failed: {error}'
 
 
 # ---------------------------------------------------------------------------
