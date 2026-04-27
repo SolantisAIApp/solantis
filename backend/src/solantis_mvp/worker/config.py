@@ -39,6 +39,7 @@ class WorkerSettings(BaseSettings):
     openrouter_api_key: str | None = Field(
         default=None, alias='OPENROUTER_API_KEY'
     )
+    tavily_api_key: str | None = Field(default=None, alias='TAVILY_API_KEY')
 
 
 settings = WorkerSettings()  # type: ignore[call-arg]
