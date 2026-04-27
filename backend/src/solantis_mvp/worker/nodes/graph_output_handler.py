@@ -346,7 +346,6 @@ def graph_output_handler(
                 plan=state.plan,
                 step_notebooks=step_notebooks,
                 full_dataset_uri=state.input_state.target_uri,
-                source_uris=state.source_uris,
                 sources_metadata=sources_with_s3_uris,
                 marker_classification=state.raw_state.marker_classification,
             ),

@@ -129,7 +129,6 @@ class ImputationCoreState(BaseModel):
     sample_json: Optional[str] = None
     missing_value_report: Optional[AlignedNullReport] = None
     dataset_profile: Optional[DatasetProfile] = None
-    source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     graph_mode: Literal['sample', 'full']
@@ -171,7 +170,6 @@ class BaseGraphState(BaseModel):
     target_s3_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
-    source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     dataset_profile: Optional[DatasetProfile] = None

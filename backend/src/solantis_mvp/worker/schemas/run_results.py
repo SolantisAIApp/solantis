@@ -16,10 +16,10 @@ class SampleRunResult(BaseModel):
     - FastAPI GET /tasks/result/{task_id} — serves user-facing fields
       (preview, text_summary_md, run_stats, errors) to the frontend
     - Full dataset graph — reads run_id, user_id, plan, step_notebooks,
-      full_dataset_uri, source_uris, sources_metadata, and
-      marker_classification. The full graph rebuilds its own
-      dataset profile + aligned null report from the raw dataset + the
-      profiler's marker classification in the full_run_bootstrapper node.
+      full_dataset_uri, sources_metadata, and marker_classification. The
+      full graph rebuilds its own dataset profile + aligned null report
+      from the raw dataset + the profiler's marker classification in the
+      full_run_bootstrapper node.
     """
 
     # user-facing
@@ -34,7 +34,6 @@ class SampleRunResult(BaseModel):
     plan: Optional[SampleImputationPlan] = None
     step_notebooks: Optional[Dict[str, str]] = None
     full_dataset_uri: Optional[str] = None
-    source_uris: Optional[List[str]] = None
     sources_metadata: Optional[List[SourceMetadata]] = None
     marker_classification: Optional[MarkerClassificationOutput] = None
 
