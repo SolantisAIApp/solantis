@@ -424,6 +424,8 @@ def _plan_sample(
         # run the tool-calling loop until the LLM emits the plan
         plan, iteration = _run_planner_agent_loop(
             llm=get_planner_llm(),
+            # pass the full set of sample exploration tools,
+            # including the SampleImputationPlan structured output schema
             tools=SAMPLE_EXPLORATION_TOOLS,
             messages=messages,
             injected_args=injected_args,
@@ -505,13 +507,19 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
             )
         }
 
-    # build the conversation
+    # build prompt messages, builds system prompt and user prompt, returns
+    # full list of initial messages for the LLM
     messages = _build_full_dataset_messages(state)
 
     # merged into every tool call; tools ignore args they don't declare
+    # tools use target dataset uri and sources uris
     injected_args = {
+        # used for target exploration tools running in main graph worker
         'target_uri': state.target_dataset_uri,
+        # used for query tool, since its running in another worker, file share
+        # through S3
         'target_s3_uri': state.target_s3_uri,
+        # used in structured source tools
         'sources_metadata': state.sources_metadata or [],
     }
 
@@ -520,6 +528,8 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
         # run the tool-calling loop until the LLM emits the plan
         plan, iteration = _run_planner_agent_loop(
             llm=get_planner_llm(),
+            # pass the full set of full dataset exploration tools,
+            # including the FullDatasetImputationPlan structured output schema
             tools=FULL_EXPLORATION_TOOLS,
             messages=messages,
             injected_args=injected_args,
@@ -538,8 +548,9 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
                 )
             }
 
-        # strip URI fields the LLM may have populated; the dispatcher
-        # fills them based on actual execution flow
+        # strip URI fields the LLM may have populated; the step dispatcher
+        # fills them deterministically, filling them here would cause errors
+        # downstream
         _strip_uri_fields(plan)
 
         log.info(
@@ -585,15 +596,21 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
         {'error': GraphError} on failure.
     """
     # full-dataset mode: adapt sample plan into a FullDatasetImputationPlan
-    # (ignores plan_review_feedback for now — see TODO)
+    # graph_mode == 'full' if the planner node is running in the full dataset
+    # imputation graph
     if state.graph_mode == 'full':
         return _plan_full_dataset(state)
 
-    # sample mode with reviewer feedback: revise the prior plan
+    # sample mode with reviewer feedback: revise the prior plan, this is set
+    # if planner is running in the sample imputation graph and the plan_reviewer
+    # node has set plan_review_feedback
+    # NOTE: plan_reviewer node is not yet implemented, but planner should be
+    # able to handle it when it is
     if state.plan_review_feedback is not None:
         return _plan_sample(state, mode='fix')
 
-    # sample mode, first-time planning
+    # sample mode, first-time planning, set when planner is running in the
+    # sample imputation graph
     if state.graph_mode == 'sample':
         return _plan_sample(state, mode='initial')
 
