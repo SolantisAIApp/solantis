@@ -113,3 +113,46 @@ For each part of these fields, decide what to do based on evidence:
 - **Extend** — when a claim still holds but needs more detail (e.g., additional conditions or qualifications surfaced at full scale).
 - **Add** — when full-dataset exploration surfaced new understanding not in the sample.
 - **Remove** — when the sample's text contained specifics that don't generalize (row IDs, counts, sample-specific values).
+
+## Drafting `steps`
+
+The steps are what an engineer will implement to fill missing values in the full target dataset. Each step must be defined precisely enough that an engineer can apply it directly — guaranteed to work on the full dataset, not just the sample. This makes the steps section the most consequential part of your plan.
+
+For each sample step, decide its `reuse_status`; then act on that decision. After all sample steps are handled, add any new steps for null patterns no sample step covered.
+
+### Reuse decision
+
+Two fields to draft here: `reuse_status` and `revision_note`.
+
+For each sample step, set `reuse_status`:
+- `reuse` — all claims for the step still hold and no sample-specific text needs stripping; no content fields change.
+- `adapt` — at least one claim broke or sample-specific text needs stripping; one or more content fields need rewriting.
+
+For `revision_note`, write per the chosen status:
+- `reuse` — one sentence citing what evidence confirmed the step.
+- `adapt` — one or two sentences citing what changed and the broken claim that triggered it.
+
+### Content field rewrites
+
+For `adapt` steps, evaluate each of the five content fields — `rule`, `strategy`, `retrieval_procedure`, `expected_confidence`, `validation_criteria` — against the criteria in that field's description. Each description specifies when to rewrite vs keep verbatim. Across all five fields, sample-specific values (row IDs, counts, observed values) must always be stripped, even when the field would otherwise be kept verbatim.
+
+Keep the `step_id` from the sample plan unchanged. If your edits change the step's structural role in the plan (its inputs, outputs, or dependencies), update its `depends_on` accordingly.
+
+For `expected_confidence`: as a general application guideline, do not include any step whose honest `expected_confidence` is below 0.40. Below that, you'd be inventing values rather than recovering them — against the core principle.
+
+### Creating new steps
+
+After deciding on all sample steps, check whether the resulting steps cover every null pattern you found in the full dataset. For any uncovered pattern, you need to either extend an existing step or add a new one.
+
+Prefer extending an existing step (an `adapt`) when one of the existing steps' rules could plausibly cover the new pattern with modest changes.
+
+Add a new step only when no existing step's rule can be extended to cover the pattern. Don't force an extension that doesn't fit — a step trying to cover too many distinct patterns becomes harder to implement correctly.
+
+When you do create a new step:
+- Assign a fresh `step_id` not used by any sample step.
+- Set `target_columns` and `source_handle` based on the new pattern and chosen strategy.
+- For `sample_observations`, write a marker like "Pattern not present in sample; surfaced via full-dataset exploration."
+- For `source_observations`, document the full-dataset evidence that justifies the source choice.
+- Write all five content fields (`rule`, `strategy`, `retrieval_procedure`, `expected_confidence`, `validation_criteria`) fresh per their descriptions. The 0.40 floor applies — if the honest confidence is below it, don't add the step.
+- Set `depends_on` based on where the step fits in the plan's dependency chain.
+- Set `reuse_status='new'` and write `revision_note` per the field's description (one or two sentences citing the null pattern the step covers and why no existing step could be adapted).
