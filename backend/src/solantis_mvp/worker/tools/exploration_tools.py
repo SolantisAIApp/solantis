@@ -76,7 +76,7 @@ def _compact_value_counts(series: pl.Series, top_n: int) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Target tools
+# Target tools (sample mode)
 # ---------------------------------------------------------------------------
 
 
@@ -166,6 +166,37 @@ def explore_target_column(
         stats['mean'] = round(float(non_null.mean()), 4)  # type: ignore[arg-type]
 
     return json.dumps(stats, default=str)
+
+
+# ---------------------------------------------------------------------------
+# Target tools (full dataset)
+# ---------------------------------------------------------------------------
+
+
+@tool
+def inspect_target_rows(
+    n_rows: int,
+    target_uri: Annotated[str, InjectedToolArg],
+) -> str:
+    """Returns a random sample of rows from the full target dataset.
+    Different rows are returned on each call. Use this to spot-check
+    whether general patterns from the sample plan still look plausible
+    on the full dataset. For precise counts, rates, or specific
+    filtered views, use `query_target_dataset`.
+
+    Args:
+        n_rows: Number of rows to return (capped at 50).
+
+    Returns:
+        JSON object with `random_full_target_rows` — a list of row dicts.
+    """
+    n_rows = min(n_rows, MAX_SAMPLE_ROWS)
+    df = pl.read_parquet(target_uri)
+    sample = df.sample(min(n_rows, df.height))
+    return json.dumps(
+        {'random_full_target_rows': sample.to_dicts()},
+        default=str,
+    )
 
 
 # ---------------------------------------------------------------------------
