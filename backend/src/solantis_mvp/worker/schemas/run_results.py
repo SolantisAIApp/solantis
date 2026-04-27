@@ -2,7 +2,10 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
-from solantis_mvp.worker.schemas.imputation_plan import SampleImputationPlan
+from solantis_mvp.worker.schemas.imputation_plan import (
+    FullDatasetImputationPlan,
+    SampleImputationPlan,
+)
 from solantis_mvp.worker.schemas.profiler_models import (
     MarkerClassificationOutput,
 )
@@ -58,3 +61,7 @@ class FullRunResult(BaseModel):
     # full-dataset artifacts
     imputed_parquet_uri: Optional[str] = None
     imputed_csv_uri: Optional[str] = None
+    # TODO(#359): dev-only field for inspecting the full-dataset plan
+    # before engineer nodes are wired in full mode. Remove once the
+    # imputed_*_uri fields are populated by an actual run.
+    debug_plan: Optional[FullDatasetImputationPlan] = None

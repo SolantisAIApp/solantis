@@ -19,7 +19,10 @@ from solantis_mvp.worker.helpers.output_data import (
     sample_to_preview,
     validate_imputation_quality,
 )
-from solantis_mvp.worker.schemas.imputation_plan import SampleImputationPlan
+from solantis_mvp.worker.schemas.imputation_plan import (
+    FullDatasetImputationPlan,
+    SampleImputationPlan,
+)
 from solantis_mvp.worker.schemas.run_results import (
     FullRunResult,
     SampleRunResult,
@@ -81,6 +84,21 @@ def graph_output_handler(
                 user_id=state.user_id,
             )
         return {'final_response': final_response}
+
+    # TODO(#359): full-mode dev short-circuit — engineer nodes aren't wired
+    # in full mode yet, so the subgraph ends after plan_reviewer with no
+    # scoring_result. Return the plan via FullRunResult.debug_plan so it
+    # can be inspected. Remove this branch when engineer nodes land.
+    if not is_sample and state.scoring_result is None:
+        return {
+            'final_response': FullRunResult(
+                run_id=state.run_id,
+                user_id=state.user_id,
+                debug_plan=state.plan
+                if isinstance(state.plan, FullDatasetImputationPlan)
+                else None,
+            ),
+        }
 
     # success path — type guards
     if state.scoring_result is None:
