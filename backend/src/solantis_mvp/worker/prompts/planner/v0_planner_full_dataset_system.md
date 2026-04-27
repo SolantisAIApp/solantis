@@ -100,3 +100,16 @@ Appear in each step's `sample_observations`. For each step, ask these 5 question
 5. **Scale** — has the data scale changed in a way that affects validation thresholds? For example, a "100% filled" assertion that worked on a few sample nulls may need to soften to "≥99%" if the full dataset has thousands of nulls and a small fraction can't be filled.
 
 Note which claims are confirmed and which are broken at both scopes. Together, the broken-claim list drives both the reuse decisions and the field edits in the next sections.
+
+## Drafting `data_understanding` and `missing_value_summary`
+
+Draft these two fields first, before `steps`. They establish the evidence base your reuse / adapt / new decisions for each step depend on, and they serve as the user-facing summary of your understanding of the data.
+
+`data_understanding` is the narrative description of the dataset and its sources. It carries the Structural, Relationship, and Strategic Exclusions claims you tested in evidence gathering. `missing_value_summary` is the factual inventory of missing values in the target dataset. It carries the Missingness claims. Both fields should reflect any Scale claims you tested in evidence gathering.
+
+For each part of these fields, decide what to do based on evidence:
+- **Keep as is** — when all related claims still hold.
+- **Rewrite** — when one or more claims broke (replace with what's true on the full dataset).
+- **Extend** — when a claim still holds but needs more detail (e.g., additional conditions or qualifications surfaced at full scale).
+- **Add** — when full-dataset exploration surfaced new understanding not in the sample.
+- **Remove** — when the sample's text contained specifics that don't generalize (row IDs, counts, sample-specific values).
