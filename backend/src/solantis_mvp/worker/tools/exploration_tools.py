@@ -6,6 +6,7 @@ Web search is a stub pending a real provider integration.
 """
 
 import json
+import string
 from pathlib import Path
 from typing import Annotated, Optional
 
@@ -17,6 +18,7 @@ from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 MAX_SAMPLE_ROWS = 50
 MAX_VALUE_COUNTS = 20
+WEB_SOURCE_SPOT_CHECK_QUERIES = 3
 
 
 # ---------------------------------------------------------------------------
@@ -304,13 +306,10 @@ def explore_source_column(
 
 
 # ---------------------------------------------------------------------------
-# Web search (stub)
+# Web source tools
 # ---------------------------------------------------------------------------
 
 
-# TODO: implement the full version of this tool, input parameters should be
-# expanded and the tool should me made more focused on the specific web search
-# task - to retrieve values for a specific column in a specific target dataset
 @tool
 def web_search(query: str) -> str:
     """Search the web for factual information. Use only when source
@@ -327,3 +326,101 @@ def web_search(query: str) -> str:
     """
     results = tavily_search(query, max_results=3)
     return json.dumps(results, default=str, indent=2)
+
+
+@tool
+def web_source_spot_check(
+    target_column: str,
+    query_string: str,
+    target_uri: Annotated[str, InjectedToolArg],
+) -> str:
+    """Check whether web search can find values for rows where
+    `target_column` is null. For up to 3 randomly selected rows where
+    `target_column` is null, fills `query_string` with the row's other
+    column values and runs the search. Use only to verify that a
+    `web_lookup` strategy from the sample plan still finds answers at
+    full-dataset scale.
+
+    Args:
+        target_column: Column with nulls to check, e.g.
+            "closing_price".
+        query_string: Python `str.format` template. Reference any other
+            column from the target dataset by name in `{...}`
+            placeholders — column names must match the target schema.
+            Example, assuming `ticker` and `date` are target columns:
+            "closing price of {ticker} on {date}".
+
+    Returns:
+        JSON object with `query_results` — one entry per checked null
+        row, each with the formatted query and its search results.
+        Example:
+            {"query_results": [
+              {"query": "closing price of AAPL on 2024-01-15",
+               "results": [
+                 {"title": "...", "snippet": "...", "url": "..."}
+               ]}
+            ]}
+
+        If any input is invalid, returns a plain string describing the
+        issue (starting with `Validation error:`) instead of JSON.
+    """
+    df = pl.read_parquet(target_uri)
+    schema_cols = set(df.columns)
+
+    # verify target_column is a real column in the target dataset
+    if target_column not in schema_cols:
+        return (
+            f'Validation error: target_column {target_column!r} not in target'
+        )
+
+    # parse out column names referenced in `{...}` placeholders and
+    # verify each is a valid identifier (catches empty `{}`, positional
+    # `{0}`, and dotted `{a.b}` placeholders)
+    referenced_cols = []
+    for _, field_name, _, _ in string.Formatter().parse(query_string):
+        if field_name is None:
+            continue
+        if not field_name.isidentifier():
+            return (
+                f'Validation error: query_string contains placeholder '
+                f'{{{field_name}}} which is not a valid column name'
+            )
+        referenced_cols.append(field_name)
+
+    # verify the template uses at least one column — without row-specific
+    # values every checked row would produce the same query
+    if not referenced_cols:
+        return (
+            'Validation error: query_string must reference at least '
+            'one column from the target dataset (use `{column_name}` '
+            'placeholders); without row-specific values there is '
+            'nothing to spot-check'
+        )
+
+    # verify each referenced column actually exists in the target schema
+    missing_cols = [col for col in referenced_cols if col not in schema_cols]
+    if missing_cols:
+        return (
+            f'Validation error: query_string references columns not '
+            f'in target: {missing_cols!r}'
+        )
+
+    null_rows = df.filter(pl.col(target_column).is_null())
+    if null_rows.height == 0:
+        return f'No null rows for column {target_column!r}.'
+    random_rows = null_rows.sample(
+        min(WEB_SOURCE_SPOT_CHECK_QUERIES, null_rows.height)
+    )
+
+    query_results = []
+    for row in random_rows.to_dicts():
+        query = query_string.format(
+            **{col: row[col] for col in referenced_cols}
+        )
+        query_results.append(
+            {
+                'query': query,
+                'results': tavily_search(query, max_results=3),
+            }
+        )
+    return json.dumps({'query_results': query_results}, default=str)
