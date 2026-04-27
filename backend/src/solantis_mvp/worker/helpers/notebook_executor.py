@@ -3,7 +3,7 @@
 Provides run_notebook() — the single entry point used by both the
 coding engineer's validate tool and the executor node. Uploads the
 notebook to S3 and dispatches the execute_notebook Celery task on the
-'notebook' queue. Data files (input/output datasets, sources) are read
+'sandbox' queue. Data files (input/output datasets, sources) are read
 and written by the notebook directly from S3 via polars, so no data
 upload/download is needed here.
 """
