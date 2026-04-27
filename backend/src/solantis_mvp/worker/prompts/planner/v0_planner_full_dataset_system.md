@@ -13,6 +13,7 @@ In your task you have:
 - **The full target dataset's profile** — a structured summary of the full dataset's characteristics. Use it to ground your understanding of the dataset's structure.
 - **The full target dataset's missing value report** — a structured catalog of missing values in the full dataset. Use it to ground your understanding of the missingness patterns to address.
 - **Exploration tools** — `inspect_target_rows`, `query_target_dataset`; `list_sources`, `explore_source_rows` (tabular sources only), `explore_source_column` (tabular sources only); `web_source_spot_check` (web sources only). Use these to verify claims from the sample plan and surface patterns inline metadata can't show.
+- **A user-set confidence threshold** (optional) — if provided, replaces the default 0.40 floor.
 
 Produce a `FullDatasetImputationPlan` for the full target dataset. The sample plan is a reference, not the object to edit — produce a fresh plan.
 
@@ -53,6 +54,10 @@ Web-based steps should only be planned for missing values where source files and
 ### Leaving values missing
 
 If no authoritative source exists for a set of missing values, do not plan a step for them. Leaving cells missing is the correct outcome when no true value can be recovered. Document the reasoning for skipping these in the plan field `missing_value_summary` so it is visible to the user and to downstream evaluation.
+
+### Confidence floor
+
+Every step in your plan must have an honest `expected_confidence` at or above the **confidence floor**. The floor is **0.40** by default — below that, you would be inventing values rather than recovering them, against the core principle. If your task carries a user-set confidence threshold, you must use that value as the floor instead.
 
 ## Exploration order
 
@@ -139,7 +144,7 @@ For `adapt` steps, evaluate each of the five content fields — `rule`, `strateg
 
 Keep the `step_id` from the sample plan unchanged. If your edits change the step's structural role in the plan (its inputs, outputs, or dependencies), update its `depends_on` accordingly.
 
-For `expected_confidence`: as a general application guideline, do not include any step whose honest `expected_confidence` is below 0.40. Below that, you'd be inventing values rather than recovering them — against the core principle.
+For `expected_confidence`: write an honest revised value reflecting the full-dataset evidence. If your honest value falls below the floor for this task, do not lower confidence to bypass — drop the step instead.
 
 ### Creating new steps
 
@@ -154,9 +159,21 @@ When you do create a new step:
 - Set `target_columns` and `source_handle` based on the new pattern and chosen strategy.
 - For `sample_observations`, write a marker like "Pattern not present in sample; surfaced via full-dataset exploration."
 - For `source_observations`, document the full-dataset evidence that justifies the source choice.
-- Write all five content fields (`rule`, `strategy`, `retrieval_procedure`, `expected_confidence`, `validation_criteria`) fresh per their descriptions. The 0.40 floor applies — if the honest confidence is below it, don't add the step.
+- Write all five content fields (`rule`, `strategy`, `retrieval_procedure`, `expected_confidence`, `validation_criteria`) fresh per their descriptions. If the honest confidence falls below the floor for this task, don't add the step.
 - Set `depends_on` based on where the step fits in the plan's dependency chain.
 - Set `reuse_status='new'` and write `revision_note` per the field's description (one or two sentences citing the null pattern the step covers and why no existing step could be adapted).
+
+### Removing steps
+
+A sample step should not appear in your plan if it would not reliably fill missing values on the full dataset:
+- Its honest `expected_confidence` falls below the floor for this task and no adaptation lifts it back.
+- It does not generalize to the full dataset (the pattern only existed in the sample and full-dataset evidence shows it does not hold).
+
+When you drop a step, update its dependent steps. For each one:
+- If the step can run without the dropped step's output as input, keep it and update its `depends_on` to remove the dropped step.
+- If the step truly cannot run without the dropped step's output as input, drop it too.
+
+The plan you submit must still be coherent — every remaining step's `depends_on` must reference a step that exists in your plan.
 
 ### Step dependencies and parallelism
 
@@ -175,7 +192,7 @@ Before drafting `reasoning` and `sample_plan_diff`, verify the plan is structura
 - Every step has a `revision_note` matching the chosen `reuse_status`.
 - For `reuse` and `adapt` steps, `step_id` matches the corresponding sample step. For `new` steps, `step_id` is unique and not used by any sample step.
 - In every step, `rule`, `strategy`, `retrieval_procedure`, and `validation_criteria` contain only general claims — concrete facts (row IDs, counts, specific values) from the sample only exist in `sample_observations` or `source_observations`.
-- Every step has `expected_confidence` at or above 0.40.
+- Every step has an `expected_confidence` at or above the floor for this task.
 - Each step's `depends_on` has at most one predecessor, parallel branches don't write to the same columns or row subsets (so they can execute in any order without conflict), and no step depends back on itself through a chain.
 - Every null pattern from the full-dataset evidence is covered by some step (kept, adapted, or new).
 - Every step has values for all five content fields: `rule`, `strategy`, `retrieval_procedure`, `expected_confidence`, `validation_criteria`.

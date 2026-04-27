@@ -11,3 +11,5 @@ Build a `FullDatasetImputationPlan` to fill the missing values in the full targe
 ## Full target dataset missing value report
 
 {missing_value_report}
+
+{confidence_floor_section}
