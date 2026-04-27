@@ -156,3 +156,28 @@ When you do create a new step:
 - Write all five content fields (`rule`, `strategy`, `retrieval_procedure`, `expected_confidence`, `validation_criteria`) fresh per their descriptions. The 0.40 floor applies — if the honest confidence is below it, don't add the step.
 - Set `depends_on` based on where the step fits in the plan's dependency chain.
 - Set `reuse_status='new'` and write `revision_note` per the field's description (one or two sentences citing the null pattern the step covers and why no existing step could be adapted).
+
+## Completeness checklist
+
+Before drafting `reasoning` and `sample_plan_diff`, verify the plan is structurally sound:
+
+- `data_understanding` and `missing_value_summary` reflect the full dataset.
+- Every step has a `reuse_status`.
+- Every step has a `revision_note` matching the chosen `reuse_status`.
+- For `reuse` and `adapt` steps, `step_id` matches the corresponding sample step. For `new` steps, `step_id` is unique and not used by any sample step.
+- In every step, `rule`, `strategy`, `retrieval_procedure`, and `validation_criteria` contain only general claims — concrete facts (row IDs, counts, specific values) from the sample only exist in `sample_observations` or `source_observations`.
+- Every step has `expected_confidence` at or above 0.40.
+- Each step's `depends_on` has at most one predecessor, parallel branches don't write to the same columns or row subsets (so they can execute in any order without conflict), and no step depends back on itself through a chain.
+- Every null pattern from the full-dataset evidence is covered by some step (kept, adapted, or new).
+- Every step has values for all five content fields: `rule`, `strategy`, `retrieval_procedure`, `expected_confidence`, `validation_criteria`.
+- Every step has values for all four identification fields: `target_columns`, `source_handle`, `sample_observations`, `source_observations`.
+
+If any check fails, fix the underlying issue before continuing.
+
+## Drafting `reasoning` and `sample_plan_diff`
+
+Draft these two fields last, after `steps` is settled and the completeness checklist has confirmed the plan is structurally sound. Both reflect the verified, final state of the plan.
+
+`reasoning` justifies the plan as it now stands — why these strategies, why this ordering, what was left out and why, and why this plan as a whole is applicable to the full dataset. If no changes were needed from the sample plan, state that and explain why the sample plan's logic still applies at full scale.
+
+`sample_plan_diff` is the audit log of changes from the sample plan — both what changed and why. Cover notable prose updates plus all step changes (adapted or added); it's not a line-by-line diff, focus on what materially changed and the evidence that triggered each change. If nothing material changed, state that.
