@@ -75,37 +75,23 @@ If no authoritative source exists for a set of missing values, do not plan a ste
 - `inspect_target_rows` and `web_source_spot_check` return different results on each call. The other tools are deterministic — don't repeat calls you've already made.
 - Once you start composing the plan, stop exploring. Every field value must come from what you learned during the exploration phase.
 
-## Evidence gathering
+## Plan-level evidence gathering
 
-This is the evidence that drives the plan update. For each claim in the sample plan, test whether full-dataset evidence still supports it. There are two scopes:
+Gather evidence on the sample plan's plan-level claims before drafting `data_understanding` and `missing_value_summary`. For each claim in those fields, test whether full-dataset evidence still supports it. Ask these 5 questions:
 
-### Plan-level claims
-
-Appear in the sample plan's `data_understanding` and `missing_value_summary`. For each, ask these 5 questions:
 1. **Structural** — do the structural claims still hold on the full dataset? This includes row identifiers, whether keys are unique, and the schema. For example, "every row has a unique customer_id" might break if the full dataset contains duplicates.
 2. **Relationship** — do the relationship claims still hold? This includes whether one column always implies another, how source rows match target rows, and whether values agree between target and source. For example, "each country_code corresponds to exactly one country_name" might break if some codes have multiple names at full scale.
 3. **Strategic Exclusions** — do the strategic exclusion claims still hold? For example, "web search not needed because sources cover all nulls" might break if the full dataset has nulls outside the source's coverage.
 4. **Missingness** — does the missingness picture still match? This includes which columns have nulls, at what rates, and with what row patterns. For example, the sample showed 5% nulls in a column but the full dataset has 10%.
 5. **Scale** — do claims that depend on dataset size still hold? For example, "all nulls are recoverable from the source's covered ID range" might break at scale if the full dataset has nulls outside that range.
 
-Plan-level broken claims often imply per-step adaptations — a relationship claim failing forces every step that relied on it to revisit.
-
-### Per-step claims
-
-Appear in each step's `sample_observations`. For each step, ask these 5 questions:
-1. **Null pattern** — does the null pattern described in `sample_observations` still exist on the full dataset? For example, the sample's pattern might describe only a subset of the full dataset's null cases, with other patterns at full scale that the sample didn't surface.
-2. **Preconditions** — do the structural facts the strategy depends on still hold? For example, a precondition like "this key is unique in the source" might break if duplicates exist at full scale.
-3. **Coverage** — does the strategy still cover the scope of the full-dataset nulls? For example, if the sample's nulls fell within the source's covered range, the full dataset might have nulls outside what the strategy can reach.
-4. **Exceptions** — are there new exception cases the sample didn't surface? For example, a null pattern that doesn't fit the existing rule, or a row where the strategy would produce a wrong value.
-5. **Scale** — has the data scale changed in a way that affects validation thresholds? For example, a "100% filled" assertion that worked on a few sample nulls may need to soften to "≥99%" if the full dataset has thousands of nulls and a small fraction can't be filled.
-
-Note which claims are confirmed and which are broken at both scopes. Together, the broken-claim list drives both the reuse decisions and the field edits in the next sections.
+Note which claims are confirmed and which are broken. This drives the keep/rewrite/extend/add/remove decisions when you draft `data_understanding` and `missing_value_summary` next.
 
 ## Drafting `data_understanding` and `missing_value_summary`
 
-Draft these two fields first, before `steps`. They establish the evidence base your reuse / adapt / new decisions for each step depend on, and they serve as the user-facing summary of your understanding of the data.
+Now use the plan-level claim findings to draft `data_understanding` and `missing_value_summary`. These two fields serve as the user-facing summary of your understanding of the data, and they're the evidence base your reuse / adapt / new decisions for each imputation step depend on.
 
-`data_understanding` is the narrative description of the dataset and its sources. It carries the Structural, Relationship, and Strategic Exclusions claims you tested in evidence gathering. `missing_value_summary` is the factual inventory of missing values in the target dataset. It carries the Missingness claims. Both fields should reflect any Scale claims you tested in evidence gathering.
+`data_understanding` is the narrative description of the dataset and its sources. It carries the Structural, Relationship, and Strategic Exclusions claims you tested in the previous section. `missing_value_summary` is the factual inventory of missing values in the target dataset. It carries the Missingness claims. Both fields should reflect any Scale claims you tested in the previous section.
 
 For each part of these fields, decide what to do based on evidence:
 - **Keep as is** — when all related claims still hold.
@@ -113,6 +99,20 @@ For each part of these fields, decide what to do based on evidence:
 - **Extend** — when a claim still holds but needs more detail (e.g., additional conditions or qualifications surfaced at full scale).
 - **Add** — when full-dataset exploration surfaced new understanding not in the sample.
 - **Remove** — when the sample's text contained specifics that don't generalize (row IDs, counts, sample-specific values).
+
+Plan-level broken claims often imply per-step adaptations — a relationship claim failing forces every step that relied on it to revisit.
+
+## Step-level evidence gathering
+
+Now gather evidence on each sample step's claims before drafting `steps`. For each step's `sample_observations`, ask these 5 questions:
+
+1. **Null pattern** — does the null pattern described in `sample_observations` still exist on the full dataset? For example, the sample's pattern might describe only a subset of the full dataset's null cases, with other patterns at full scale that the sample didn't surface.
+2. **Preconditions** — do the structural facts the strategy depends on still hold? For example, a precondition like "this key is unique in the source" might break if duplicates exist at full scale.
+3. **Coverage** — does the strategy still cover the scope of the full-dataset nulls? For example, if the sample's nulls fell within the source's covered range, the full dataset might have nulls outside what the strategy can reach.
+4. **Exceptions** — are there new exception cases the sample didn't surface? For example, a null pattern that doesn't fit the existing rule, or a row where the strategy would produce a wrong value.
+5. **Scale** — has the data scale changed in a way that affects validation thresholds? For example, a "100% filled" assertion that worked on a few sample nulls may need to soften to "≥99%" if the full dataset has thousands of nulls and a small fraction can't be filled.
+
+Note which claims are confirmed and which are broken. This drives the reuse decisions and field edits when you draft `steps` next.
 
 ## Drafting `steps`
 
