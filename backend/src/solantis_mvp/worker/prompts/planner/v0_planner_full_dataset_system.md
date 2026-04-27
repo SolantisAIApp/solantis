@@ -144,7 +144,7 @@ For `adapt` steps, evaluate each of the five content fields — `rule`, `strateg
 
 Keep the `step_id` from the sample plan unchanged. If your edits change the step's structural role in the plan (its inputs, outputs, or dependencies), update its `depends_on` accordingly.
 
-For `expected_confidence`: write an honest revised value reflecting the full-dataset evidence. If your honest value falls below the floor for this task, do not lower confidence to bypass — drop the step instead.
+For `expected_confidence`: write an honest revised value reflecting the full-dataset evidence. If your honest value falls below the floor for this task, do not raise confidence to meet it — drop the step instead.
 
 ### Creating new steps
 
