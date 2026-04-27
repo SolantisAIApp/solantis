@@ -12,6 +12,7 @@ from typing import Annotated, Optional
 import polars as pl
 from langchain_core.tools import InjectedToolArg, tool
 
+from solantis_mvp.worker.helpers.web_search import tavily_search
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 MAX_SAMPLE_ROWS = 50
@@ -288,12 +289,10 @@ def web_search(query: str) -> str:
 
     Args:
         query: Search query describing the factual information needed.
+
+    Returns:
+        A JSON list of up to 3 search results, each with `title`,
+        `snippet`, and `url`.
     """
-    return (
-        'Web search is not yet available. Use target and source dataset '
-        'information to construct your plan. As a last resort, you may '
-        'draw on general knowledge for well-established facts you are '
-        'highly confident about, but never guess or assume — if you are '
-        'not certain, note the gap in the plan rather than filling it '
-        'with uncertain information.'
-    )
+    results = tavily_search(query, max_results=3)
+    return json.dumps(results, default=str, indent=2)
