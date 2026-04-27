@@ -55,13 +55,15 @@ start_celery_worker_clean:
 	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery -l info --concurrency=1
 
 # start sandbox worker (isolated heavy / LLM-driven compute on 'sandbox' queue:
-# notebook execution + SQL queries)
+# notebook execution + SQL queries).
+# --pool=solo: avoids macOS multi-threaded fork crash when polars/AWS SDK
+# read S3 (Security framework keychain access aborts in forked children).
 start_sandbox_worker:
 	@if [ -f .env ]; then \
 		echo 'Loading .env'; \
 		set -a; . ./.env; set +a; \
 	fi; \
-	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q sandbox -l info --concurrency=1 || { \
+	PYTHONPATH=src poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q sandbox -l info --pool=solo || { \
 		echo; \
 		echo 'Celery exited. If you saw Redis errors, start Redis or set REDIS_* in .env (see .env.example).'; \
 		exit 1; \
