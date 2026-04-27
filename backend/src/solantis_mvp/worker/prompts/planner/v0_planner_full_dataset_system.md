@@ -158,6 +158,14 @@ When you do create a new step:
 - Set `depends_on` based on where the step fits in the plan's dependency chain.
 - Set `reuse_status='new'` and write `revision_note` per the field's description (one or two sentences citing the null pattern the step covers and why no existing step could be adapted).
 
+### Step dependencies and parallelism
+
+`depends_on` declares the data flow between steps. Use it deliberately:
+- Add a dependency only when the step truly needs the parent's output (reads from it) or would otherwise conflict on the same rows or columns. Don't add a dependency just because two steps could be ordered — independent steps should stay parallel so they can be executed concurrently.
+- Each step can have at most one predecessor. Fan-in (multiple parents) is not supported. Fan-out (one step's output feeding multiple downstream steps as their input) is fine.
+
+When you reuse or adapt a sample step, re-check its `depends_on` against your full-dataset step set — a parent step may have been dropped or restructured.
+
 ## Completeness checklist
 
 Before drafting `reasoning` and `sample_plan_diff`, verify the plan is structurally sound:
