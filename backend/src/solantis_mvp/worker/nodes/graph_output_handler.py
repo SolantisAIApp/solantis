@@ -19,6 +19,7 @@ from solantis_mvp.worker.helpers.output_data import (
     sample_to_preview,
     validate_imputation_quality,
 )
+from solantis_mvp.worker.helpers.run_errors import RUN_ERROR_MESSAGES
 from solantis_mvp.worker.schemas.imputation_plan import (
     FullDatasetImputationPlan,
     SampleImputationPlan,
@@ -33,16 +34,6 @@ from solantis_mvp.worker.schemas.state import (
 )
 
 log = logging.getLogger('horizon.graph')
-
-# deterministic mapping from internal error types to user-facing
-# messages — keeps technical details out of the UI
-_ERROR_MESSAGES = {
-    'planning_failure': ("We couldn't create a suitable imputation plan."),
-    'template_failure': ('Issue preparing the imputation steps.'),
-    'code_failure': ("The imputation code couldn't be completed."),
-    'timeout': 'The operation timed out.',
-    'runtime_error': 'An unexpected error occurred.',
-}
 
 
 def graph_output_handler(
@@ -62,7 +53,7 @@ def graph_output_handler(
     # error path — check before any assertions since
     # scoring_result won't be set on error
     if state.error is not None:
-        user_message = _ERROR_MESSAGES.get(
+        user_message = RUN_ERROR_MESSAGES.get(
             state.error.error_type,
             'An unexpected error occurred.',
         )

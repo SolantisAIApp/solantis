@@ -2,6 +2,7 @@ import logging
 
 import polars as pl
 
+from solantis_mvp.worker.constants import FLOAT_TYPES, INTEGER_TYPES
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.null_reports import ValidatedMissingValueReport
 
@@ -54,9 +55,19 @@ def _replace_markers_with_null(
     for col, col_report in marker_cols.items():
         if col not in df.columns:
             continue
-        markers = list(col_report.rle_by_marker.keys())
-        if not markers:
+        raw_markers = list(col_report.rle_by_marker.keys())
+        if not raw_markers:
             continue
+
+        # cast markers to the column dtype — is_in rejects mixed types
+        col_dtype = df[col].dtype
+        if col_dtype in INTEGER_TYPES:
+            markers: list = [int(m) for m in raw_markers]
+        elif col_dtype in FLOAT_TYPES:
+            markers = [float(m) for m in raw_markers]
+        else:
+            markers = raw_markers
+
         replacements.append(
             pl.when(pl.col(col).is_in(markers))
             .then(None)

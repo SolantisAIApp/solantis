@@ -83,7 +83,7 @@ AMBIGUOUS_NULL_MARKERS: Set[str] = {
 }
 
 # Polars dtype classification
-NUMERIC_TYPES = frozenset(
+INTEGER_TYPES = frozenset(
     {
         pl.Int8,
         pl.Int16,
@@ -94,11 +94,12 @@ NUMERIC_TYPES = frozenset(
         pl.UInt16,
         pl.UInt32,
         pl.UInt64,
-        pl.Float32,
-        pl.Float64,
-        pl.Decimal,
     }
 )
+
+FLOAT_TYPES = frozenset({pl.Float32, pl.Float64})
+
+NUMERIC_TYPES = INTEGER_TYPES | FLOAT_TYPES | frozenset({pl.Decimal})
 
 CATEGORY_TYPES = frozenset({pl.Categorical, pl.Enum})
 
