@@ -1,7 +1,7 @@
 # deterministic mapping from internal error types to user-facing
 # messages — keeps technical details out of the UI. consumed by
 # graph_output_handler (graph-produced errors via GraphError.error_type)
-# and the run_full_dataset_imputation Celery task (pre-graph validation
+# and Celery tasks that fail before the graph runs (pre-graph validation
 # errors that build a FullRunResult.errors list directly without going
 # through GraphError).
 RUN_ERROR_MESSAGES = {
