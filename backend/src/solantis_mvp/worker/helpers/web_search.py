@@ -1,4 +1,4 @@
-from tavily import TavilyClient
+from tavily import TavilyClient  # type: ignore[import-untyped]
 
 from solantis_mvp.worker.config import settings
 
