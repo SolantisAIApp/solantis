@@ -9,6 +9,7 @@ import logging
 from typing import Literal, TypedDict, TypeVar, cast
 
 import polars as pl
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolMessage
 
 from solantis_mvp.worker.config import settings
@@ -230,7 +231,9 @@ def _build_full_dataset_messages(state: ImputationCoreState) -> list:
     return build_prompt_messages([system_key, user_key], values_by_prompt)
 
 
-def _strip_uri_fields(plan: BaseImputationPlan) -> None:
+def _strip_uri_fields(
+    plan: SampleImputationPlan | FullDatasetImputationPlan,
+) -> None:
     """Reset URI tracking fields on each step to None in-place.
 
     The LLM may populate `input_dataset_uri` / `output_dataset_uri`
@@ -249,7 +252,7 @@ def _strip_uri_fields(plan: BaseImputationPlan) -> None:
 # define loop that runs the sample and full dataset planner agent loops
 # driven by parameters passed and returning the relevant plan type
 def _run_planner_agent_loop(
-    llm,
+    llm: BaseChatModel,
     tools: list,
     messages: list,
     injected_args: dict,
