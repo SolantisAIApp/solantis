@@ -126,6 +126,5 @@ def load_null_profiler(
 
     return {
         'raw_state': new_raw_state,
-        'source_uris': source_uris,
         'local_raw_dataset_uri': str(tmp_path),
     }

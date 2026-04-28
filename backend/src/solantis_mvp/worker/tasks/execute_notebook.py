@@ -1,8 +1,9 @@
 """Celery task for isolated notebook execution.
 
-Runs on a dedicated 'notebook' queue consumed by a separate Celery worker
-with its own resource limits. Both the coding engineer's validate tool
-and the executor node dispatch work here via the notebook_executor helper.
+Runs on the 'sandbox' queue, a shared isolated worker pool for heavy
+or LLM-driven compute (this task plus run_sql_query). Both the coding
+engineer's validate tool and the executor node dispatch work here via
+the notebook_executor helper.
 """
 
 import ast
@@ -71,7 +72,7 @@ def _find_stop_index(
 # code. Increase if steps legitimately need more compute time.
 @celery_app.task(
     name='execute_notebook',
-    queue='notebook',
+    queue='sandbox',
     soft_time_limit=240,
     time_limit=300,
 )

@@ -62,14 +62,14 @@ def scale_down_if_idle() -> dict[str, str]:
     redis_client = redis.Redis.from_url(settings.redis_broker_url)
     prefix = f'{settings.app_env.value}:celery:broker:'
     celery_queue_len = redis_client.llen(f'{prefix}celery')
-    notebook_queue_len = redis_client.llen(f'{prefix}notebook')
+    sandbox_queue_len = redis_client.llen(f'{prefix}sandbox')
 
-    if celery_queue_len > 0 or notebook_queue_len > 0:
+    if celery_queue_len > 0 or sandbox_queue_len > 0:
         return {
             'action': 'skipped',
             'reason': (
                 f'queues not empty (celery={celery_queue_len}, '
-                f'notebook={notebook_queue_len})'
+                f'sandbox={sandbox_queue_len})'
             ),
         }
 

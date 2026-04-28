@@ -59,7 +59,6 @@ def run_full_dataset_imputation(
         run_id=sample_run.run_id,
         user_id=sample_run.user_id,
         local_raw_dataset_uri=local_raw_dataset_uri,
-        source_uris=sample_run.source_uris or [],
         sources_metadata=sample_run.sources_metadata or [],
         sample_plan=sample_run.plan,
         sample_notebooks=sample_run.step_notebooks,

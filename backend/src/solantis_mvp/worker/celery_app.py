@@ -17,6 +17,7 @@ app = Celery(
         'solantis_mvp.worker.tasks.run_graph',
         'solantis_mvp.worker.tasks.run_full_dataset_graph',
         'solantis_mvp.worker.tasks.execute_notebook',
+        'solantis_mvp.worker.tasks.run_sql_query',
     ],
 )
 
@@ -32,11 +33,12 @@ app.conf.result_backend_transport_options = {
     'global_keyprefix': f'{prefix_base}result:',
 }
 
-# route execute_notebook tasks to the dedicated 'notebook' queue,
-# consumed by a separate worker with its own resource limits
-# run_graph queue is the default queue
+# route heavy / LLM-driven compute tasks to the dedicated 'sandbox'
+# queue, consumed by a separate worker with its own resource limits.
+# run_graph queue is the default queue.
 app.conf.task_routes = {
-    'execute_notebook': {'queue': 'notebook'},
+    'execute_notebook': {'queue': 'sandbox'},
+    'run_sql_query': {'queue': 'sandbox'},
 }
 
 # results expire after configured TTL for automatic cleanup

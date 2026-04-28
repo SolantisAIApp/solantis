@@ -277,11 +277,18 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v2_planner_system': _load_prompt('planner', 'v2_planner_system'),
     'v3_planner_system': _load_prompt('planner', 'v3_planner_system'),
     'v4_planner_system': _load_prompt('planner', 'v4_planner_system'),
+    'v5_planner_system': _load_prompt('planner', 'v5_planner_system'),
     'v0_planner_sample_initial_user': _load_prompt(
         'planner', 'v0_planner_sample_initial_user'
     ),
     'v0_planner_sample_initial_fix_user': _load_prompt(
         'planner', 'v0_planner_sample_initial_fix_user'
+    ),
+    'v0_planner_full_dataset_system': _load_prompt(
+        'planner', 'v0_planner_full_dataset_system'
+    ),
+    'v0_planner_full_dataset_user': _load_prompt(
+        'planner', 'v0_planner_full_dataset_user'
     ),
     # templating engineer
     'v0_templating_engineer_system': _load_prompt(

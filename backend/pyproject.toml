@@ -40,6 +40,7 @@ boto3 = "^1.41.5"
 python-multipart = "^0.0.20"
 langchain-openai = "^1.1.0"
 langchain-anthropic = "^1.2.0"
+tavily-python = "^0.5"
 
 # Data manipulation libraries (LLM can use either Polars or Pandas)
 pandas = "^2.0.0"

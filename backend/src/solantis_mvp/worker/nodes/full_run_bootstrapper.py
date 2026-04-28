@@ -13,6 +13,9 @@ from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
 from solantis_mvp.worker.helpers.missing_value_report import (
     build_aligned_null_report,
 )
+from solantis_mvp.worker.helpers.tmp_storage_utils import (
+    nullify_markers_and_align_to_profile,
+)
 from solantis_mvp.worker.schemas.state import FullDatasetGraphState
 
 log = logging.getLogger('horizon.graph')
@@ -80,7 +83,23 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
             .alias(col)
         )
 
-    # build fresh profile + null report on the nullified df
+    # infer logical dtypes from the nullified content so we know what
+    # to cast each column to (e.g. listed_rent_usd 'String → Int64'
+    # once 'unknown' / '' markers have been removed).
+    initial_profile = create_dataset_profile(df, markers_used=[])
+
+    # cast each column to its inferred profile dtype. matches the
+    # preprocessed contract the sample graph produces in the sampler
+    # node so the imputation core subgraph sees the same shape in both
+    # modes — markers nullified AND columns at their proper dtypes.
+    df = nullify_markers_and_align_to_profile(
+        df,
+        initial_profile,
+        validated_report=None,  # markers already replaced manually above
+    )
+
+    # rebuild profile + null report on the aligned df so they reflect
+    # the final dtypes the imputation core subgraph will actually see.
     dataset_profile = create_dataset_profile(df, markers_used=[])
     missing_value_report = build_aligned_null_report(df)
 

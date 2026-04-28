@@ -10,7 +10,7 @@ plan + initial step_statuses on approval.
 import logging
 from typing import TypedDict
 
-from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
+from solantis_mvp.worker.schemas.imputation_plan import PlanUnion
 from solantis_mvp.worker.schemas.state import GraphError, ImputationCoreState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
@@ -20,7 +20,7 @@ log = logging.getLogger('horizon.graph')
 class PlanReviewerOutput(TypedDict, total=False):
     """Partial state update returned by the plan reviewer node."""
 
-    plan: ImputationPlan
+    plan: PlanUnion
     step_statuses: list[StepStatus]
     error: GraphError
 

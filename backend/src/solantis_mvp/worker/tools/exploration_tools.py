@@ -6,16 +6,28 @@ Web search is a stub pending a real provider integration.
 """
 
 import json
+import string
 from pathlib import Path
 from typing import Annotated, Optional
 
 import polars as pl
+from celery.exceptions import (
+    SoftTimeLimitExceeded,
+    WorkerLostError,
+)
+from celery.exceptions import (
+    TimeoutError as CeleryTimeoutError,
+)
 from langchain_core.tools import InjectedToolArg, tool
 
+from solantis_mvp.worker.helpers.web_search import tavily_search
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
 
 MAX_SAMPLE_ROWS = 50
 MAX_VALUE_COUNTS = 20
+WEB_SOURCE_SPOT_CHECK_QUERIES = 3
+SQL_TOOL_TIMEOUT_S = 30  # tool-side wait; Celery task hard-kills at 35s
 
 
 # ---------------------------------------------------------------------------
@@ -75,7 +87,7 @@ def _compact_value_counts(series: pl.Series, top_n: int) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Target tools
+# Target tools (sample mode)
 # ---------------------------------------------------------------------------
 
 
@@ -165,6 +177,81 @@ def explore_target_column(
         stats['mean'] = round(float(non_null.mean()), 4)  # type: ignore[arg-type]
 
     return json.dumps(stats, default=str)
+
+
+# ---------------------------------------------------------------------------
+# Target tools (full dataset)
+# ---------------------------------------------------------------------------
+
+
+@tool
+def inspect_target_rows(
+    n_rows: int,
+    target_uri: Annotated[str, InjectedToolArg],
+) -> str:
+    """Returns a random sample of rows from the full target dataset.
+    Different rows are returned on each call. Use this to spot-check
+    whether general patterns from the sample plan still look plausible
+    on the full dataset. For precise counts, rates, or specific
+    filtered views, use `query_target_dataset`.
+
+    Args:
+        n_rows: Number of rows to return (capped at 50).
+
+    Returns:
+        JSON object with `random_full_target_rows` — a list of row dicts.
+    """
+    n_rows = min(n_rows, MAX_SAMPLE_ROWS)
+    df = pl.read_parquet(target_uri)
+    sample = df.sample(min(n_rows, df.height))
+    return json.dumps(
+        {'random_full_target_rows': sample.to_dicts()},
+        default=str,
+    )
+
+
+@tool
+def query_target_dataset(
+    sql: str,
+    target_s3_uri: Annotated[str, InjectedToolArg],
+) -> str:
+    """Run a SELECT against the full target dataset, registered as
+    table `target`. Use this for aggregate results, filtered row sets,
+    and anything else that `inspect_target_rows` can't answer. Results
+    are capped at 50 rows; truncation is noted.
+
+    SQL syntax rules:
+    - Column names are case-sensitive.
+    - NULL comparisons need `IS NULL` / `IS NOT NULL`, not `= NULL`.
+    - String literals use single quotes.
+
+    Args:
+        sql: A single SELECT statement against table `target`. Examples:
+            - Aggregate: "SELECT country, COUNT(*) AS n FROM target
+              GROUP BY country ORDER BY n DESC"
+            - Filtered rows: "SELECT * FROM target WHERE country IS
+              NULL AND ticker IS NOT NULL LIMIT 10"
+
+    Returns:
+        Formatted multi-line string showing the query result as a
+        table (column headers + up to 50 rows of values). If the query
+        failed for any reason, returns a plain string starting with
+        `Query failed:` instead.
+    """
+    async_result = run_sql_query.apply_async(
+        kwargs={'dataset_s3_uri': target_s3_uri, 'sql': sql},
+    )
+    try:
+        return async_result.get(timeout=SQL_TOOL_TIMEOUT_S)
+    except CeleryTimeoutError:
+        async_result.revoke(terminate=True, signal='SIGKILL')
+        return f'Query failed: exceeded {SQL_TOOL_TIMEOUT_S}s time limit'
+    except WorkerLostError as error:
+        return f'Query failed: execution worker crashed ({error})'
+    except SoftTimeLimitExceeded as error:
+        return f'Query failed: worker soft-time-limit exceeded ({error})'
+    except Exception as error:
+        return f'Query failed: {error}'
 
 
 # ---------------------------------------------------------------------------
@@ -272,13 +359,10 @@ def explore_source_column(
 
 
 # ---------------------------------------------------------------------------
-# Web search (stub)
+# Web source tools
 # ---------------------------------------------------------------------------
 
 
-# TODO: implement the full version of this tool, input parameters should be
-# expanded and the tool should me made more focused on the specific web search
-# task - to retrieve values for a specific column in a specific target dataset
 @tool
 def web_search(query: str) -> str:
     """Search the web for factual information. Use only when source
@@ -288,12 +372,108 @@ def web_search(query: str) -> str:
 
     Args:
         query: Search query describing the factual information needed.
+
+    Returns:
+        A JSON list of up to 3 search results, each with `title`,
+        `snippet`, and `url`.
     """
-    return (
-        'Web search is not yet available. Use target and source dataset '
-        'information to construct your plan. As a last resort, you may '
-        'draw on general knowledge for well-established facts you are '
-        'highly confident about, but never guess or assume — if you are '
-        'not certain, note the gap in the plan rather than filling it '
-        'with uncertain information.'
+    results = tavily_search(query, max_results=3)
+    return json.dumps(results, default=str, indent=2)
+
+
+@tool
+def web_source_spot_check(
+    target_column: str,
+    query_string: str,
+    target_uri: Annotated[str, InjectedToolArg],
+) -> str:
+    """Check whether web search can find values for rows where
+    `target_column` is null. For up to 3 randomly selected rows where
+    `target_column` is null, fills `query_string` with the row's other
+    column values and runs the search. Use only to verify that a
+    `web_lookup` strategy from the sample plan still finds answers at
+    full-dataset scale.
+
+    Args:
+        target_column: Column with nulls to check, e.g.
+            "closing_price".
+        query_string: Python `str.format` template. Reference any other
+            column from the target dataset by name in `{...}`
+            placeholders — column names must match the target schema.
+            Example, assuming `ticker` and `date` are target columns:
+            "closing price of {ticker} on {date}".
+
+    Returns:
+        JSON object with `query_results` — one entry per checked null
+        row, each with the formatted query and its search results.
+        Example:
+            {"query_results": [
+              {"query": "closing price of AAPL on 2024-01-15",
+               "results": [
+                 {"title": "...", "snippet": "...", "url": "..."}
+               ]}
+            ]}
+
+        If any input is invalid, returns a plain string describing the
+        issue (starting with `Validation error:`) instead of JSON.
+    """
+    df = pl.read_parquet(target_uri)
+    schema_cols = set(df.columns)
+
+    # verify target_column is a real column in the target dataset
+    if target_column not in schema_cols:
+        return (
+            f'Validation error: target_column {target_column!r} not in target'
+        )
+
+    # parse out column names referenced in `{...}` placeholders and
+    # verify each is a valid identifier (catches empty `{}`, positional
+    # `{0}`, and dotted `{a.b}` placeholders)
+    referenced_cols = []
+    for _, field_name, _, _ in string.Formatter().parse(query_string):
+        if field_name is None:
+            continue
+        if not field_name.isidentifier():
+            return (
+                f'Validation error: query_string contains placeholder '
+                f'{{{field_name}}} which is not a valid column name'
+            )
+        referenced_cols.append(field_name)
+
+    # verify the template uses at least one column — without row-specific
+    # values every checked row would produce the same query
+    if not referenced_cols:
+        return (
+            'Validation error: query_string must reference at least '
+            'one column from the target dataset (use `{column_name}` '
+            'placeholders); without row-specific values there is '
+            'nothing to spot-check'
+        )
+
+    # verify each referenced column actually exists in the target schema
+    missing_cols = [col for col in referenced_cols if col not in schema_cols]
+    if missing_cols:
+        return (
+            f'Validation error: query_string references columns not '
+            f'in target: {missing_cols!r}'
+        )
+
+    null_rows = df.filter(pl.col(target_column).is_null())
+    if null_rows.height == 0:
+        return f'No null rows for column {target_column!r}.'
+    random_rows = null_rows.sample(
+        min(WEB_SOURCE_SPOT_CHECK_QUERIES, null_rows.height)
     )
+
+    query_results = []
+    for row in random_rows.to_dicts():
+        query = query_string.format(
+            **{col: row[col] for col in referenced_cols}
+        )
+        query_results.append(
+            {
+                'query': query,
+                'results': tavily_search(query, max_results=3),
+            }
+        )
+    return json.dumps({'query_results': query_results}, default=str)

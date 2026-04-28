@@ -5,7 +5,10 @@ from pydantic import BaseModel, field_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.imputation_plan import ImputationPlan
+from solantis_mvp.worker.schemas.imputation_plan import (
+    PlanUnion,
+    SampleImputationPlan,
+)
 from solantis_mvp.worker.schemas.null_reports import (
     AlignedNullReport,
     MissingValueReport,
@@ -126,19 +129,18 @@ class ImputationCoreState(BaseModel):
     sample_json: Optional[str] = None
     missing_value_report: Optional[AlignedNullReport] = None
     dataset_profile: Optional[DatasetProfile] = None
-    source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     graph_mode: Literal['sample', 'full']
 
     # planner writes here, plan reviewer reads from here
-    pending_plan: Optional[ImputationPlan] = None
+    pending_plan: Optional[PlanUnion] = None
 
     # plan reviewer rejection — planner reads from here
     plan_review_feedback: Optional[list[str]] = None
 
     # plan reviewer writes here on approval — this is the official plan
-    plan: Optional[ImputationPlan] = None
+    plan: Optional[PlanUnion] = None
 
     # per-step execution tracker — dispatcher and workers write here
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
@@ -148,7 +150,10 @@ class ImputationCoreState(BaseModel):
     imputed_dataset_uri: Optional[str] = None
 
     # only populated in full dataset graph
-    sample_plan: Optional[ImputationPlan] = None
+    sample_plan: Optional[SampleImputationPlan] = None
+
+    # passthrough from FullDatasetGraphState; used by planner node
+    confidence_threshold: Optional[float] = None
 
 
 class BaseGraphState(BaseModel):
@@ -165,7 +170,6 @@ class BaseGraphState(BaseModel):
     target_s3_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
-    source_uris: Optional[list[str]] = []
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     dataset_profile: Optional[DatasetProfile] = None
@@ -177,7 +181,7 @@ class BaseGraphState(BaseModel):
     graph_mode: Literal['sample', 'full']
 
     # subgraph outputs (key-match writeback from ImputationCoreState)
-    plan: Optional[ImputationPlan] = None
+    plan: Optional[PlanUnion] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
     imputed_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
@@ -216,7 +220,7 @@ class FullDatasetGraphState(BaseGraphState):
     graph_mode: Literal['sample', 'full'] = 'full'
 
     # sample-run artifacts (populated by the Celery task from SampleRunResult)
-    sample_plan: Optional[ImputationPlan] = None
+    sample_plan: Optional[SampleImputationPlan] = None
     sample_notebooks: Optional[Dict[str, str]] = None
     marker_classification: Optional[MarkerClassificationOutput] = None
 

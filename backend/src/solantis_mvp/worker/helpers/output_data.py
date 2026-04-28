@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Optional
 
@@ -17,8 +18,8 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.schemas.imputation_plan import (
-    ImputationPlan,
-    ImputationStep,
+    PlanUnion,
+    StepUnion,
 )
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
@@ -441,8 +442,11 @@ def validate_imputation_quality(
     }
 
 
+# Sequence (read-only) — these helpers iterate steps but never mutate
+# the list, so the covariant Sequence type accepts plan.steps directly
+# without a cast.
 def _format_step_rules(
-    steps: list[ImputationStep],
+    steps: Sequence[StepUnion],
 ) -> str:
     """Format plan steps as structured context for the summary LLM.
 
@@ -466,7 +470,7 @@ def _format_step_rules(
 
 
 def _build_step_summary_fallback(
-    steps: list[ImputationStep],
+    steps: Sequence[StepUnion],
 ) -> str:
     """Deterministic fallback for step summary when LLM fails.
 
@@ -492,7 +496,7 @@ def _build_step_summary_fallback(
 
 
 def build_text_summary_md(
-    plan: Optional[ImputationPlan],
+    plan: Optional[PlanUnion],
     run_stats: dict,
 ) -> str:
     """Build the user-facing text summary as markdown.
