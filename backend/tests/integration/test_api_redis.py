@@ -42,10 +42,10 @@ def test_enqueue_happy() -> None:
     """POST /tasks/enqueue stores a task id and result is pollable
     via GET /tasks/result/{task_id}."""
 
-    def mock_upload(*args, **kwargs):
+    def mock_upload(*_args, **_kwargs):
         return 's3://fake-bucket/fake-key'
 
-    def mock_send_task(task_name, **kwargs):
+    def mock_send_task(_task_name, **kwargs):
         task_id = kwargs.get('task_id', 'test-task-id-123')
         _store_state(task_id, 'SUCCESS', {'output_s3_key': 's3://fake/output'})
 
