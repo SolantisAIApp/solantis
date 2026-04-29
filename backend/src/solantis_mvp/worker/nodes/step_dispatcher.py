@@ -50,6 +50,9 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         error or the final dataset uri) or dispatching one or more
         ready steps to the templating engineer via Send.
     """
+    # ============================================================
+    #  MERGE PASS — fold completed step outputs into running base
+    # ============================================================
     # sampler / full_run_bootstrapper initialize merged_dataset_uri to
     # target_s3_uri so it is always set by the time the dispatcher runs
     if state.merged_dataset_uri is None:
@@ -110,9 +113,11 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 goto=END,
             )
 
-    # branch 1 — any step failed: terminate the subgraph with a
-    # structured error. TODO: for MVP failed steps end the run; post-
-    # MVP (#390) they should route back to the planner for replanning.
+    # ============================================================
+    #  BRANCH 1 — any step failed: terminate with structured error
+    # ============================================================
+    # TODO: for MVP failed steps end the run; post-MVP (#390) they
+    # should route back to the planner for replanning.
     failed_statuses = [
         step_status
         for step_status in state.step_statuses
@@ -140,9 +145,11 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             goto=END,
         )
 
-    # branch 2 — every step has completed: download merged base to
-    # /tmp for confidence_scorer + graph_output_handler. TODO: post-MVP
-    # (#349) this should route to quality_controller instead of END.
+    # ============================================================
+    #  BRANCH 2 — all steps completed: hand back the merged base
+    # ============================================================
+    # download to /tmp for confidence_scorer + graph_output_handler.
+    # TODO: post-MVP (#349) route to quality_controller instead of END.
     all_completed = state.step_statuses and all(
         step_status.status == 'completed' for step_status in state.step_statuses
     )
@@ -165,7 +172,9 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             goto=END,
         )
 
-    # branch 3 — dispatch every ready step to the templating engineer.
+    # ============================================================
+    #  BRANCH 3 — dispatch every ready step to templating engineer
+    # ============================================================
     if state.run_id is None or state.user_id is None:
         raise ValueError(
             'run_id and user_id must be set on state — cannot dispatch steps'
@@ -202,6 +211,16 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 ),
             }
         )
+
+        # full mode reuse/adapt: look up the prior sample-run notebook
+        # by step_id; new steps and sample mode get None
+        sample_notebook_uri = (
+            state.sample_notebooks.get(ready_step.step_id)
+            if state.sample_notebooks
+            and getattr(ready_step, 'reuse_status', None) in ('reuse', 'adapt')
+            else None
+        )
+
         # initialize worker state with ImputationStep definition and the
         # dataset profile propagated from parent state
         worker_state = StepWorkerState(
@@ -211,6 +230,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             graph_mode=state.graph_mode,
             dataset_profile=state.dataset_profile,
             sources_metadata=state.sources_metadata or [],
+            sample_notebook_uri=sample_notebook_uri,
         )
 
         # append Send for one imputation step to batch for scheduled sends

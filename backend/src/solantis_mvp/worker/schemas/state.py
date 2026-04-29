@@ -160,6 +160,9 @@ class ImputationCoreState(BaseModel):
 
     # only populated in full dataset graph
     sample_plan: Optional[SampleImputationPlan] = None
+    # passthrough from FullDatasetGraphState so the dispatcher can
+    # look up the prior notebook URI by step_id for reuse/adapt steps
+    sample_notebooks: Optional[Dict[str, str]] = None
 
     # passthrough from FullDatasetGraphState; used by planner node
     confidence_threshold: Optional[float] = None
