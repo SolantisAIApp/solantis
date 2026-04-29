@@ -56,21 +56,10 @@ def build_imputation_core_subgraph() -> Runnable:
         'planner',
         route_planner_error_or_review,
         {
-            'plan_reviewer': 'plan_reviewer',
-            '__end__': END,
+            'plan_reviewer': 'plan_reviewer',  # in case of success
+            '__end__': END,  # in case of error
         },
     )
-    # TODO(#359): full-mode dev short-circuit — engineer nodes aren't wired
-    # in full mode yet, so the subgraph ends after plan_reviewer and the
-    # plan is exposed via FullRunResult.debug_plan. Remove this conditional
-    # and restore the direct edge below when engineer nodes land.
-    # builder.add_edge('plan_reviewer', 'step_dispatcher')
-    builder.add_conditional_edges(
-        'plan_reviewer',
-        lambda state: '__end__'
-        if state.graph_mode == 'full'
-        else 'step_dispatcher',
-        {'__end__': END, 'step_dispatcher': 'step_dispatcher'},
-    )
+    builder.add_edge('plan_reviewer', 'step_dispatcher')
 
     return builder.compile()
