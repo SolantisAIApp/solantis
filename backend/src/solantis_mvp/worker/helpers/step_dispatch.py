@@ -117,12 +117,16 @@ def merge_step_output(
 
     # replace base's target_columns with step output's via drop+join;
     # validate='1:1' raises on duplicate solantis_id on either side
-    merged = base.drop(step.target_columns).join(
-        step_output.select(['solantis_id', *step.target_columns]),
-        on='solantis_id',
-        how='left',
-        validate='1:1',
-    )
+    merged = (
+        base.drop(step.target_columns)
+        .join(
+            step_output.select(['solantis_id', *step.target_columns]),
+            on='solantis_id',
+            how='left',
+            validate='1:1',
+        )
+        .select(base.columns)
+    )  # restore base's column order
 
     # fresh S3 key per step, partitioned by run_id and graph_mode
     new_s3_uri = (
