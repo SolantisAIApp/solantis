@@ -452,7 +452,7 @@ def _plan_sample(
         _strip_uri_fields(plan)
 
         log.info(
-            '[planner] sample plan emitted: %d steps, mode=%s',
+            '🧠 [planner] sample plan emitted: %d steps, mode=%s',
             len(plan.steps),
             mode,
         )
@@ -557,7 +557,7 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
         _strip_uri_fields(plan)
 
         log.info(
-            '[planner] full-dataset plan emitted: %d steps',
+            '🧠 [planner] full-dataset plan emitted: %d steps',
             len(plan.steps),
         )
         return {'pending_plan': plan}
@@ -598,6 +598,12 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
         {'pending_plan': PlanUnion} on success,
         {'error': GraphError} on failure.
     """
+    log.info(
+        '🧠 [planner] start mode=%s has_review_feedback=%s',
+        state.graph_mode,
+        state.plan_review_feedback is not None,
+    )
+
     # full-dataset mode: adapt sample plan into a FullDatasetImputationPlan
     # graph_mode == 'full' if the planner node is running in the full dataset
     # imputation graph
