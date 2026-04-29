@@ -1,5 +1,9 @@
 """Helpers for the step dispatcher node."""
 
+from typing import Literal
+
+import polars as pl
+
 from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.state import ImputationCoreState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
@@ -64,63 +68,66 @@ def find_ready_steps(state: ImputationCoreState) -> list[StepUnion]:
     return ready_steps
 
 
-def resolve_input_uri(
+def merge_step_output(
+    base_s3_uri: str,
     step: StepUnion,
-    state: ImputationCoreState,
+    step_output_s3_uri: str,
+    run_id: str,
+    user_id: str,
+    graph_mode: Literal['sample', 'full'],
+    bucket: str,
 ) -> str:
-    """Return the dataset uri this step should read from.
+    """Merge a step's target_columns into the running base dataset.
 
-    A step with no dependencies reads the initial target dataset.
-    A step with a single dependency reads the output produced by that
-    upstream step.
+    Reads base + step output from S3, replaces base's target_columns
+    with step output's via a 1:1 left join on solantis_id, writes
+    the merged result to a fresh S3 key, returns the new URI.
 
     Args:
-        step: The StepUnion whose input uri is being resolved.
-            Expected to be a ready step (pending with dependencies
-            satisfied), as returned by find_ready_steps.
-        state: Current ImputationCoreState with target_s3_uri and
-            populated step_statuses.
+        base_s3_uri: Current running base dataset URI.
+        step: The completed step whose output is being merged.
+        step_output_s3_uri: URI of the step's output dataset.
+        run_id, user_id, graph_mode, bucket: S3 namespacing.
 
     Returns:
-        The dataset uri the step should use as its input (always an
-        s3:// URI so both the graph worker and the notebook worker
-        can resolve it).
+        S3 URI of the new merged base.
 
     Raises:
-        ValueError: If target_s3_uri is missing on state for a
-            dependency-free step, or if a dependency step has no
-            output_dataset_uri recorded yet.
-        NotImplementedError: If the step depends on more than one
-            upstream step — the planner currently only produces
-            single-dependency steps and merging multiple upstream
-            outputs is not yet supported.
+        ValueError: On merge invariant violation (row-count mismatch,
+            missing target columns, duplicate solantis_id).
     """
-    # steps with no dependencies read the original target dataset —
-    # use the s3:// URI so the notebook worker can resolve it
-    if not step.depends_on:
-        if state.target_s3_uri is None:
-            raise ValueError(
-                'target_s3_uri is not set — cannot resolve input uri '
-                f'for step {step.step_id!r}'
-            )
-        return state.target_s3_uri
+    # polars reads s3:// URIs natively via object_store
+    base = pl.read_parquet(base_s3_uri)
+    step_output = pl.read_parquet(step_output_s3_uri)
 
-    # TODO: this only handles a single dependency — when the planner
-    # starts producing steps with multiple upstream dependencies, the
-    # outputs of those upstream steps must be merged into a single
-    # dataset written to a fresh uri, and that merged uri returned here
-    if len(step.depends_on) > 1:
-        raise NotImplementedError(
-            f'step {step.step_id!r} depends on {len(step.depends_on)} '
-            'upstream steps; multi-dependency input resolution is not '
-            'yet implemented'
-        )
-
-    dep_id = step.depends_on[0]
-    dep_status = get_status(state, dep_id)
-    if dep_status.output_dataset_uri is None:
+    # row count must match for a 1:1 join on solantis_id
+    if base.height != step_output.height:
         raise ValueError(
-            f'dependency {dep_id!r} has no output_dataset_uri yet — '
-            f'cannot resolve input uri for step {step.step_id!r}'
+            f'merge invariant violated: base has {base.height} rows, '
+            f'step {step.step_id!r} output has {step_output.height}'
         )
-    return dep_status.output_dataset_uri
+
+    # step output must carry every column the step is responsible for
+    missing_cols = set(step.target_columns) - set(step_output.columns)
+    if missing_cols:
+        raise ValueError(
+            f'step {step.step_id!r} output is missing target columns: '
+            f'{sorted(missing_cols)}'
+        )
+
+    # replace base's target_columns with step output's via drop+join;
+    # validate='1:1' raises on duplicate solantis_id on either side
+    merged = base.drop(step.target_columns).join(
+        step_output.select(['solantis_id', *step.target_columns]),
+        on='solantis_id',
+        how='left',
+        validate='1:1',
+    )
+
+    # fresh S3 key per step, partitioned by run_id and graph_mode
+    new_s3_uri = (
+        f's3://{bucket}/{user_id}/{run_id}/{graph_mode}/'
+        f'intermediary/merged_{step.step_id}.parquet'
+    )
+    merged.write_parquet(new_s3_uri)
+    return new_s3_uri
