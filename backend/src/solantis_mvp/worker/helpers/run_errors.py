@@ -10,6 +10,10 @@ RUN_ERROR_MESSAGES = {
     'code_failure': "The imputation code couldn't be completed.",
     'timeout': 'The operation timed out.',
     'runtime_error': 'An unexpected error occurred.',
+    'dispatch_failure': (
+        "We couldn't combine an imputation step's output into the "
+        'final dataset.'
+    ),
     'sample_result_invalid': (
         'Sample run result was malformed. Please re-run the sample analysis.'
     ),
