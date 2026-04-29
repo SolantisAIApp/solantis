@@ -177,6 +177,9 @@ class BaseGraphState(BaseModel):
     # subgraph inputs (key-match passthrough to ImputationCoreState)
     target_dataset_uri: Optional[str] = None
     target_s3_uri: Optional[str] = None
+    # initial running base dataset for step merging; sampler /
+    # full_run_bootstrapper set this to target_s3_uri
+    merged_dataset_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     sources_metadata: Optional[list[SourceMetadata]] = []
