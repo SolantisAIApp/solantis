@@ -84,3 +84,6 @@ class StepWorkerState(BaseModel):
     code_attempts: list[CodeAttempt] = []
     sources_metadata: list[SourceMetadata] = []
     code_review_feedback: Optional[str] = None
+    # S3 URI of the prior sample-run notebook for reuse/adapt steps;
+    # set by the dispatcher in full mode, None otherwise
+    sample_notebook_uri: Optional[str] = None
