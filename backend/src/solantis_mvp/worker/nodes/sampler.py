@@ -215,6 +215,8 @@ def sampler(
         'target_dataset_uri': aligned,
         # s3:// URI of the same aligned sample, for the notebook worker
         'target_s3_uri': aligned_s3_uri,
+        # initial value of the running base dataset for step merging
+        'merged_dataset_uri': aligned_s3_uri,
         # propagated to ImputationCoreState so the step dispatcher can
         # construct deterministic per-step output uris and pass
         # user_id/run_id to step workers for S3 namespacing

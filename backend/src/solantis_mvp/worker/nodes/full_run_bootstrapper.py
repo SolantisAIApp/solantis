@@ -143,6 +143,8 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
     return {
         'target_dataset_uri': str(aligned_path),
         'target_s3_uri': aligned_s3_uri,
+        # initial value of the running base dataset for step merging
+        'merged_dataset_uri': aligned_s3_uri,
         'dataset_profile': dataset_profile,
         'missing_value_report': missing_value_report,
         'sources_metadata': updated_sources_metadata,

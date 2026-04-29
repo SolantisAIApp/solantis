@@ -106,6 +106,7 @@ class GraphError(BaseModel):
         'qc_failure',
         'timeout',
         'runtime_error',
+        'dispatch_failure',
     ]
     source_node: str  # which node produced the error
     step_id: Optional[str] = None  # which step it relates to, if applicable
@@ -145,12 +146,23 @@ class ImputationCoreState(BaseModel):
     # per-step execution tracker — dispatcher and workers write here
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
 
+    # S3 URI of the running base dataset, accumulating each step's
+    # target_columns as steps complete
+    merged_dataset_uri: Optional[str] = None
+
+    # set of step_ids already merged into merged_dataset_uri;
+    # reducer unions new ids with existing across dispatcher invocations
+    merged_step_ids: Annotated[set[str], lambda a, b: a | b] = set()
+
     # outputs (written back to parent)
     error: Optional[GraphError] = None
     imputed_dataset_uri: Optional[str] = None
 
     # only populated in full dataset graph
     sample_plan: Optional[SampleImputationPlan] = None
+    # passthrough from FullDatasetGraphState so the dispatcher can
+    # look up the prior notebook URI by step_id for reuse/adapt steps
+    sample_notebooks: Optional[Dict[str, str]] = None
 
     # passthrough from FullDatasetGraphState; used by planner node
     confidence_threshold: Optional[float] = None
@@ -168,6 +180,9 @@ class BaseGraphState(BaseModel):
     # subgraph inputs (key-match passthrough to ImputationCoreState)
     target_dataset_uri: Optional[str] = None
     target_s3_uri: Optional[str] = None
+    # initial running base dataset for step merging; sampler /
+    # full_run_bootstrapper set this to target_s3_uri
+    merged_dataset_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     sources_metadata: Optional[list[SourceMetadata]] = []

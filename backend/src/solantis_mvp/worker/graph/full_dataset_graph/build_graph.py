@@ -5,9 +5,11 @@ from langgraph.graph import END, StateGraph
 
 from solantis_mvp.redis.checkpointer import get_checkpointer
 from solantis_mvp.redis.config import RedisSettings
-from solantis_mvp.worker.edges.imputation_core import (
-    route_imputation_core_result,
-)
+
+# NOTE: uncomment when removing the debug block below
+# from solantis_mvp.worker.edges.imputation_core import (
+#     route_imputation_core_result,
+# )
 from solantis_mvp.worker.graph.imputation_core.build_subgraph import (
     build_imputation_core_subgraph,
 )
@@ -50,16 +52,23 @@ def build_full_dataset_graph(
 
     builder.set_entry_point('full_run_bootstrapper')
     builder.add_edge('full_run_bootstrapper', 'imputation_core')
-    builder.add_conditional_edges(
-        'imputation_core',
-        route_imputation_core_result,
-        {
-            # happy path: subgraph produced an imputed dataset, score it
-            'confidence_scorer': 'confidence_scorer',
-            # error or stub passthrough: skip scoring, render response
-            'graph_output_handler': 'graph_output_handler',
-        },
-    )
+    # TODO (#361 debug start): mock executor produces no real
+    # imputations; confidence_scorer would score zero filled cells.
+    # Skip it; graph_output_handler's scoring_result-is-None branch
+    # returns FullRunResult with debug_plan only.
+    builder.add_edge('imputation_core', 'graph_output_handler')
+    # TODO (#361 debug end)
+    # NOTE: uncomment when removing the debug block above
+    # builder.add_conditional_edges(
+    #     'imputation_core',
+    #     route_imputation_core_result,
+    #     {
+    #         # happy path: subgraph produced an imputed dataset, score it
+    #         'confidence_scorer': 'confidence_scorer',
+    #         # error or stub passthrough: skip scoring, render response
+    #         'graph_output_handler': 'graph_output_handler',
+    #     },
+    # )
     builder.add_edge('confidence_scorer', 'graph_output_handler')
     builder.add_edge('graph_output_handler', END)
 
