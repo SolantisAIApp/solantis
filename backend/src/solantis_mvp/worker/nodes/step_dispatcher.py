@@ -234,7 +234,19 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         )
 
         # append Send for one imputation step to batch for scheduled sends
-        sends.append(Send('templating_engineer', worker_state))
+        # TODO (#361 debug start): full-mode engineers not wired (#362).
+        # Send to executor instead, which has a dev hack that marks the
+        # step completed without running a real notebook.
+        target_node = (
+            'executor' if state.graph_mode == 'full' else 'templating_engineer'
+        )
+        sends.append(Send(target_node, worker_state))
+        # TODO (#361 debug end)
+
+        # NOTE: uncomment the below line when removing the debug block above
+        # this will route to the correct node for production in both graphs
+        # sends.append(Send('templating_engineer', worker_state))
+
         # flip this step's status to in_progress in step_statuses
         # so a subsequent dispatcher invocation does not re-dispatch it
         status_updates.append(

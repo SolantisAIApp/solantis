@@ -40,6 +40,35 @@ def executor(worker_state: StepWorkerState) -> Command:
     """
     step = worker_state.step
 
+    # TODO (#361 debug start): full-mode engineers not wired (#362).
+    # Step is dispatched here without a templated notebook; mark it
+    # completed with output_dataset_uri = input_dataset_uri so the
+    # dispatcher's merge pass runs end-to-end without real imputation.
+    if worker_state.notebook_uri is None and worker_state.graph_mode == 'full':
+        log.info(
+            '🧪 [executor MOCK #361] step=%r '
+            'notebook_to_reuse_or_adapt=%s output=%s',
+            step.step_id,
+            worker_state.sample_notebook_uri,
+            step.input_dataset_uri,
+        )
+        return Command(
+            goto='step_dispatcher',
+            update={
+                'step_statuses': [
+                    StepStatus(
+                        step_id=step.step_id,
+                        status='completed',
+                        # required to be set for step dispatcher test
+                        output_dataset_uri=step.input_dataset_uri,
+                        notebook_uri=None,
+                        attempts=1,
+                    )
+                ],
+            },
+        )
+    # TODO (#361 debug end)
+
     if worker_state.notebook_uri is None:
         raise ValueError(
             f'step {step.step_id}: notebook_uri is not set — '
