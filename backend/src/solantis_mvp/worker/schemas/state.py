@@ -145,6 +145,14 @@ class ImputationCoreState(BaseModel):
     # per-step execution tracker — dispatcher and workers write here
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
 
+    # S3 URI of the running base dataset, accumulating each step's
+    # target_columns as steps complete
+    merged_dataset_uri: Optional[str] = None
+
+    # set of step_ids already merged into merged_dataset_uri;
+    # reducer unions new ids with existing across dispatcher invocations
+    merged_step_ids: Annotated[set[str], lambda a, b: a | b] = set()
+
     # outputs (written back to parent)
     error: Optional[GraphError] = None
     imputed_dataset_uri: Optional[str] = None
