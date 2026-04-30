@@ -10,6 +10,7 @@ import logging
 from typing import cast
 
 import nbformat
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.runnables import Runnable
 from langgraph.types import Command, Send
@@ -185,7 +186,7 @@ def _run_templating_agent_loop(
 
 
 def _run_adapt_loop(
-    llm: Runnable,
+    llm: BaseChatModel,
     tools: list,
     existing_validation_code: str,
     validation_markdown: str,
