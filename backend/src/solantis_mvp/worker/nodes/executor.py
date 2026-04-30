@@ -10,7 +10,11 @@ import logging
 
 from langgraph.types import Command, Send
 
-from solantis_mvp.helpers.file_storage import build_notebook_s3_key
+from solantis_mvp.helpers.file_storage import (
+    build_notebook_s3_key,
+    download_s3_to_tmp,
+    s3_uri_to_key,
+)
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 from solantis_mvp.worker.schemas.step_execution import (
@@ -40,34 +44,30 @@ def executor(worker_state: StepWorkerState) -> Command:
     """
     step = worker_state.step
 
-    # TODO (#361 debug start): full-mode engineers not wired (#362).
-    # Step is dispatched here without a templated notebook; mark it
-    # completed with output_dataset_uri = input_dataset_uri so the
-    # dispatcher's merge pass runs end-to-end without real imputation.
+    # full-mode reuse path: dispatcher routes reuse_status='reuse'
+    # steps directly here without a local notebook. download the
+    # sample notebook to /tmp to match the local-path convention the
+    # rest of the executor (and run_notebook) expects.
     if worker_state.notebook_uri is None and worker_state.graph_mode == 'full':
+        assert worker_state.sample_notebook_uri is not None, (
+            f'step {step.step_id}: full-mode executor entry without '
+            'notebook_uri requires sample_notebook_uri (reuse path)'
+        )
+        bucket = app_settings.aws_data_bucket
+        s3_key = s3_uri_to_key(worker_state.sample_notebook_uri)
+        local_path = download_s3_to_tmp(s3_key, bucket)
+        # populate notebook_uri for the first time — upstream nodes
+        # set it in the new/adapt paths, but reuse steps reach the
+        # executor with it unset, so the executor populates it from
+        # the downloaded local copy
+        worker_state = worker_state.model_copy(
+            update={'notebook_uri': local_path}
+        )
         log.info(
-            '🧪 [executor MOCK #361] step=%r '
-            'notebook_to_reuse_or_adapt=%s output=%s',
+            '📥 [executor] step=%r downloaded reuse notebook from %s',
             step.step_id,
             worker_state.sample_notebook_uri,
-            step.input_dataset_uri,
         )
-        return Command(
-            goto='step_dispatcher',
-            update={
-                'step_statuses': [
-                    StepStatus(
-                        step_id=step.step_id,
-                        status='completed',
-                        # required to be set for step dispatcher test
-                        output_dataset_uri=step.input_dataset_uri,
-                        notebook_uri=None,
-                        attempts=1,
-                    )
-                ],
-            },
-        )
-    # TODO (#361 debug end)
 
     if worker_state.notebook_uri is None:
         raise ValueError(
