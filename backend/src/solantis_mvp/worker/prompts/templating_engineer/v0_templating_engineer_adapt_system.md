@@ -67,7 +67,9 @@ markdown describes, and modify the code only if it does not.
 2. The existing code generalizes to the full dataset, it has no
    hardcoded values, row counts, or thresholds that only fit the
    sample.
-3. The revision concerns the **Step objective**, **Strategy**, or
+3. The only out-of-date elements in the existing code are comments —
+   comments are not validation logic and do not justify adaptation.
+4. The revision concerns the **Step objective**, **Strategy**, or
    **Expected confidence** sections of the validation markdown.
 
 ## Global Baseline Checks

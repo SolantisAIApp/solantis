@@ -196,8 +196,9 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         ]
         if in_progress:
             log.info(
-                '⏳ [step_dispatcher] %d steps still in_progress — '
-                'yielding this branch; siblings will finalize',
+                "⏳ [step_dispatcher] merged this branch's output; "
+                'ending — %d steps still in_progress, siblings will '
+                'finalize',
                 len(in_progress),
             )
             # propagate this branch's merge work to shared state so
