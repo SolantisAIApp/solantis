@@ -287,6 +287,9 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v0_planner_full_dataset_system': _load_prompt(
         'planner', 'v0_planner_full_dataset_system'
     ),
+    'v1_planner_full_dataset_system': _load_prompt(
+        'planner', 'v1_planner_full_dataset_system'
+    ),
     'v0_planner_full_dataset_user': _load_prompt(
         'planner', 'v0_planner_full_dataset_user'
     ),
