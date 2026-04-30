@@ -7,6 +7,11 @@ from typing import Optional
 import nbformat
 from nbclient import NotebookClient
 
+from solantis_mvp.helpers.file_storage import (
+    download_s3_to_tmp,
+    s3_uri_to_key,
+)
+from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
@@ -235,6 +240,32 @@ def _code_cell(source: str, tag: str) -> nbformat.NotebookNode:
     return cell
 
 
+def _execute_setup_cells(notebook: nbformat.NotebookNode) -> None:
+    """Execute parameters/input/context cells via nbclient so their
+    outputs are frozen into the notebook for the agent to read later.
+    Validation and output cells are left unexecuted.
+    """
+    executable_tags = {'parameters', 'input', 'context'}
+    executable_indices = [
+        i
+        for i, cell in enumerate(notebook.cells)
+        if cell.cell_type == 'code'
+        and set(cell.metadata.get('tags', [])) & executable_tags
+    ]
+    client = NotebookClient(
+        notebook,
+        timeout=60,
+        allow_errors=False,
+        record_timing=False,
+    )
+    with client.setup_kernel():
+        for cell_index in executable_indices:
+            client.execute_cell(
+                cell=notebook.cells[cell_index],
+                cell_index=cell_index,
+            )
+
+
 def build_step_notebook(
     step: StepUnion,
     dataset_profile: Optional[DatasetProfile],
@@ -331,29 +362,7 @@ def build_step_notebook(
 
     notebook.cells = cells
 
-    # Execute parameters, input, and context code cells so their outputs
-    # are frozen into the notebook for the agent to read later. The
-    # validation and output cells are left unexecuted.
-    executable_tags = {'parameters', 'input', 'context'}
-    executable_indices = [
-        i
-        for i, cell in enumerate(notebook.cells)
-        if cell.cell_type == 'code'
-        and set(cell.metadata.get('tags', [])) & executable_tags
-    ]
-    client = NotebookClient(
-        notebook,
-        timeout=60,
-        allow_errors=False,
-        record_timing=False,
-    )
-    # execute cells of type 'code' with the 'input' and 'context' tags
-    with client.setup_kernel():
-        for cell_index in executable_indices:
-            client.execute_cell(
-                cell=notebook.cells[cell_index],
-                cell_index=cell_index,
-            )
+    _execute_setup_cells(notebook)
 
     # write the notebook to the file system path
     nbformat.write(notebook, notebook_path)
@@ -364,6 +373,61 @@ def build_step_notebook(
     )
     # return the path to the notebook
     return notebook_path
+
+
+def prepare_adapt_notebook(
+    sample_notebook_s3_uri: str,
+    step: StepUnion,
+    dataset_profile: Optional[DatasetProfile],
+) -> tuple[str, str]:
+    """Download a step's sample-run notebook to adapt, update its
+    parameters and validation markdown cells for the full dataset, and
+    re-execute setup cells so frozen outputs reflect full-dataset data.
+
+    Args:
+        sample_notebook_s3_uri: s3://bucket/key URI of the step's
+            sample-run notebook to adapt.
+        step: Full-mode imputation step. Its input_dataset_uri,
+            output_dataset_uri, and the fields rendered into the
+            validation markdown (rule, validation_criteria,
+            target_columns, strategy, expected_confidence) drive the
+            cell updates.
+        dataset_profile: Full-mode dataset profile, or None.
+
+    Returns:
+        (local_path, existing_validation_code) — the notebook to adapt
+        on the local filesystem and the existing validation code cell
+        source for the templating-engineer prompt.
+    """
+    # download notebook to adapt from S3
+    bucket = app_settings.aws_data_bucket
+    s3_key = s3_uri_to_key(sample_notebook_s3_uri)
+    local_path = download_s3_to_tmp(s3_key, bucket)
+
+    nb = nbformat.read(local_path, as_version=4)
+
+    # update parameters cell + validation markdown cell; capture
+    # existing validation code source for prompt construction
+    existing_validation_code = ''
+    for cell in nb.cells:
+        tags = set(cell.metadata.get('tags') or [])
+        if 'parameters' in tags:
+            cell.source = _parameters_code(step, dataset_profile)
+        elif 'validation' in tags and cell.cell_type == 'markdown':
+            cell.source = _validation_markdown(step)
+        elif 'validation' in tags and cell.cell_type == 'code':
+            existing_validation_code = cell.source
+
+    # re-execute parameters/input/context cells against full-dataset data
+    _execute_setup_cells(nb)
+    # persist the updated notebook back to the local path
+    nbformat.write(nb, local_path)
+    log.info(
+        '📓 [notebook_builder] prepared notebook to adapt %r (cells=%d)',
+        local_path,
+        len(nb.cells),
+    )
+    return local_path, existing_validation_code
 
 
 def _find_validation_markdown_index(nb: nbformat.NotebookNode) -> int:
@@ -472,3 +536,54 @@ def insert_seed_code_cell(notebook_path: str) -> None:
         task_idx + 1,
         notebook_path,
     )
+
+
+def strip_code_and_task_cells(notebook_uri: str) -> None:
+    """Remove cells tagged 'code' or 'task' (the coding-engineer
+    working space).
+
+    Called by templating_engineer when an adapt decision is
+    adapted=True and the next stop is coding_engineer for fresh
+    imputation code — coding_engineer's first-entry scaffolding
+    block re-inserts a fresh task cell + seed cell.
+
+    Args:
+        notebook_uri: Path to the .ipynb file.
+    """
+    nb = nbformat.read(notebook_uri, as_version=4)
+    # keep cells whose tags do not intersect with {'code', 'task'}
+    nb.cells = [
+        cell
+        for cell in nb.cells
+        if not (set(cell.metadata.get('tags') or []) & {'code', 'task'})
+    ]
+    nbformat.write(nb, notebook_uri)
+    log.info(
+        '🧹 [notebook_builder] stripped code/task cells from %r '
+        '(remaining cells=%d)',
+        notebook_uri,
+        len(nb.cells),
+    )
+
+
+def replace_task_cell(notebook_uri: str, step: StepUnion) -> None:
+    """Remove the existing 'task' cell and insert a fresh one for `step`.
+
+    Used by coding_engineer on first reuse-failure entry, where the
+    sample-run notebook's task cell still reflects the sample step.
+
+    Args:
+        notebook_uri: Path to the .ipynb file.
+        step: The full-mode imputation step whose details are rendered
+            into the new task cell.
+    """
+    # strip the existing task cell, then reuse insert_task_cell to add
+    # a fresh one positioned correctly relative to the validation cell
+    nb = nbformat.read(notebook_uri, as_version=4)
+    nb.cells = [
+        cell
+        for cell in nb.cells
+        if 'task' not in (cell.metadata.get('tags') or [])
+    ]
+    nbformat.write(nb, notebook_uri)
+    insert_task_cell(notebook_uri, step)
