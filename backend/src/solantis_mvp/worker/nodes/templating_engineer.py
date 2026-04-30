@@ -7,16 +7,20 @@ to the coding_engineer on success.
 
 import json
 import logging
+from typing import cast
 
 import nbformat
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.runnables import Runnable
 from langgraph.types import Command, Send
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_templating_engineer_llm
-from solantis_mvp.worker.helpers.notebook_builder import build_step_notebook
+from solantis_mvp.worker.helpers.notebook_builder import (
+    build_step_notebook,
+)
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
+from solantis_mvp.worker.schemas.engineer_models import ReuseDecision
 from solantis_mvp.worker.schemas.state import GraphError
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -175,6 +179,194 @@ def _run_templating_agent_loop(
     # if no more tool calls are returned and last_modify_result tool call
     # with status success is present return True, (no failure reason)
     return (True, None)
+
+
+def _run_adapt_loop(
+    llm: Runnable,
+    tools: list,
+    notebook_uri: str,
+    existing_validation_code: str,
+    validation_markdown: str,
+    revision_note: str,
+    injected_args: dict,
+) -> tuple[bool, str | None, ReuseDecision | None, bool]:
+    """Run the manual tool-calling loop for the adapt-mode templating
+    engineer agent.
+
+    Binds the working tools (read_notebook_cell, modify_notebook_cell)
+    plus the ReuseDecision schema as a terminal tool. The agent
+    terminates by emitting a ReuseDecision tool call; its args become
+    the typed decision instance returned to the caller.
+
+    Args:
+        llm: Base LLM instance (this helper binds the tools).
+        tools: Working tools — read_notebook_cell and
+            modify_notebook_cell.
+        notebook_uri: Path to the notebook the agent may modify.
+        existing_validation_code: Existing validation code cell source
+            from the sample run; rendered into the user prompt.
+        validation_markdown: Validation markdown rendered for the
+            full-mode step; rendered into the user prompt.
+        revision_note: Planner's revision note; rendered into the
+            user prompt.
+        injected_args: Args merged into every working-tool call,
+            hidden from the LLM via InjectedToolArg.
+
+    Returns:
+        (success, failure_reason, decision, modify_succeeded) —
+        success is True when the agent issues a ReuseDecision call
+        (or when the iteration-cap fallback produces one).
+        modify_succeeded indicates whether any modify_notebook_cell
+        call returned status='success' during the loop, used by the
+        caller to detect mismatches against decision.adapted.
+    """
+    # build prompt messages from the configured prompt versions
+    system_version = settings.templating_engineer_adapt_system_prompt_version
+    user_version = settings.templating_engineer_adapt_user_prompt_version
+    system_key = f'v{system_version}_templating_engineer_adapt_system'
+    user_key = f'v{user_version}_templating_engineer_adapt_user'
+
+    messages = build_prompt_messages(
+        [system_key, user_key],
+        {
+            user_key: {
+                'validation_markdown': validation_markdown,
+                'existing_validation_code': existing_validation_code,
+                'revision_note': revision_note,
+            }
+        },
+    )
+
+    # bind working tools + ReuseDecision schema as a terminal tool;
+    # the agent emits ReuseDecision as a structured tool call to end
+    # the loop with typed args
+    llm_with_tools = llm.bind_tools(tools + [ReuseDecision]).bind(
+        cache_control={'type': 'ephemeral'},
+    )
+
+    tool_map = {tool.name: tool for tool in tools}
+    modify_succeeded = False
+
+    # ----- agent tool-calling loop -----
+    for iteration in range(MAX_ITERATIONS):
+        response = llm_with_tools.invoke(messages)
+        messages.append(response)
+
+        if hasattr(response, 'usage_metadata') and response.usage_metadata:
+            log.info(
+                '[templating_engineer:adapt] iteration=%d usage=%s',
+                iteration,
+                json.dumps(response.usage_metadata, default=str, indent=None),
+            )
+
+        # log the LLM's reasoning text (content blocks before tool calls)
+        if isinstance(response.content, list):
+            reasoning = ' '.join(
+                block['text']
+                for block in response.content
+                if isinstance(block, dict) and block.get('type') == 'text'
+            )
+        else:
+            reasoning = response.content
+        if reasoning:
+            log.warning('[templating_engineer:adapt] reasoning: %s', reasoning)
+
+        # ----- success: agent issued ReuseDecision -----
+        # find a ReuseDecision call among this turn's tool calls. its
+        # args are the typed structured output (adapted, rationale)
+        # that the loop returns to the caller
+        decision_call = next(
+            (
+                call
+                for call in (response.tool_calls or [])
+                if call['name'] == ReuseDecision.__name__
+            ),
+            None,
+        )
+        if decision_call:
+            try:
+                # construct the typed ReuseDecision from the agent's
+                # tool-call args — provider-validated against the schema
+                decision = ReuseDecision(**decision_call['args'])
+            except Exception as exc:
+                return (
+                    False,
+                    f'ReuseDecision tool call had invalid args: {exc}',
+                    None,
+                    modify_succeeded,
+                )
+            return (True, None, decision, modify_succeeded)
+
+        # ----- failure: agent stopped without ReuseDecision -----
+        if not response.tool_calls:
+            return (
+                False,
+                'agent stopped without calling ReuseDecision',
+                None,
+                modify_succeeded,
+            )
+
+        # ----- working tool calls: read_notebook_cell, modify_notebook_cell --
+        for tool_call in response.tool_calls:
+            log.warning(
+                '[templating_engineer:adapt] calling tool=%s args=%s',
+                tool_call['name'],
+                json.dumps(tool_call['args'], default=str),
+            )
+            tool_fn = tool_map.get(tool_call['name'])
+            if tool_fn is None:
+                result_str = json.dumps(
+                    {'error': f'Unknown tool: {tool_call["name"]}'}
+                )
+            else:
+                merged_args = {**tool_call['args'], **injected_args}
+                result_str = tool_fn.invoke(merged_args)
+
+            log.info(
+                '[templating_engineer:adapt] tool=%s result=%s',
+                tool_call['name'],
+                result_str[:400] + ('…' if len(result_str) > 400 else ''),
+            )
+
+            # track modify_notebook_cell success so the caller can
+            # detect adapted/modify mismatches after the loop returns
+            if tool_call['name'] == 'modify_notebook_cell':
+                try:
+                    modify_result = json.loads(result_str)
+                except (json.JSONDecodeError, TypeError):
+                    modify_result = {'error': result_str}
+                if modify_result.get('status') == 'success':
+                    modify_succeeded = True
+
+            messages.append(
+                ToolMessage(content=result_str, tool_call_id=tool_call['id'])
+            )
+    else:
+        # ----- iteration cap: force ReuseDecision via structured output -----
+        # the agent did not terminate within MAX_ITERATIONS; force a
+        # final ReuseDecision via with_structured_output so the
+        # caller still gets a typed result
+        log.warning(
+            '[templating_engineer:adapt] hit iteration cap=%d, '
+            'forcing ReuseDecision via with_structured_output',
+            MAX_ITERATIONS,
+        )
+        try:
+            forced_decision = cast(
+                ReuseDecision,
+                llm.with_structured_output(ReuseDecision).invoke(
+                    messages
+                    + [HumanMessage(content='Submit your ReuseDecision now.')]
+                ),
+            )
+        except Exception as exc:
+            return (
+                False,
+                f'forced ReuseDecision failed: {exc}',
+                None,
+                modify_succeeded,
+            )
+        return (True, None, forced_decision, modify_succeeded)
 
 
 def templating_engineer(worker_state: StepWorkerState) -> Command:

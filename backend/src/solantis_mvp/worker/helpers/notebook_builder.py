@@ -186,7 +186,7 @@ def _find_source_for_step(
     return None
 
 
-def _validation_markdown(step: StepUnion) -> str:
+def render_validation_markdown(step: StepUnion) -> str:
     """Returns markdown for the validation cell.
 
     Displays the step objective, validation criteria, target columns,
@@ -353,7 +353,7 @@ def build_step_notebook(
 
     cells.extend(
         [
-            _context_md_cell(_validation_markdown(step)),
+            _context_md_cell(render_validation_markdown(step)),
             _code_cell('', 'validation'),
             _context_md_cell(_output_markdown()),
             _code_cell(_output_code(), 'output'),
@@ -414,7 +414,7 @@ def prepare_adapt_notebook(
         if 'parameters' in tags:
             cell.source = _parameters_code(step, dataset_profile)
         elif 'validation' in tags and cell.cell_type == 'markdown':
-            cell.source = _validation_markdown(step)
+            cell.source = render_validation_markdown(step)
         elif 'validation' in tags and cell.cell_type == 'code':
             existing_validation_code = cell.source
 
