@@ -27,6 +27,12 @@ class WorkerSettings(BaseSettings):
     templating_engineer_user_prompt_version: str = Field(
         alias='TEMPLATING_ENGINEER_USER_PROMPT_VERSION',
     )
+    templating_engineer_adapt_system_prompt_version: str = Field(
+        alias='TEMPLATING_ENGINEER_ADAPT_SYSTEM_PROMPT_VERSION',
+    )
+    templating_engineer_adapt_user_prompt_version: str = Field(
+        alias='TEMPLATING_ENGINEER_ADAPT_USER_PROMPT_VERSION',
+    )
     coding_engineer_system_prompt_version: str = Field(
         alias='CODING_ENGINEER_SYSTEM_PROMPT_VERSION',
     )
