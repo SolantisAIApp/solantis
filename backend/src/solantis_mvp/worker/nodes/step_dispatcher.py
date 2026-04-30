@@ -183,7 +183,35 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
     # get ready list[ImputationStep]
     ready_steps = find_ready_steps(state)
     if not ready_steps:
-        # should not happen, so raise an error
+        # ============================================================
+        #  BRANCH 4 — no ready work, but siblings still in_progress:
+        #  yield this path via END and let the last sibling finalize
+        # ============================================================
+        # collect every step still in_progress; the wait branch fires
+        # when at least one such step exists
+        in_progress = [
+            step_status
+            for step_status in state.step_statuses
+            if step_status.status == 'in_progress'
+        ]
+        if in_progress:
+            log.info(
+                "⏳ [step_dispatcher] merged this branch's output; "
+                'ending — %d steps still in_progress, siblings will '
+                'finalize',
+                len(in_progress),
+            )
+            # propagate this branch's merge work to shared state so
+            # the sibling's later dispatcher invocation doesn't redo
+            # the merges this branch already wrote to S3
+            return Command(
+                update={
+                    'merged_dataset_uri': current_merged_uri,
+                    'merged_step_ids': new_merged_ids,
+                },
+                goto=END,
+            )
+        # truly no work and nothing in flight — keep as a real error
         raise RuntimeError(
             'step_dispatcher invoked with no failed, ready, or fully '
             'completed steps — subgraph would stall here'
@@ -233,19 +261,15 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             sample_notebook_uri=sample_notebook_uri,
         )
 
-        # append Send for one imputation step to batch for scheduled sends
-        # TODO (#361 debug start): full-mode engineers not wired (#362).
-        # Send to executor instead, which has a dev hack that marks the
-        # step completed without running a real notebook.
+        # full-mode reuse → executor populates the notebook with full
+        # dataset values and runs it; everything else → templating_engineer
+        reuse_status = getattr(dispatched_step, 'reuse_status', None)
         target_node = (
-            'executor' if state.graph_mode == 'full' else 'templating_engineer'
+            'executor'
+            if state.graph_mode == 'full' and reuse_status == 'reuse'
+            else 'templating_engineer'
         )
         sends.append(Send(target_node, worker_state))
-        # TODO (#361 debug end)
-
-        # NOTE: uncomment the below line when removing the debug block above
-        # this will route to the correct node for production in both graphs
-        # sends.append(Send('templating_engineer', worker_state))
 
         # flip this step's status to in_progress in step_statuses
         # so a subsequent dispatcher invocation does not re-dispatch it

@@ -17,6 +17,7 @@ from solantis_mvp.worker.helpers.llm_config import get_coding_engineer_llm
 from solantis_mvp.worker.helpers.notebook_builder import (
     insert_seed_code_cell,
     insert_task_cell,
+    replace_task_cell,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.step_execution import StepWorkerState
@@ -224,6 +225,24 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
         step.step_id,
         is_correction,
     )
+
+    # first failure for a reuse_status='reuse' step in the full
+    # dataset graph: replace the task cell so it reflects the
+    # full-mode step fields rather than the sample-mode ones written
+    # by the sample run's coding_engineer
+    is_first_reuse_failure = (
+        is_correction
+        and len(worker_state.code_attempts) == 1
+        and getattr(step, 'reuse_status', None) == 'reuse'
+    )
+    if is_first_reuse_failure:
+        log.info(
+            '🛠️  [coding_engineer] step=%r first reuse failure, '
+            'replacing task cell with full-mode step',
+            step.step_id,
+        )
+        assert worker_state.notebook_uri is not None
+        replace_task_cell(worker_state.notebook_uri, step)
 
     # scaffold notebook on first entry only — on re-entry after
     # executor failure the task and seed cells already exist

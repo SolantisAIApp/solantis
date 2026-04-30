@@ -287,6 +287,9 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v0_planner_full_dataset_system': _load_prompt(
         'planner', 'v0_planner_full_dataset_system'
     ),
+    'v1_planner_full_dataset_system': _load_prompt(
+        'planner', 'v1_planner_full_dataset_system'
+    ),
     'v0_planner_full_dataset_user': _load_prompt(
         'planner', 'v0_planner_full_dataset_user'
     ),
@@ -299,6 +302,12 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     ),
     'v0_templating_engineer_user': _load_prompt(
         'templating_engineer', 'v0_templating_engineer_user'
+    ),
+    'v0_templating_engineer_adapt_system': _load_prompt(
+        'templating_engineer', 'v0_templating_engineer_adapt_system'
+    ),
+    'v0_templating_engineer_adapt_user': _load_prompt(
+        'templating_engineer', 'v0_templating_engineer_adapt_user'
     ),
     # coding engineer
     'v0_coding_engineer_system': _load_prompt(
