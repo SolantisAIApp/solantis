@@ -18,6 +18,9 @@ from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_templating_engineer_llm
 from solantis_mvp.worker.helpers.notebook_builder import (
     build_step_notebook,
+    prepare_adapt_notebook,
+    render_validation_markdown,
+    strip_code_and_task_cells,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.engineer_models import ReuseDecision
@@ -184,7 +187,6 @@ def _run_templating_agent_loop(
 def _run_adapt_loop(
     llm: Runnable,
     tools: list,
-    notebook_uri: str,
     existing_validation_code: str,
     validation_markdown: str,
     revision_note: str,
@@ -202,7 +204,6 @@ def _run_adapt_loop(
         llm: Base LLM instance (this helper binds the tools).
         tools: Working tools — read_notebook_cell and
             modify_notebook_cell.
-        notebook_uri: Path to the notebook the agent may modify.
         existing_validation_code: Existing validation code cell source
             from the sample run; rendered into the user prompt.
         validation_markdown: Validation markdown rendered for the
@@ -210,7 +211,8 @@ def _run_adapt_loop(
         revision_note: Planner's revision note; rendered into the
             user prompt.
         injected_args: Args merged into every working-tool call,
-            hidden from the LLM via InjectedToolArg.
+            hidden from the LLM via InjectedToolArg (must include
+            notebook_uri).
 
     Returns:
         (success, failure_reason, decision, modify_succeeded) —
@@ -369,20 +371,14 @@ def _run_adapt_loop(
         return (True, None, forced_decision, modify_succeeded)
 
 
-def templating_engineer(worker_state: StepWorkerState) -> Command:
-    """Build a step notebook and run the LLM agent to write validation code.
+def _new_branch(worker_state: StepWorkerState) -> Command:
+    """Build a fresh step notebook and run the agent to write
+    validation code from scratch.
 
-    On success, routes to coding_engineer. On failure after MAX_ATTEMPTS,
-    returns a GraphError to step_dispatcher.
-
-    Args:
-        worker_state: StepWorkerState delivered by the step dispatcher
-            via Send, with the step's input_dataset_uri and
-            output_dataset_uri already resolved.
-
-    Returns:
-        Command routing to coding_engineer on success, or
-        step_dispatcher on failure.
+    Used for sample-mode steps and full-mode steps with
+    `reuse_status='new'`. On success, routes to coding_engineer. On
+    failure after MAX_ATTEMPTS, returns a GraphError to
+    step_dispatcher.
     """
     step = worker_state.step
     last_failure_reason: str | None = None
@@ -469,3 +465,167 @@ def templating_engineer(worker_state: StepWorkerState) -> Command:
             ),
         },
     )
+
+
+def _adapt_branch(worker_state: StepWorkerState) -> Command:
+    """Evaluate and possibly adapt a sample-run validation cell for a
+    `reuse_status='adapt'` step.
+
+    Downloads the sample-run notebook, updates it for full-mode use,
+    runs the adapt-mode agent loop, and routes based on the agent's
+    decision: adapted=True → strip working cells and route to
+    coding_engineer for fresh imputation code; adapted=False → route
+    to executor (Papermill overrides parameters at run time).
+    """
+    step = worker_state.step
+    last_failure_reason: str | None = None
+
+    assert worker_state.sample_notebook_uri is not None, (
+        f'step {step.step_id}: adapt branch requires sample_notebook_uri'
+    )
+
+    for attempt_number in range(1, MAX_ATTEMPTS + 1):
+        log.info(
+            '🧩 [templating_engineer:adapt] step=%r attempt=%d/%d',
+            step.step_id,
+            attempt_number,
+            MAX_ATTEMPTS,
+        )
+
+        # download sample notebook, update parameters and validation
+        # markdown cells, re-execute setup cells; capture the existing
+        # validation code source for the prompt
+        notebook_path, existing_validation_code = prepare_adapt_notebook(
+            worker_state.sample_notebook_uri,
+            step,
+            worker_state.dataset_profile,
+        )
+        validation_markdown = render_validation_markdown(step)
+
+        # working tools — ReuseDecision schema is bound as an
+        # additional terminal tool inside the adapt loop
+        tools = [read_notebook_cell, modify_notebook_cell]
+        llm = get_templating_engineer_llm()
+        # run the adapt agent loop: builds prompt messages, binds the
+        # ReuseDecision schema, drives the tool-calling loop, returns
+        # the typed decision plus a flag tracking whether a successful
+        # modify_notebook_cell call was made during the loop
+        success, failure_reason, decision, modify_succeeded = _run_adapt_loop(
+            llm=llm,
+            tools=tools,
+            existing_validation_code=existing_validation_code,
+            validation_markdown=validation_markdown,
+            revision_note=getattr(step, 'revision_note', '') or '',
+            injected_args={'notebook_uri': notebook_path},
+        )
+        # capture for the GraphError reason emitted after exhausted
+        # attempts; values come from the loop (loop-level failure) or
+        # the mismatch check below
+        last_failure_reason = failure_reason
+
+        if not success or decision is None:
+            continue
+
+        # ----- mismatch check: decision.adapted vs. actual edit -----
+        # decision.adapted must reflect whether the agent actually
+        # modified the validation cell. inconsistency = retry. this
+        # also catches the reverse case (notebook modified but
+        # decision.adapted=False).
+        if decision.adapted != modify_succeeded:
+            last_failure_reason = (
+                f'decision/edit mismatch: adapted={decision.adapted} but '
+                f'modify_succeeded={modify_succeeded}'
+            )
+            log.warning(
+                '🧩 [templating_engineer:adapt] step=%r attempt=%d %s',
+                step.step_id,
+                attempt_number,
+                last_failure_reason,
+            )
+            continue
+
+        # ----- success: log decision and route -----
+        log.info(
+            '🧩 [templating_engineer:adapt] step=%r adapted=%s rationale=%s',
+            step.step_id,
+            decision.adapted,
+            decision.rationale,
+        )
+
+        # adapted=True (validation cell modified) → strip working
+        # cells so coding_engineer scaffolds and writes fresh code.
+        # adapted=False (validation cell unchanged) → executor runs
+        # the sample-run code as-is with Papermill parameter overrides.
+        if decision.adapted:
+            strip_code_and_task_cells(notebook_path)
+            target_node = 'coding_engineer'
+        else:
+            target_node = 'executor'
+
+        dispatch_state = worker_state.model_copy(
+            update={
+                'notebook_uri': notebook_path,
+                'notebook_status': 'ready',
+            }
+        )
+        return Command(
+            goto=Send(target_node, dispatch_state),
+            update={
+                'step_statuses': [
+                    StepStatus(
+                        step_id=step.step_id,
+                        status='in_progress',
+                        attempts=attempt_number,
+                        notebook_uri=notebook_path,
+                    )
+                ],
+            },
+        )
+
+    # ----- failure: exhausted attempts, route back to step_dispatcher -----
+    log.error(
+        '❌ [templating_engineer:adapt] step=%r failed after %d attempts: %s',
+        step.step_id,
+        MAX_ATTEMPTS,
+        last_failure_reason,
+    )
+    return Command(
+        goto='step_dispatcher',
+        update={
+            'step_statuses': [
+                StepStatus(
+                    step_id=step.step_id,
+                    status='failed',
+                    attempts=MAX_ATTEMPTS,
+                )
+            ],
+            'error': GraphError(
+                error_type='template_failure',
+                source_node='templating_engineer',
+                step_id=step.step_id,
+                reason=(
+                    f'templating engineer adapt failed after '
+                    f'{MAX_ATTEMPTS} attempts: {last_failure_reason}'
+                ),
+                attempts_made=MAX_ATTEMPTS,
+            ),
+        },
+    )
+
+
+def templating_engineer(worker_state: StepWorkerState) -> Command:
+    """Route to the new-notebook or adapt branch based on reuse_status.
+
+    Args:
+        worker_state: StepWorkerState delivered by the step dispatcher
+            via Send, with the step's input_dataset_uri and
+            output_dataset_uri already resolved.
+
+    Returns:
+        Command from the selected branch.
+    """
+    reuse_status = getattr(worker_state.step, 'reuse_status', None)
+    if reuse_status == 'adapt':
+        return _adapt_branch(worker_state)
+    # reuse_status in (None, 'new') — sample mode or full-mode new step
+    return _new_branch(worker_state)
