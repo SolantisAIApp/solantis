@@ -35,7 +35,7 @@ def build_imputation_core_subgraph() -> Runnable:
     builder.add_node(
         'templating_engineer',
         templating_engineer,  # type: ignore[arg-type]
-        destinations=('coding_engineer', 'step_dispatcher'),
+        destinations=('coding_engineer', 'executor', 'step_dispatcher'),
     )
     # coding_engineer always routes to executor via Command
     builder.add_node(

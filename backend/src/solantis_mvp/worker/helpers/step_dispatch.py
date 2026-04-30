@@ -115,18 +115,72 @@ def merge_step_output(
             f'{sorted(missing_cols)}'
         )
 
+    # bring step_output's source column through the join under a
+    # temp name to avoid colliding with base's source column
+    base_has_source = 'source' in base.columns
+    step_has_source = 'source' in step_output.columns
+    step_cols = ['solantis_id', *step.target_columns]
+    if step_has_source:
+        step_cols.append('source')
+    step_select = step_output.select(step_cols)
+    if step_has_source:
+        step_select = step_select.rename({'source': '__source_step'})
+
     # replace base's target_columns with step output's via drop+join;
     # validate='1:1' raises on duplicate solantis_id on either side
-    merged = (
-        base.drop(step.target_columns)
-        .join(
-            step_output.select(['solantis_id', *step.target_columns]),
-            on='solantis_id',
-            how='left',
-            validate='1:1',
+    merged = base.drop(step.target_columns).join(
+        step_select,
+        on='solantis_id',
+        how='left',
+        validate='1:1',
+    )
+
+    # both sides have source: merge per-row by 'column' field.
+    # filter to rows that have at least one side non-null so the
+    # Python UDF doesn't run on untouched rows
+    if base_has_source and step_has_source:
+        merged = merged.with_row_index('__idx')
+        needs_merge = (
+            pl.col('source').is_not_null()
+            | pl.col('__source_step').is_not_null()
         )
-        .select(base.columns)
-    )  # restore base's column order
+        to_merge = merged.filter(needs_merge)
+        untouched = merged.filter(~needs_merge)
+        merged_subset = to_merge.with_columns(
+            # pack both list columns into a single struct column per
+            # row, e.g. {"source": [...], "__source_step": [...]},
+            # run merge_source_entries on the struct, write the
+            # result back as the canonical 'source' column
+            pl.struct(['source', '__source_step'])
+            .map_elements(
+                lambda row: merge_source_entries(
+                    row['source'], row['__source_step']
+                ),
+                return_dtype=pl.List(
+                    pl.Struct({'column': pl.Utf8, 'provenance': pl.Utf8})
+                ),
+            )
+            .alias('source')
+        )
+        # restore pre-split row order via the index column
+        merged = (
+            pl.concat([merged_subset, untouched])
+            .sort('__idx')
+            .drop('__idx', '__source_step')
+        )
+    elif step_has_source:
+        # only step contributed source — promote to the canonical name
+        merged = merged.rename({'__source_step': 'source'})
+
+    # restore base's column order; append 'source' last if it was
+    # newly added by this merge. base from the raw target dataset
+    # has no 'source' column initially, so 'source' joins the column
+    # order on the first merge that introduces it and stays last on
+    # every subsequent merge
+    output_cols = list(base.columns)
+    if 'source' in merged.columns and 'source' not in output_cols:
+        output_cols.append('source')
+    merged = merged.select(output_cols)
 
     # fresh S3 key per step, partitioned by run_id and graph_mode
     new_s3_uri = (
@@ -135,3 +189,26 @@ def merge_step_output(
     )
     merged.write_parquet(new_s3_uri)
     return new_s3_uri
+
+
+def merge_source_entries(
+    base_list: list[dict] | None,
+    step_list: list[dict] | None,
+) -> list[dict] | None:
+    """Merge two per-row source struct lists by 'column' field.
+
+    Each list contains structs of shape
+    {'column': str, 'provenance': str}. On column collision, the
+    entry from `step_list` overrides the one from `base_list` (later
+    step wins, supports re-imputation of the same column). Otherwise
+    entries are concatenated. Returns None when both inputs are
+    None/empty.
+    """
+    if not base_list and not step_list:
+        return None
+    by_column: dict[str, dict] = {
+        entry['column']: entry for entry in (base_list or [])
+    }
+    for entry in step_list or []:
+        by_column[entry['column']] = entry
+    return list(by_column.values())

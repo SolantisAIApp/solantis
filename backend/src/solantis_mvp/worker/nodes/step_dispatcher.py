@@ -183,7 +183,34 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
     # get ready list[ImputationStep]
     ready_steps = find_ready_steps(state)
     if not ready_steps:
-        # should not happen, so raise an error
+        # ============================================================
+        #  BRANCH 4 — no ready work, but siblings still in_progress:
+        #  yield this path via END and let the last sibling finalize
+        # ============================================================
+        # collect every step still in_progress; the wait branch fires
+        # when at least one such step exists
+        in_progress = [
+            step_status
+            for step_status in state.step_statuses
+            if step_status.status == 'in_progress'
+        ]
+        if in_progress:
+            log.info(
+                '⏳ [step_dispatcher] %d steps still in_progress — '
+                'yielding this branch; siblings will finalize',
+                len(in_progress),
+            )
+            # propagate this branch's merge work to shared state so
+            # the sibling's later dispatcher invocation doesn't redo
+            # the merges this branch already wrote to S3
+            return Command(
+                update={
+                    'merged_dataset_uri': current_merged_uri,
+                    'merged_step_ids': new_merged_ids,
+                },
+                goto=END,
+            )
+        # truly no work and nothing in flight — keep as a real error
         raise RuntimeError(
             'step_dispatcher invoked with no failed, ready, or fully '
             'completed steps — subgraph would stall here'
