@@ -233,19 +233,15 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             sample_notebook_uri=sample_notebook_uri,
         )
 
-        # append Send for one imputation step to batch for scheduled sends
-        # TODO (#361 debug start): full-mode engineers not wired (#362).
-        # Send to executor instead, which has a dev hack that marks the
-        # step completed without running a real notebook.
+        # full-mode reuse → executor populates the notebook with full
+        # dataset values and runs it; everything else → templating_engineer
+        reuse_status = getattr(dispatched_step, 'reuse_status', None)
         target_node = (
-            'executor' if state.graph_mode == 'full' else 'templating_engineer'
+            'executor'
+            if state.graph_mode == 'full' and reuse_status == 'reuse'
+            else 'templating_engineer'
         )
         sends.append(Send(target_node, worker_state))
-        # TODO (#361 debug end)
-
-        # NOTE: uncomment the below line when removing the debug block above
-        # this will route to the correct node for production in both graphs
-        # sends.append(Send('templating_engineer', worker_state))
 
         # flip this step's status to in_progress in step_statuses
         # so a subsequent dispatcher invocation does not re-dispatch it
