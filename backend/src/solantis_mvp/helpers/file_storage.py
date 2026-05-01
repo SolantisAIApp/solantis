@@ -428,36 +428,30 @@ def upload_file_to_s3(local_path: str, s3_key: str, bucket: str) -> None:
     logger.info('⬆️  Uploaded %s → s3://%s/%s', local_path, bucket, s3_key)
 
 
-# ============================================================================
-# DEV / DEBUG ONLY — Remove everything below this line before production.
-#
-# Bypasses the planner LLM by downloading fixed S3 artifacts so we can test
-# preprocessing and postprocessing nodes without running the planner.
-#
-# Usage:
-#   1. Set REUSE_PLANNER_OUTPUT = True in planner.py
-#   2. Point REUSE_PLANNER_OUTPUT_URI at one of the dataset dicts below.
-# ============================================================================
+def generate_presigned_get_url(s3_uri: str, expires_in: int) -> str:
+    """Return a presigned HTTPS GET URL for an s3:// URI.
 
-_REUSE_LOCAL_DIR = Path('/tmp/horizon_dev_reuse')
+    Args:
+        s3_uri: Source URI in s3://bucket/key format.
+        expires_in: Lifetime of the presigned URL in seconds.
 
-REUSE_DATASETS = {
-    'properties': {
-        'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_planner_imputed_output_20260403080038.parquet',
-        'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_sampler_prepare_planner_input_20260403080037.parquet',
-        'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/outputs/v000_graph_output_handler_text_summary_20260403080314.md',
-    },
-    'positions': {
-        'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_planner_imputed_output_20260403114453.parquet',
-        'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_sampler_prepare_planner_input_20260403114451.parquet',
-        'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/outputs/v000_graph_output_handler_text_summary_20260403115536.md',
-    },
-    'ml_metadata': {
-        'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_planner_imputed_output_20260403132022.parquet',
-        'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_sampler_prepare_planner_input_20260403132020.parquet',
-        'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/outputs/v000_graph_output_handler_text_summary_20260403132227.md',
-    },
-}
+    Returns:
+        Presigned HTTPS URL fetchable without AWS credentials
+        until expires_in seconds have elapsed.
+    """
+    # urlparse splits s3://bucket/key/path/file into components:
+    # scheme='s3', netloc='bucket', path='/key/path/file'
+    parsed = urlparse(s3_uri)
+    return s3.generate_presigned_url(
+        'get_object',
+        Params={
+            # bucket name parsed from the URI's netloc component
+            'Bucket': parsed.netloc,
+            # full S3 object key — strip leading slash from path
+            'Key': parsed.path.lstrip('/'),
+        },
+        ExpiresIn=expires_in,
+    )
 
 
 def download_target_dataset_to_tmp_parquet(
@@ -520,18 +514,3 @@ def download_target_dataset_to_tmp_parquet(
         raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
 
     return str(tmp_path)
-
-
-def dev_fetch_reuse_artifact(
-    uri: str,
-    local_dir: Path = _REUSE_LOCAL_DIR,
-) -> str:
-    """Download a single reuse artifact from S3 to *local_dir* and return
-    the local path.
-    """
-    local_dir.mkdir(parents=True, exist_ok=True)
-    without_scheme = uri[len('s3://') :]
-    bucket_name, _, key = without_scheme.partition('/')
-    dest = str(local_dir / key.split('/')[-1])
-    s3.download_file(bucket_name, key, dest)
-    return dest

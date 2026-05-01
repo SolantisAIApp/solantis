@@ -242,13 +242,13 @@ export function ResultsContent({
             if (!open) setStep(4);
           }}
           csvUrl={
-            'result_dataset_csv_uri' in result
-              ? (result as FullResult).result_dataset_csv_uri
+            'imputed_csv_url' in result
+              ? (result as FullResult).imputed_csv_url
               : null
           }
           parquetUrl={
-            'result_dataset_parquet_uri' in result
-              ? (result as FullResult).result_dataset_parquet_uri
+            'imputed_parquet_url' in result
+              ? (result as FullResult).imputed_parquet_url
               : null
           }
         />

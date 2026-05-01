@@ -73,8 +73,8 @@ export interface SampleResult extends FinalResultBase {
 }
 
 export interface FullResult extends FinalResultBase {
-  result_dataset_csv_uri: string | null;
-  result_dataset_parquet_uri: string | null;
+  imputed_csv_url: string | null;
+  imputed_parquet_url: string | null;
 }
 
 export type FinalResult = SampleResult | FullResult;

@@ -59,7 +59,7 @@ def build_sample_graph(
         {
             # happy path: subgraph produced an imputed dataset, score it
             'confidence_scorer': 'confidence_scorer',
-            # error or stub passthrough: skip scoring, render response
+            # nothing to score: skip scoring and render error response
             'graph_output_handler': 'graph_output_handler',
         },
     )

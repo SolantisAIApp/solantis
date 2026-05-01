@@ -6,6 +6,7 @@ from typing import Union
 import polars as pl
 
 from solantis_mvp.helpers.file_storage import (
+    generate_presigned_get_url,
     generate_tmp_path,
     upload_to_s3,
     write_dataframe_to_tmp,
@@ -204,6 +205,7 @@ def graph_output_handler(
         clean_result_path,
         format='parquet',
     )
+    # upload the final imputed parquet dataset to S3
     imputed_parquet_uri = upload_to_s3(
         local_path=clean_result_path,
         bucket=app_settings.aws_data_bucket,
@@ -223,12 +225,34 @@ def graph_output_handler(
         ext='csv',
     )
     write_dataframe_to_tmp(clean_df, clean_csv_path, format='csv')
+
+    # upload the final imputed csv dataset to S3
     imputed_csv_uri = upload_to_s3(
         local_path=clean_csv_path,
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
         graph_mode=state.graph_mode,
+    )
+
+    # generate presigned HTTPS download URLs from the s3:// URIs
+    # so consumers can fetch the imputed datasets without AWS
+    # credentials; uploads return None on failure
+    imputed_parquet_url = (
+        generate_presigned_get_url(
+            imputed_parquet_uri,
+            app_settings.presigned_url_expiry_seconds,
+        )
+        if imputed_parquet_uri
+        else None
+    )
+    imputed_csv_url = (
+        generate_presigned_get_url(
+            imputed_csv_uri,
+            app_settings.presigned_url_expiry_seconds,
+        )
+        if imputed_csv_uri
+        else None
     )
 
     # Generate and store preview JSON for UI dataset preview
@@ -263,6 +287,7 @@ def graph_output_handler(
     text_summary_md = build_text_summary_md(
         plan=state.plan,
         run_stats=run_stats,
+        sources_metadata=sources_metadata,
     )
 
     # Persist text summary markdown to S3
@@ -351,7 +376,7 @@ def graph_output_handler(
             run_stats=run_stats,
             run_id=run_id,
             user_id=user_id,
-            imputed_parquet_uri=imputed_parquet_uri,
-            imputed_csv_uri=imputed_csv_uri,
+            imputed_parquet_url=imputed_parquet_url,
+            imputed_csv_url=imputed_csv_url,
         ),
     }
