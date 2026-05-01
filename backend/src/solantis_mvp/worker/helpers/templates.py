@@ -270,6 +270,34 @@ STEP_SUMMARY_USER = ChatPromptTemplate.from_messages(
 )
 
 
+# plan summary prompt for graph_output_handler — the LLM
+# receives an ordered list of labeled plan sections and produces a
+# concise narrative for end users, capped at {char_cap} characters
+PLAN_SUMMARY_SYSTEM = ChatPromptTemplate.from_messages(
+    [
+        (
+            'system',
+            'You summarize sections of a data imputation plan '
+            'into a clear narrative for end users. Preserve the '
+            'input section order. Write each section as a short '
+            'paragraph with no headers, labels, or introduction. '
+            'Total output must be no more than {char_cap} '
+            'characters.',
+        )
+    ]
+)
+
+PLAN_SUMMARY_USER = ChatPromptTemplate.from_messages(
+    [
+        (
+            'user',
+            'Summarize the following sections in order, total '
+            'no more than {char_cap} characters:\n\n{sections}',
+        )
+    ]
+)
+
+
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # planner
     'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
@@ -331,4 +359,7 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # graph output handler / step summary — inline
     'step_summary_system': STEP_SUMMARY_SYSTEM,
     'step_summary_user': STEP_SUMMARY_USER,
+    # graph output handler / plan summary — inline
+    'plan_summary_system': PLAN_SUMMARY_SYSTEM,
+    'plan_summary_user': PLAN_SUMMARY_USER,
 }

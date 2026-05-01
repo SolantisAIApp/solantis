@@ -204,6 +204,7 @@ def graph_output_handler(
         clean_result_path,
         format='parquet',
     )
+    # upload the final imputed parquet dataset to S3
     imputed_parquet_uri = upload_to_s3(
         local_path=clean_result_path,
         bucket=app_settings.aws_data_bucket,
@@ -223,6 +224,8 @@ def graph_output_handler(
         ext='csv',
     )
     write_dataframe_to_tmp(clean_df, clean_csv_path, format='csv')
+
+    # upload the final imputed csv dataset to S3
     imputed_csv_uri = upload_to_s3(
         local_path=clean_csv_path,
         bucket=app_settings.aws_data_bucket,
