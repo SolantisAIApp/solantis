@@ -108,7 +108,7 @@ def sampler(
     is_wide = n_cols >= WIDE_DATASET_COL_THRESHOLD
     text_heavy = _is_text_heavy(raw_dataset_profile, n_cols)
     log.warning(
-        f'🐛 [DEBUG][sampler] dataset classification: '
+        f'📊 [sampler] dataset classification: '
         f'{n_rows}x{n_cols} | '
         f'narrow/medium={not is_wide} wide={is_wide} '
         f'text_heavy={text_heavy}'

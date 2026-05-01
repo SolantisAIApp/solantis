@@ -454,38 +454,6 @@ def generate_presigned_get_url(s3_uri: str, expires_in: int) -> str:
     )
 
 
-# ============================================================================
-# DEV / DEBUG ONLY — Remove everything below this line before production.
-#
-# Bypasses the planner LLM by downloading fixed S3 artifacts so we can test
-# preprocessing and postprocessing nodes without running the planner.
-#
-# Usage:
-#   1. Set REUSE_PLANNER_OUTPUT = True in planner.py
-#   2. Point REUSE_PLANNER_OUTPUT_URI at one of the dataset dicts below.
-# ============================================================================
-
-_REUSE_LOCAL_DIR = Path('/tmp/horizon_dev_reuse')
-
-REUSE_DATASETS = {
-    'properties': {
-        'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_planner_imputed_output_20260403080038.parquet',
-        'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/intermediary/v000_sampler_prepare_planner_input_20260403080037.parquet',
-        'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/6ec8894a-f4a6-440e-be22-ca32e468bb64/outputs/v000_graph_output_handler_text_summary_20260403080314.md',
-    },
-    'positions': {
-        'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_planner_imputed_output_20260403114453.parquet',
-        'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/intermediary/v000_sampler_prepare_planner_input_20260403114451.parquet',
-        'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/8f0a2873-1942-4e50-9af0-75854873da0c/outputs/v000_graph_output_handler_text_summary_20260403115536.md',
-    },
-    'ml_metadata': {
-        'imputed': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_planner_imputed_output_20260403132022.parquet',
-        'sample': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/intermediary/v000_sampler_prepare_planner_input_20260403132020.parquet',
-        'text': 's3://horizonapp-dev-data-879753557329/7f29b953-6af9-4f08-b7ac-c90ccf0670aa/15c732b7-9043-4dd2-b8f7-0872f57db8fb/outputs/v000_graph_output_handler_text_summary_20260403132227.md',
-    },
-}
-
-
 def download_target_dataset_to_tmp_parquet(
     user_id: str,
     run_id: str,
@@ -546,18 +514,3 @@ def download_target_dataset_to_tmp_parquet(
         raise DataWriteError(f'Error writing target file to /tmp: {e}') from e
 
     return str(tmp_path)
-
-
-def dev_fetch_reuse_artifact(
-    uri: str,
-    local_dir: Path = _REUSE_LOCAL_DIR,
-) -> str:
-    """Download a single reuse artifact from S3 to *local_dir* and return
-    the local path.
-    """
-    local_dir.mkdir(parents=True, exist_ok=True)
-    without_scheme = uri[len('s3://') :]
-    bucket_name, _, key = without_scheme.partition('/')
-    dest = str(local_dir / key.split('/')[-1])
-    s3.download_file(bucket_name, key, dest)
-    return dest
