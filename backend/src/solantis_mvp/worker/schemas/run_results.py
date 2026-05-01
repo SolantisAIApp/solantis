@@ -46,7 +46,7 @@ class FullRunResult(BaseModel):
     Consumed by:
     - FastAPI GET /tasks/result/{task_id} — serves user-facing fields
       (preview, text_summary_md, run_stats, errors) and the imputed
-      dataset URIs to the frontend
+      dataset download URLs to the frontend
     """
 
     # user-facing (mirrors SampleRunResult)
@@ -57,6 +57,7 @@ class FullRunResult(BaseModel):
     # identifiers
     run_id: Optional[str] = None
     user_id: Optional[str] = None
-    # full-dataset artifacts
-    imputed_parquet_uri: Optional[str] = None
-    imputed_csv_uri: Optional[str] = None
+    # full-dataset artifacts — presigned HTTPS download URLs for
+    # the imputed parquet + CSV files; expire per worker config
+    imputed_parquet_url: Optional[str] = None
+    imputed_csv_url: Optional[str] = None
