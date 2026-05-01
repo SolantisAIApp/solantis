@@ -16,9 +16,3 @@ SOURCE_EXTENSIONS = {
     '.json',
     '.txt',
 }
-
-# mock the bucket name - this later needs to be dynamically set
-# based on the environment, for now always use the dev bucket
-S3_DEV_BUCKET = 'horizonapp-dev-data-us-east-1'
-
-###
