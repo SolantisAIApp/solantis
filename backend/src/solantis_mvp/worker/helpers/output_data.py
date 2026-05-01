@@ -520,7 +520,10 @@ def _generate_plan_summary(
             ['plan_summary_system', 'plan_summary_user'],
             {
                 'plan_summary_system': {'char_cap': char_cap},
-                'plan_summary_user': {'sections': blob},
+                'plan_summary_user': {
+                    'sections': blob,
+                    'char_cap': char_cap,
+                },
             },
         )
         response = llm.invoke(messages)
@@ -645,6 +648,11 @@ def build_text_summary_md(
 
         if not step_summary:
             step_summary = _build_step_summary_fallback(plan.steps)
+
+        # swap internal semantic handles for the user's original
+        # filenames so the step summary references uploaded files
+        if sources_metadata:
+            step_summary = _revert_handles(step_summary, sources_metadata)
 
         sections.append(f'## Imputation Steps\n\n{step_summary}')
 
