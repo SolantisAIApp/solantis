@@ -18,6 +18,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.schemas.imputation_plan import (
+    FullDatasetImputationPlan,
     PlanUnion,
     StepUnion,
 )
@@ -495,33 +496,129 @@ def _build_step_summary_fallback(
     return '\n'.join(lines)
 
 
+def _generate_plan_summary(
+    sections: list[tuple[str, str]],
+    char_cap: int = 500,
+) -> Optional[str]:
+    """Summarize labeled plan sections via the summary LLM.
+
+    Args:
+        sections: ordered (label, content) pairs to summarize.
+        char_cap: total character cap for the output.
+
+    Returns:
+        LLM-generated summary string, or None on failure.
+    """
+    # blob shape passed into the LLM, e.g.:
+    #   Data Understanding:\n<content>\n\n
+    #   Missing Value Summary:\n<content>\n\n
+    #   Sample Plan Diff:\n<content>
+    blob = '\n\n'.join(f'{label}:\n{content}' for label, content in sections)
+    try:
+        llm = get_summary_llm()
+        messages = build_prompt_messages(
+            ['plan_summary_system', 'plan_summary_user'],
+            {
+                'plan_summary_system': {'char_cap': char_cap},
+                'plan_summary_user': {
+                    'sections': blob,
+                    'char_cap': char_cap,
+                },
+            },
+        )
+        response = llm.invoke(messages)
+        content = response.content
+        if isinstance(content, str):
+            return content.strip()
+        return None
+    except Exception as plan_summary_error:
+        log.warning(
+            '[graph_output_handler] LLM plan summary failed: %s',
+            plan_summary_error,
+        )
+        return None
+
+
+def _revert_handles(
+    text: str,
+    sources_metadata: list[SourceMetadata],
+) -> str:
+    """Replace semantic_handle tokens in text with original_filename.
+
+    Args:
+        text: String that may contain semantic handles.
+        sources_metadata: Metadata entries with handle/filename pairs.
+
+    Returns:
+        Text with each known semantic_handle replaced by its
+        original_filename.
+    """
+    handle_revert_map = {
+        src.semantic_handle: src.original_filename
+        for src in sources_metadata
+        if src.semantic_handle is not None
+    }
+    if not handle_revert_map:
+        return text
+    for semantic, original in handle_revert_map.items():
+        text = text.replace(semantic, original)
+    return text
+
+
 def build_text_summary_md(
     plan: Optional[PlanUnion],
     run_stats: dict,
+    sources_metadata: Optional[list[SourceMetadata]] = None,
 ) -> str:
     """Build the user-facing text summary as markdown.
 
     Assembles three sections:
-    1. Dataset understanding — deterministic from plan
-    2. Imputation steps — LLM-generated bullet list via
-       OpenRouter, with deterministic fallback on failure
+    1. Dataset understanding — LLM-summarized from plan fields,
+       with raw data_understanding as fallback on failure
+    2. Imputation steps — LLM-generated bullet list, with
+       deterministic fallback on failure
     3. Results — deterministic sentence from run_stats
 
     Args:
         plan: The executed ImputationPlan, or None if no plan
             was produced.
         run_stats: Aggregate run statistics from build_run_stats.
+        sources_metadata: Source file metadata used to revert
+            semantic handles in LLM output to original filenames.
 
     Returns:
         Markdown string with all sections joined.
     """
     sections = []
 
-    # 1. dataset understanding from planner output
+    # 1. dataset understanding — LLM-polished narrative built
+    # from plan exploration fields, with raw data_understanding
+    # as fallback if the LLM call fails
     if plan and plan.data_understanding:
-        sections.append(
-            f'## Dataset Understanding\n\n{plan.data_understanding}'
-        )
+        # base sections shared by sample and full-dataset modes
+        plan_sections = [
+            ('Data Understanding', plan.data_understanding),
+            ('Missing Value Summary', plan.missing_value_summary),
+        ]
+        # full-dataset plans add Sample Plan Diff describing how
+        # the full plan was adapted from the sample plan; this
+        # field does not exist on sample plans
+        if isinstance(plan, FullDatasetImputationPlan):
+            plan_sections.append(
+                ('Sample Plan Diff', plan.sample_plan_diff),
+            )
+
+        # call summary LLM; on failure body stays user-relevant
+        # by falling back to raw data_understanding
+        body = _generate_plan_summary(plan_sections)
+        if body is None:
+            body = plan.data_understanding
+        # swap internal semantic handles for the user's original
+        # filenames so the summary references uploaded files
+        if sources_metadata:
+            body = _revert_handles(body, sources_metadata)
+
+        sections.append(f'## Dataset Understanding\n\n{body}')
 
     # 2. step summary — try LLM, fall back to deterministic
     if plan and plan.steps:
