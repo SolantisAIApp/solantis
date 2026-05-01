@@ -18,30 +18,26 @@ interface ProcessingViewProps {
 }
 
 export function ProcessingView({ mode, threshold = 0 }: ProcessingViewProps) {
-  const [elapsed, setElapsed] = useState(0);
+  const [elapsedMinutes, setElapsedMinutes] = useState(0);
   const [dots, setDots] = useState('');
 
   useEffect(() => {
-    const timer = setInterval(() => setElapsed((prev) => prev + 1), 1000);
+    // tick once per minute — runs typically take 3-10 minutes,
+    // so a per-second counter is noisy without adding signal
+    const minuteTimer = setInterval(
+      () => setElapsedMinutes((prev) => prev + 1),
+      60_000
+    );
+    // dot animation runs faster to keep the UI feeling alive
     const dotTimer = setInterval(
       () => setDots((prev) => (prev.length >= 3 ? '' : prev + '.')),
       500
     );
     return () => {
-      clearInterval(timer);
+      clearInterval(minuteTimer);
       clearInterval(dotTimer);
     };
   }, []);
-
-  const getSampleMessage = () => {
-    if (elapsed > 90) {
-      return "This is taking longer than usual, but we're still working on it";
-    }
-    if (elapsed > 30) {
-      return 'Still processing';
-    }
-    return 'Processing your files';
-  };
 
   if (mode === 'full') {
     return (
@@ -55,7 +51,7 @@ export function ProcessingView({ mode, threshold = 0 }: ProcessingViewProps) {
             Imputing full dataset{dots}
           </p>
           <p className='mt-2.5 font-mono text-xs text-muted-foreground/60'>
-            {elapsed}s elapsed
+            {elapsedMinutes}m elapsed · typically takes 2-5 minutes
           </p>
         </div>
         <div className='flex max-w-md items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3'>
@@ -86,14 +82,13 @@ export function ProcessingView({ mode, threshold = 0 }: ProcessingViewProps) {
       <ProcessingSpinner />
       <div className='text-center'>
         <p className='text-base font-semibold text-foreground'>
-          {getSampleMessage()}
-          {dots}
+          Processing your files{dots}
         </p>
         <p className='mt-1 text-sm text-muted-foreground'>
           Matching values across your datasets
         </p>
         <p className='mt-2.5 font-mono text-xs text-muted-foreground/60'>
-          {elapsed}s elapsed
+          {elapsedMinutes}m elapsed · typically takes 3-10 minutes
         </p>
       </div>
     </motion.div>

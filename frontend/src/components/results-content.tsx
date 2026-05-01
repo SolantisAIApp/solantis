@@ -12,23 +12,13 @@
 
   `phase` switches text, slider floor (sampleThreshold in full_review),
   table/mode flags, and reject-modal mode.
-
-  ── Before MVP ──────────────────────────────────────────────────────────
-  Parent-side (results-page.tsx / task-run-shell.tsx):
-    • Pass a real full-run taskId so TaskRunShell polls a second task
-      instead of reusing the sample id with minDisplayTime.
-    • Stop reusing cached sample TaskResultResponse for full_review.
-
-  This file:
-    • Remove the "DEV: showing sample data" banner below.
-    • Verify download URIs + reject flows against real full-run responses.
-  ────────────────────────────────────────────────────────────────────────
 */
 
 import { useState } from 'react';
 import { Check, Download, FlaskConical, Sparkles, X } from 'lucide-react';
 import { useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
+import { ProcessingSpinner } from '@/components/ui/processing-spinner';
 import {
   Tooltip,
   TooltipContent,
@@ -74,6 +64,8 @@ export function ResultsContent({
   phase,
   onAccept,
   sampleThreshold,
+  fullRunPending,
+  fullRunError,
 }: {
   data: TaskResultResponse;
   taskId: string;
@@ -83,6 +75,10 @@ export function ResultsContent({
   onAccept: () => void;
   /** Sample-phase threshold; used as the slider minimum in `full_review`. */
   sampleThreshold: number;
+  /** True while the approve-sample → full-run mutation is in flight. */
+  fullRunPending: boolean;
+  /** Error message from the approve-sample mutation, or null. */
+  fullRunError: string | null;
 }) {
   const { setStep } = useStep();
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -127,8 +123,8 @@ export function ResultsContent({
                   You are reviewing the full imputed dataset
                 </p>
                 <p className='mt-0.5 font-normal text-muted-foreground'>
-                  Adjust the confidence threshold to control which values are
-                  included in your download.
+                  Use the confidence threshold slider to filter the preview to
+                  cells at or above your chosen confidence.
                 </p>
               </TooltipContent>
             ) : (
@@ -179,7 +175,6 @@ export function ResultsContent({
           imputedCount={imputedCount}
           activeCount={activeCount}
           min={phase === 'full_review' ? sampleThreshold : 0}
-          mode={phase === 'full_review' ? 'full_review' : 'sample'}
         />
       )}
 
@@ -194,32 +189,50 @@ export function ResultsContent({
       )}
 
       {/* Action buttons */}
-      <div className='-mt-2 flex items-center justify-between'>
-        {/* Reject: opens FeedbackRejectModal (see below) */}
-        <Button
-          variant='destructive-outline'
-          onClick={() => setRejectOpen(true)}
-        >
-          <X className='size-4' />
-          Reject
-        </Button>
-        {phase === 'sample' ? (
-          <Button variant='success' onClick={onAccept}>
-            <Check className='size-4' />
-            Accept & Process Full Dataset
-          </Button>
-        ) : (
-          /* Accept & Download: opens DownloadModal (see below) */
+      <div className='-mt-2 flex flex-col gap-2'>
+        <div className='flex items-center justify-between'>
+          {/* Reject: opens FeedbackRejectModal (see below) */}
           <Button
-            variant='success'
-            onClick={() => {
-              setStep(5);
-              setDownloadOpen(true);
-            }}
+            variant='destructive-outline'
+            onClick={() => setRejectOpen(true)}
+            disabled={fullRunPending}
           >
-            <Download className='size-4' />
-            Accept & Download
+            <X className='size-4' />
+            Reject
           </Button>
+          {phase === 'sample' ? (
+            <Button
+              variant='success'
+              onClick={onAccept}
+              disabled={fullRunPending}
+            >
+              {fullRunPending ? (
+                <ProcessingSpinner size='sm' />
+              ) : (
+                <Check className='size-4' />
+              )}
+              Accept & Process Full Dataset
+            </Button>
+          ) : (
+            /* Accept & Download: opens DownloadModal (see below) */
+            <Button
+              variant='success'
+              onClick={() => {
+                setStep(5);
+                setDownloadOpen(true);
+              }}
+            >
+              <Download className='size-4' />
+              Accept & Download
+            </Button>
+          )}
+        </div>
+        {/* surface backend error (e.g. expired sample task) inline so
+            the user knows why nothing happened after clicking Accept */}
+        {fullRunError && (
+          <div className='rounded border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive'>
+            {fullRunError}
+          </div>
         )}
       </div>
       {/* Modal opened by Reject — feedback / rejection flow for this run */}
@@ -252,13 +265,6 @@ export function ResultsContent({
               : null
           }
         />
-      )}
-
-      {/* MVP: delete — full_review still uses cached sample payload from parent */}
-      {phase === 'full_review' && (
-        <div className='fixed right-4 bottom-20 z-40 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-[10px] font-semibold text-warning'>
-          DEV: showing sample data
-        </div>
       )}
     </div>
   );
