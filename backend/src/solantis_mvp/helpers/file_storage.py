@@ -428,6 +428,32 @@ def upload_file_to_s3(local_path: str, s3_key: str, bucket: str) -> None:
     logger.info('⬆️  Uploaded %s → s3://%s/%s', local_path, bucket, s3_key)
 
 
+def generate_presigned_get_url(s3_uri: str, expires_in: int) -> str:
+    """Return a presigned HTTPS GET URL for an s3:// URI.
+
+    Args:
+        s3_uri: Source URI in s3://bucket/key format.
+        expires_in: Lifetime of the presigned URL in seconds.
+
+    Returns:
+        Presigned HTTPS URL fetchable without AWS credentials
+        until expires_in seconds have elapsed.
+    """
+    # urlparse splits s3://bucket/key/path/file into components:
+    # scheme='s3', netloc='bucket', path='/key/path/file'
+    parsed = urlparse(s3_uri)
+    return s3.generate_presigned_url(
+        'get_object',
+        Params={
+            # bucket name parsed from the URI's netloc component
+            'Bucket': parsed.netloc,
+            # full S3 object key — strip leading slash from path
+            'Key': parsed.path.lstrip('/'),
+        },
+        ExpiresIn=expires_in,
+    )
+
+
 # ============================================================================
 # DEV / DEBUG ONLY — Remove everything below this line before production.
 #
