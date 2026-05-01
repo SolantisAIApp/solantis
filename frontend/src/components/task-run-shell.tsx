@@ -9,14 +9,9 @@
 
   `mode` controls which ProcessingView variant is shown and which navbar
   step is set on success (step 2 for sample, step 4 for full).
-
-  `minDisplayTime` keeps ProcessingView visible for at least N ms after
-  mount, even if the task is already SUCCESS — used to mock the full-run
-  processing delay while the backend doesn't have a real second task yet.
-  TODO: Remove once real full-run polling is wired.
 */
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
 import { useTaskResult } from '@/hooks/use-task-result';
@@ -32,8 +27,6 @@ interface TaskRunShellProps {
   mode: 'sample' | 'full';
   onReset: () => void;
   threshold?: number;
-  /** MOCK — keep ProcessingView visible for at least this many ms. Remove for MVP. */
-  minDisplayTime?: number;
   children?: (data: TaskResultResponse) => React.ReactNode;
 }
 
@@ -42,18 +35,10 @@ const TaskRunShell = ({
   mode,
   onReset,
   threshold,
-  minDisplayTime = 0,
   children,
 }: TaskRunShellProps) => {
   const { data, isLoading, isError, error } = useTaskResult(taskId);
   const { setStep } = useStep();
-  const [delayDone, setDelayDone] = useState(minDisplayTime === 0);
-
-  useEffect(() => {
-    if (minDisplayTime <= 0) return;
-    const timer = setTimeout(() => setDelayDone(true), minDisplayTime);
-    return () => clearTimeout(timer);
-  }, [minDisplayTime]);
 
   useEffect(() => {
     if (data?.state === 'SUCCESS') {
@@ -69,7 +54,7 @@ const TaskRunShell = ({
     data.state === 'STARTED' ||
     data.state === 'RETRY';
 
-  if (isProcessing || !delayDone) {
+  if (isProcessing) {
     return <ProcessingView mode={mode} threshold={threshold} />;
   }
 

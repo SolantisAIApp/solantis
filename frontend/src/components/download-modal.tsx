@@ -2,7 +2,12 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { CircleCheckBig, FileSpreadsheet, Zap } from 'lucide-react';
+import {
+  AlertCircle,
+  CircleCheckBig,
+  FileSpreadsheet,
+  Zap,
+} from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -11,8 +16,10 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ProcessingSpinner } from '@/components/ui/processing-spinner';
+import { downloadFile } from '@/lib/api/download-file';
 import { cn } from '@/lib/utils';
 
 interface DownloadModalProps {
@@ -22,7 +29,7 @@ interface DownloadModalProps {
   parquetUrl: string | null;
 }
 
-type ModalState = 'format' | 'downloading' | 'complete';
+type ModalState = 'format' | 'downloading' | 'complete' | 'error';
 type Format = 'csv' | 'parquet';
 
 /* ── Countdown footer ──────────────────────────────────────── */
@@ -85,27 +92,36 @@ export default function DownloadModal({
   const [state, setState] = useState<ModalState>('format');
   const [selectedFormat, setSelectedFormat] = useState<Format | null>(null);
   const [stayOnPage, setStayOnPage] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const triggerDownload = (url: string) => {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = '';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  };
+  const handleSelect = useCallback(
+    async (format: Format) => {
+      // pick the matching presigned URL; bail with an error if it
+      // wasn't provided (only happens on a malformed FullRunResult)
+      const url = format === 'csv' ? csvUrl : parquetUrl;
+      if (!url) {
+        setSelectedFormat(format);
+        setErrorMessage('Download link is unavailable for this run.');
+        setState('error');
+        return;
+      }
 
-  const handleSelect = (format: Format) => {
-    setSelectedFormat(format);
-    setState('downloading');
+      setSelectedFormat(format);
+      setErrorMessage(null);
+      setState('downloading');
 
-    const url = format === 'csv' ? csvUrl : parquetUrl;
-
-    setTimeout(() => {
-      if (url) triggerDownload(url);
-      setState('complete');
-    }, 2000);
-  };
+      // fetch + Blob via shared helper; existing per-card spinner
+      // handles the loading affordance, no progress bar needed
+      try {
+        await downloadFile(url, `imputed_dataset.${format}`);
+        setState('complete');
+      } catch (err) {
+        setErrorMessage((err as Error).message);
+        setState('error');
+      }
+    },
+    [csvUrl, parquetUrl]
+  );
 
   const goHome = useCallback(() => {
     router.push('/');
@@ -209,13 +225,6 @@ export default function DownloadModal({
               </DialogHeader>
             </div>
 
-            {/* DEV ONLY: Remove before production. When no URLs exist,
-                replace this warning with proper error handling (e.g. retry,
-                show error state, contact support). */}
-            <div className='mb-3 rounded-lg border border-warning/30 bg-warning/10 px-4 py-2 text-center text-xs font-semibold text-warning'>
-              DEV: download mocked — no file was downloaded
-            </div>
-
             <div>
               {!stayOnPage ? (
                 <RedirectFooter
@@ -229,6 +238,38 @@ export default function DownloadModal({
                 </DialogFooter>
               )}
             </div>
+          </>
+        )}
+
+        {/* ── Error ─────────────────────────────────────── */}
+        {state === 'error' && (
+          <>
+            <DialogHeader>
+              <DialogTitle>Download failed</DialogTitle>
+            </DialogHeader>
+
+            <Alert variant='destructive' className='mt-4'>
+              <AlertCircle className='h-4 w-4' />
+              <AlertTitle>We couldn&apos;t download your file</AlertTitle>
+              <AlertDescription>
+                {errorMessage ?? 'An unexpected error occurred.'}
+              </AlertDescription>
+            </Alert>
+
+            <DialogFooter className='mt-5'>
+              <Button variant='ghost' onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant='success'
+                onClick={() => {
+                  if (selectedFormat) handleSelect(selectedFormat);
+                }}
+                disabled={!selectedFormat}
+              >
+                Retry
+              </Button>
+            </DialogFooter>
           </>
         )}
       </DialogContent>

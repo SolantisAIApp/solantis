@@ -9,8 +9,6 @@ interface ConfidenceThresholdProps {
   activeCount: number;
   /** Minimum allowed value (0-1), locks the slider floor. Default 0. */
   min?: number;
-  /** Controls the description text. Default 'sample'. */
-  mode?: 'sample' | 'full_review';
 }
 
 const ConfidenceThreshold = ({
@@ -19,15 +17,15 @@ const ConfidenceThreshold = ({
   imputedCount,
   activeCount,
   min = 0,
-  mode = 'sample',
 }: ConfidenceThresholdProps) => {
   const pct = Math.round(value * 100);
   const minPct = Math.round(min * 100);
 
+  // describes the slider's actual UI behavior: cells below the
+  // threshold are dimmed in the preview table, cells at or above
+  // are highlighted as imputations
   const description =
-    mode === 'full_review'
-      ? 'Cells at or above this confidence will be included in your download'
-      : 'Cells at or above this confidence will be imputed in the full dataset';
+    'Filters the preview to cells at or above this confidence';
 
   return (
     <div className='rounded-lg border border-border bg-card px-3 py-2.5 sm:px-4'>
