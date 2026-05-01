@@ -43,6 +43,13 @@ class WorkerSettings(BaseSettings):
         alias='CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION',
     )
 
+    # presigned download URL lifetime for the imputed dataset
+    # links shared in FullRunResult — defaults to 24 hours
+    presigned_url_expiry_seconds: int = Field(
+        default=86400,
+        alias='PRESIGNED_URL_EXPIRY_SECONDS',
+    )
+
     # LLM API keys - all optional, validated at usage time
     anthropic_api_key: str | None = Field(
         default=None, alias='ANTHROPIC_API_KEY'
