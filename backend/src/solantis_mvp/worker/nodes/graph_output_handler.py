@@ -6,6 +6,7 @@ from typing import Union
 import polars as pl
 
 from solantis_mvp.helpers.file_storage import (
+    generate_presigned_get_url,
     generate_tmp_path,
     upload_to_s3,
     write_dataframe_to_tmp,
@@ -234,6 +235,26 @@ def graph_output_handler(
         graph_mode=state.graph_mode,
     )
 
+    # generate presigned HTTPS download URLs from the s3:// URIs
+    # so consumers can fetch the imputed datasets without AWS
+    # credentials; uploads return None on failure
+    imputed_parquet_url = (
+        generate_presigned_get_url(
+            imputed_parquet_uri,
+            app_settings.presigned_url_expiry_seconds,
+        )
+        if imputed_parquet_uri
+        else None
+    )
+    imputed_csv_url = (
+        generate_presigned_get_url(
+            imputed_csv_uri,
+            app_settings.presigned_url_expiry_seconds,
+        )
+        if imputed_csv_uri
+        else None
+    )
+
     # Generate and store preview JSON for UI dataset preview
     # from sampled data
     sample_df, cell_meta = build_preview_data(full_df)
@@ -266,6 +287,7 @@ def graph_output_handler(
     text_summary_md = build_text_summary_md(
         plan=state.plan,
         run_stats=run_stats,
+        sources_metadata=sources_metadata,
     )
 
     # Persist text summary markdown to S3
@@ -354,7 +376,7 @@ def graph_output_handler(
             run_stats=run_stats,
             run_id=run_id,
             user_id=user_id,
-            imputed_parquet_uri=imputed_parquet_uri,
-            imputed_csv_uri=imputed_csv_uri,
+            imputed_parquet_url=imputed_parquet_url,
+            imputed_csv_url=imputed_csv_url,
         ),
     }
