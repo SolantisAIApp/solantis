@@ -281,8 +281,12 @@ PLAN_SUMMARY_SYSTEM = ChatPromptTemplate.from_messages(
             'into a clear narrative for end users. Preserve the '
             'input section order. Write each section as a short '
             'paragraph with no headers, labels, or introduction. '
-            'Total output must be no more than {char_cap} '
-            'characters.',
+            'Every input section must be covered with at least '
+            'one sentence — if a section is trivial or empty '
+            '(e.g. "No changes"), include a brief sentence '
+            'acknowledging that rather than omitting the section. '
+            'Total output must not exceed {char_cap} characters — '
+            'this is a hard limit, count and stay under.',
         )
     ]
 )
@@ -291,8 +295,7 @@ PLAN_SUMMARY_USER = ChatPromptTemplate.from_messages(
     [
         (
             'user',
-            'Summarize the following sections in order, total '
-            'no more than {char_cap} characters:\n\n{sections}',
+            'Summarize the following sections in order:\n\n{sections}',
         )
     ]
 )

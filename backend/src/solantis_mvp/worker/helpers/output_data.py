@@ -498,7 +498,7 @@ def _build_step_summary_fallback(
 
 def _generate_plan_summary(
     sections: list[tuple[str, str]],
-    char_cap: int = 500,
+    char_cap: int = 600,
 ) -> Optional[str]:
     """Summarize labeled plan sections via the summary LLM.
 
@@ -520,10 +520,7 @@ def _generate_plan_summary(
             ['plan_summary_system', 'plan_summary_user'],
             {
                 'plan_summary_system': {'char_cap': char_cap},
-                'plan_summary_user': {
-                    'sections': blob,
-                    'char_cap': char_cap,
-                },
+                'plan_summary_user': {'sections': blob},
             },
         )
         response = llm.invoke(messages)
