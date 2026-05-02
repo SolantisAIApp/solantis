@@ -82,3 +82,17 @@ class Settings(BaseSettings):
         """
         env = 'dev' if self.app_env == Env.local else self.app_env.value
         return f'horizonapp-{env}-logs-{self.aws_account_id}'
+
+    @property
+    def aws_feedback_bucket(self) -> str:
+        """Build feedback bucket name from environment and AWS account ID.
+
+        Format: solantis-{env}-feedback-{account_id}
+        Example: solantis-dev-feedback-879753557329
+
+        Uses the new 'solantis-' prefix; existing data/logs buckets
+        keep the legacy 'horizonapp-' prefix until the rename project
+        flips them over.
+        """
+        env = 'dev' if self.app_env == Env.local else self.app_env.value
+        return f'solantis-{env}-feedback-{self.aws_account_id}'
