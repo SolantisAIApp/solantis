@@ -21,15 +21,15 @@ interface TableDisplayProps {
   preview: Preview;
   cellMeta: Record<string, Record<string, CellMeta>>;
   threshold: number;
-  /** Controls the row count label. Default 'sample'. */
-  mode?: 'sample' | 'full_review';
+  /** Controls the row count label. Default 'sample_review'. */
+  mode?: 'sample_review' | 'full_review';
 }
 
 const TableDisplay = ({
   preview,
   cellMeta,
   threshold,
-  mode = 'sample',
+  mode = 'sample_review',
 }: TableDisplayProps) => {
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<'all' | 'imputed'>('all');

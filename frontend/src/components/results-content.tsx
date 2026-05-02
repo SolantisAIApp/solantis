@@ -54,7 +54,7 @@ function countCells(
   return { imputed, active };
 }
 
-export type Phase = 'sample' | 'full_review';
+export type Phase = 'sample_review' | 'full_review';
 
 export function ResultsContent({
   data,
@@ -184,7 +184,7 @@ export function ResultsContent({
           preview={result.preview}
           cellMeta={cellMeta}
           threshold={threshold}
-          mode={phase === 'full_review' ? 'full_review' : 'sample'}
+          mode={phase === 'full_review' ? 'full_review' : 'sample_review'}
         />
       )}
 
@@ -200,7 +200,7 @@ export function ResultsContent({
             <X className='size-4' />
             Reject
           </Button>
-          {phase === 'sample' ? (
+          {phase === 'sample_review' ? (
             <Button
               variant='success'
               onClick={onAccept}
@@ -243,7 +243,7 @@ export function ResultsContent({
           taskId={taskId}
           runId={taskResult.run_id}
           confidenceThreshold={threshold}
-          mode={phase === 'full_review' ? 'full_review' : 'sample'}
+          mode={phase === 'full_review' ? 'full_review' : 'sample_review'}
         />
       )}
       {/* Modal opened by Accept & Download — CSV / Parquet download */}

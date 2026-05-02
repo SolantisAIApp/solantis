@@ -37,7 +37,7 @@ interface FeedbackRejectModalProps {
   taskId: string;
   runId: string;
   confidenceThreshold: number;
-  mode?: 'sample' | 'full_review';
+  mode?: 'sample_review' | 'full_review';
 }
 
 type ModalState = 'form' | 'retry' | 'thankyou';
@@ -142,7 +142,7 @@ export default function FeedbackRejectModal({
   taskId,
   runId,
   confidenceThreshold,
-  mode = 'sample',
+  mode = 'sample_review',
 }: FeedbackRejectModalProps) {
   const router = useRouter();
   const feedbackOptions =
