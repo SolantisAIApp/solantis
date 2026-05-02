@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, RotateCcw, Heart } from 'lucide-react';
+import { Check, Loader2, RotateCcw, Heart } from 'lucide-react';
 import {
   Tooltip,
   TooltipContent,
@@ -18,7 +18,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { ProcessingSpinner } from '@/components/ui/processing-spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { postFeedback } from '@/lib/api/post-feedback';
@@ -58,7 +57,8 @@ const RETRY_TIPS = [
   'Try with a smaller, focused target and source datasets.',
   'Align column names between your target and source.',
   'Validate that your source covers the missing values.',
-  'Add a prompt describing how your datasets relate.',
+  // TODO: re-enable once the dataset-relationship prompt input is shipped
+  // 'Add a prompt describing how your datasets relate.',
 ];
 
 /* ── Tips list ─────────────────────────────────────────────── */
@@ -202,7 +202,11 @@ export default function FeedbackRejectModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      {/* fixed min-h keeps all three states at the same dialog height
+          so the box doesn't jump on transition; flex-col + justify-
+          center vertically centers each state's content; sm:max-w-2xl
+          widens past the shadcn default */}
+      <DialogContent className='flex min-h-[600px] flex-col justify-center sm:max-w-3xl'>
         {/* ── Form state ────────────────────────────────── */}
         {state === 'form' && (
           <>
@@ -237,7 +241,7 @@ export default function FeedbackRejectModal({
               })}
             </div>
 
-            <div className='mt-4'>
+            <div className='mt-6'>
               <p className='mb-1.5 text-xs text-muted-foreground'>
                 The more specific, the better — but anything helps.
               </p>
@@ -278,7 +282,13 @@ export default function FeedbackRejectModal({
                         onClick={handleSubmit}
                         disabled={needsMoreInput || isSubmitting}
                       >
-                        {isSubmitting && <ProcessingSpinner size='sm' />}
+                        {/* always render an icon slot to keep the
+                            button width stable when toggling state */}
+                        {isSubmitting ? (
+                          <Loader2 className='size-4 animate-spin' />
+                        ) : (
+                          <Check className='size-4' />
+                        )}
                         Submit
                       </Button>
                     </span>

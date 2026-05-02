@@ -15,10 +15,16 @@
 */
 
 import { useState } from 'react';
-import { Check, Download, FlaskConical, Sparkles, X } from 'lucide-react';
+import {
+  Check,
+  Download,
+  FlaskConical,
+  Loader2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
-import { ProcessingSpinner } from '@/components/ui/processing-spinner';
 import {
   Tooltip,
   TooltipContent,
@@ -207,7 +213,7 @@ export function ResultsContent({
               disabled={fullRunPending}
             >
               {fullRunPending ? (
-                <ProcessingSpinner size='sm' />
+                <Loader2 className='size-4 animate-spin' />
               ) : (
                 <Check className='size-4' />
               )}

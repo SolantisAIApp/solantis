@@ -4,13 +4,14 @@ type SpinnerVariant = 'default' | 'final';
 type SpinnerSize = 'sm' | 'md' | 'lg';
 
 const sizeClasses: Record<SpinnerSize, string> = {
-  sm: 'h-10 w-10',
+  // sm sized for use inside buttons; md/lg for full-page contexts
+  sm: 'h-4 w-4',
   md: 'h-15 w-15',
   lg: 'h-20 w-20',
 };
 
 const innerInset: Record<SpinnerSize, string> = {
-  sm: 'inset-1.5',
+  sm: 'inset-0.5',
   md: 'inset-2',
   lg: 'inset-2.5',
 };
