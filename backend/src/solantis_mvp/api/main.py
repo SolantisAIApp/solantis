@@ -11,6 +11,9 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from solantis_mvp.api.config import settings
+from solantis_mvp.api.routes.persist_feedback import (
+    router as persist_feedback_router,
+)
 from solantis_mvp.api.routes.tasks import router as tasks_router
 
 # enable debug logging to the console
@@ -87,3 +90,4 @@ def ping() -> dict[str, bool]:
 
 
 app.include_router(tasks_router)  # include tasks routes post and get
+app.include_router(persist_feedback_router)  # POST /persist-feedback
