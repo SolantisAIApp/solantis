@@ -18,18 +18,16 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { ProcessingSpinner } from '@/components/ui/processing-spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { postFeedback } from '@/lib/api/post-feedback';
 
-interface FeedbackPayload {
-  type: 'reject';
-  run_id: string;
-  task_id: string;
-  selected: string[];
-  text: string;
-  confidence_threshold: number;
-  timestamp: string;
-}
+// validation bounds — backend FeedbackPayload caps text at 2000
+// chars (max_length=2000); the min char count only kicks in when
+// the user submits without selecting any checkbox option
+const MAX_TEXT_LEN = 2000;
+const MIN_TEXT_LEN_WHEN_NO_OPTIONS = 3;
 
 interface FeedbackRejectModalProps {
   open: boolean;
@@ -153,6 +151,9 @@ export default function FeedbackRejectModal({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [text, setText] = useState('');
   const [stayOnPage, setStayOnPage] = useState(false);
+  // in-flight + error state for the POST /persist-feedback call
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const toggleOption = (option: string) => {
     setSelected((prev) => {
@@ -163,19 +164,36 @@ export default function FeedbackRejectModal({
     });
   };
 
-  const handleSubmit = () => {
-    const payload: FeedbackPayload = {
-      type: 'reject',
-      run_id: runId,
-      task_id: taskId,
-      selected: [...selected],
-      text,
-      confidence_threshold: confidenceThreshold,
-      timestamp: new Date().toISOString(),
-    };
-    // TODO: Replace with POST /feedback endpoint
-    console.log('Feedback payload:', payload);
-    setState('thankyou');
+  // require either a selected option or 3+ chars of text
+  const needsMoreInput =
+    selected.size === 0 && text.trim().length < MIN_TEXT_LEN_WHEN_NO_OPTIONS;
+
+  const handleSubmit = async () => {
+    // disable Submit and clear any previous error before posting
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      await postFeedback({
+        type: 'reject',
+        run_id: runId,
+        task_id: taskId,
+        // map UI vocab to backend graph_mode vocab
+        mode: mode === 'full_review' ? 'full' : 'sample',
+        selected: [...selected],
+        // strip leading/trailing whitespace before sending
+        text: text.trim(),
+        confidence_threshold: confidenceThreshold,
+        timestamp: new Date().toISOString(),
+      });
+      // only advance to the thank-you state after S3 confirms write
+      setState('thankyou');
+    } catch {
+      // stay on the form so selection + text are preserved for retry
+      setSubmitError("Couldn't save feedback. Try again.");
+    } finally {
+      // always re-enable Submit, success or failure
+      setIsSubmitting(false);
+    }
   };
 
   const goHome = useCallback(() => {
@@ -228,11 +246,27 @@ export default function FeedbackRejectModal({
                 onChange={(e) => setText(e.target.value)}
                 placeholder='e.g. Some values seem incorrect because... / I noticed that...'
                 rows={3}
+                maxLength={MAX_TEXT_LEN}
               />
+              <div className='mt-1 text-right font-mono text-[10px] text-muted-foreground'>
+                {text.length}/{MAX_TEXT_LEN}
+              </div>
             </div>
 
+            {/* shown on persistFeedback failure; the form below
+                stays mounted so retry is one click away */}
+            {submitError && (
+              <div className='mt-3 rounded border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive'>
+                {submitError}
+              </div>
+            )}
+
             <DialogFooter className='mt-5'>
-              <Button variant='ghost' onClick={() => setState('retry')}>
+              <Button
+                variant='ghost'
+                onClick={() => setState('retry')}
+                disabled={isSubmitting}
+              >
                 Skip Feedback
               </Button>
               <TooltipProvider>
@@ -242,17 +276,17 @@ export default function FeedbackRejectModal({
                       <Button
                         variant='success'
                         onClick={handleSubmit}
-                        disabled={
-                          selected.size === 0 && text.trim().length === 0
-                        }
+                        disabled={needsMoreInput || isSubmitting}
                       >
+                        {isSubmitting && <ProcessingSpinner size='sm' />}
                         Submit
                       </Button>
                     </span>
                   </TooltipTrigger>
-                  {selected.size === 0 && text.trim().length === 0 && (
+                  {needsMoreInput && (
                     <TooltipContent>
-                      Select an option or add a comment to submit
+                      Select an option or add at least{' '}
+                      {MIN_TEXT_LEN_WHEN_NO_OPTIONS} characters of feedback
                     </TooltipContent>
                   )}
                 </Tooltip>
