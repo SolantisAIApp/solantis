@@ -203,13 +203,16 @@ export default function FeedbackRejectModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* fixed min-h keeps all three states at the same dialog height
-          so the box doesn't jump on transition; flex-col + justify-
-          center vertically centers each state's content; sm:max-w-2xl
-          widens past the shadcn default */}
-      <DialogContent className='flex min-h-[600px] flex-col justify-center sm:max-w-3xl'>
+          so the box doesn't jump on transition; per-state wrappers
+          handle vertical layout (form centered, retry/thank-you push
+          their footer to the bottom); sm:max-w-3xl widens past
+          the shadcn default */}
+      <DialogContent className='flex min-h-[600px] flex-col sm:max-w-3xl'>
         {/* ── Form state ────────────────────────────────── */}
         {state === 'form' && (
-          <>
+          // form is content-heavy and looked balanced centered; keep
+          // it that way while retry/thank-you go top-and-bottom
+          <div className='flex flex-1 flex-col justify-center'>
             <DialogHeader>
               <DialogTitle>What went wrong?</DialogTitle>
               <DialogDescription>
@@ -302,22 +305,26 @@ export default function FeedbackRejectModal({
                 </Tooltip>
               </TooltipProvider>
             </DialogFooter>
-          </>
+          </div>
         )}
 
         {/* ── Retry state ───────────────────────────────── */}
         {state === 'retry' && (
-          <>
-            <DialogHeader>
-              <div className='flex items-center gap-2'>
-                <RotateCcw className='h-5 w-5 text-foreground' />
-                <DialogTitle>Retry?</DialogTitle>
-              </div>
-            </DialogHeader>
+          <div className='flex flex-1 flex-col'>
+            {/* header + tips centered in their share of the space */}
+            <div className='flex flex-1 flex-col justify-center'>
+              <DialogHeader>
+                <div className='flex items-center gap-2'>
+                  <RotateCcw className='h-5 w-5 text-foreground' />
+                  <DialogTitle>Retry?</DialogTitle>
+                </div>
+              </DialogHeader>
 
-            <TipsList />
+              <TipsList />
+            </div>
 
-            <div className='mt-5'>
+            {/* footer pinned to the bottom */}
+            <div>
               {!stayOnPage ? (
                 <RedirectFooter
                   seconds={15}
@@ -330,26 +337,30 @@ export default function FeedbackRejectModal({
                 </DialogFooter>
               )}
             </div>
-          </>
+          </div>
         )}
 
         {/* ── Thank you state ───────────────────────────── */}
         {state === 'thankyou' && (
-          <>
-            <DialogHeader>
-              <div className='flex items-center gap-2'>
-                <Heart className='h-5 w-5 text-primary' />
-                <DialogTitle>Thank you!</DialogTitle>
-              </div>
-              <DialogDescription>
-                Your feedback means a lot! This helps Solantis learn and improve
-                for future runs.
-              </DialogDescription>
-            </DialogHeader>
+          <div className='flex flex-1 flex-col'>
+            {/* header + tips centered in their share of the space */}
+            <div className='flex flex-1 flex-col justify-center'>
+              <DialogHeader>
+                <div className='flex items-center gap-2'>
+                  <Heart className='h-5 w-5 text-primary' />
+                  <DialogTitle>Thank you!</DialogTitle>
+                </div>
+                <DialogDescription>
+                  Your feedback means a lot! This helps Solantis learn and
+                  improve for future runs.
+                </DialogDescription>
+              </DialogHeader>
 
-            <TipsList />
+              <TipsList />
+            </div>
 
-            <div className='mt-5'>
+            {/* footer pinned to the bottom */}
+            <div>
               {!stayOnPage ? (
                 <RedirectFooter
                   seconds={15}
@@ -362,7 +373,7 @@ export default function FeedbackRejectModal({
                 </DialogFooter>
               )}
             </div>
-          </>
+          </div>
         )}
       </DialogContent>
     </Dialog>
