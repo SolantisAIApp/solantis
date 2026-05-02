@@ -428,6 +428,110 @@ def upload_file_to_s3(local_path: str, s3_key: str, bucket: str) -> None:
     logger.info('⬆️  Uploaded %s → s3://%s/%s', local_path, bucket, s3_key)
 
 
+# Used by FastAPI for feedback persistence
+def append_jsonl_to_s3(
+    bucket: str,
+    key: str,
+    line: str,
+    max_retries: int = 3,
+) -> str:
+    """Add one JSON line to an S3 object.
+
+    S3 has no native append, so this downloads the current file into
+    memory, appends a line, and uploads the file back to the same
+    key. A conditional ETag check on the upload causes concurrent
+    writers to fail with 412 instead of overwriting each other; the
+    function retries from a fresh download on 412.
+
+    Args:
+        bucket: S3 bucket name.
+        key: S3 object key (the JSONL file to append to).
+        line: One JSON-serialized record, no trailing newline. The
+            function appends '\\n' so the output is valid JSONL.
+        max_retries: Max conditional-PUT retries before raising.
+
+    Returns:
+        Canonical s3:// URI of the appended-to object.
+
+    Raises:
+        StorageError: 412 retries exhausted, or any other S3 error.
+    """
+    new_line = (line + '\n').encode('utf-8')
+
+    for attempt in range(1, max_retries + 1):
+        # try to get current JSONL file contents at path for key
+        try:
+            head = s3.get_object(Bucket=bucket, Key=key)
+            existing_body = head['Body'].read()
+            # if Etag header exists this is not the first write
+            etag = head['ETag']
+            is_first_write = False
+        # if the key does not exist, this is a first file write
+        except s3.exceptions.NoSuchKey:
+            existing_body = b''
+            etag = None
+            is_first_write = True
+        except s3.exceptions.ClientError as exc:
+            raise StorageError(
+                f'Failed to read s3://{bucket}/{key}: {exc}'
+            ) from exc
+
+        put_kwargs: dict = {
+            'Bucket': bucket,
+            'Key': key,
+            # add new line to existing body
+            'Body': existing_body + new_line,
+        }
+        if is_first_write:
+            # create this key only if it does not exist
+            put_kwargs['IfNoneMatch'] = '*'
+        else:
+            # PUT only if the object's ETag matches the etag read
+            # this fails if there has been another concurrent writer
+            # between getting etag and this try to upload
+            put_kwargs['IfMatch'] = etag
+
+        try:
+            s3.put_object(**put_kwargs)
+        except s3.exceptions.ClientError as exc:
+            err_code = exc.response.get('Error', {}).get('Code', '')
+            # 412 PreconditionFailed: another writer changed the
+            # object since our GET. Retry by re-reading their state
+            # and re-appending our line on top.
+            if err_code in (
+                'PreconditionFailed',
+                'ConditionalRequestConflict',
+            ):
+                if attempt < max_retries:
+                    logger.warning(
+                        'Concurrent writer detected on s3://%s/%s, '
+                        'retrying (%d/%d)',
+                        bucket,
+                        key,
+                        attempt,
+                        max_retries,
+                    )
+                    # stop this attemt, starts a new one if still within
+                    # max retries
+                    continue
+                raise StorageError(
+                    f'Concurrent writes still conflicting after '
+                    f'{max_retries} attempts on s3://{bucket}/{key}'
+                ) from exc
+            raise StorageError(
+                f'Failed to write s3://{bucket}/{key}: {exc}'
+            ) from exc
+
+        s3_uri = f's3://{bucket}/{key}'
+        logger.info('💬  Saved feedback to %s', s3_uri)
+        # return the s3 uri of the appended to file
+        return s3_uri
+
+    raise StorageError(
+        f'JSONL append failed unexpectedly on s3://{bucket}/{key}'
+    )
+
+
 def generate_presigned_get_url(s3_uri: str, expires_in: int) -> str:
     """Return a presigned HTTPS GET URL for an s3:// URI.
 
