@@ -207,68 +207,72 @@ export default function FeedbackRejectModal({
           handle vertical layout (form centered, retry/thank-you push
           their footer to the bottom); sm:max-w-3xl widens past
           the shadcn default */}
-      <DialogContent className='flex min-h-[600px] flex-col sm:max-w-3xl'>
+      <DialogContent className='flex min-h-[600px] flex-col pb-10 sm:max-w-3xl'>
         {/* ── Form state ────────────────────────────────── */}
         {state === 'form' && (
-          // form is content-heavy and looked balanced centered; keep
-          // it that way while retry/thank-you go top-and-bottom
-          <div className='flex flex-1 flex-col justify-center'>
-            <DialogHeader>
-              <DialogTitle>What went wrong?</DialogTitle>
-              <DialogDescription>
-                Your feedback helps Solantis improve future runs.
-              </DialogDescription>
-            </DialogHeader>
+          // same two-section layout as retry/thank-you so the footer
+          // sits at the same vertical position across all states
+          <div className='flex flex-1 flex-col'>
+            {/* form content centered in its share of the space */}
+            <div className='flex flex-1 flex-col justify-center'>
+              <DialogHeader>
+                <DialogTitle>What went wrong?</DialogTitle>
+                <DialogDescription>
+                  Your feedback helps Solantis improve future runs.
+                </DialogDescription>
+              </DialogHeader>
 
-            <div className='mt-4 flex flex-col gap-1.5'>
-              {feedbackOptions.map((option) => {
-                const isSelected = selected.has(option);
-                return (
-                  <button
-                    key={option}
-                    type='button'
-                    onClick={() => toggleOption(option)}
-                    className={cn(
-                      'cursor-pointer rounded-lg border px-3 py-2 text-left text-[13px] transition-all',
-                      isSelected
-                        ? 'border-primary/30 bg-primary/8 font-semibold text-primary'
-                        : 'border-border bg-card text-muted-foreground hover:bg-muted'
-                    )}
-                  >
-                    {isSelected && (
-                      <Check className='mr-1.5 inline h-3.5 w-3.5' />
-                    )}
-                    {option}
-                  </button>
-                );
-              })}
+              <div className='mt-4 flex flex-col gap-1.5'>
+                {feedbackOptions.map((option) => {
+                  const isSelected = selected.has(option);
+                  return (
+                    <button
+                      key={option}
+                      type='button'
+                      onClick={() => toggleOption(option)}
+                      className={cn(
+                        'cursor-pointer rounded-lg border px-3 py-2 text-left text-[13px] transition-all',
+                        isSelected
+                          ? 'border-primary/30 bg-primary/8 font-semibold text-primary'
+                          : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                      )}
+                    >
+                      {isSelected && (
+                        <Check className='mr-1.5 inline h-3.5 w-3.5' />
+                      )}
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className='mt-6'>
+                <p className='mb-1.5 text-xs text-muted-foreground'>
+                  The more specific, the better — but anything helps.
+                </p>
+                <Textarea
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  placeholder='e.g. Some values seem incorrect because... / I noticed that...'
+                  rows={3}
+                  maxLength={MAX_TEXT_LEN}
+                />
+                <div className='mt-1 text-right font-mono text-[10px] text-muted-foreground'>
+                  {text.length}/{MAX_TEXT_LEN}
+                </div>
+              </div>
+
+              {/* shown on persistFeedback failure; the form below
+                  stays mounted so retry is one click away */}
+              {submitError && (
+                <div className='mt-3 rounded border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive'>
+                  {submitError}
+                </div>
+              )}
             </div>
 
-            <div className='mt-6'>
-              <p className='mb-1.5 text-xs text-muted-foreground'>
-                The more specific, the better — but anything helps.
-              </p>
-              <Textarea
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder='e.g. Some values seem incorrect because... / I noticed that...'
-                rows={3}
-                maxLength={MAX_TEXT_LEN}
-              />
-              <div className='mt-1 text-right font-mono text-[10px] text-muted-foreground'>
-                {text.length}/{MAX_TEXT_LEN}
-              </div>
-            </div>
-
-            {/* shown on persistFeedback failure; the form below
-                stays mounted so retry is one click away */}
-            {submitError && (
-              <div className='mt-3 rounded border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive'>
-                {submitError}
-              </div>
-            )}
-
-            <DialogFooter className='mt-5'>
+            {/* footer pinned to the bottom — matches retry/thank-you */}
+            <DialogFooter className='border-t border-border pt-4'>
               <Button
                 variant='ghost'
                 onClick={() => setState('retry')}

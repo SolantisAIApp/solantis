@@ -8,8 +8,9 @@ import { useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import FileInputField from '@/components/file-input-field';
+import { ProcessingView } from '@/components/processing-view';
 import { enqueueFormSchema } from '@/lib/validation/enqueue-form-schema';
-import { slideUp } from '@/lib/animations/motion-variants';
+import { fadeIn, slideUp } from '@/lib/animations/motion-variants';
 import { motion } from 'framer-motion';
 
 const EnqueueForm = () => {
@@ -68,6 +69,22 @@ const EnqueueForm = () => {
       enqueueMutation.mutate(formData); // pass form data to the mutation function to send POST request to the backend
     },
   });
+
+  // optimistic UX: as soon as Submit is clicked, swap the form for the
+  // sample-mode ProcessingView so the user sees progress immediately
+  // while the upload + enqueue request is still in flight. On success
+  // we navigate to /results/{task_id} which mounts its own
+  // ProcessingView, so the transition reads as continuous.
+  if (enqueueMutation.isPending) {
+    return (
+      <motion.div
+        {...fadeIn}
+        className='flex min-h-[400px] w-full flex-1 flex-col'
+      >
+        <ProcessingView mode='sample' />
+      </motion.div>
+    );
+  }
 
   return (
     // @ts-expect-error
