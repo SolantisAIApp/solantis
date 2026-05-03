@@ -55,13 +55,20 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
 
         # set cookie on response only for new users
         if 'solantis_user' not in request.cookies:
+            # cross-site cookies (e.g. Vercel frontend → AWS-hosted
+            # API on staging/prod) require SameSite=None + Secure
+            # to be sent on fetch requests. Local dev is same-site
+            # (localhost:3000 ↔ localhost:8000) over HTTP, so it
+            # stays on Lax + non-secure.
+            is_https_env = settings.app_env != 'local'
             response.set_cookie(
                 key='solantis_user',
                 value=request.state.user_id,
                 max_age=TEN_YEARS_SECONDS,
                 path='/',
                 httponly=True,
-                samesite='lax',
+                samesite='none' if is_https_env else 'lax',
+                secure=is_https_env,
             )
 
         return response
