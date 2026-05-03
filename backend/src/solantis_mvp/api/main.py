@@ -11,6 +11,9 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from solantis_mvp.api.config import settings
+from solantis_mvp.api.routes.persist_feedback import (
+    router as persist_feedback_router,
+)
 from solantis_mvp.api.routes.tasks import router as tasks_router
 
 # enable debug logging to the console
@@ -23,7 +26,7 @@ TEN_YEARS_SECONDS = 10 * 365 * 24 * 60 * 60
 # Define middleware to set persistent user cookie
 # this is called on every Request
 class UserCookieMiddleware(BaseHTTPMiddleware):
-    """Sets a persistent horizon_user cookie on first request.
+    """Sets a persistent solantis_user cookie on first request.
 
     If the cookie is missing, a new UUID is generated and set.
     The user_id (new or existing) is logged on every request.
@@ -41,8 +44,8 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
 
         # resolve user_id BEFORE the route handler runs so that
         # request.state.user_id is available inside route handlers
-        if 'horizon_user' in request.cookies:
-            request.state.user_id = request.cookies['horizon_user']
+        if 'solantis_user' in request.cookies:
+            request.state.user_id = request.cookies['solantis_user']
             logger.info(f'Existing user: {request.state.user_id}')
         else:
             request.state.user_id = str(uuid.uuid4())
@@ -51,9 +54,9 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
 
         # set cookie on response only for new users
-        if 'horizon_user' not in request.cookies:
+        if 'solantis_user' not in request.cookies:
             response.set_cookie(
-                key='horizon_user',
+                key='solantis_user',
                 value=request.state.user_id,
                 max_age=TEN_YEARS_SECONDS,
                 path='/',
@@ -87,3 +90,4 @@ def ping() -> dict[str, bool]:
 
 
 app.include_router(tasks_router)  # include tasks routes post and get
+app.include_router(persist_feedback_router)  # POST /persist-feedback

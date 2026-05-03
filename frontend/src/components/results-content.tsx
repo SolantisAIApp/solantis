@@ -15,10 +15,16 @@
 */
 
 import { useState } from 'react';
-import { Check, Download, FlaskConical, Sparkles, X } from 'lucide-react';
+import {
+  Check,
+  Download,
+  FlaskConical,
+  Loader2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
-import { ProcessingSpinner } from '@/components/ui/processing-spinner';
 import {
   Tooltip,
   TooltipContent,
@@ -54,7 +60,7 @@ function countCells(
   return { imputed, active };
 }
 
-export type Phase = 'sample' | 'full_review';
+export type Phase = 'sample_review' | 'full_review';
 
 export function ResultsContent({
   data,
@@ -184,7 +190,7 @@ export function ResultsContent({
           preview={result.preview}
           cellMeta={cellMeta}
           threshold={threshold}
-          mode={phase === 'full_review' ? 'full_review' : 'sample'}
+          mode={phase === 'full_review' ? 'full_review' : 'sample_review'}
         />
       )}
 
@@ -200,14 +206,14 @@ export function ResultsContent({
             <X className='size-4' />
             Reject
           </Button>
-          {phase === 'sample' ? (
+          {phase === 'sample_review' ? (
             <Button
               variant='success'
               onClick={onAccept}
               disabled={fullRunPending}
             >
               {fullRunPending ? (
-                <ProcessingSpinner size='sm' />
+                <Loader2 className='size-4 animate-spin' />
               ) : (
                 <Check className='size-4' />
               )}
@@ -243,7 +249,7 @@ export function ResultsContent({
           taskId={taskId}
           runId={taskResult.run_id}
           confidenceThreshold={threshold}
-          mode={phase === 'full_review' ? 'full_review' : 'sample'}
+          mode={phase === 'full_review' ? 'full_review' : 'sample_review'}
         />
       )}
       {/* Modal opened by Accept & Download — CSV / Parquet download */}

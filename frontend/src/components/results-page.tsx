@@ -42,7 +42,7 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
   // the sample task is short-lived in Redis so we can't fall back to it
   const initialFullTaskId = searchParams.get('fullTaskId');
   const [phase, setPhase] = useState<Phase>(
-    initialFullTaskId ? 'full_review' : 'sample'
+    initialFullTaskId ? 'full_review' : 'sample_review'
   );
   const [fullTaskId, setFullTaskId] = useState<string | null>(
     initialFullTaskId

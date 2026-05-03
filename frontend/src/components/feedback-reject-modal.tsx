@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, RotateCcw, Heart } from 'lucide-react';
+import { Check, Loader2, RotateCcw, Heart } from 'lucide-react';
 import {
   Tooltip,
   TooltipContent,
@@ -20,16 +20,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { postFeedback } from '@/lib/api/post-feedback';
 
-interface FeedbackPayload {
-  type: 'reject';
-  run_id: string;
-  task_id: string;
-  selected: string[];
-  text: string;
-  confidence_threshold: number;
-  timestamp: string;
-}
+// validation bounds — backend FeedbackPayload caps text at 2000
+// chars (max_length=2000); the min char count only kicks in when
+// the user submits without selecting any checkbox option
+const MAX_TEXT_LEN = 2000;
+const MIN_TEXT_LEN_WHEN_NO_OPTIONS = 3;
 
 interface FeedbackRejectModalProps {
   open: boolean;
@@ -37,7 +34,7 @@ interface FeedbackRejectModalProps {
   taskId: string;
   runId: string;
   confidenceThreshold: number;
-  mode?: 'sample' | 'full_review';
+  mode?: 'sample_review' | 'full_review';
 }
 
 type ModalState = 'form' | 'retry' | 'thankyou';
@@ -60,7 +57,8 @@ const RETRY_TIPS = [
   'Try with a smaller, focused target and source datasets.',
   'Align column names between your target and source.',
   'Validate that your source covers the missing values.',
-  'Add a prompt describing how your datasets relate.',
+  // TODO: re-enable once the dataset-relationship prompt input is shipped
+  // 'Add a prompt describing how your datasets relate.',
 ];
 
 /* ── Tips list ─────────────────────────────────────────────── */
@@ -142,7 +140,7 @@ export default function FeedbackRejectModal({
   taskId,
   runId,
   confidenceThreshold,
-  mode = 'sample',
+  mode = 'sample_review',
 }: FeedbackRejectModalProps) {
   const router = useRouter();
   const feedbackOptions =
@@ -153,6 +151,9 @@ export default function FeedbackRejectModal({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [text, setText] = useState('');
   const [stayOnPage, setStayOnPage] = useState(false);
+  // in-flight + error state for the POST /persist-feedback call
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const toggleOption = (option: string) => {
     setSelected((prev) => {
@@ -163,19 +164,36 @@ export default function FeedbackRejectModal({
     });
   };
 
-  const handleSubmit = () => {
-    const payload: FeedbackPayload = {
-      type: 'reject',
-      run_id: runId,
-      task_id: taskId,
-      selected: [...selected],
-      text,
-      confidence_threshold: confidenceThreshold,
-      timestamp: new Date().toISOString(),
-    };
-    // TODO: Replace with POST /feedback endpoint
-    console.log('Feedback payload:', payload);
-    setState('thankyou');
+  // require either a selected option or 3+ chars of text
+  const needsMoreInput =
+    selected.size === 0 && text.trim().length < MIN_TEXT_LEN_WHEN_NO_OPTIONS;
+
+  const handleSubmit = async () => {
+    // disable Submit and clear any previous error before posting
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      await postFeedback({
+        type: 'reject',
+        run_id: runId,
+        task_id: taskId,
+        // map UI vocab to backend graph_mode vocab
+        mode: mode === 'full_review' ? 'full' : 'sample',
+        selected: [...selected],
+        // strip leading/trailing whitespace before sending
+        text: text.trim(),
+        confidence_threshold: confidenceThreshold,
+        timestamp: new Date().toISOString(),
+      });
+      // only advance to the thank-you state after S3 confirms write
+      setState('thankyou');
+    } catch {
+      // stay on the form so selection + text are preserved for retry
+      setSubmitError("Couldn't save feedback. Try again.");
+    } finally {
+      // always re-enable Submit, success or failure
+      setIsSubmitting(false);
+    }
   };
 
   const goHome = useCallback(() => {
@@ -184,55 +202,82 @@ export default function FeedbackRejectModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      {/* fixed min-h keeps all three states at the same dialog height
+          so the box doesn't jump on transition; per-state wrappers
+          handle vertical layout (form centered, retry/thank-you push
+          their footer to the bottom); sm:max-w-3xl widens past
+          the shadcn default */}
+      <DialogContent className='flex min-h-[600px] flex-col pb-10 sm:max-w-3xl'>
         {/* ── Form state ────────────────────────────────── */}
         {state === 'form' && (
-          <>
-            <DialogHeader>
-              <DialogTitle>What went wrong?</DialogTitle>
-              <DialogDescription>
-                Your feedback helps Solantis improve future runs.
-              </DialogDescription>
-            </DialogHeader>
+          // same two-section layout as retry/thank-you so the footer
+          // sits at the same vertical position across all states
+          <div className='flex flex-1 flex-col'>
+            {/* form content centered in its share of the space */}
+            <div className='flex flex-1 flex-col justify-center'>
+              <DialogHeader>
+                <DialogTitle>What went wrong?</DialogTitle>
+                <DialogDescription>
+                  Your feedback helps Solantis improve future runs.
+                </DialogDescription>
+              </DialogHeader>
 
-            <div className='mt-4 flex flex-col gap-1.5'>
-              {feedbackOptions.map((option) => {
-                const isSelected = selected.has(option);
-                return (
-                  <button
-                    key={option}
-                    type='button'
-                    onClick={() => toggleOption(option)}
-                    className={cn(
-                      'cursor-pointer rounded-lg border px-3 py-2 text-left text-[13px] transition-all',
-                      isSelected
-                        ? 'border-primary/30 bg-primary/8 font-semibold text-primary'
-                        : 'border-border bg-card text-muted-foreground hover:bg-muted'
-                    )}
-                  >
-                    {isSelected && (
-                      <Check className='mr-1.5 inline h-3.5 w-3.5' />
-                    )}
-                    {option}
-                  </button>
-                );
-              })}
+              <div className='mt-4 flex flex-col gap-1.5'>
+                {feedbackOptions.map((option) => {
+                  const isSelected = selected.has(option);
+                  return (
+                    <button
+                      key={option}
+                      type='button'
+                      onClick={() => toggleOption(option)}
+                      className={cn(
+                        'cursor-pointer rounded-lg border px-3 py-2 text-left text-[13px] transition-all',
+                        isSelected
+                          ? 'border-primary/30 bg-primary/8 font-semibold text-primary'
+                          : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                      )}
+                    >
+                      {isSelected && (
+                        <Check className='mr-1.5 inline h-3.5 w-3.5' />
+                      )}
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className='mt-6'>
+                <p className='mb-1.5 text-xs text-muted-foreground'>
+                  The more specific, the better — but anything helps.
+                </p>
+                <Textarea
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  placeholder='e.g. Some values seem incorrect because... / I noticed that...'
+                  rows={3}
+                  maxLength={MAX_TEXT_LEN}
+                />
+                <div className='mt-1 text-right font-mono text-[10px] text-muted-foreground'>
+                  {text.length}/{MAX_TEXT_LEN}
+                </div>
+              </div>
+
+              {/* shown on persistFeedback failure; the form below
+                  stays mounted so retry is one click away */}
+              {submitError && (
+                <div className='mt-3 rounded border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive'>
+                  {submitError}
+                </div>
+              )}
             </div>
 
-            <div className='mt-4'>
-              <p className='mb-1.5 text-xs text-muted-foreground'>
-                The more specific, the better — but anything helps.
-              </p>
-              <Textarea
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder='e.g. Some values seem incorrect because... / I noticed that...'
-                rows={3}
-              />
-            </div>
-
-            <DialogFooter className='mt-5'>
-              <Button variant='ghost' onClick={() => setState('retry')}>
+            {/* footer pinned to the bottom — matches retry/thank-you */}
+            <DialogFooter className='border-t border-border pt-4'>
+              <Button
+                variant='ghost'
+                onClick={() => setState('retry')}
+                disabled={isSubmitting}
+              >
                 Skip Feedback
               </Button>
               <TooltipProvider>
@@ -242,38 +287,48 @@ export default function FeedbackRejectModal({
                       <Button
                         variant='success'
                         onClick={handleSubmit}
-                        disabled={
-                          selected.size === 0 && text.trim().length === 0
-                        }
+                        disabled={needsMoreInput || isSubmitting}
                       >
+                        {/* always render an icon slot to keep the
+                            button width stable when toggling state */}
+                        {isSubmitting ? (
+                          <Loader2 className='size-4 animate-spin' />
+                        ) : (
+                          <Check className='size-4' />
+                        )}
                         Submit
                       </Button>
                     </span>
                   </TooltipTrigger>
-                  {selected.size === 0 && text.trim().length === 0 && (
+                  {needsMoreInput && (
                     <TooltipContent>
-                      Select an option or add a comment to submit
+                      Select an option or add at least{' '}
+                      {MIN_TEXT_LEN_WHEN_NO_OPTIONS} characters of feedback
                     </TooltipContent>
                   )}
                 </Tooltip>
               </TooltipProvider>
             </DialogFooter>
-          </>
+          </div>
         )}
 
         {/* ── Retry state ───────────────────────────────── */}
         {state === 'retry' && (
-          <>
-            <DialogHeader>
-              <div className='flex items-center gap-2'>
-                <RotateCcw className='h-5 w-5 text-foreground' />
-                <DialogTitle>Retry?</DialogTitle>
-              </div>
-            </DialogHeader>
+          <div className='flex flex-1 flex-col'>
+            {/* header + tips centered in their share of the space */}
+            <div className='flex flex-1 flex-col justify-center'>
+              <DialogHeader>
+                <div className='flex items-center gap-2'>
+                  <RotateCcw className='h-5 w-5 text-foreground' />
+                  <DialogTitle>Retry?</DialogTitle>
+                </div>
+              </DialogHeader>
 
-            <TipsList />
+              <TipsList />
+            </div>
 
-            <div className='mt-5'>
+            {/* footer pinned to the bottom */}
+            <div>
               {!stayOnPage ? (
                 <RedirectFooter
                   seconds={15}
@@ -286,26 +341,30 @@ export default function FeedbackRejectModal({
                 </DialogFooter>
               )}
             </div>
-          </>
+          </div>
         )}
 
         {/* ── Thank you state ───────────────────────────── */}
         {state === 'thankyou' && (
-          <>
-            <DialogHeader>
-              <div className='flex items-center gap-2'>
-                <Heart className='h-5 w-5 text-primary' />
-                <DialogTitle>Thank you!</DialogTitle>
-              </div>
-              <DialogDescription>
-                Your feedback means a lot! This helps Solantis learn and improve
-                for future runs.
-              </DialogDescription>
-            </DialogHeader>
+          <div className='flex flex-1 flex-col'>
+            {/* header + tips centered in their share of the space */}
+            <div className='flex flex-1 flex-col justify-center'>
+              <DialogHeader>
+                <div className='flex items-center gap-2'>
+                  <Heart className='h-5 w-5 text-primary' />
+                  <DialogTitle>Thank you!</DialogTitle>
+                </div>
+                <DialogDescription>
+                  Your feedback means a lot! This helps Solantis learn and
+                  improve for future runs.
+                </DialogDescription>
+              </DialogHeader>
 
-            <TipsList />
+              <TipsList />
+            </div>
 
-            <div className='mt-5'>
+            {/* footer pinned to the bottom */}
+            <div>
               {!stayOnPage ? (
                 <RedirectFooter
                   seconds={15}
@@ -318,7 +377,7 @@ export default function FeedbackRejectModal({
                 </DialogFooter>
               )}
             </div>
-          </>
+          </div>
         )}
       </DialogContent>
     </Dialog>

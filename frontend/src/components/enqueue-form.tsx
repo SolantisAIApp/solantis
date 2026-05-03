@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Loader2 } from 'lucide-react';
 import FileInputField from '@/components/file-input-field';
 import { enqueueFormSchema } from '@/lib/validation/enqueue-form-schema';
 import { slideUp } from '@/lib/animations/motion-variants';
@@ -114,13 +115,21 @@ const EnqueueForm = () => {
               />
             )}
           </form.Field>
-          {/* disable button if form is submitting or POST request is pending */}
+          {/* disable button if form is submitting or POST request is
+              pending; pin a min-width that fits the wider "Uploading..."
+              state so the button doesn't grow when the spinner appears */}
           <div className='flex justify-end'>
             <Button
               type='submit'
               disabled={form.state.isSubmitting || enqueueMutation.isPending}
+              className='min-w-[140px]'
             >
-              {form.state.isSubmitting ? 'Uploading...' : 'Submit'}
+              {(form.state.isSubmitting || enqueueMutation.isPending) && (
+                <Loader2 className='size-4 animate-spin' />
+              )}
+              {form.state.isSubmitting || enqueueMutation.isPending
+                ? 'Uploading...'
+                : 'Submit'}
             </Button>
           </div>
 
