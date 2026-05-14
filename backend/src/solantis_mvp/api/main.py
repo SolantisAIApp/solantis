@@ -70,6 +70,17 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
                 samesite='none' if is_https_env else 'lax',
                 secure=is_https_env,
             )
+            # JS-readable mirror so Amplitude's device_id matches
+            # backend logs — same UUID across frontend + backend.
+            response.set_cookie(
+                key='solantis_device',
+                value=request.state.user_id,
+                max_age=TEN_YEARS_SECONDS,
+                path='/',
+                httponly=False,
+                samesite='none' if is_https_env else 'lax',
+                secure=is_https_env,
+            )
 
         return response
 
