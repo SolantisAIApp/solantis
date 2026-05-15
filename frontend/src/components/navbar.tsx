@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { useStep } from '@/components/providers/step-provider';
 import HeaderMenu from '@/components/header-menu';
@@ -20,7 +21,11 @@ const Navbar = () => {
   return (
     <header className='sticky top-0 z-50 border-b border-border bg-card'>
       <div className='flex items-center justify-between px-4 py-3 sm:px-7 sm:py-3.5'>
-        <div className='flex items-center gap-2.5'>
+        <Link
+          href='/'
+          aria-label='Solantis home'
+          className='flex items-center gap-2.5 transition-opacity hover:opacity-80'
+        >
           <Image
             src='/icon.png'
             alt='Solantis'
@@ -31,7 +36,7 @@ const Navbar = () => {
           <span className='font-heading text-base font-bold text-foreground sm:text-[17px]'>
             Solantis
           </span>
-        </div>
+        </Link>
 
         {/* Desktop stepper */}
         <nav className='hidden items-center gap-2 sm:flex'>
