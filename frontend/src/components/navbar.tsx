@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { motion } from 'framer-motion';
 import { useStep } from '@/components/providers/step-provider';
+import HeaderMenu from '@/components/header-menu';
 
 const steps = [
   'Upload',
@@ -71,7 +72,7 @@ const Navbar = () => {
           </span>
         </span>
 
-        <div className='hidden w-[70px] sm:block' />
+        <HeaderMenu />
       </div>
 
       {/* Mobile progress bar */}
