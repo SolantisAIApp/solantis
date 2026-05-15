@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@amplitude/unified": "^1.1.7",
+    "@icons-pack/react-simple-icons": "^13.13.0",
     "@radix-ui/react-label": "^2.1.8",
     "@radix-ui/react-separator": "^1.1.8",
     "@radix-ui/react-slot": "^1.2.4",
