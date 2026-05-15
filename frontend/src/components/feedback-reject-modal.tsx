@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { postFeedback } from '@/lib/api/post-feedback';
+import { track } from '@/lib/analytics/track';
 
 // validation bounds — backend FeedbackPayload caps text at 2000
 // chars (max_length=2000); the min char count only kicks in when
@@ -185,6 +186,9 @@ export default function FeedbackRejectModal({
         confidence_threshold: confidenceThreshold,
         timestamp: new Date().toISOString(),
       });
+      track(
+        mode === 'full_review' ? 'Full Result Rejected' : 'Sample Rejected'
+      );
       // only advance to the thank-you state after S3 confirms write
       setState('thankyou');
     } catch {

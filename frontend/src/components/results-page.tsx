@@ -26,6 +26,7 @@ import TaskRunShell from '@/components/task-run-shell';
 import { ResultsContent, type Phase } from '@/components/results-content';
 import { useStep } from '@/components/providers/step-provider';
 import { slideUp, fadeIn } from '@/lib/animations/motion-variants';
+import { track } from '@/lib/analytics/track';
 import { approveSample } from '@/lib/api/approve-sample';
 
 interface ResultsPageProps {
@@ -69,6 +70,7 @@ const ResultsPage = ({ taskId }: ResultsPageProps) => {
       confidenceThreshold: number;
     }) => approveSample(sampleTaskId, confidenceThreshold),
     onSuccess: ({ task_id: newFullTaskId }) => {
+      track('Sample Approved');
       setFullTaskId(newFullTaskId);
       setStep(3);
       setPhase('full_review');

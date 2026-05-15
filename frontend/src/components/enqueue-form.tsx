@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
 import FileInputField from '@/components/file-input-field';
+import { track } from '@/lib/analytics/track';
 import { enqueueFormSchema } from '@/lib/validation/enqueue-form-schema';
 import { slideUp } from '@/lib/animations/motion-variants';
 import { motion } from 'framer-motion';
@@ -42,6 +43,7 @@ const EnqueueForm = () => {
       return response.json();
     },
     onSuccess: (data) => {
+      track('Dataset Uploaded');
       setStep(1);
       router.push(`/results/${data.task_id}`);
     },

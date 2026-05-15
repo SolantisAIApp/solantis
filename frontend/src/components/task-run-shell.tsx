@@ -11,13 +11,14 @@
   step is set on success (step 2 for sample, step 4 for full).
 */
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
 import { useTaskResult } from '@/hooks/use-task-result';
 import { useStep } from '@/components/providers/step-provider';
 import { TaskResultResponse } from '@/lib/types/task-result';
 import { scaleSpring } from '@/lib/animations/motion-variants';
+import { track } from '@/lib/analytics/track';
 import { ProcessingView } from '@/components/processing-view';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -39,13 +40,26 @@ const TaskRunShell = ({
 }: TaskRunShellProps) => {
   const { data, isLoading, isError, error } = useTaskResult(taskId);
   const { setStep } = useStep();
+  // ref persists across re-renders without triggering one;
+  // guards the analytics event so polling SUCCESS doesn't refire it
+  const fullDatasetResultReached = useRef(false);
 
   useEffect(() => {
-    if (data?.state === 'SUCCESS') {
-      if (mode === 'sample') setStep(2);
-      else setStep(4);
+    if (data?.state !== 'SUCCESS') return;
+    if (mode === 'sample') {
+      setStep(2);
+      return;
     }
-  }, [data?.state, mode, setStep]);
+    setStep(4);
+    // graph-level errors come back as Celery SUCCESS, so gate the
+    // event on an empty errors array — only true completions count
+    const graphErrors = data.result?.final_response?.errors;
+    const noErrors = !graphErrors || graphErrors.length === 0;
+    if (!fullDatasetResultReached.current && noErrors) {
+      fullDatasetResultReached.current = true;
+      track('Full Result Reached');
+    }
+  }, [data?.state, data?.result?.final_response?.errors, mode, setStep]);
 
   const isProcessing =
     isLoading ||

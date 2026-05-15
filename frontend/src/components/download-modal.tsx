@@ -20,6 +20,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ProcessingSpinner } from '@/components/ui/processing-spinner';
 import { downloadFile } from '@/lib/api/download-file';
+import { track } from '@/lib/analytics/track';
 import { cn } from '@/lib/utils';
 
 interface DownloadModalProps {
@@ -114,6 +115,7 @@ export default function DownloadModal({
       // handles the loading affordance, no progress bar needed
       try {
         await downloadFile(url, `imputed_dataset.${format}`);
+        track('Dataset Downloaded', { format });
         setState('complete');
       } catch (err) {
         setErrorMessage((err as Error).message);
