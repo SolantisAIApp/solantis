@@ -39,7 +39,7 @@ const Navbar = () => {
         </Link>
 
         {/* Desktop stepper */}
-        <nav className='hidden items-center gap-2 sm:flex'>
+        <nav className='hidden items-center gap-2 lg:flex'>
           {steps.map((label, i) => {
             const isActive = i <= step;
             const isCurrent = i === step;
@@ -70,7 +70,7 @@ const Navbar = () => {
         </nav>
 
         {/* Mobile step indicator */}
-        <span className='text-xs font-semibold text-primary sm:hidden'>
+        <span className='text-xs font-semibold text-primary lg:hidden'>
           {steps[step]}{' '}
           <span className='font-medium text-muted-foreground'>
             ({step + 1} of {steps.length})
@@ -81,7 +81,7 @@ const Navbar = () => {
       </div>
 
       {/* Mobile progress bar */}
-      <div className='absolute bottom-0 left-0 h-0.5 w-full bg-border sm:hidden'>
+      <div className='absolute bottom-0 left-0 h-0.5 w-full bg-border lg:hidden'>
         <motion.div
           className='h-full bg-primary'
           initial={false}
