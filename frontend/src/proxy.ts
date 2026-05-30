@@ -52,6 +52,11 @@ export function proxy(request: NextRequest) {
   // Vercel injects this header; absent locally and for unknown geo.
   const country = request.headers.get('x-vercel-ip-country');
 
+  // Preserve manually set cc-mode in local dev (no header).
+  if (!country && request.cookies.has('cc-mode')) {
+    return response;
+  }
+
   // Default to opt-in when the country is unknown (safest stance).
   const mode = !country || OPT_IN_COUNTRIES.has(country) ? 'opt-in' : 'opt-out';
 
