@@ -1,80 +1,56 @@
 'use client';
 
-// AmplitudeProvider — gates Amplitude initialization on consent.
-//
-// Cookiebot's injected script fires window events when the user
-// accepts/declines, and exposes `window.Cookiebot.consent.*` flags.
-// We listen for both `CookiebotOnAccept` and `CookiebotOnConsentReady`
-// (the latter fires on every page load once Cookiebot finishes,
-// even if consent was granted on a previous visit), AND check the
-// global synchronously on mount — the consent event may have fired
-// before this component mounted in the React tree.
+// Consent-driven Amplitude bridge. Not a component — the cookie-consent
+// banner calls syncAmplitudeConsent() from its onConsent/onChange callbacks.
+// Init happens only after the `analytics` category is accepted; on revoke we
+// opt out and reset. GPC is handled upstream (the banner downgrades opt-out to
+// opt-in when GPC is set), so here we just trust the accepted-category state.
 
-import { useEffect } from 'react';
-import { initAll } from '@amplitude/unified';
+import { initAll, setOptOut, reset } from '@amplitude/unified';
+import * as CookieConsent from 'vanilla-cookieconsent';
 import { readCookie } from '@/lib/cookies';
-import { markAmplitudeInitialized, track } from '@/lib/analytics/track';
-
-declare global {
-  interface Window {
-    Cookiebot?: {
-      consent?: { statistics?: boolean };
-    };
-  }
-}
+import { setAmplitudeReady, track } from '@/lib/analytics/track';
 
 const APP_LOADED_GUARD_KEY = 'solantis_app_loaded_fired';
 
-const AmplitudeProvider = () => {
-  useEffect(() => {
-    const apiKey = process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY;
-    const vercelEnv = process.env.NEXT_PUBLIC_VERCEL_ENV;
-    const envAllowsAnalytics =
-      vercelEnv === 'production' || vercelEnv === 'preview';
+let initialized = false;
 
-    // local dev (env vars unset) or non-deployed env → never init
-    if (!apiKey || !envAllowsAnalytics) return;
+// Only run in deployed envs with a key; local dev / preview-without-key no-op.
+function analyticsEnabled(): boolean {
+  const key = process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY;
+  const env = process.env.NEXT_PUBLIC_VERCEL_ENV;
+  return Boolean(key) && (env === 'production' || env === 'preview');
+}
 
-    // guard so a re-mount or duplicate consent event doesn't init twice
-    let didInit = false;
+export async function syncAmplitudeConsent(): Promise<void> {
+  if (!analyticsEnabled()) return;
 
-    const initIfConsented = async () => {
-      if (didInit) return;
-      if (!window.Cookiebot?.consent?.statistics) return;
-      didInit = true;
+  if (CookieConsent.acceptedCategory('analytics')) {
+    if (initialized) return;
+    initialized = true;
 
-      await initAll(apiKey, {
-        analytics: {
-          autocapture: true,
-          // seed Amplitude's device_id with the same UUID the backend
-          // minted in solantis_user, mirrored to a JS-readable cookie
-          deviceId: readCookie('solantis_device') ?? undefined,
-        },
-      });
-      markAmplitudeInitialized();
+    await initAll(process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY!, {
+      analytics: {
+        autocapture: true,
+        // seed device_id with the same UUID the backend minted, mirrored
+        // to the JS-readable solantis_device cookie
+        deviceId: readCookie('solantis_device') ?? undefined,
+      },
+    });
+    setAmplitudeReady(true);
 
-      // fire App Loaded once per browser session — sessionStorage
-      // clears on tab close, so a new session re-fires it
-      if (!sessionStorage.getItem(APP_LOADED_GUARD_KEY)) {
-        sessionStorage.setItem(APP_LOADED_GUARD_KEY, '1');
-        track('App Loaded');
-      }
-    };
+    // fire App Loaded once per browser session
+    if (!sessionStorage.getItem(APP_LOADED_GUARD_KEY)) {
+      sessionStorage.setItem(APP_LOADED_GUARD_KEY, '1');
+      track('App Loaded');
+    }
+    return;
+  }
 
-    // case 1: consent already granted before this effect ran
-    initIfConsented();
-
-    // case 2: consent granted now or on a future banner interaction
-    window.addEventListener('CookiebotOnAccept', initIfConsented);
-    window.addEventListener('CookiebotOnConsentReady', initIfConsented);
-
-    return () => {
-      window.removeEventListener('CookiebotOnAccept', initIfConsented);
-      window.removeEventListener('CookiebotOnConsentReady', initIfConsented);
-    };
-  }, []);
-
-  return null;
-};
-
-export default AmplitudeProvider;
+  // consent absent or withdrawn — stop sending and clear identity
+  if (initialized) {
+    setAmplitudeReady(false);
+    setOptOut(true);
+    reset();
+  }
+}

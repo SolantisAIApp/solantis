@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import 'vanilla-cookieconsent/dist/cookieconsent.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -166,4 +167,55 @@
   to {
     transform: rotate(-360deg);
   }
+}
+
+/* === Cookie consent banner — themed to match Solantis ===
+   Maps vanilla-cookieconsent's CSS variables to the app's shadcn tokens
+   so the banner inherits the same surface, colors, and font as the rest
+   of the chrome. */
+:root {
+  --cc-bg: var(--card);
+  --cc-primary-color: var(--foreground);
+  --cc-secondary-color: var(--muted-foreground);
+  --cc-font-family: var(--font-plus-jakarta), system-ui, sans-serif;
+  --cc-modal-border-radius: 0;
+  --cc-btn-border-radius: calc(var(--radius) - 2px);
+
+  --cc-btn-primary-bg: transparent;
+  --cc-btn-primary-color: var(--foreground);
+  --cc-btn-primary-border-color: var(--border);
+  --cc-btn-primary-hover-bg: var(--accent);
+  --cc-btn-primary-hover-color: var(--accent-foreground);
+  --cc-btn-primary-hover-border-color: var(--border);
+
+  --cc-btn-secondary-bg: transparent;
+  --cc-btn-secondary-color: var(--foreground);
+  --cc-btn-secondary-border-color: var(--border);
+  --cc-btn-secondary-hover-bg: var(--accent);
+  --cc-btn-secondary-hover-color: var(--accent-foreground);
+  --cc-btn-secondary-hover-border-color: var(--border);
+}
+
+/* Slim the bar layout — text left, buttons right, in a single row */
+#cc-main .cm--bar {
+  border-top: 1px solid var(--border);
+}
+#cc-main .cm--bar.cm--inline .cm__body {
+  padding: 12px 24px;
+  align-items: center;
+  gap: 16px;
+}
+#cc-main .cm--bar .cm__desc {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+/* Override the lib's default min-width:120px + 2em padding so buttons
+   are compact and don't dominate the slim bar */
+#cc-main .cm--bar .cm__btn {
+  min-width: 0;
+  padding: 6px 14px;
+  font-size: 0.8125rem;
+}
+#cc-main .cm--bar .cm__btns {
+  gap: 8px;
 }
