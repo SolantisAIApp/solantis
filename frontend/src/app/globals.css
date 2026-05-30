@@ -219,3 +219,53 @@
 #cc-main .cm--bar .cm__btns {
   gap: 8px;
 }
+
+/* Mobile (≤640px): lib's default stacks the body AND the buttons
+   vertically (with a divider). Keep the body column (text on top) but
+   force the buttons themselves into a single horizontal row underneath
+   the text, no divider. */
+@media (max-width: 640px) {
+  #cc-main .cm--bar.cm--inline .cm__body {
+    flex-direction: column !important;
+    padding: 10px 16px !important;
+    gap: 8px !important;
+    align-items: stretch !important;
+  }
+  /* Force EVERY container under .cm__btns to a horizontal flex row.
+     The lib nests buttons through .cm__btns → .cm__btn-group (and
+     sometimes an extra div) and applies `flex-direction: column
+     !important` on each at this breakpoint. Catch-all here to override
+     whichever layer is stacking. */
+  #cc-main .cm--bar .cm__btns,
+  #cc-main .cm--bar .cm__btns .cm__btn-group,
+  #cc-main .cm--bar .cm__btns > div,
+  #cc-main .cm--bar .cm__btns > div > div {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    border-top: none !important;
+    padding: 0 !important;
+    justify-content: flex-end !important;
+    align-items: center !important;
+  }
+  #cc-main .cm--bar .cm__btn {
+    flex: 0 0 auto !important;
+    width: auto !important;
+  }
+  #cc-main .cm--bar .cm__desc,
+  #cc-main .cm--bar .cm__title {
+    padding: 0 !important;
+  }
+  #cc-main .cm--bar .cm__btn + .cm__btn,
+  #cc-main .cm--bar .cm__btn-group + .cm__btn-group {
+    margin: 0 !important;
+  }
+  #cc-main .cm--bar .cm__btn {
+    padding: 5px 12px !important;
+    font-size: 0.75rem !important;
+  }
+}
