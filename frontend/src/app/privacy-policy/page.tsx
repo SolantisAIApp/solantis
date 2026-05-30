@@ -1,27 +1,225 @@
-// Routes the user to the externally hosted privacy policy.
+// Solantis privacy notice. Update the "Last updated" date when substance
+// of the policy changes.
 
 import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { ExternalLink } from 'lucide-react';
+
+const PRIVACY_EMAIL = 'alex@solantis.app';
 
 const PrivacyPolicyPage = () => {
-  const url = process.env.NEXT_PUBLIC_IUBENDA_PRIVACY_URL;
-
   return (
     <Card size='md' className='glass-card flex flex-col p-5 sm:p-8 md:p-10'>
-      <h1 className='heading-xl mb-6'>Privacy Policy</h1>
-      {url ? (
-        <Button asChild className='w-fit'>
-          <a href={url} target='_blank' rel='noopener noreferrer'>
-            See Privacy Policy
-            <ExternalLink className='ml-2 h-4 w-4' />
+      <h1 className='heading-xl mb-2'>Privacy Policy</h1>
+      <p className='mb-8 text-xs text-muted-foreground'>
+        Last updated 31 May 2026
+      </p>
+
+      <div className='space-y-6 text-sm leading-relaxed text-muted-foreground'>
+        <h2 className='heading-md text-foreground'>1. Who we are</h2>
+        <p>
+          Solantis is operated by{' '}
+          <span className='text-foreground'>Alexandra Hepburn</span> as a sole
+          proprietor (Jersey, Channel Islands), trading as Solantis. We are the
+          data controller for any personal information processed through{' '}
+          <a
+            href='https://solantis.app'
+            className='text-primary hover:underline'
+          >
+            solantis.app
           </a>
-        </Button>
-      ) : (
-        <p className='text-sm text-muted-foreground'>
-          Privacy policy link not configured.
+          . For any privacy question or request, email{' '}
+          <a
+            href={`mailto:${PRIVACY_EMAIL}`}
+            className='text-primary hover:underline'
+          >
+            {PRIVACY_EMAIL}
+          </a>
+          .
         </p>
-      )}
+
+        <h2 className='heading-md text-foreground'>2. What we collect</h2>
+        <p>
+          <strong className='text-foreground'>You provide:</strong> the dataset
+          files (CSV or Parquet) you upload for imputation, and any free-text
+          feedback you submit when rejecting a result. Because the contents of
+          uploaded files are entirely user-controlled, they may include any
+          category of personal or sensitive information you choose to upload —
+          we do not know what specific categories of data you will provide in
+          advance.
+        </p>
+        <p>
+          <strong className='text-foreground'>We collect automatically:</strong>{' '}
+          IP address, approximate country, browser and device information, and
+          basic usage telemetry (page views, interactions, timestamps).
+          Cookie-based analytics events are only collected when you accept
+          analytics consent.
+        </p>
+
+        <h2 className='heading-md text-foreground'>
+          3. Why we use it (purposes and legal basis)
+        </h2>
+        <p>
+          We use your information to deliver the imputation service, secure and
+          improve it, and comply with our legal obligations. For visitors in the
+          EU or UK, our legal bases are:
+        </p>
+        <ul className='list-disc space-y-1 pl-6'>
+          <li>
+            <strong className='text-foreground'>
+              Performance of a contract
+            </strong>{' '}
+            — to run imputation on the data you upload and return results.
+          </li>
+          <li>
+            <strong className='text-foreground'>Legitimate interests</strong> —
+            for security, fraud prevention, and product improvement.
+          </li>
+          <li>
+            <strong className='text-foreground'>Consent</strong> — for analytics
+            cookies; you can withdraw it at any time via the{' '}
+            <a href='/cookie-policy' className='text-primary hover:underline'>
+              Cookie Policy
+            </a>{' '}
+            page.
+          </li>
+          <li>
+            <strong className='text-foreground'>Legal obligations</strong> —
+            where required by applicable law.
+          </li>
+        </ul>
+
+        <h2 className='heading-md text-foreground'>4. Who we share with</h2>
+        <p>
+          We share information only with the service providers we need to
+          deliver Solantis. Each operates under a written agreement that
+          includes the EU Standard Contractual Clauses where applicable. We do
+          not sell personal information.
+        </p>
+        <ul className='list-disc space-y-1 pl-6'>
+          <li>
+            <strong className='text-foreground'>Anthropic</strong> (US) —
+            provides the AI model that performs imputation. Your uploaded
+            dataset content is sent to Anthropic for processing.
+          </li>
+          <li>
+            <strong className='text-foreground'>Tavily</strong> (US) — a
+            web-search API the AI agent uses to look up reference information
+            during imputation.
+          </li>
+          <li>
+            <strong className='text-foreground'>Amplitude</strong> (US) —
+            product analytics, only when you accept analytics consent.
+          </li>
+          <li>
+            <strong className='text-foreground'>Vercel</strong> (US) — hosts the
+            frontend and provides platform analytics.
+          </li>
+          <li>
+            <strong className='text-foreground'>AWS</strong> (US) — hosts the
+            backend imputation pipeline and short-term storage of uploaded
+            datasets.
+          </li>
+        </ul>
+
+        <h2 className='heading-md text-foreground'>
+          5. International transfers
+        </h2>
+        <p>
+          Our infrastructure and providers are primarily in the United States.
+          If you are in the EEA, UK, or Switzerland, your data will be
+          transferred to the US under the European Commission&apos;s Standard
+          Contractual Clauses, which are included in our agreements with each
+          provider.
+        </p>
+
+        <h2 className='heading-md text-foreground'>6. How long we keep it</h2>
+        <p>
+          Uploaded datasets and imputation results are stored only for as long
+          as needed to complete the active task and are then deleted from the
+          processing pipeline. Anonymous identifier cookies persist for up to 10
+          years; the consent record cookie persists for 6 months. Analytics
+          events follow Amplitude&apos;s default retention. We may keep some
+          information longer if required by law.
+        </p>
+
+        <h2 className='heading-md text-foreground'>7. Your rights</h2>
+        <p>
+          Depending on where you live, you may have the right to access,
+          correct, or delete the personal information we hold about you;
+          restrict or object to our processing; receive a portable copy;
+          withdraw consent where consent is the legal basis; and lodge a
+          complaint with your local data protection authority. To exercise any
+          of these rights, email{' '}
+          <a
+            href={`mailto:${PRIVACY_EMAIL}`}
+            className='text-primary hover:underline'
+          >
+            {PRIVACY_EMAIL}
+          </a>
+          . We will respond in line with applicable law.
+        </p>
+        <p>
+          EU/UK visitors can also complain to your local{' '}
+          <a
+            href='https://ec.europa.eu/justice/data-protection/bodies/authorities/index_en.htm'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='text-primary hover:underline'
+          >
+            data protection authority
+          </a>{' '}
+          or the{' '}
+          <a
+            href='https://ico.org.uk/make-a-complaint/data-protection-complaints/data-protection-complaints/'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='text-primary hover:underline'
+          >
+            UK ICO
+          </a>
+          .
+        </p>
+
+        <h2 className='heading-md text-foreground'>8. Children</h2>
+        <p>
+          Solantis is not directed to children under 18 and we do not knowingly
+          collect personal information from them. If you believe a minor has
+          provided us with personal information, email{' '}
+          <a
+            href={`mailto:${PRIVACY_EMAIL}`}
+            className='text-primary hover:underline'
+          >
+            {PRIVACY_EMAIL}
+          </a>{' '}
+          and we will delete it.
+        </p>
+
+        <h2 className='heading-md text-foreground'>9. Cookies</h2>
+        <p>
+          Details of every cookie we set, what each one does, and how to change
+          your consent are on the{' '}
+          <a href='/cookie-policy' className='text-primary hover:underline'>
+            Cookie Policy
+          </a>{' '}
+          page. We also honor the Global Privacy Control (GPC) browser signal:
+          if your browser sends GPC, we treat it as an opt-out of analytics
+          tracking.
+        </p>
+
+        <h2 className='heading-md text-foreground'>10. Changes and contact</h2>
+        <p>
+          We may update this notice from time to time. The &quot;Last
+          updated&quot; date above always reflects the most recent change;
+          material updates will be communicated within the Services. For any
+          question about this notice or your privacy, email{' '}
+          <a
+            href={`mailto:${PRIVACY_EMAIL}`}
+            className='text-primary hover:underline'
+          >
+            {PRIVACY_EMAIL}
+          </a>
+          .
+        </p>
+      </div>
     </Card>
   );
 };
