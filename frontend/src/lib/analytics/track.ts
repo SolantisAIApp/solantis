@@ -13,7 +13,12 @@ export function setAmplitudeReady(value: boolean): void {
   ready = value;
 }
 
+// Single Amplitude project serves both staging and prod; tag every event
+// with the deploy environment so charts can filter `environment = production`
+// and ignore smoke-test traffic.
+const ENVIRONMENT = process.env.NEXT_PUBLIC_VERCEL_ENV;
+
 export function track(event: string, props?: Record<string, unknown>): void {
   if (!ready) return;
-  amplitudeTrack(event, props);
+  amplitudeTrack(event, { ...props, environment: ENVIRONMENT });
 }
