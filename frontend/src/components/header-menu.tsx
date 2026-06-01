@@ -17,7 +17,7 @@ import {
 const socials = [
   {
     label: 'LinkedIn',
-    href: 'https://www.linkedin.com/in/alexandra-hepburn/',
+    href: 'https://www.linkedin.com/company/solantis-data-ai/',
     icon: Linkedin,
   },
   {
