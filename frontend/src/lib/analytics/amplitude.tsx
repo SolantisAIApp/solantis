@@ -19,24 +19,11 @@ let initialized = false;
 function analyticsEnabled(): boolean {
   const key = process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY;
   const env = process.env.NEXT_PUBLIC_VERCEL_ENV;
-  // DEBUG: remove before merge — shows which gate fails
-  console.log('[amp-debug] analyticsEnabled', {
-    hasKey: Boolean(key),
-    env,
-    result: Boolean(key) && (env === 'production' || env === 'preview'),
-  });
   return Boolean(key) && (env === 'production' || env === 'preview');
 }
 
 export async function syncAmplitudeConsent(): Promise<void> {
   if (!analyticsEnabled()) return;
-
-  // DEBUG: remove before merge — consent state at sync time
-  console.log('[amp-debug] syncAmplitudeConsent', {
-    analyticsAccepted: CookieConsent.acceptedCategory('analytics'),
-    initialized,
-    deviceCookie: readCookie('solantis_device'),
-  });
 
   if (CookieConsent.acceptedCategory('analytics')) {
     if (initialized) return;
@@ -51,12 +38,10 @@ export async function syncAmplitudeConsent(): Promise<void> {
           deviceId: readCookie('solantis_device') ?? undefined,
         },
       });
-      // DEBUG: remove before merge
-      console.log('[amp-debug] initAll resolved');
-    } catch (err) {
-      // DEBUG: remove before merge — surface a rejected init
-      console.error('[amp-debug] initAll threw', err);
-      throw err;
+    } catch {
+      // init failed; allow a later consent change to retry
+      initialized = false;
+      return;
     }
     setAmplitudeReady(true);
 

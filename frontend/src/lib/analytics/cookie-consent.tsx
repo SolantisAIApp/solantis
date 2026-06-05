@@ -29,6 +29,9 @@ const CookieConsentBanner = () => {
     const mode: 'opt-in' | 'opt-out' =
       region === 'opt-out' && !gpc ? 'opt-out' : 'opt-in';
 
+    // DEBUG: remove after GPC test — confirms the in-memory downgrade
+    console.log('[amp-debug] banner config', { region, gpc, mode });
+
     CookieConsent.run({
       mode,
       // banner auto-shows only in opt-in regions; opt-out is silent
