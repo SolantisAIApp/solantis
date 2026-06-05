@@ -29,6 +29,14 @@ const CookieConsentBanner = () => {
     const mode: 'opt-in' | 'opt-out' =
       region === 'opt-out' && !gpc ? 'opt-out' : 'opt-in';
 
+    // DEBUG: remove before merge — resolved consent config
+    console.log('[amp-debug] banner config', {
+      ccMode: readCookie('cc-mode'),
+      region,
+      gpc,
+      mode,
+    });
+
     CookieConsent.run({
       mode,
       // banner auto-shows only in opt-in regions; opt-out is silent
