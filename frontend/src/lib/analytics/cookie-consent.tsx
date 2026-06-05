@@ -29,14 +29,6 @@ const CookieConsentBanner = () => {
     const mode: 'opt-in' | 'opt-out' =
       region === 'opt-out' && !gpc ? 'opt-out' : 'opt-in';
 
-    // DEBUG: remove before merge — resolved consent config
-    console.log('[amp-debug] banner config', {
-      ccMode: readCookie('cc-mode'),
-      region,
-      gpc,
-      mode,
-    });
-
     CookieConsent.run({
       mode,
       // banner auto-shows only in opt-in regions; opt-out is silent
@@ -83,7 +75,11 @@ const CookieConsentBanner = () => {
       onConsent: syncAmplitudeConsent,
       onChange: syncAmplitudeConsent,
     }).then(() => {
-      // covers opt-out auto-consent, where onConsent may not fire on load
+      // opt-out has no banner click to record consent, so accept on the
+      // user's behalf — unless they already chose, which we must respect
+      if (mode === 'opt-out' && !CookieConsent.validConsent()) {
+        CookieConsent.acceptCategory('all');
+      }
       void syncAmplitudeConsent();
     });
   }, []);
