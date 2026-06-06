@@ -44,6 +44,9 @@ const OPT_IN_COUNTRIES = new Set([
   'GB',
   'CH',
   'BR',
+  // Channel Islands (UK Crown Dependencies, GDPR-equivalent)
+  'JE',
+  'GG',
 ]);
 
 export function proxy(request: NextRequest) {
