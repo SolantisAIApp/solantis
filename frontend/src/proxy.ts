@@ -51,6 +51,17 @@ const OPT_IN_COUNTRIES = new Set([
 export function proxy(request: NextRequest) {
   const response = NextResponse.next();
 
+  // Set solantis_device to a fresh UUID if the browser doesn't have one yet.
+  if (!request.cookies.has('solantis_device')) {
+    response.cookies.set('solantis_device', crypto.randomUUID(), {
+      path: '/',
+      httpOnly: false,
+      sameSite: 'lax',
+      secure: request.nextUrl.protocol === 'https:',
+      maxAge: 60 * 60 * 24 * 365 * 10, // persist for 10 years
+    });
+  }
+
   // Vercel injects this header; absent locally and for unknown geo.
   const country = request.headers.get('x-vercel-ip-country');
 

@@ -12,3 +12,10 @@ export function readCookie(name: string): string | null {
   // slice past "name=" and decode in case the value was URL-encoded
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
+
+// Forwards solantis_device to the backend, which can't read the
+// frontend-domain cookie cross-site.
+export function getDeviceHeader(): Record<string, string> {
+  const id = readCookie('solantis_device');
+  return id ? { 'X-Solantis-Device': id } : {};
+}

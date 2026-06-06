@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
 import FileInputField from '@/components/file-input-field';
 import { track } from '@/lib/analytics/track';
+import { getDeviceHeader } from '@/lib/cookies';
 import { enqueueFormSchema } from '@/lib/validation/enqueue-form-schema';
 import { slideUp } from '@/lib/animations/motion-variants';
 import { motion } from 'framer-motion';
@@ -31,6 +32,9 @@ const EnqueueForm = () => {
         {
           method: 'POST',
           credentials: 'include',
+          // send solantis_device so the backend identifies the user by
+          // the same id Amplitude uses
+          headers: { ...getDeviceHeader() },
           body: formData,
         }
       );
