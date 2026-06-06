@@ -48,7 +48,12 @@ const HeaderMenu = () => {
       <DropdownMenuContent align='end' sideOffset={8} className='w-48'>
         {socials.map(({ label, href, icon: Icon }) => (
           <DropdownMenuItem key={label} asChild>
-            <a href={href} target='_blank' rel='noopener noreferrer'>
+            <a
+              href={href}
+              target='_blank'
+              rel='noopener noreferrer'
+              aria-label={`${label} (opens in new tab)`}
+            >
               <Icon className='h-4 w-4' />
               <span>{label}</span>
             </a>
