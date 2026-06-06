@@ -11,6 +11,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from solantis_mvp.api.config import settings
+from solantis_mvp.api.helpers.validation import valid_uuid
 from solantis_mvp.api.routes.persist_feedback import (
     router as persist_feedback_router,
 )
@@ -28,8 +29,9 @@ TEN_YEARS_SECONDS = 10 * 365 * 24 * 60 * 60
 class UserCookieMiddleware(BaseHTTPMiddleware):
     """Sets a persistent solantis_user cookie on first request.
 
-    If the cookie is missing, a new UUID is generated and set.
-    The user_id (new or existing) is logged on every request.
+    Resolves user_id from a valid solantis_user cookie, else the
+    frontend-forwarded device id, else a new UUID, and sets the cookie
+    when there's no valid one.
     """
 
     async def dispatch(
@@ -43,18 +45,25 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # resolve user_id BEFORE the route handler runs so that
-        # request.state.user_id is available inside route handlers
-        if 'solantis_user' in request.cookies:
-            request.state.user_id = request.cookies['solantis_user']
-            logger.info(f'Existing user: {request.state.user_id}')
+        # request.state.user_id is available inside route handlers.
+        # prefer the existing cookie, then the device id forwarded by the
+        # frontend (matches Amplitude), else mint a new one
+        cookie_id = valid_uuid(request.cookies.get('solantis_user'))
+        device_id = valid_uuid(request.headers.get('x-solantis-device'))
+        if cookie_id:
+            request.state.user_id = cookie_id
+            logger.info(f'👤 Existing user: {request.state.user_id}')
+        elif device_id:
+            request.state.user_id = device_id
+            logger.info(f'🔗 Adopted device id: {request.state.user_id}')
         else:
             request.state.user_id = str(uuid.uuid4())
-            logger.info(f'New user: {request.state.user_id}')
+            logger.info(f'🆕 New user: {request.state.user_id}')
 
         response = await call_next(request)
 
-        # set cookie on response only for new users
-        if 'solantis_user' not in request.cookies:
+        # persist solantis_user when there's no valid existing cookie
+        if not cookie_id:
             # cross-site cookies (e.g. Vercel frontend → AWS-hosted
             # API on staging/prod) require SameSite=None + Secure
             # to be sent on fetch requests. Local dev is same-site
@@ -67,17 +76,6 @@ class UserCookieMiddleware(BaseHTTPMiddleware):
                 max_age=TEN_YEARS_SECONDS,
                 path='/',
                 httponly=True,
-                samesite='none' if is_https_env else 'lax',
-                secure=is_https_env,
-            )
-            # JS-readable mirror so Amplitude's device_id matches
-            # backend logs — same UUID across frontend + backend.
-            response.set_cookie(
-                key='solantis_device',
-                value=request.state.user_id,
-                max_age=TEN_YEARS_SECONDS,
-                path='/',
-                httponly=False,
                 samesite='none' if is_https_env else 'lax',
                 secure=is_https_env,
             )
