@@ -107,7 +107,8 @@ const PrivacyPolicyPage = () => {
           </li>
           <li>
             <strong className='text-foreground'>Amplitude</strong> (US) —
-            product analytics, only when you accept analytics consent.
+            product analytics and session replay (recording your on-page
+            interactions), only when you accept analytics consent.
           </li>
           <li>
             <strong className='text-foreground'>Vercel</strong> (US) — hosts the
