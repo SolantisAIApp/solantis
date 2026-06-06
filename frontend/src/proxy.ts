@@ -40,11 +40,10 @@ const OPT_IN_COUNTRIES = new Set([
   'IS',
   'LI',
   'NO',
-  // UK, Switzerland, Brazil
+  // UK, Switzerland, Brazil, Channel Islands
   'GB',
   'CH',
   'BR',
-  // Channel Islands (UK Crown Dependencies, GDPR-equivalent)
   'JE',
   'GG',
 ]);
