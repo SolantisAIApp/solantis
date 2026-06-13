@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import { Plus_Jakarta_Sans, Oxanium, Geist_Mono } from 'next/font/google';
 import { ThemeProvider } from 'next-themes';
+import { Analytics } from '@vercel/analytics/next';
 import './globals.css';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { StepProvider } from '@/components/providers/step-provider';
 import Navbar from '@/components/navbar';
+import CookieConsentBanner from '@/lib/analytics/cookie-consent';
 
 const plusJakarta = Plus_Jakarta_Sans({
   variable: '--font-plus-jakarta',
@@ -36,6 +38,8 @@ export default function RootLayout({
       <body
         className={`${plusJakarta.variable} ${oxanium.variable} ${geistMono.variable} antialiased`}
       >
+        <CookieConsentBanner />
+        <Analytics />
         <ThemeProvider attribute='class' defaultTheme='system' enableSystem>
           <QueryProvider>
             <StepProvider>

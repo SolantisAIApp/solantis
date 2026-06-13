@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import HTTPException, UploadFile
 
 
@@ -65,3 +67,13 @@ def validate_uploaded_file(
 
     # reset to start so later upload reads from the beginning
     upload_file.file.seek(0)
+
+
+def valid_uuid(value: str | None) -> str | None:
+    """Return the canonical UUID string if value is a valid UUID, else None."""
+    if not value:
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
