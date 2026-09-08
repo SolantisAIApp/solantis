@@ -2,7 +2,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import boto3  # type: ignore[import-untyped]
-from langgraph.runtime import Runtime
+import polars as pl
 from pydantic import ValidationError
 
 from solantis_mvp.helpers.file_storage import (
@@ -12,9 +12,8 @@ from solantis_mvp.helpers.file_storage import (
 from solantis_mvp.helpers.sanitize import generate_handle
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.missing_value_report import (
-    create_missing_value_report,
+    build_null_report,
 )
-from solantis_mvp.worker.schemas.context import ContextSchema
 from solantis_mvp.worker.schemas.state import (
     RawState,
     SampleGraphState,
@@ -22,9 +21,7 @@ from solantis_mvp.worker.schemas.state import (
 )
 
 
-def load_null_profiler(
-    state: SampleGraphState, *, runtime: Runtime[ContextSchema]
-) -> dict:
+def load_null_profiler(state: SampleGraphState) -> dict:
     """LangGraph node:
     Downloads target and sources to /tmp, profiles nulls in target,
     returns metadata for all datasets.
@@ -104,13 +101,8 @@ def load_null_profiler(
         )
     )
 
-    # Define null markers, passed in at runtime
-    marker_list = runtime.context.missing_value_markers
-
-    # Add blanks to the list of string markers from config
-
     try:
-        report = create_missing_value_report(Path(tmp_path), marker_list)
+        report = build_null_report(pl.scan_parquet(tmp_path))
     except ValidationError as e:
         raise DataWriteError(f'Error creating missing value report: {e}') from e
 
