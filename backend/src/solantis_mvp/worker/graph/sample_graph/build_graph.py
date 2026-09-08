@@ -18,7 +18,6 @@ from solantis_mvp.worker.nodes.graph_output_handler import (
 from solantis_mvp.worker.nodes.load_null_profiler import load_null_profiler
 from solantis_mvp.worker.nodes.profiler import profiler
 from solantis_mvp.worker.nodes.sampler import sampler
-from solantis_mvp.worker.schemas.context import ContextSchema
 from solantis_mvp.worker.schemas.state import SampleGraphState
 
 # module-level cache so the graph is built once per worker process
@@ -35,7 +34,7 @@ def build_sample_graph(
     if _graph is not None:
         return _graph
 
-    builder = StateGraph(SampleGraphState, context_schema=ContextSchema)
+    builder = StateGraph(SampleGraphState)
 
     # preprocessing
     builder.add_node('load_null_profiler', load_null_profiler)
