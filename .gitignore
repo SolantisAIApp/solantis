@@ -49,3 +49,9 @@ backend/src/solantis_mvp/worker/_legacy/
 debug-*.log
 .vercel
 .env*.local
+
+# Local Claude config, agents, and mockups (kept out of the repo)
+.claude/
+
+# Local planning / notetaking (kept out of the repo)
+.notes/

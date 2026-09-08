@@ -23,8 +23,8 @@ def stream_full_dataset_graph(
 
     Args:
         graph_state: FullDatasetGraphState pre-built by the Celery task
-            with target/source URIs, marker_classification, sample_plan,
-            sample_notebooks, run_id, user_id.
+            with target/source URIs, sample_plan, sample_notebooks,
+            run_id, user_id.
 
     Returns:
         {'final_response': <FullRunResult dict>, 'run_id': <str>}

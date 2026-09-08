@@ -39,6 +39,11 @@ def confidence_scorer(
         )
     if state.user_id is None or state.run_id is None:
         raise ValueError('user_id and run_id required for confidence_scorer')
+    if state.missing_value_report is None:
+        raise ValueError(
+            'missing_value_report required for confidence_scorer '
+            '(set by sampler or full_run_bootstrapper)'
+        )
 
     imputed_dataset_uri = state.imputed_dataset_uri
     dataset_profile = state.dataset_profile
@@ -47,9 +52,11 @@ def confidence_scorer(
     # build imputation metadata: all imputed cells with
     # source provenance
     imputation_metadata_df = build_imputation_metadata_dfs(
-        target_imputed_path=imputed_dataset_uri,
+        target_recovered_path=imputed_dataset_uri,
         target_baseline_uri=target_baseline_uri,
         target_profile=dataset_profile,
+        # defines which cells were allowed to be filled
+        report=state.missing_value_report,
     )
     # detect imputation quality signals in imputed df
     signals_struct, postprocess_struct = build_signals_and_postprocess_struct(
@@ -62,7 +69,7 @@ def confidence_scorer(
     # col to imputed df
     imputed_df = add_confidence_to_imputed(
         signal_scores=signals_struct,
-        imputed_file_path=imputed_dataset_uri,
+        recovered_file_path=imputed_dataset_uri,
     )
 
     # build standardized tmp output path for scored dataset
@@ -76,7 +83,7 @@ def confidence_scorer(
     )
 
     # write scored df to the new path as parquet
-    write_dataframe_to_tmp(imputed_df, output_path, format='parquet')
+    write_dataframe_to_tmp(imputed_df.lazy(), output_path, format='parquet')
 
     # Upload intermediary file to S3 for persistence
     upload_to_s3(

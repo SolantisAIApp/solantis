@@ -2,20 +2,12 @@ import logging
 from typing import cast
 
 import polars as pl
-from langchain_core.messages import ToolMessage
 
-from solantis_mvp.worker.helpers.dataset_exploration import (
-    advanced_dataset_exploration,
-)
 from solantis_mvp.worker.helpers.dataset_profile import (
     create_dataset_profile,
 )
 from solantis_mvp.worker.helpers.llm_config import (
-    get_profiler_marker_validator_llm,
-)
-from solantis_mvp.worker.helpers.missing_value_report import (
-    build_null_candidate_profiles,
-    build_validated_report,
+    get_profiler_llm,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.helpers.source_profiling import (
@@ -23,7 +15,6 @@ from solantis_mvp.worker.helpers.source_profiling import (
     read_source_file_metadata,
 )
 from solantis_mvp.worker.schemas.profiler_models import (
-    MarkerClassificationOutput,
     SourceSemanticHandles,
 )
 from solantis_mvp.worker.schemas.state import RawState, SampleGraphState
@@ -32,113 +23,21 @@ log = logging.getLogger('horizon.graph')
 
 
 def profiler(state: SampleGraphState) -> dict:
-    """Validate missing value report markers and profile the dataset.
+    """Profile the target dataset and name the user-supplied sources.
 
-    Reads: raw_state.local_target_uri, raw_state.missing_value_report
-    Writes: raw_state.validated_missing_value_report,
-            raw_state.dataset_profile
+    Reads: raw_state.local_target_uri, raw_state.sources_metadata
+    Writes: raw_state.dataset_profile, raw_state.sources_metadata
     """
     if state.raw_state is None:
         raise ValueError('raw_state required for profiler')
 
     raw_state: RawState = state.raw_state
-    marker_null_report = raw_state.missing_value_report.marker_null_report
+    lazy_target = pl.scan_parquet(raw_state.local_target_uri)
 
-    # load local target into memory — used by both validation and profiling
-    df = pl.read_parquet(raw_state.local_target_uri)
-
-    # --- marker validation ---
-
-    null_candidate_profiles_json = build_null_candidate_profiles(
-        df, marker_null_report
-    )
-    initial_messages = build_prompt_messages(
-        prompt_ids=[
-            'profiler_marker_validator_system',
-            'profiler_marker_validator_user',
-        ],
-        values_by_prompt={
-            'profiler_marker_validator_user': {
-                'null_candidate_profiles': null_candidate_profiles_json,
-            },
-        },
-    )
-
-    llm = get_profiler_marker_validator_llm()
-    llm_with_tools = llm.bind_tools([advanced_dataset_exploration])
-
-    # exploration loop — runs until LLM stops making tool calls,
-    # indicating it has enough evidence to classify all pairs.
-    # local_messages is never written to state.messages.
-    local_messages = list(initial_messages)
-    # white True loop runs until a break statement is reached, this is when
-    # no more tool calls are made
-    while True:
-        response = llm_with_tools.invoke(local_messages)
-        local_messages.append(response)
-        if not response.tool_calls:
-            # LLM is done exploring — keep the reasoning in local_messages
-            # so with_structured_output sees it and formalises it
-            break
-        for tool_call in response.tool_calls:
-            # pass spec from LLM plus injected args the LLM cannot see
-            result = advanced_dataset_exploration.invoke(
-                {
-                    'spec': tool_call['args']['spec'],
-                    'df': df,
-                    'marker_null_report': marker_null_report,
-                }
-            )
-            local_messages.append(
-                ToolMessage(
-                    content=result,
-                    tool_call_id=tool_call['id'],
-                )
-            )
-
-    # local_messages ends with the LLM's reasoning AIMessage. force the
-    # final classification into MarkerClassificationOutput so the LLM
-    # formalises its reasoning (last AIMessage) into the required schema.
-    # returns a Pydantic model instance with classification result
-    classification = cast(
-        MarkerClassificationOutput,
-        llm.with_structured_output(MarkerClassificationOutput).invoke(
-            local_messages
-        ),
-    )
-
-    for item in classification.classifications:
-        status = '✅ CONFIRMED MISSING' if item.is_missing else '❌ NOT MISSING'
-        log.warning(
-            f'🔍 [profiler] marker classification {status} | '
-            f'column={item.column_name!r} marker={item.marker_string!r} | '
-            f'rationale={item.rationale!r}'
-        )
-
-    confirmed_pairs = {
-        (item.column_name, item.marker_string)
-        for item in classification.classifications
-        if item.is_missing
-    }
-    # NOTE: might add an evaluation step here to check the LLMs
-    # classification results align with the rationale and data
-
-    # returns a ValidatedMissingValueReport Pydantic model instance
-    # creates a version of the MissingValueReport with only the markers
-    # that the LLM confirmed as genuine null indicators
-    validated_missing_value_report = build_validated_report(
-        raw_state.missing_value_report, confirmed_pairs
-    )
-
-    # --- dataset profile (uses confirmed markers only) ---
+    # --- dataset profile ---
 
     # returns a DatasetProfile Pydantic model instance
-    # uses the markers that the LLM confirmed as genuine null indicators to
-    # create the profile
-    dataset_profile = create_dataset_profile(
-        df,
-        validated_missing_value_report.marker_null_report.markers_used,
-    )
+    dataset_profile = create_dataset_profile(lazy_target)
 
     # --- semantic source handle generation ---
     # batch all non-target sources into one LLM call to generate descriptive
@@ -162,10 +61,9 @@ def profiler(state: SampleGraphState) -> dict:
                 },
             },
         )
+        llm = get_profiler_llm()
         semantic_handles = cast(
             SourceSemanticHandles,
-            # reuse the same LLM instance as for marker validation; this
-            # may be changed post MVP
             llm.with_structured_output(SourceSemanticHandles).invoke(
                 source_handle_prompt
             ),
@@ -192,14 +90,15 @@ def profiler(state: SampleGraphState) -> dict:
     else:
         updated_sources_metadata = list(raw_state.sources_metadata)
 
-    # enrich all sources with schema metadata; for target reuse the df
-    # already in memory to avoid a redundant parquet read
+    # attach row count, column count, column names and dtypes to every
+    # source; the target's come from the scan already open here
+    target_schema = lazy_target.collect_schema()
     target_schema_info = {
-        'n_rows': df.height,
-        'n_cols': df.width,
-        'column_names': df.columns,
+        'n_rows': lazy_target.select(pl.len()).collect().item(),
+        'n_cols': len(target_schema),
+        'column_names': target_schema.names(),
         'column_dtypes': {
-            col: str(dtype) for col, dtype in zip(df.columns, df.dtypes)
+            name: str(dtype) for name, dtype in target_schema.items()
         },
     }
     enriched_sources_metadata = []
@@ -223,10 +122,8 @@ def profiler(state: SampleGraphState) -> dict:
 
     updated_raw_state = raw_state.model_copy(
         update={
-            'validated_missing_value_report': validated_missing_value_report,
             'dataset_profile': dataset_profile,
             'sources_metadata': enriched_sources_metadata,
-            'marker_classification': classification,
         },
     )
 

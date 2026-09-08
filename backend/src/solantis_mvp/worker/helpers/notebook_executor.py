@@ -74,6 +74,9 @@ def run_notebook(
     # allow_join_result is safe here because the child task runs on
     # a separate worker (-Q notebook), so blocking cannot deadlock
     # the parent worker's concurrency pool.
+    # TODO: dispatching via the imported task pulls papermill/nbformat
+    # into the graph worker. Use celery_app.send_task('execute_notebook',
+    # queue='sandbox') by name so the import can be dropped.
     with allow_join_result():
         result = execute_notebook.delay(
             notebook_s3_key,

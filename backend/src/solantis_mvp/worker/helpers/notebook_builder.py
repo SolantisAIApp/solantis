@@ -110,9 +110,9 @@ def _null_report_code() -> str:
     """
     return (
         'from solantis_mvp.worker.helpers.missing_value_report import (\n'
-        '    build_aligned_null_report,\n'
+        '    build_null_report,\n'
         ')\n\n'
-        'null_report = build_aligned_null_report(df_input)\n'
+        'null_report = build_null_report(df_input.lazy())\n'
         'null_report.model_dump()'
     )
 

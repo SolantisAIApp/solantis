@@ -9,6 +9,10 @@ from solantis_mvp.worker.constants import (
 
 settings = Settings()  # type: ignore[call-arg]
 
+# TODO: Celery imports every module listed here at worker startup
+# regardless of -Q, so both workers load each other's dependencies.
+# Select this list per worker (WORKER_ROLE env var, or split app modules)
+# so the sandbox worker stops importing the LangGraph/LangChain stack.
 app = Celery(
     'solantis_mvp',
     broker=settings.broker_url,

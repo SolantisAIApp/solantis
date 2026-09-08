@@ -42,7 +42,11 @@ langchain-openai = "^1.1.0"
 langchain-anthropic = "^1.2.0"
 tavily-python = "^0.5"
 
-# Data manipulation libraries (LLM can use either Polars or Pandas)
+# TODO: split into [tool.poetry.group.graph] / [tool.poetry.group.sandbox]
+# so each worker installs only what it runs. pandas is unused in src and
+# the engineer prompts forbid importing it — drop it from graph, then
+# consider dropping it from sandbox too once agent code is confirmed
+# Polars-only. Keep polars/pyarrow identical in both for operator parity.
 pandas = "^2.0.0"
 pyarrow = "^18.0.0"
 python-stdnum = "^2.1"

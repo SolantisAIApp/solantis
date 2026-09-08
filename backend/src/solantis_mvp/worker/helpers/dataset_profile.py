@@ -207,8 +207,7 @@ def _calculate_categorical_domain(
 
 
 def create_dataset_profile(
-    df: pl.DataFrame,
-    markers_used: list[str],
+    lazy_frame: pl.LazyFrame,
     max_domain: int = 50,
     max_unique_ratio: float = 0.2,
     coverage: float = 0.95,
@@ -219,8 +218,8 @@ def create_dataset_profile(
     characteristics (dtypes, bounds, domains, max_lengths).
 
     Args:
-        df: Raw DataFrame (pre-imputation, unsampled, full dataset)
-        markers_used: Missing value markers to filter out
+        lazy_frame: Raw dataset (pre-imputation, unsampled, full dataset),
+        with blanks already normalized to typed null at ingest
         max_domain: Sets how many unique categories are allowed to classify
         as categorical.
         max_unique_ratio: Sets the ratio between unique values and total values
@@ -232,29 +231,19 @@ def create_dataset_profile(
         DatasetProfile with column characteristics
     """
     profile_dict = {}
-    token_markers = markers_used
 
-    for col in df.columns:
+    for col in lazy_frame.collect_schema().names():
         kind = None
 
-        # build missing mask: TRUE nulls OR string tokens on
-        # trimmed/lowercased view of the column
-        null_mask = df[col].is_null()
-        normalized_str = (
-            df[col]
-            .cast(pl.Utf8, strict=False)
-            .str.strip_chars()
-            .str.to_lowercase()
-        )
-        token_mask = (
-            normalized_str.is_in(token_markers)
-            if token_markers
-            else pl.Series(name=col, values=[False] * normalized_str.len())
-        )
-        missing_mask = null_mask | token_mask
+        # dtype, kind, bounds, domain and lengths are all derived from a
+        # single column, so collect one at a time rather than the whole frame
+        series = lazy_frame.select(pl.col(col)).collect().to_series()
 
-        # remove missing rows for this column
-        cleaned = df[col].filter(~missing_mask)
+        # is_null covers everything missing — blanks became typed nulls at
+        # ingest. Dtype inference below needs a null-free series to test
+        # whether every real value parses.
+        missing_mask = series.is_null()
+        cleaned = series.filter(~missing_mask)
 
         # check if column contains postal codes BEFORE dtype inference
         # validates against postal code formats for US, UK, Canada, Germany,
@@ -264,7 +253,7 @@ def create_dataset_profile(
         # infer a simple 'real' dtype after removal of missing rows
         if cleaned.len() == 0:
             # keep original dtype if no rows left
-            inferred_dtype = df[col].dtype
+            inferred_dtype = series.dtype
         else:
             if looks_like_zip:
                 # postal codes are treated as string type for dtype inference

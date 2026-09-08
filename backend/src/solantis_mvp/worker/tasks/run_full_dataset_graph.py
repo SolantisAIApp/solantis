@@ -79,13 +79,6 @@ def run_full_dataset_imputation(
         raise ValueError(
             'sample_result.full_dataset_uri is required for the full run'
         )
-    if sample_run.marker_classification is None:
-        raise ValueError(
-            'sample_result.marker_classification is required — the '
-            'bootstrapper needs the LLM marker classification to '
-            'nullify the raw dataset'
-        )
-
     # download the raw target dataset to /tmp as parquet; the
     # bootstrapper reads it from this path at graph entry
     local_raw_dataset_uri = download_target_dataset_to_tmp_parquet(
@@ -101,7 +94,6 @@ def run_full_dataset_imputation(
         sources_metadata=sample_run.sources_metadata or [],
         sample_plan=sample_run.plan,
         sample_notebooks=sample_run.step_notebooks,
-        marker_classification=sample_run.marker_classification,
         confidence_threshold=confidence_threshold,
     )
 

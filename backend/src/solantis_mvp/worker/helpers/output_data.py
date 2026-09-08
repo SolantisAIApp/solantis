@@ -1,4 +1,5 @@
 import logging
+import math
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Optional
@@ -31,8 +32,8 @@ log = logging.getLogger('horizon.graph')
 # original user dataset). removed from the preview data rows but
 # kept in the preview metadata so the frontend can use them for
 # formatting (e.g. confidence badges, imputation highlights)
-HORIZON_COLS = {
-    'solantis_id',
+SOLANTIS_COLS = {
+    'solantis_idx',
     'source',
     'confidence_evidence',
     'planner_confidence',
@@ -134,12 +135,12 @@ def build_preview_data(
         )
         used_ids = pl.concat(
             [
-                first_n.select('solantis_id'),
-                imputed.select('solantis_id'),
+                first_n.select('solantis_idx'),
+                imputed.select('solantis_idx'),
             ]
-        )['solantis_id']
+        )['solantis_idx']
         remaining = after_first_n.filter(
-            ~pl.col('solantis_id').is_in(used_ids),
+            ~pl.col('solantis_idx').is_in(used_ids),
         )
         # fill remaining budget with random rows — if fewer than 120
         # imputed rows exist, take more random rows to still reach 200
@@ -153,7 +154,7 @@ def build_preview_data(
         sample = pl.concat([first_n, imputed, random_rows])
     # drop all Horizon metadata columns
     # TODO: Before the dropping create the metadata JSON used by frontend
-    drop = HORIZON_COLS | {'_n_imputations'}
+    drop = SOLANTIS_COLS | {'_n_imputations'}
     # compute clean column list and build all preview metadata BEFORE
     # dropping horizon cols (confidence_evidence + source are needed)
     data_columns = [c for c in sample.columns if c not in drop]
@@ -162,6 +163,34 @@ def build_preview_data(
         [c for c in drop if c in sample.columns],
     )
     return (clean_sample, cell_meta)
+
+
+# text shown for a non-finite float, which JSON cannot hold as a number
+NON_FINITE_TEXT = {'nan': 'NaN', 'inf': 'inf', '-inf': '-inf'}
+
+
+def nan_to_json_string(rows: list[tuple]) -> list[list]:
+    """Render NaN and infinity as the text to display for them.
+
+    JSON has no literal for either, so an encoder emits null and the user
+    reads a value they supplied as a missing cell. Only these cells change;
+    finite numbers stay JSON numbers.
+
+    Args:
+        rows: Preview rows as plain Python tuples.
+
+    Returns:
+        The same rows as lists, with non-finite floats replaced by strings.
+    """
+    return [
+        [
+            NON_FINITE_TEXT[str(value)]
+            if isinstance(value, float) and not math.isfinite(value)
+            else value
+            for value in row
+        ]
+        for row in rows
+    ]
 
 
 def sample_to_preview(
@@ -189,7 +218,7 @@ def sample_to_preview(
             'preview_row_count': sample_df.height,
             'data': {
                 'columns': sample_df.columns,
-                'rows': sample_df.rows(),
+                'rows': nan_to_json_string(sample_df.rows()),
             },
             'meta': {
                 # persist original datatypes to show them in the frontend
@@ -208,22 +237,25 @@ def sample_to_preview(
 def drop_horizon_cols(df: pl.DataFrame) -> pl.DataFrame:
     """Drop horizon metadata columns from full dataset."""
     return df.drop(
-        [col for col in HORIZON_COLS if col in df.columns],
+        [col for col in SOLANTIS_COLS if col in df.columns],
     )
 
 
 def _compute_source_stats(src: SourceMetadata) -> dict:
     """Compute stats for a single source file."""
-    file_type = Path(src.uri).suffix.lstrip('.').lower()
+    # the target is converted to parquet on download, so the file on disk
+    # is not always the type the user uploaded. read by what it is, report
+    # what they gave us.
+    disk_suffix = Path(src.uri).suffix.lstrip('.').lower()
 
-    if file_type == 'csv':
+    if disk_suffix == 'csv':
         df = pl.read_csv(src.uri)
-    elif file_type == 'parquet':
+    elif disk_suffix == 'parquet':
         df = pl.read_parquet(src.uri)
     else:
         return {
             'name': src.source_handle,
-            'type': file_type,
+            'type': src.file_type,
         }
 
     total_cells = df.height * df.width
@@ -234,7 +266,7 @@ def _compute_source_stats(src: SourceMetadata) -> dict:
 
     return {
         'name': src.source_handle,
-        'type': file_type,
+        'type': src.file_type,
         'total_rows': df.height,
         'total_columns': df.width,
         'missing_pct': round(missing_pct, 2),
@@ -249,7 +281,7 @@ def build_run_stats(
 
     Args:
         full_df: Imputed dataset with horizon metadata columns
-            (confidence_evidence, source, solantis_id, planner_confidence).
+            (confidence_evidence, source, solantis_idx, planner_confidence).
         sources_metadata: List of source file metadata from load_null_profiler,
             each with a local /tmp URI, source handle name, and file_type.
             The entry with source_handle == 'target_internal' carries the
@@ -260,7 +292,7 @@ def build_run_stats(
         None,
     )
     target_file_type = target_entry.file_type if target_entry else None
-    data_cols = [c for c in full_df.columns if c not in HORIZON_COLS]
+    data_cols = [c for c in full_df.columns if c not in SOLANTIS_COLS]
 
     # -- Construct imputation stats JSON section --
 

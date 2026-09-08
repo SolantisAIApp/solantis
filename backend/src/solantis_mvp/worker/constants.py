@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Literal, Set
+from typing import Literal
 
 import polars as pl
 
@@ -18,70 +18,6 @@ PROMPTS_DIR = WORKER_DIR / 'prompts'
 
 # Define constants for LangGraph
 MAGIC_BYTE = b'PAR1'
-MISSING_VALUE_MARKERS: list[str] = [
-    '',
-    'null',
-    'nan',
-    '?',
-    'na',
-    'n/a',
-    '-',
-    '--',
-    '0',
-    'unknown',
-    'missing',
-    'tbd',
-    'nd',
-    'n.d.',
-    '999',
-    '9999',
-    'inf',
-    '-inf',
-    'none',
-    '\\n',
-    '<null>',
-    '<na>',
-    '(null)',
-    'nat',
-    'nil',
-    'not applicable',
-    '#n/a',
-    'tbc',
-    'tbd',
-    '#value!',
-    '#div/0!',
-]
-# Define subsets of missing values that belong in safe nulls and maybe nulls
-HIGH_CONFIDENCE_NULL_MARKERS: Set[str] = {'', '\\n', '<null>', '<na>', '(null)'}
-AMBIGUOUS_NULL_MARKERS: Set[str] = {
-    'na',
-    'n/a',
-    '-',
-    '--',
-    '0',
-    'unknown',
-    'missing',
-    'tbd',
-    'nd',
-    'n.d.',
-    '999',
-    '9999',
-    'inf',
-    '-inf',
-    'none',
-    'null',
-    'nan',
-    '?',
-    'nat',
-    'nil',
-    'not applicable',
-    '#n/a',
-    'tbc',
-    'tbd',
-    '#value!',
-    '#div/0!',
-}
-
 # Polars dtype classification
 INTEGER_TYPES = frozenset(
     {
@@ -106,13 +42,6 @@ CATEGORY_TYPES = frozenset({pl.Categorical, pl.Enum})
 STRING_TYPES = frozenset({pl.Utf8, pl.String})
 
 TEMPORAL_TYPES = (pl.Date, pl.Datetime, pl.Time)
-
-# Defined as marker type x number of columns, if this is large the sample
-# size needs to be reduced to avoid LLM rate limit issues
-PROFILER_MARKER_SAMPLE_COMPRESS_THRESHOLD = 80_000
-PROFILER_MARKER_ROWS_HIGH_CONF = 5
-PROFILER_MARKER_ROWS_AMBIGUOUS = 10
-PROFILER_MARKER_ROWS_COMPRESSED = 2
 
 # Sampler thresholds
 SAMPLING_CELL_THRESHOLD = 25_000  # rows * cols
@@ -139,9 +68,9 @@ JSON_SAMPLE_MAX_TOKENS = 12_000
 # string values longer than this are truncated before token counting
 JSON_SAMPLE_STRING_TRUNCATE_LENGTH = 200
 
-# AlignedNullReport: avg span length at or below this threshold classifies
+# MissingValueReport: avg span length at or below this threshold classifies
 # missingness as "scattered" (mostly single-rows); above it is "multi_block"
-ALIGNED_NULL_SCATTERED_AVG_SPAN_THRESHOLD = 3.0
+NULL_SCATTERED_AVG_SPAN_THRESHOLD = 3.0
 
 # node name → type classification for logging
 NODE_TYPES: dict[str, str] = {

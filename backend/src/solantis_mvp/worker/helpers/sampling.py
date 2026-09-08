@@ -15,8 +15,7 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.null_reports import (
-    AlignedNullReport,
-    ValidatedMissingValueReport,
+    MissingValueReport,
 )
 
 log = logging.getLogger('horizon.graph')
@@ -125,51 +124,41 @@ def _compute_target_sample_size(
 
 
 def _select_missingness_type_rows(
-    report: ValidatedMissingValueReport,
+    report: MissingValueReport,
 ) -> set[int]:
-    """Select rows that cover every distinct missingness type.
+    """Select rows that cover every column that has missing values.
 
-    A missingness type is a unique (column, null_kind) pair where null_kind
-    is either a typed null kind ('null', 'nan') or a marker string (e.g.
-    'unknown', 'n/a'). Picks up to a configurable maximum number of rows per
-    type, spread across the RLE spans for that type.
+    Picks up to a configurable maximum number of rows per column, spread
+    across the RLE spans for that column.
 
     Returns:
-        Positional row indices (0-based) covering all distinct missingness
-        types found in the report.
+        Positional row indices (0-based) covering every column with
+        missing values in the report.
     """
     selected_rows: set[int] = set()
 
-    def _pick_from_spans(spans: list[tuple[int, int]]) -> None:
+    for col_report in report.columns:
         # one representative per span (midpoint), then spread-pick across spans
         span_representatives = [
-            (start_row + end_row) // 2 for start_row, end_row in spans
+            (start_row + end_row) // 2
+            for start_row, end_row in col_report.spans
         ]
         selected_rows.update(
             _spread_pick(span_representatives, MAX_ROWS_PER_MISSINGNESS_TYPE)
         )
 
-    for _col_name, typed_col_report in report.typed_null_report.columns.items():
-        for _null_kind, spans in typed_col_report.rle_by_type.items():
-            _pick_from_spans(spans)
-
-    marker_cols = report.marker_null_report.columns
-    for _col_name, marker_col_report in marker_cols.items():
-        for _marker_string, spans in marker_col_report.rle_by_marker.items():
-            _pick_from_spans(spans)
-
     return selected_rows
 
 
 def _build_row_signatures(
-    report: Union[ValidatedMissingValueReport, AlignedNullReport],
+    report: MissingValueReport,
 ) -> tuple[dict[int, frozenset[str]], dict[int, int]]:
     """Expand all column run-length spans from a missing-value report into
     per-row column sets and per-row missing-cell totals.
 
     Args:
-        Either an ``AlignedNullReport`` or a ``ValidatedMissingValueReport``
-        (typed spans plus per-marker spans).
+        report: Missing value report whose spans index the frame being
+        sampled.
 
     Returns:
         Two parallel mappings keyed by row index: which columns are missing on
@@ -178,37 +167,14 @@ def _build_row_signatures(
     """
     missing_columns_by_row: dict[int, set[str]] = {}
 
-    if isinstance(report, AlignedNullReport):
-        # for each row for each column in the report, add the column name to
-        # the row's set of missing columns
-        for col in report.columns:
-            for start_row, end_row in col.spans:
-                for row_idx in range(start_row, end_row + 1):
-                    if row_idx not in missing_columns_by_row:
-                        missing_columns_by_row[row_idx] = set()
-                    missing_columns_by_row[row_idx].add(col.name)
-    else:
-        # working with the ValidatedMissingValueReport where missing values
-        # are split into typed nulls and marker nulls
-        for (
-            col_name,
-            typed_col_report,
-        ) in report.typed_null_report.columns.items():
-            for spans in typed_col_report.rle_by_type.values():
-                for start_row, end_row in spans:
-                    for row_idx in range(start_row, end_row + 1):
-                        if row_idx not in missing_columns_by_row:
-                            missing_columns_by_row[row_idx] = set()
-                        missing_columns_by_row[row_idx].add(col_name)
-
-        marker_cols = report.marker_null_report.columns
-        for col_name, marker_col_report in marker_cols.items():
-            for spans in marker_col_report.rle_by_marker.values():
-                for start_row, end_row in spans:
-                    for row_idx in range(start_row, end_row + 1):
-                        if row_idx not in missing_columns_by_row:
-                            missing_columns_by_row[row_idx] = set()
-                        missing_columns_by_row[row_idx].add(col_name)
+    # for each row for each column in the report, add the column name to
+    # the row's set of missing columns
+    for col in report.columns:
+        for start_row, end_row in col.spans:
+            for row_idx in range(start_row, end_row + 1):
+                if row_idx not in missing_columns_by_row:
+                    missing_columns_by_row[row_idx] = set()
+                missing_columns_by_row[row_idx].add(col.name)
 
     # for each row map the set of missing columns to the row index
     row_signatures = {
@@ -313,7 +279,7 @@ def _select_row_pattern_rows(
 
 def _select_range_pattern_rows(
     row_signatures: dict[int, frozenset[str]],
-    report: ValidatedMissingValueReport,
+    report: MissingValueReport,
     excluded_rows: set[int],
     budget: int,
     n_rows: int,
@@ -345,36 +311,19 @@ def _select_range_pattern_rows(
 
     selected_rows: set[int] = set()
 
-    # for each (col, null_kind) pair, keep only the single longest span —
-    # this is the most prominent contiguous run of that missingness type
-    type_run_best: dict[tuple[str, str], tuple[int, int]] = {}
+    # for each column, keep only the single longest span — this is the
+    # most prominent contiguous run of missingness in that column
+    type_run_best: dict[str, tuple[int, int]] = {}
 
-    for col_name, typed_col_report in report.typed_null_report.columns.items():
-        for null_kind, spans in typed_col_report.rle_by_type.items():
-            key = (col_name, null_kind)
-            for start_row, end_row in spans:
-                span_length = end_row - start_row + 1
-                # replace stored span if this one is longer
-                # (or no span stored yet)
-                best = type_run_best.get(key)
-                best_length = (best[1] - best[0] + 1) if best else 0
-                if span_length > best_length:
-                    type_run_best[key] = (start_row, end_row)
-
-    # same for marker nulls — key is (col, marker_string)
-    # e.g. ('city', 'unknown')
-    marker_cols = report.marker_null_report.columns
-    for col_name, marker_col_report in marker_cols.items():
-        for marker_string, spans in marker_col_report.rle_by_marker.items():
-            key = (col_name, marker_string)
-            for start_row, end_row in spans:
-                span_length = end_row - start_row + 1
-                # replace stored span if this one is longer
-                # (or no span stored yet)
-                best = type_run_best.get(key)
-                best_length = (best[1] - best[0] + 1) if best else 0
-                if span_length > best_length:
-                    type_run_best[key] = (start_row, end_row)
+    for col_report in report.columns:
+        for start_row, end_row in col_report.spans:
+            span_length = end_row - start_row + 1
+            # replace stored span if this one is longer
+            # (or no span stored yet)
+            best = type_run_best.get(col_report.name)
+            best_length = (best[1] - best[0] + 1) if best else 0
+            if span_length > best_length:
+                type_run_best[col_report.name] = (start_row, end_row)
 
     sorted_type_spans = sorted(
         type_run_best.values(),
@@ -692,9 +641,56 @@ def _select_clean_rows(
     return selected_rows
 
 
+# TODO: only probes a numeric cast, so a date column held as text by a few
+# odd values is not covered. Extend with the date and datetime formats the
+# profile cascade uses if the eval corpus shows that case.
+def _select_anomaly_rows(
+    df: pl.DataFrame,
+    profile: DatasetProfile,
+) -> set[int]:
+    """Select a row per column that is only stored as text because a few of
+    its values do not parse as the type the rest of them are.
+
+    Those values are the reason the column is not numeric, so the sample
+    has to contain one or the planner sees a string column with no visible
+    cause for being one.
+
+    Returns:
+        Positional row indices (0-based), at most one per affected column.
+    """
+    selected_rows: set[int] = set()
+
+    for col_name, col_meta in profile.columns.items():
+        # only a string column can be secretly numeric; anything already
+        # profiled numeric or date parsed cleanly and has no odd values.
+        # the second check guards a profiled column missing from the frame
+        if col_meta.get('kind') != 'string' or col_name not in df.columns:
+            continue
+
+        values = df[col_name]
+        parsed = values.cast(pl.Float64, strict=False)
+        # nulls in parsed come from two places: values that failed to parse
+        # and cells that were already null. exclude the latter — those are
+        # missing values, which the missingness layers already cover
+        failed = parsed.is_null() & values.is_not_null()
+        fail_count = int(failed.sum())
+        parse_count = int(parsed.is_not_null().sum())
+
+        # only the minority side is worth covering — a column where most
+        # values fail is genuinely text and needs no explanation
+        if fail_count == 0 or fail_count >= parse_count:
+            continue
+
+        # arg_true gives the positions of the values that failed; one
+        # representative row per column is enough to show the cause
+        selected_rows.update(failed.arg_true().head(1).to_list())
+
+    return selected_rows
+
+
 def create_representative_sample(
     df: pl.DataFrame,
-    report: ValidatedMissingValueReport,
+    report: MissingValueReport,
     profile: DatasetProfile,
     is_wide: bool,
     text_heavy: bool,
@@ -704,7 +700,8 @@ def create_representative_sample(
 
     Builds the sample in five prioritised layers:
 
-    1. Missingness type rows — covers every distinct (column, null_kind) pair.
+    1. Missingness type rows — covers every column that has missing values,
+       plus a row per column stored as text because of a few odd values.
     2. Row pattern rows — covers distinct sets of missing columns per row.
     3. Range pattern rows — covers contiguous runs of identical missingness.
     4. Edge case rows — almost-empty, rare combinations, rare categories.
@@ -725,6 +722,7 @@ def create_representative_sample(
     row_signatures, missingness_counts = _build_row_signatures(report)
 
     selected_rows = _select_missingness_type_rows(report)
+    selected_rows.update(_select_anomaly_rows(df, profile))
     type_row_count = len(selected_rows)
 
     if type_row_count >= target_size:
@@ -810,7 +808,7 @@ def create_representative_sample(
 
 
 def _select_json_missing_rows(
-    report: AlignedNullReport,
+    report: MissingValueReport,
     row_signatures: dict[int, frozenset[str]],
     budget: int,
 ) -> set[int]:
@@ -898,15 +896,15 @@ def _serialize_json_sample(df: pl.DataFrame, indices: list[int]) -> dict:
     with a trailing '...'. Non-JSON-native types are cast to str.
 
     Args:
-        df: sampled DataFrame with a solantis_id column.
+        df: sampled DataFrame with a solantis_idx column.
         indices: sorted positional row indices to include.
 
     Returns:
-        Dict with 'columns' (excluding solantis_id) and 'rows' (list of
-        {solantis_id, values} objects).
+        Dict with 'columns' (excluding solantis_idx) and 'rows' (list of
+        {solantis_idx, values} objects).
     """
     trunc = JSON_SAMPLE_STRING_TRUNCATE_LENGTH
-    columns = [c for c in df.columns if c != 'solantis_id']
+    columns = [c for c in df.columns if c != 'solantis_idx']
     rows = []
     for row in df[indices].iter_rows(named=True):
         values: dict = {}
@@ -918,7 +916,7 @@ def _serialize_json_sample(df: pl.DataFrame, indices: list[int]) -> dict:
             elif isinstance(val, str) and len(val) > trunc:
                 val = val[:trunc] + '...'
             values[col] = val
-        rows.append({'solantis_id': row['solantis_id'], 'values': values})
+        rows.append({'solantis_idx': row['solantis_idx'], 'values': values})
     return {'columns': columns, 'rows': rows}
 
 
@@ -950,7 +948,7 @@ def _truncate_to_token_limit(sample: dict) -> str:
 
 def create_json_sample(
     df: pl.DataFrame,
-    report: AlignedNullReport,
+    report: MissingValueReport,
     profile: DatasetProfile,
     category: DatasetSizeCategory,
 ) -> str:
@@ -966,7 +964,7 @@ def create_json_sample(
     then any row. Truncates to the token limit by dropping trailing rows.
 
     Args:
-        df: sampled DataFrame; must contain a solantis_id column.
+        df: sampled DataFrame; must contain a solantis_idx column.
         report: validated missing value report for df.
         profile: dataset profile used for categorical column detection.
         category: dataset size category controlling the target row count.
@@ -974,8 +972,8 @@ def create_json_sample(
     Returns:
         JSON string with keys 'columns' and 'rows', within the token limit.
     """
-    if 'solantis_id' not in df.columns:
-        raise ValueError('df must contain solantis_id column')
+    if 'solantis_idx' not in df.columns:
+        raise ValueError('df must contain solantis_idx column')
 
     n_rows = df.height
     target_size = min(JSON_SAMPLE_ROWS[category], n_rows)
