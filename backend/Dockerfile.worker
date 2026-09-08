@@ -9,6 +9,9 @@ RUN pip install --no-cache-dir poetry==2.0.0
 
 COPY pyproject.toml poetry.lock ./
 
+# TODO: add ARG WORKER_GROUP and install --only main,${WORKER_GROUP} so
+# the graph and sandbox workers build from this file with their own
+# dependency groups instead of sharing one image.
 RUN poetry config virtualenvs.create false \
     && poetry install --only main --no-root --no-interaction --no-ansi
 
