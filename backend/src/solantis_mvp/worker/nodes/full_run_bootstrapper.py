@@ -45,10 +45,10 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
     # Celery task), with blanks already normalized to typed null there
     df = pl.read_parquet(state.local_raw_dataset_uri)
 
-    # add solantis_id as stable row identifier for the pipeline
-    if 'solantis_id' not in df.columns:
+    # add solantis_idx as stable row identifier for the pipeline
+    if 'solantis_idx' not in df.columns:
         df = df.with_columns(
-            pl.arange(0, df.height).alias('solantis_id'),
+            pl.arange(0, df.height).alias('solantis_idx'),
         )
 
     # infer logical dtypes so we know what to cast each column to (e.g.

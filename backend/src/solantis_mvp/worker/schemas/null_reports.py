@@ -29,7 +29,7 @@ class MissingValueReport(BaseModel):
     """
 
     n_rows: int
-    n_cols: int  # excludes solantis_id
+    n_cols: int  # excludes solantis_idx
     null_count: int
     null_pct: str  # pre-formatted e.g. "0.24%"
     rows_with_nulls: DatasetRLE

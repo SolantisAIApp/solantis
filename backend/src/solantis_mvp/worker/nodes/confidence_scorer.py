@@ -47,7 +47,7 @@ def confidence_scorer(
     # build imputation metadata: all imputed cells with
     # source provenance
     imputation_metadata_df = build_imputation_metadata_dfs(
-        target_imputed_path=imputed_dataset_uri,
+        target_recovered_path=imputed_dataset_uri,
         target_baseline_uri=target_baseline_uri,
         target_profile=dataset_profile,
     )
@@ -62,7 +62,7 @@ def confidence_scorer(
     # col to imputed df
     imputed_df = add_confidence_to_imputed(
         signal_scores=signals_struct,
-        imputed_file_path=imputed_dataset_uri,
+        recovered_file_path=imputed_dataset_uri,
     )
 
     # build standardized tmp output path for scored dataset

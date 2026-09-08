@@ -13,7 +13,7 @@ log = logging.getLogger('horizon.graph')
 
 
 def build_imputation_metadata_dfs(
-    target_imputed_path: str,
+    target_recovered_path: str,
     target_baseline_uri: str,
     target_profile: DatasetProfile,
 ) -> pl.DataFrame:
@@ -25,19 +25,19 @@ def build_imputation_metadata_dfs(
     confidence scoring.
 
     Args:
-        target_imputed_path: Path to imputed dataset (CSV or Parquet)
+        target_recovered_path: Path to imputed dataset (CSV or Parquet)
         target_baseline_uri: Pre-imputation target parquet (same rows/order
-            as subgraph input; includes ``solantis_id``). Written by the
+            as subgraph input; includes ``solantis_idx``). Written by the
             sampler in the sample graph or the full_run_bootstrapper in
             the full-dataset graph.
         target_profile: Dataset profile with column characteristics
 
     Returns:
         DataFrame with ALL imputed cells and columns:
-        - solantis_id: Row identifier
+        - solantis_idx: Row identifier
         - column: Column name that was imputed
         - value: Imputed value (cast to string for consistency)
-        - imputed_dtype: Dtype from imputed dataset schema
+        - recovered_dtype: Dtype from imputed dataset schema
         - dtype: Expected data type from profile
         - source_path: Source file/API the LLM claimed to use
         - source_type: Type of source - csv, api, web
@@ -60,29 +60,29 @@ def build_imputation_metadata_dfs(
         )
 
     # auto-detect format and read imputed dataset
-    ext = Path(target_imputed_path).suffix.lower()
+    ext = Path(target_recovered_path).suffix.lower()
     if ext == '.csv':
-        df_imputed = pl.read_csv(target_imputed_path)
+        df_recovered = pl.read_csv(target_recovered_path)
     elif ext == '.parquet':
-        df_imputed = pl.read_parquet(target_imputed_path)
+        df_recovered = pl.read_parquet(target_recovered_path)
     else:
         raise ValueError(f'Unsupported file format: {ext}')
 
-    imputed_dtypes = {
+    recovered_dtypes = {
         col: str(dtype)
-        for col, dtype in zip(df_imputed.columns, df_imputed.dtypes)
+        for col, dtype in zip(df_recovered.columns, df_recovered.dtypes)
     }
 
     df_baseline = pl.read_parquet(target_baseline_uri)
-    if 'solantis_id' not in df_baseline.columns:
+    if 'solantis_idx' not in df_baseline.columns:
         raise ValueError(
-            "Target baseline parquet must include 'solantis_id' column."
+            "Target baseline parquet must include 'solantis_idx' column."
         )
 
-    if df_baseline.height != df_imputed.height:
+    if df_baseline.height != df_recovered.height:
         raise ValueError(
             f'Target baseline ({df_baseline.height} rows) and imputed '
-            f'dataset ({df_imputed.height} rows) must have the same row '
+            f'dataset ({df_recovered.height} rows) must have the same row '
             f'count.'
         )
 
@@ -103,69 +103,69 @@ def build_imputation_metadata_dfs(
         # empty profile - create empty lookup df
         profile_df = pl.DataFrame(schema={'column': pl.Utf8, 'dtype': pl.Utf8})
 
-    imputed_schema_df = pl.DataFrame(
+    recovered_schema_df = pl.DataFrame(
         {
-            'column': df_imputed.columns,
+            'column': df_recovered.columns,
             'imputed_dtype': [
-                imputed_dtypes[col] for col in df_imputed.columns
+                recovered_dtypes[col] for col in df_recovered.columns
             ],
         }
     )
 
     # get columns that exist in both sample baseline and imputed datasets
     common_cols = [
-        c
-        for c in df_baseline.columns
-        if c in df_imputed.columns and c != 'solantis_id'
+        col
+        for col in df_baseline.columns
+        if col in df_recovered.columns and col != 'solantis_idx'
     ]
 
     # find ALL cells that changed from baseline to imputed
     # this identifies all imputed cells, even if LLM didn't annotate them
-    actual_imputed_cells = set()
+    actual_recovered_cells = set()
     for col in common_cols:
         baseline_col_dtype = df_baseline[col].dtype
-        imputed_dtype = df_imputed[col].dtype
+        recovered_dtype = df_recovered[col].dtype
 
-        if baseline_col_dtype != imputed_dtype:
+        if baseline_col_dtype != recovered_dtype:
             # if both columns are numeric but different dtypes, cast to float64
             # and compare as floats, this ensures that if the LLM changed the
             # column dtype but the values are the same, they are not considered
             # imputed/changed
             if (
                 baseline_col_dtype in NUMERIC_TYPES
-                and imputed_dtype in NUMERIC_TYPES
+                and recovered_dtype in NUMERIC_TYPES
             ):
                 baseline_as_float = df_baseline[col].cast(pl.Float64)
-                imputed_as_float = df_imputed[col].cast(pl.Float64)
-                changed_mask = (baseline_as_float != imputed_as_float) | (
-                    baseline_as_float.is_null() != imputed_as_float.is_null()
+                recovered_as_float = df_recovered[col].cast(pl.Float64)
+                changed_mask = (baseline_as_float != recovered_as_float) | (
+                    baseline_as_float.is_null() != recovered_as_float.is_null()
                 )
             else:
                 baseline_col_as_str = df_baseline[col].cast(pl.Utf8)
-                imputed_col_as_str = df_imputed[col].cast(pl.Utf8)
-                changed_mask = (baseline_col_as_str != imputed_col_as_str) | (
+                recovered_col_as_str = df_recovered[col].cast(pl.Utf8)
+                changed_mask = (baseline_col_as_str != recovered_col_as_str) | (
                     baseline_col_as_str.is_null()
-                    != imputed_col_as_str.is_null()
+                    != recovered_col_as_str.is_null()
                 )
         else:
-            changed_mask = (df_baseline[col] != df_imputed[col]) | (
-                df_baseline[col].is_null() != df_imputed[col].is_null()
+            changed_mask = (df_baseline[col] != df_recovered[col]) | (
+                df_baseline[col].is_null() != df_recovered[col].is_null()
             )
 
         changed_rows = (
-            df_imputed.filter(changed_mask)
-            .select('solantis_id')
+            df_recovered.filter(changed_mask)
+            .select('solantis_idx')
             .to_series()
             .to_list()
         )
-        for solantis_id in changed_rows:
-            actual_imputed_cells.add((solantis_id, col))
+        for solantis_idx in changed_rows:
+            actual_recovered_cells.add((solantis_idx, col))
 
     # if no cells were imputed, return early with empty DataFrame
-    if not actual_imputed_cells:
+    if not actual_recovered_cells:
         return pl.DataFrame(
             schema={
-                'solantis_id': pl.Int64,
+                'solantis_idx': pl.Int64,
                 'column': pl.Utf8,
                 'value': pl.Utf8,
                 'imputed_dtype': pl.Utf8,
@@ -176,44 +176,46 @@ def build_imputation_metadata_dfs(
         )
 
     # build DataFrame of ALL imputed cells with values and dtypes
-    imputed_cols_all = list(set(col for _, col in actual_imputed_cells))
-    values_all_imputed = df_imputed.select(
-        ['solantis_id'] + imputed_cols_all
+    recovered_cols_all = list(set(col for _, col in actual_recovered_cells))
+    values_all_recovered = df_recovered.select(
+        ['solantis_idx'] + recovered_cols_all
     ).unpivot(
-        index='solantis_id',
-        on=imputed_cols_all,
+        index='solantis_idx',
+        on=recovered_cols_all,
         variable_name='column',
         value_name='value',
     )
 
-    all_imputed_cells_df = (
+    all_recovered_cells_df = (
         pl.DataFrame(
             [
-                {'solantis_id': hid, 'column': col}
-                for hid, col in actual_imputed_cells
+                {'solantis_idx': hid, 'column': col}
+                for hid, col in actual_recovered_cells
             ]
         )
-        .join(values_all_imputed, on=['solantis_id', 'column'], how='left')
-        .join(imputed_schema_df, on='column', how='left')
+        .join(values_all_recovered, on=['solantis_idx', 'column'], how='left')
+        .join(recovered_schema_df, on='column', how='left')
         .join(profile_df, on='column', how='left')
-        .select('solantis_id', 'column', 'value', 'imputed_dtype', 'dtype')
+        .select('solantis_idx', 'column', 'value', 'imputed_dtype', 'dtype')
         .with_columns(pl.col('value').cast(pl.Utf8))
     )
 
     # check if source column exists in imputed dataset - if not log a warning
-    if 'source' not in df_imputed.columns:
+    if 'source' not in df_recovered.columns:
         log.warning(
             "🚨 'source' column MISSING - confidence scoring will proceed "
             'without source signal'
         )
-        # return all_imputed_cells_df with NULL source columns
-        return all_imputed_cells_df.with_columns(
+        # return all_recovered_cells_df with NULL source columns
+        return all_recovered_cells_df.with_columns(
             source_path=pl.lit(None, dtype=pl.Utf8),
             source_type=pl.lit(None, dtype=pl.Utf8),
         )
     else:
         # count non-null source annotations
-        source_count = df_imputed.filter(pl.col('source').is_not_null()).height
+        source_count = df_recovered.filter(
+            pl.col('source').is_not_null()
+        ).height
         log.warning(
             f'✓ Found "source" column with {source_count} non-null annotations'
         )
@@ -230,20 +232,20 @@ def build_imputation_metadata_dfs(
     )
     # ensure source column has the expected List(Struct) dtype
     # with null rows defaulting to an empty list
-    df_imputed = df_imputed.with_columns(
+    df_recovered = df_recovered.with_columns(
         source=pl.coalesce([pl.col('source'), pl.lit([], dtype=schema)])
     )
 
-    # extract (solantis_id, column, source_path) from imputed df source column
+    # extract (solantis_idx, column, source_path) from imputed df source column
     # into a dataframe with these fields as columns
     # contains only columns that were actually imputed
     try:
-        imputed_source_data = (
-            df_imputed.select('solantis_id', 'source')
+        recovered_source_data = (
+            df_recovered.select('solantis_idx', 'source')
             .explode('source')
             .drop_nulls('source')
             .select(
-                'solantis_id',
+                'solantis_idx',
                 pl.col('source').struct.field('column').alias('column'),
                 pl.col('source')
                 .struct.field('provenance')
@@ -253,36 +255,36 @@ def build_imputation_metadata_dfs(
     except Exception as e:
         log.error(f'❌ JSON parsing failed: {e}')
         # Return empty dataframe to continue
-        imputed_source_data = pl.DataFrame(
+        recovered_source_data = pl.DataFrame(
             schema={
-                'solantis_id': pl.Int64,
+                'solantis_idx': pl.Int64,
                 'column': pl.Utf8,
                 'source_path': pl.Utf8,
             }
         )
 
     # get unique list of columns imputed
-    imputed_cols = (
-        imputed_source_data.select('column').unique().to_series().to_list()
+    recovered_cols = (
+        recovered_source_data.select('column').unique().to_series().to_list()
     )
 
     # handle edge case where no source annotations exist
-    if not imputed_cols:
+    if not recovered_cols:
         log.warning(
             'No source annotations found in imputed dataset - returning '
             'all imputed cells with NULL source columns'
         )
-        # return all_imputed_cells_df with NULL source columns
-        return all_imputed_cells_df.with_columns(
+        # return all_recovered_cells_df with NULL source columns
+        return all_recovered_cells_df.with_columns(
             source_path=pl.lit(None, dtype=pl.Utf8),
             source_type=pl.lit(None, dtype=pl.Utf8),
         )
 
-    # join all_imputed_cells_df with source annotations
+    # join all_recovered_cells_df with source annotations
     # LEFT JOIN ensures all imputed cells are included, with NULL source columns
     # for cells without annotations
-    metadata_df = all_imputed_cells_df.join(
-        imputed_source_data, on=['solantis_id', 'column'], how='left'
+    metadata_df = all_recovered_cells_df.join(
+        recovered_source_data, on=['solantis_idx', 'column'], how='left'
     )
 
     # source_type will be inferred AFTER handle resolution in signal detection
@@ -294,11 +296,11 @@ def build_imputation_metadata_dfs(
     # compare actual imputed cells to source-annotated cells
     annotated_cells = set(
         metadata_df.filter(pl.col('source_path').is_not_null())
-        .select('solantis_id', 'column')
+        .select('solantis_idx', 'column')
         .unique()  # if several sources were annotated for one imputed cell
         .iter_rows()
     )
-    missing_annotations = actual_imputed_cells - annotated_cells
+    missing_annotations = actual_recovered_cells - annotated_cells
 
     # emit a warning if LLM missed annotating some imputations
     if missing_annotations:
@@ -458,7 +460,7 @@ def build_signals_and_postprocess_struct(
     """Compute confidence signals for imputed values.
 
     Expects imputation_metadata_df from build_imputation_metadata_dfs() with
-    columns: solantis_id, column, value, imputed_dtype, dtype, source_path,
+    columns: solantis_idx, column, value, recovered_dtype, dtype, source_path,
     source_type.
     Source columns may be NULL for cells without source annotations.
 
@@ -476,7 +478,7 @@ def build_signals_and_postprocess_struct(
 
     # define required columns for the imputation_metadata_df, if these columns
     # are missing no signals can be computed
-    required_cols = {'solantis_id', 'column', 'value'}
+    required_cols = {'solantis_idx', 'column', 'value'}
     df_cols = set(imputation_metadata_df.columns)
     missing_required = required_cols - df_cols
     if missing_required:
@@ -486,7 +488,7 @@ def build_signals_and_postprocess_struct(
         )
 
     has_dtype = 'dtype' in df_cols
-    has_imputed_dtype = 'imputed_dtype' in df_cols
+    has_recovered_dtype = 'imputed_dtype' in df_cols
     if not has_dtype:
         log.warning(
             'Missing dtype column in imputation_metadata_df; '
@@ -529,7 +531,7 @@ def build_signals_and_postprocess_struct(
             if resolved_uri is None:
                 log.warning(
                     '[confidence_scorer] 🚫 No source match for '
-                    f'{rec["column"]}[{rec["solantis_id"]}] '
+                    f'{rec["column"]}[{rec["solantis_idx"]}] '
                     f'handle={source_path}'
                 )
             else:
@@ -610,7 +612,7 @@ def build_signals_and_postprocess_struct(
                             # warn if value not found in source candidate cols
                             log.warning(
                                 f'No match in source for {rec["column"]}'
-                                f'[{rec["solantis_id"]}]={rec["value"]} '
+                                f'[{rec["solantis_idx"]}]={rec["value"]} '
                                 f'from {rec["source_path"]}'
                             )
                     except Exception as e:
@@ -625,7 +627,7 @@ def build_signals_and_postprocess_struct(
 
             # append source verification score to soft signals
             col = rec['column']
-            rid = int(rec['solantis_id'])
+            rid = int(rec['solantis_idx'])
             cell_scores = signal_scores.setdefault(col, {}).setdefault(
                 rid, {'soft': []}
             )
@@ -633,13 +635,13 @@ def build_signals_and_postprocess_struct(
         else:
             log.warning(
                 '[confidence_scorer] 🚫 Source info missing for '
-                f'{rec["column"]}[{rec["solantis_id"]}] '
+                f'{rec["column"]}[{rec["solantis_idx"]}] '
                 f'source_path={source_path}'
             )
 
         # initialize cell_scores for ALL imputed cells (with or without source)
         col = rec['column']
-        rid = int(rec['solantis_id'])
+        rid = int(rec['solantis_idx'])
         cell_scores = signal_scores.setdefault(col, {}).setdefault(
             rid, {'soft': []}
         )
@@ -677,16 +679,16 @@ def build_signals_and_postprocess_struct(
                 'column': col,  # each column in the metadata dataframe
                 'target_dtype': str(rec['dtype']),  # dtype from profile
             }
-            if has_imputed_dtype:
+            if has_recovered_dtype:
                 entry['imputed_dtype'] = rec.get('imputed_dtype')
 
             # check if imputed schema already matches profile schema
             # if schemas match, no cast needed (skip adding to dtype_casts)
-            imputed_dtype = (
-                rec.get('imputed_dtype') if has_imputed_dtype else None
+            recovered_dtype = (
+                rec.get('imputed_dtype') if has_recovered_dtype else None
             )
             profile_dtype_str = str(rec['dtype'])
-            schemas_match = imputed_dtype == profile_dtype_str
+            schemas_match = recovered_dtype == profile_dtype_str
 
             # add entries for imputed values that don't match profile dtype:
             # castable → needs type conversion, not castable → incompatible
@@ -839,34 +841,35 @@ def _geometric_mean(
 
 
 def add_confidence_to_imputed(
-    signal_scores: dict, imputed_file_path: str
+    signal_scores: dict, recovered_file_path: str
 ) -> pl.DataFrame:
     """
     Augments an imputed dataset with per-row confidence evidence.
 
     Aggregates available confidence information for imputed values into a single
-    score per (solantis_id, column), rounds to 1 decimal place, and joins the
+    score per (solantis_idx, column), rounds to 1 decimal place, and joins the
     results onto the imputed dataset as a `confidence_evidence` column
     containing a list of `{column, score}` structs per row. Rows without
     evidence receive an empty list.
 
     Args:
-        signal_scores: Nested mapping of column -> solantis_id -> signals dict
+        signal_scores: Nested mapping of column -> solantis_idx -> signals dict
             example: {'soft': [0.9, 0.8, 0.7]}
-        imputed_file_path: Path to the imputed dataset (CSV or Parquet) to read
-            and annotate. Must include a `solantis_id` column to join on.
+        recovered_file_path: Path to the recovered dataset (CSV or Parquet)
+            to read and annotate. Must include a `solantis_idx` column
+            to join on.
 
     Returns:
         Polars DataFrame of the imputed dataset with an added
         `confidence_evidence` column.
     """
-    # NOTE: assumes solantis_id is int; if solantis_id type changes in future,
+    # NOTE: assumes solantis_idx is int; if solantis_idx type changes in future,
     # update type annotation to dict[str, dict[<new_type>, float]]
     confidence_out: dict[str, dict[int, float]] = {}
     for col, rows in signal_scores.items():
         confidence_out[col] = {}
-        for solantis_id, signals_dict in rows.items():
-            # get all scores in the scores list for the (col, solantis_id)
+        for solantis_idx, signals_dict in rows.items():
+            # get all scores in the scores list for the (col, solantis_idx)
             #  TODO: include non-'soft' signals (e.g., 'hard') once they’re
             # added to `signals_dict` and decide how to aggregate them and
             # combine them with the 'soft' signals
@@ -877,17 +880,17 @@ def add_confidence_to_imputed(
                 # add to output structure, rounded to one decimal
                 # one decimal is good enough for users who'll see this in UI
                 # doesn't overwhelm & suggest precision that isn't there (yet)
-                confidence_out[col][solantis_id] = round(
+                confidence_out[col][solantis_idx] = round(
                     geometric_mean_score, 1
                 )
 
     # flatten the per-column dictionary into a list
-    #  of (solantis_id, column, score) triples, one for each combination of
-    # column and solantis_id (row)
+    #  of (solantis_idx, column, score) triples, one for each combination of
+    # column and solantis_idx (row)
     triples = [
-        (solantis_id, column, score)
+        (solantis_idx, column, score)
         for column, rows_by_id in confidence_out.items()
-        for solantis_id, score in rows_by_id.items()
+        for solantis_idx, score in rows_by_id.items()
     ]
 
     struct_dtype = pl.Struct({'column': pl.Utf8, 'score': pl.Float64})
@@ -898,56 +901,56 @@ def add_confidence_to_imputed(
     if not triples:
         df_with_confidence = pl.DataFrame(
             schema={
-                'solantis_id': pl.Int64,
+                'solantis_idx': pl.Int64,
                 'confidence_evidence': pl.List(struct_dtype),
             }
         )
     else:
-        # Create a long DataFrame with one row per (solantis_id, column) and a
-        # `confidence_evidence` struct for that single (solantis_id, column)
+        # Create a long DataFrame with one row per (solantis_idx, column) and a
+        # `confidence_evidence` struct for that single (solantis_idx, column)
         # pair.
         df_with_confidence = pl.DataFrame(
-            triples, schema=['solantis_id', 'column', 'score'], orient='row'
+            triples, schema=['solantis_idx', 'column', 'score'], orient='row'
         ).with_columns(
-            pl.col('solantis_id').cast(pl.Int64),
+            pl.col('solantis_idx').cast(pl.Int64),
             pl.struct(['column', 'score']).alias('confidence_evidence'),
         )
 
-        # Group by row (solantis_id): if several values were imputed in one row,
-        # this collects one struct per imputed column into a list.
+        # Group by row (solantis_idx): if several values were imputed in
+        # one row, this collects one struct per imputed column into a list.
         df_with_confidence = df_with_confidence.group_by(
-            'solantis_id', maintain_order=True
+            'solantis_idx', maintain_order=True
         ).agg(pl.col('confidence_evidence'))
 
     # auto-detect format and read imputed dataset, allows for CSV and Parquet
-    ext = Path(imputed_file_path).suffix.lower()
+    ext = Path(recovered_file_path).suffix.lower()
     if ext == '.csv':
-        df_imputed = pl.read_csv(imputed_file_path)
+        df_recovered = pl.read_csv(recovered_file_path)
     elif ext == '.parquet':
-        df_imputed = pl.read_parquet(imputed_file_path)
+        df_recovered = pl.read_parquet(recovered_file_path)
     else:
         raise ValueError(f'Unsupported file format: {ext}')
 
-    if 'solantis_id' not in df_imputed.columns:
+    if 'solantis_idx' not in df_recovered.columns:
         raise ValueError(
-            "Imputed dataset must include a 'solantis_id' column to join "
+            "Imputed dataset must include a 'solantis_idx' column to join "
             'confidence evidence on'
         )
 
-    # CSVs can load solantis_id as Utf8; normalize so the join works.
+    # CSVs can load solantis_idx as Utf8; normalize so the join works.
     try:
-        df_imputed = df_imputed.with_columns(
-            pl.col('solantis_id').cast(pl.Int64)
+        df_recovered = df_recovered.with_columns(
+            pl.col('solantis_idx').cast(pl.Int64)
         )
     except Exception as e:
         raise ValueError(
-            "Imputed dataset 'solantis_id' column must be integer "
+            "Imputed dataset 'solantis_idx' column must be integer "
             '(or castable to integer)'
         ) from e
 
-    # join confidence evidence onto the imputed dataframe on solantis_id
-    df_imputed = df_imputed.join(
-        df_with_confidence, on='solantis_id', how='left'
+    # join confidence evidence onto the imputed dataframe on solantis_idx
+    df_recovered = df_recovered.join(
+        df_with_confidence, on='solantis_idx', how='left'
     ).with_columns(
         pl.when(pl.col('confidence_evidence').is_null())
         # empty list if no confidence evidence for row, all rows without
@@ -958,4 +961,4 @@ def add_confidence_to_imputed(
         .alias('confidence_evidence')
     )
 
-    return df_imputed
+    return df_recovered

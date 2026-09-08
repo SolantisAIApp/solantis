@@ -101,7 +101,7 @@ def explore_target_schema(
     target before exploring specific columns. No arguments needed."""
     schema = []
     for col_name in target_df.columns:
-        if col_name == 'solantis_id':
+        if col_name == 'solantis_idx':
             continue
         series = target_df[col_name]
         schema.append(

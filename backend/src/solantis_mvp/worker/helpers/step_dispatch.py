@@ -80,7 +80,7 @@ def merge_step_output(
     """Merge a step's target_columns into the running base dataset.
 
     Reads base + step output from S3, replaces base's target_columns
-    with step output's via a 1:1 left join on solantis_id, writes
+    with step output's via a 1:1 left join on solantis_idx, writes
     the merged result to a fresh S3 key, returns the new URI.
 
     Args:
@@ -94,13 +94,13 @@ def merge_step_output(
 
     Raises:
         ValueError: On merge invariant violation (row-count mismatch,
-            missing target columns, duplicate solantis_id).
+            missing target columns, duplicate solantis_idx).
     """
     # polars reads s3:// URIs natively via object_store
     base = pl.read_parquet(base_s3_uri)
     step_output = pl.read_parquet(step_output_s3_uri)
 
-    # row count must match for a 1:1 join on solantis_id
+    # row count must match for a 1:1 join on solantis_idx
     if base.height != step_output.height:
         raise ValueError(
             f'merge invariant violated: base has {base.height} rows, '
@@ -119,7 +119,7 @@ def merge_step_output(
     # temp name to avoid colliding with base's source column
     base_has_source = 'source' in base.columns
     step_has_source = 'source' in step_output.columns
-    step_cols = ['solantis_id', *step.target_columns]
+    step_cols = ['solantis_idx', *step.target_columns]
     if step_has_source:
         step_cols.append('source')
     step_select = step_output.select(step_cols)
@@ -127,10 +127,10 @@ def merge_step_output(
         step_select = step_select.rename({'source': '__source_step'})
 
     # replace base's target_columns with step output's via drop+join;
-    # validate='1:1' raises on duplicate solantis_id on either side
+    # validate='1:1' raises on duplicate solantis_idx on either side
     merged = base.drop(step.target_columns).join(
         step_select,
-        on='solantis_id',
+        on='solantis_idx',
         how='left',
         validate='1:1',
     )

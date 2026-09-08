@@ -92,7 +92,7 @@ def build_null_report(lazy_frame: pl.LazyFrame) -> MissingValueReport:
     data_cols = [
         name
         for name in lazy_frame.collect_schema().names()
-        if name != 'solantis_id'
+        if name != 'solantis_idx'
     ]
     n_cols = len(data_cols)
 

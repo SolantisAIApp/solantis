@@ -31,8 +31,8 @@ log = logging.getLogger('horizon.graph')
 # original user dataset). removed from the preview data rows but
 # kept in the preview metadata so the frontend can use them for
 # formatting (e.g. confidence badges, imputation highlights)
-HORIZON_COLS = {
-    'solantis_id',
+SOLANTIS_COLS = {
+    'solantis_idx',
     'source',
     'confidence_evidence',
     'planner_confidence',
@@ -134,12 +134,12 @@ def build_preview_data(
         )
         used_ids = pl.concat(
             [
-                first_n.select('solantis_id'),
-                imputed.select('solantis_id'),
+                first_n.select('solantis_idx'),
+                imputed.select('solantis_idx'),
             ]
-        )['solantis_id']
+        )['solantis_idx']
         remaining = after_first_n.filter(
-            ~pl.col('solantis_id').is_in(used_ids),
+            ~pl.col('solantis_idx').is_in(used_ids),
         )
         # fill remaining budget with random rows — if fewer than 120
         # imputed rows exist, take more random rows to still reach 200
@@ -153,7 +153,7 @@ def build_preview_data(
         sample = pl.concat([first_n, imputed, random_rows])
     # drop all Horizon metadata columns
     # TODO: Before the dropping create the metadata JSON used by frontend
-    drop = HORIZON_COLS | {'_n_imputations'}
+    drop = SOLANTIS_COLS | {'_n_imputations'}
     # compute clean column list and build all preview metadata BEFORE
     # dropping horizon cols (confidence_evidence + source are needed)
     data_columns = [c for c in sample.columns if c not in drop]
@@ -208,7 +208,7 @@ def sample_to_preview(
 def drop_horizon_cols(df: pl.DataFrame) -> pl.DataFrame:
     """Drop horizon metadata columns from full dataset."""
     return df.drop(
-        [col for col in HORIZON_COLS if col in df.columns],
+        [col for col in SOLANTIS_COLS if col in df.columns],
     )
 
 
@@ -249,7 +249,7 @@ def build_run_stats(
 
     Args:
         full_df: Imputed dataset with horizon metadata columns
-            (confidence_evidence, source, solantis_id, planner_confidence).
+            (confidence_evidence, source, solantis_idx, planner_confidence).
         sources_metadata: List of source file metadata from load_null_profiler,
             each with a local /tmp URI, source handle name, and file_type.
             The entry with source_handle == 'target_internal' carries the
@@ -260,7 +260,7 @@ def build_run_stats(
         None,
     )
     target_file_type = target_entry.file_type if target_entry else None
-    data_cols = [c for c in full_df.columns if c not in HORIZON_COLS]
+    data_cols = [c for c in full_df.columns if c not in SOLANTIS_COLS]
 
     # -- Construct imputation stats JSON section --
 

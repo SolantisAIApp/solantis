@@ -88,10 +88,10 @@ def sampler(state: SampleGraphState) -> dict:
     # load local target
     df = pl.read_parquet(raw_state.local_target_uri)
 
-    # add solantis_id as stable row identifier for the pipeline
-    if 'solantis_id' not in df.columns:
+    # add solantis_idx as stable row identifier for the pipeline
+    if 'solantis_idx' not in df.columns:
         df = df.with_columns(
-            pl.arange(0, df.height).alias('solantis_id'),
+            pl.arange(0, df.height).alias('solantis_idx'),
         )
 
     # check if dataset exceeds sampling thresholds

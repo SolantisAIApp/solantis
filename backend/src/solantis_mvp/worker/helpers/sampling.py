@@ -896,15 +896,15 @@ def _serialize_json_sample(df: pl.DataFrame, indices: list[int]) -> dict:
     with a trailing '...'. Non-JSON-native types are cast to str.
 
     Args:
-        df: sampled DataFrame with a solantis_id column.
+        df: sampled DataFrame with a solantis_idx column.
         indices: sorted positional row indices to include.
 
     Returns:
-        Dict with 'columns' (excluding solantis_id) and 'rows' (list of
-        {solantis_id, values} objects).
+        Dict with 'columns' (excluding solantis_idx) and 'rows' (list of
+        {solantis_idx, values} objects).
     """
     trunc = JSON_SAMPLE_STRING_TRUNCATE_LENGTH
-    columns = [c for c in df.columns if c != 'solantis_id']
+    columns = [c for c in df.columns if c != 'solantis_idx']
     rows = []
     for row in df[indices].iter_rows(named=True):
         values: dict = {}
@@ -916,7 +916,7 @@ def _serialize_json_sample(df: pl.DataFrame, indices: list[int]) -> dict:
             elif isinstance(val, str) and len(val) > trunc:
                 val = val[:trunc] + '...'
             values[col] = val
-        rows.append({'solantis_id': row['solantis_id'], 'values': values})
+        rows.append({'solantis_idx': row['solantis_idx'], 'values': values})
     return {'columns': columns, 'rows': rows}
 
 
@@ -964,7 +964,7 @@ def create_json_sample(
     then any row. Truncates to the token limit by dropping trailing rows.
 
     Args:
-        df: sampled DataFrame; must contain a solantis_id column.
+        df: sampled DataFrame; must contain a solantis_idx column.
         report: validated missing value report for df.
         profile: dataset profile used for categorical column detection.
         category: dataset size category controlling the target row count.
@@ -972,8 +972,8 @@ def create_json_sample(
     Returns:
         JSON string with keys 'columns' and 'rows', within the token limit.
     """
-    if 'solantis_id' not in df.columns:
-        raise ValueError('df must contain solantis_id column')
+    if 'solantis_idx' not in df.columns:
+        raise ValueError('df must contain solantis_idx column')
 
     n_rows = df.height
     target_size = min(JSON_SAMPLE_ROWS[category], n_rows)
