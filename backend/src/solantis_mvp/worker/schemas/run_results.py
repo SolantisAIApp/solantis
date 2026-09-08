@@ -5,9 +5,6 @@ from pydantic import BaseModel
 from solantis_mvp.worker.schemas.imputation_plan import (
     SampleImputationPlan,
 )
-from solantis_mvp.worker.schemas.profiler_models import (
-    MarkerClassificationOutput,
-)
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 
@@ -18,10 +15,9 @@ class SampleRunResult(BaseModel):
     - FastAPI GET /tasks/result/{task_id} — serves user-facing fields
       (preview, text_summary_md, run_stats, errors) to the frontend
     - Full dataset graph — reads run_id, user_id, plan, step_notebooks,
-      full_dataset_uri, sources_metadata, and marker_classification. The
-      full graph rebuilds its own dataset profile + aligned null report
-      from the raw dataset + the profiler's marker classification in the
-      full_run_bootstrapper node.
+      full_dataset_uri, and sources_metadata. The full graph rebuilds
+      its own dataset profile and null report from the raw dataset in
+      the full_run_bootstrapper node.
     """
 
     # user-facing
@@ -37,7 +33,6 @@ class SampleRunResult(BaseModel):
     step_notebooks: Optional[Dict[str, str]] = None
     full_dataset_uri: Optional[str] = None
     sources_metadata: Optional[List[SourceMetadata]] = None
-    marker_classification: Optional[MarkerClassificationOutput] = None
 
 
 class FullRunResult(BaseModel):
