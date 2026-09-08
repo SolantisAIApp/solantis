@@ -10,12 +10,8 @@ from solantis_mvp.worker.schemas.imputation_plan import (
     SampleImputationPlan,
 )
 from solantis_mvp.worker.schemas.null_reports import (
-    AlignedNullReport,
     MissingValueReport,
-    ValidatedMissingValueReport,
-)
-from solantis_mvp.worker.schemas.profiler_models import (
-    MarkerClassificationOutput,
+    SampleMissingValueReport,
 )
 from solantis_mvp.worker.schemas.run_results import (
     FullRunResult,
@@ -57,17 +53,8 @@ class RawState(BaseModel):
     # load_null_profiler node, mandatory for V0, then optional in V1
     sources_metadata: list[SourceMetadata]
 
-    # validated marker null report, populated by profiler node
-    validated_missing_value_report: Optional[ValidatedMissingValueReport] = None
-
     # dataset characteristics profile, populated by profiler node
     dataset_profile: Optional[DatasetProfile] = None
-
-    # raw profiler LLM classification (confirmed + rejected markers with
-    # rationales), populated by profiler node. Forwarded to SampleRunResult
-    # so the full-dataset graph can rebuild its aligned artifacts from the
-    # raw dataset + this classification.
-    marker_classification: Optional[MarkerClassificationOutput] = None
 
     @field_validator('local_target_uri')
     def tmp_parquet_exists(cls, v: str) -> str:
@@ -128,7 +115,10 @@ class ImputationCoreState(BaseModel):
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     sample_json: Optional[str] = None
-    missing_value_report: Optional[AlignedNullReport] = None
+    # null report for the full target dataset
+    missing_value_report: Optional[MissingValueReport] = None
+    # null report for the sampled target dataset
+    sample_missing_value_report: Optional[SampleMissingValueReport] = None
     dataset_profile: Optional[DatasetProfile] = None
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
@@ -188,7 +178,10 @@ class BaseGraphState(BaseModel):
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
     dataset_profile: Optional[DatasetProfile] = None
-    missing_value_report: Optional[AlignedNullReport] = None
+    # null report for the full target dataset
+    missing_value_report: Optional[MissingValueReport] = None
+    # null report for the sampled target dataset
+    sample_missing_value_report: Optional[SampleMissingValueReport] = None
     # local /tmp path to the raw user upload (pre-preprocessing)
     local_raw_dataset_uri: Optional[str] = None
     # graph mode discriminator — namespaces S3 paths so sample and full
@@ -225,11 +218,10 @@ class SampleGraphState(BaseGraphState):
 class FullDatasetGraphState(BaseGraphState):
     """State for the full-dataset graph.
 
-    Carries sample-run artifacts (plan + notebooks + marker
-    classification) alongside the raw full dataset. The
-    full_run_bootstrapper node populates dataset_profile and
-    missing_value_report on the nullified full dataset before the
-    subgraph runs.
+    Carries sample-run artifacts (plan + notebooks) alongside the raw
+    full dataset. The full_run_bootstrapper node populates
+    dataset_profile and missing_value_report on the full dataset before
+    the subgraph runs.
     """
 
     graph_mode: Literal['sample', 'full'] = 'full'
@@ -237,7 +229,6 @@ class FullDatasetGraphState(BaseGraphState):
     # sample-run artifacts (populated by the Celery task from SampleRunResult)
     sample_plan: Optional[SampleImputationPlan] = None
     sample_notebooks: Optional[Dict[str, str]] = None
-    marker_classification: Optional[MarkerClassificationOutput] = None
 
     # user-provided full-run knob (not consumed yet, future story)
     confidence_threshold: Optional[float] = None
