@@ -86,7 +86,7 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
     # infer logical dtypes from the nullified content so we know what
     # to cast each column to (e.g. listed_rent_usd 'String → Int64'
     # once 'unknown' / '' markers have been removed).
-    initial_profile = create_dataset_profile(df, markers_used=[])
+    initial_profile = create_dataset_profile(df.lazy())
 
     # cast each column to its inferred profile dtype. matches the
     # preprocessed contract the sample graph produces in the sampler
@@ -100,7 +100,7 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
 
     # rebuild profile + null report on the aligned df so they reflect
     # the final dtypes the imputation core subgraph will actually see.
-    dataset_profile = create_dataset_profile(df, markers_used=[])
+    dataset_profile = create_dataset_profile(df.lazy())
     missing_value_report = build_null_report(df)
 
     aligned_path = generate_tmp_path(

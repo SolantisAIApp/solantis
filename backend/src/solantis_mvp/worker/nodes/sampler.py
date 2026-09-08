@@ -156,7 +156,7 @@ def sampler(
     # build null report and dataset profile for the pre-processed target
     # dataset, these reports are in a LLM friendly format
     missing_value_report = build_null_report(aligned_df)
-    dataset_profile = create_dataset_profile(aligned_df, markers_used=[])
+    dataset_profile = create_dataset_profile(aligned_df.lazy())
 
     # build compact json sample from the (possibly sampled) aligned dataframe
     json_sample = create_json_sample(

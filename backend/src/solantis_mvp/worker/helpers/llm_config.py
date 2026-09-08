@@ -129,10 +129,10 @@ def get_coding_engineer_llm() -> ChatAnthropic:
 
 
 # TODO: evaluate whether a smaller open-source model is sufficient for
-# marker validation — the task is more constrained than planning so a
+# the profiler LLM — the task is more constrained than planning so a
 # lighter model may work. using Claude for MVP due to time constraints.
-def get_profiler_marker_validator_llm() -> ChatAnthropic:
-    """Configure LLM for the marker validator in the profiler node.
+def get_profiler_llm() -> ChatAnthropic:
+    """Configure LLM for semantic source naming in the profiler node.
 
     max_retries lets the Anthropic client retry transient failures (e.g. 429).
 
@@ -141,8 +141,7 @@ def get_profiler_marker_validator_llm() -> ChatAnthropic:
     """
     if not settings.anthropic_api_key:
         raise ValueError(
-            'ANTHROPIC_API_KEY is required for the marker validator '
-            'LLM but not set'
+            'ANTHROPIC_API_KEY is required for the profiler LLM but not set'
         )
 
     return ChatAnthropic(
