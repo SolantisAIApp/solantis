@@ -11,7 +11,7 @@ from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
 from solantis_mvp.worker.helpers.missing_value_report import (
-    build_aligned_null_report,
+    build_null_report,
 )
 from solantis_mvp.worker.helpers.tmp_storage_utils import (
     nullify_markers_and_align_to_profile,
@@ -101,7 +101,7 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
     # rebuild profile + null report on the aligned df so they reflect
     # the final dtypes the imputation core subgraph will actually see.
     dataset_profile = create_dataset_profile(df, markers_used=[])
-    missing_value_report = build_aligned_null_report(df)
+    missing_value_report = build_null_report(df)
 
     aligned_path = generate_tmp_path(
         user_id=state.user_id,
@@ -111,7 +111,7 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
         step_name='prepare_target',
         ext='parquet',
     )
-    write_dataframe_to_tmp(df, aligned_path, format='parquet')
+    write_dataframe_to_tmp(df.lazy(), aligned_path, format='parquet')
 
     # upload the nullified target parquet to S3 so the notebook worker
     # (out-of-process, no access to this worker's /tmp) can read it via
