@@ -14,7 +14,7 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     build_null_report,
 )
 from solantis_mvp.worker.helpers.tmp_storage_utils import (
-    nullify_markers_and_align_to_profile,
+    align_dtypes_to_profile,
 )
 from solantis_mvp.worker.schemas.state import FullDatasetGraphState
 
@@ -25,17 +25,13 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
     """Preprocess the full-dataset target and produce subgraph metadata.
 
     Args:
-        state: FullDatasetGraphState with local_raw_dataset_uri and
-            marker_classification already populated by the Celery task.
+        state: FullDatasetGraphState with local_raw_dataset_uri already
+            populated by the Celery task.
 
     Returns:
         {target_dataset_uri, target_s3_uri, dataset_profile,
         missing_value_report}
     """
-    if state.marker_classification is None:
-        raise ValueError(
-            'marker_classification required for full_run_bootstrapper'
-        )
     if state.local_raw_dataset_uri is None:
         raise ValueError(
             'local_raw_dataset_uri required for full_run_bootstrapper'
@@ -45,21 +41,8 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
             'user_id and run_id required for full_run_bootstrapper'
         )
 
-    # group LLM-confirmed markers by column. shape:
-    #   {column_name: [marker_string, ...]}
-    # e.g. {'age': ['N/A', 'unknown'], 'income': ['-1']} — column 'age'
-    # treats both 'N/A' and 'unknown' as missing. columns with no
-    # confirmed markers are absent from the dict.
-    confirmed_by_col: dict[str, list[str]] = {}
-    for item in state.marker_classification.classifications:
-        if item.is_missing:
-            confirmed_by_col.setdefault(item.column_name, []).append(
-                item.marker_string
-            )
-
     # read the raw user-uploaded target (downloaded to /tmp by the
-    # Celery task). still contains string markers in cells that the
-    # profiler classified as missing.
+    # Celery task), with blanks already normalized to typed null there
     df = pl.read_parquet(state.local_raw_dataset_uri)
 
     # add solantis_id as stable row identifier for the pipeline
@@ -68,40 +51,20 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
             pl.arange(0, df.height).alias('solantis_id'),
         )
 
-    # replace confirmed marker strings with typed null per column.
-    # only applies to string-like columns — numeric columns can't carry
-    # string markers.
-    for col, markers in confirmed_by_col.items():
-        if col not in df.columns:
-            continue
-        if df[col].dtype != pl.Utf8:
-            continue
-        df = df.with_columns(
-            pl.when(pl.col(col).is_in(markers))
-            .then(None)
-            .otherwise(pl.col(col))
-            .alias(col)
-        )
-
-    # infer logical dtypes from the nullified content so we know what
-    # to cast each column to (e.g. listed_rent_usd 'String → Int64'
-    # once 'unknown' / '' markers have been removed).
+    # infer logical dtypes so we know what to cast each column to (e.g.
+    # a date column that the CSV read left as String).
     initial_profile = create_dataset_profile(df.lazy())
 
     # cast each column to its inferred profile dtype. matches the
     # preprocessed contract the sample graph produces in the sampler
     # node so the imputation core subgraph sees the same shape in both
-    # modes — markers nullified AND columns at their proper dtypes.
-    df = nullify_markers_and_align_to_profile(
-        df,
-        initial_profile,
-        validated_report=None,  # markers already replaced manually above
-    )
+    # modes.
+    df = align_dtypes_to_profile(df.lazy(), initial_profile).collect()
 
     # rebuild profile + null report on the aligned df so they reflect
     # the final dtypes the imputation core subgraph will actually see.
     dataset_profile = create_dataset_profile(df.lazy())
-    missing_value_report = build_null_report(df)
+    missing_value_report = build_null_report(df.lazy())
 
     aligned_path = generate_tmp_path(
         user_id=state.user_id,
