@@ -1,12 +1,16 @@
 """Helpers for the step dispatcher node."""
 
+import logging
 from typing import Literal
 
 import polars as pl
 
 from solantis_mvp.worker.schemas.imputation_plan import StepUnion
+from solantis_mvp.worker.schemas.null_reports import MissingValueReport
 from solantis_mvp.worker.schemas.state import ImputationCoreState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
+
+log = logging.getLogger('horizon.graph')
 
 
 def get_status(
@@ -68,6 +72,55 @@ def find_ready_steps(state: ImputationCoreState) -> list[StepUnion]:
     return ready_steps
 
 
+def mask_ids_by_column(report: MissingValueReport) -> dict[str, list[int]]:
+    """Expand the report's spans into the row ids that may be filled.
+
+    solantis_idx is assigned as each row's position in the frame the
+    report was built on, so a span index is also that row's solantis_idx.
+    The annotation accepts SampleMissingValueReport too, since it
+    subclasses this one — pass the report built on the same frame whose
+    rows you are matching.
+
+    Args:
+        report: Missing value report for the target dataset.
+
+    Returns:
+        The solantis_idx values that are missing, keyed by column name.
+        Columns with no missing values are absent.
+    """
+    return {
+        # expand each inclusive (start, end) span into its row ids
+        col.name: [
+            row_idx
+            for start_row, end_row in col.spans
+            for row_idx in range(start_row, end_row + 1)
+        ]
+        for col in report.columns
+    }
+
+
+def _drop_source_entries(
+    source_list: list[dict] | None,
+    dropped_columns: list[str] | None,
+) -> list[dict] | None:
+    """Remove provenance entries for columns whose value was not taken.
+
+    Args:
+        source_list: Per-row source structs from the step output.
+        dropped_columns: Column names whose value was restored to the base.
+
+    Returns:
+        The remaining entries, or None when nothing is left.
+    """
+    if not source_list:
+        return None
+    if not dropped_columns:
+        return source_list
+    dropped = set(dropped_columns)
+    kept = [entry for entry in source_list if entry['column'] not in dropped]
+    return kept or None
+
+
 def merge_step_output(
     base_s3_uri: str,
     step: StepUnion,
@@ -76,18 +129,22 @@ def merge_step_output(
     user_id: str,
     graph_mode: Literal['sample', 'full'],
     bucket: str,
+    report: MissingValueReport,
 ) -> str:
     """Merge a step's target_columns into the running base dataset.
 
-    Reads base + step output from S3, replaces base's target_columns
-    with step output's via a 1:1 left join on solantis_idx, writes
-    the merged result to a fresh S3 key, returns the new URI.
+    Reads base + step output from S3 and takes the step's value only for
+    cells that were missing in the user's data; every other cell keeps
+    what the base already held. Writes the merged result to a fresh S3
+    key, returns the new URI.
 
     Args:
         base_s3_uri: Current running base dataset URI.
         step: The completed step whose output is being merged.
         step_output_s3_uri: URI of the step's output dataset.
         run_id, user_id, graph_mode, bucket: S3 namespacing.
+        report: Missing value report defining which cells may be filled,
+            built on the same frame the base dataset came from.
 
     Returns:
         S3 URI of the new merged base.
@@ -125,15 +182,86 @@ def merge_step_output(
     step_select = step_output.select(step_cols)
     if step_has_source:
         step_select = step_select.rename({'source': '__source_step'})
+    # keep base's target columns next to the step's so each cell can be
+    # chosen individually below
+    step_select = step_select.rename(
+        {col: f'__step_{col}' for col in step.target_columns}
+    )
 
-    # replace base's target_columns with step output's via drop+join;
     # validate='1:1' raises on duplicate solantis_idx on either side
-    merged = base.drop(step.target_columns).join(
+    merged = base.join(
         step_select,
         on='solantis_idx',
         how='left',
         validate='1:1',
     )
+
+    # a cell may only take the step's value if it was missing in the
+    # user's data; anything else keeps what the base already held
+    mask_ids = mask_ids_by_column(report)
+    fillable = {
+        col: pl.col('solantis_idx').is_in(mask_ids.get(col, []))
+        for col in step.target_columns
+    }
+    # cells the step changed that it was not allowed to touch. ne_missing
+    # so a null on either side still counts as a difference
+    reverted = {
+        col: ~fillable[col] & pl.col(f'__step_{col}').ne_missing(pl.col(col))
+        for col in step.target_columns
+    }
+    reverted_counts = merged.select(
+        [expr.sum().alias(col) for col, expr in reverted.items()]
+    ).row(0, named=True)
+
+    merged = merged.with_columns(
+        [
+            pl.when(fillable[col])
+            .then(pl.col(f'__step_{col}'))
+            .otherwise(pl.col(col))
+            .alias(col)
+            for col in step.target_columns
+        ]
+    )
+
+    total_reverted = sum(reverted_counts.values())
+    if total_reverted:
+        log.warning(
+            '🛡️ [merge] step %r wrote %d cells that were not missing; '
+            'restored the original values: %s',
+            step.step_id,
+            total_reverted,
+            {col: n for col, n in reverted_counts.items() if n},
+        )
+        if step_has_source:
+            # a restored cell must not keep a claim that it was filled
+            merged = merged.with_columns(
+                pl.struct(
+                    [
+                        pl.col('__source_step'),
+                        pl.concat_list(
+                            [
+                                pl.when(reverted[col])
+                                .then(pl.lit(col))
+                                .otherwise(None)
+                                for col in step.target_columns
+                            ]
+                        )
+                        .list.drop_nulls()
+                        .alias('__reverted'),
+                    ]
+                )
+                .map_elements(
+                    lambda row: _drop_source_entries(
+                        row['__source_step'], row['__reverted']
+                    ),
+                    return_dtype=pl.List(
+                        pl.Struct({'column': pl.Utf8, 'provenance': pl.Utf8})
+                    ),
+                )
+                .alias('__source_step')
+            )
+
+    merged = merged.drop([f'__step_{col}' for col in step.target_columns])
 
     # both sides have source: merge per-row by 'column' field.
     # filter to rows that have at least one side non-null so the

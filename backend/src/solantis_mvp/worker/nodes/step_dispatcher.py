@@ -62,6 +62,14 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         )
     current_merged_uri: str = state.merged_dataset_uri
 
+    # without it the merge cannot tell which cells were missing, so every
+    # step output would be taken wholesale
+    if state.missing_value_report is None:
+        raise ValueError(
+            'missing_value_report is unset on state — sampler / '
+            'full_run_bootstrapper must initialize it'
+        )
+
     # completed steps whose outputs haven't been folded in yet
     unmerged_completed = [
         step
@@ -90,6 +98,8 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 user_id=state.user_id or '',
                 graph_mode=state.graph_mode,
                 bucket=app_settings.aws_data_bucket,
+                # defines which cells this step is allowed to fill
+                report=state.missing_value_report,
             )
             new_merged_ids.add(step.step_id)
             log.info(
