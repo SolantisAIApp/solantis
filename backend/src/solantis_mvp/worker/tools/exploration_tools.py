@@ -238,6 +238,9 @@ def query_target_dataset(
         failed for any reason, returns a plain string starting with
         `Query failed:` instead.
     """
+    # TODO: dispatching via the imported task couples the graph worker to
+    # sandbox dependencies. Use celery_app.send_task by name instead
+    # (see notebook_executor).
     async_result = run_sql_query.apply_async(
         kwargs={'dataset_s3_uri': target_s3_uri, 'sql': sql},
     )
