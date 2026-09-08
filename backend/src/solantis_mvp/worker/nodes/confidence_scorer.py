@@ -39,6 +39,11 @@ def confidence_scorer(
         )
     if state.user_id is None or state.run_id is None:
         raise ValueError('user_id and run_id required for confidence_scorer')
+    if state.missing_value_report is None:
+        raise ValueError(
+            'missing_value_report required for confidence_scorer '
+            '(set by sampler or full_run_bootstrapper)'
+        )
 
     imputed_dataset_uri = state.imputed_dataset_uri
     dataset_profile = state.dataset_profile
@@ -50,6 +55,8 @@ def confidence_scorer(
         target_recovered_path=imputed_dataset_uri,
         target_baseline_uri=target_baseline_uri,
         target_profile=dataset_profile,
+        # defines which cells were allowed to be filled
+        report=state.missing_value_report,
     )
     # detect imputation quality signals in imputed df
     signals_struct, postprocess_struct = build_signals_and_postprocess_struct(

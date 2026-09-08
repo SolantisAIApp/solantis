@@ -75,6 +75,99 @@ def _build_rle_mask(mask: pl.Series) -> ColRLE:
     return spans
 
 
+def mask_ids_by_column(report: MissingValueReport) -> dict[str, list[int]]:
+    """Expand the report's spans into the row ids that may be filled.
+
+    solantis_idx is assigned as each row's position in the frame the
+    report was built on, so a span index is also that row's solantis_idx.
+    The annotation accepts SampleMissingValueReport too, since it
+    subclasses this one — pass the report built on the same frame whose
+    rows you are matching.
+
+    Args:
+        report: Missing value report for the target dataset.
+
+    Returns:
+        The solantis_idx values that are missing, keyed by column name.
+        Columns with no missing values are absent.
+    """
+    return {
+        # expand each inclusive (start, end) span into its row ids
+        col.name: [
+            row_idx
+            for start_row, end_row in col.spans
+            for row_idx in range(start_row, end_row + 1)
+        ]
+        for col in report.columns
+    }
+
+
+def restore_cells_not_in_mask(
+    baseline: pl.DataFrame,
+    recovered: pl.DataFrame,
+    report: MissingValueReport,
+) -> tuple[pl.DataFrame, dict[str, int]]:
+    """Put back any cell that changed but was never missing.
+
+    A backstop for the reset the step merge already applies, so a
+    non-zero count means a cell got through that path.
+
+    Args:
+        baseline: Pre-recovery frame, including solantis_idx.
+        recovered: Frame after the recovery steps ran.
+        report: Missing value report defining which cells may be filled.
+
+    Returns:
+        The corrected frame, and how many cells were restored per column.
+        Columns where nothing was restored are absent.
+    """
+    mask_ids = mask_ids_by_column(report)
+    common_cols = [
+        col
+        for col in baseline.columns
+        if col in recovered.columns
+        and col != 'solantis_idx'
+        # a changed dtype cannot be compared or restored cell by cell;
+        # the merge reset is the guard for those
+        and baseline[col].dtype == recovered[col].dtype
+    ]
+    if not common_cols:
+        return recovered, {}
+
+    base_cols = baseline.select(['solantis_idx', *common_cols]).rename(
+        {col: f'__base_{col}' for col in common_cols}
+    )
+    joined = recovered.join(
+        base_cols, on='solantis_idx', how='left', validate='1:1'
+    )
+
+    fillable = {
+        col: pl.col('solantis_idx').is_in(mask_ids.get(col, []))
+        for col in common_cols
+    }
+    # changed cells outside the mask. ne_missing so a null on either side
+    # still counts as a difference
+    reverted = {
+        col: ~fillable[col] & pl.col(col).ne_missing(pl.col(f'__base_{col}'))
+        for col in common_cols
+    }
+    counts = joined.select(
+        [expr.sum().alias(col) for col, expr in reverted.items()]
+    ).row(0, named=True)
+
+    restored = joined.with_columns(
+        [
+            pl.when(fillable[col])
+            .then(pl.col(col))
+            .otherwise(pl.col(f'__base_{col}'))
+            .alias(col)
+            for col in common_cols
+        ]
+    ).drop([f'__base_{col}' for col in common_cols])
+
+    return restored, {col: n for col, n in counts.items() if n}
+
+
 def build_null_report(lazy_frame: pl.LazyFrame) -> MissingValueReport:
     """Build a null report for the target dataset
 

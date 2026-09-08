@@ -7,6 +7,10 @@ from typing import Any
 import polars as pl
 
 from solantis_mvp.worker.constants import NUMERIC_TYPES, STRING_TYPES
+from solantis_mvp.worker.helpers.missing_value_report import (
+    mask_ids_by_column,
+)
+from solantis_mvp.worker.schemas.null_reports import MissingValueReport
 from solantis_mvp.worker.schemas.state import DatasetProfile
 
 log = logging.getLogger('horizon.graph')
@@ -16,6 +20,7 @@ def build_imputation_metadata_dfs(
     target_recovered_path: str,
     target_baseline_uri: str,
     target_profile: DatasetProfile,
+    report: MissingValueReport,
 ) -> pl.DataFrame:
     """
     Analyzes imputed dataset to extract comprehensive imputation metadata.
@@ -31,6 +36,9 @@ def build_imputation_metadata_dfs(
             sampler in the sample graph or the full_run_bootstrapper in
             the full-dataset graph.
         target_profile: Dataset profile with column characteristics
+        report: Missing value report defining which cells were allowed to
+            be filled. Changed cells outside it are restored to their
+            baseline value and left out of the returned metadata.
 
     Returns:
         DataFrame with ALL imputed cells and columns:
@@ -122,6 +130,9 @@ def build_imputation_metadata_dfs(
     # find ALL cells that changed from baseline to imputed
     # this identifies all imputed cells, even if LLM didn't annotate them
     actual_recovered_cells = set()
+    mask_ids = mask_ids_by_column(report)
+    # changed cells that were not missing, keyed by column
+    not_in_mask: dict[str, list[int]] = {}
     for col in common_cols:
         baseline_col_dtype = df_baseline[col].dtype
         recovered_dtype = df_recovered[col].dtype
@@ -158,8 +169,40 @@ def build_imputation_metadata_dfs(
             .to_series()
             .to_list()
         )
+        # a changed cell that was never missing should have been reset at
+        # step merge; collect any that got past it
+        fillable_ids = set(mask_ids.get(col, []))
         for solantis_idx in changed_rows:
-            actual_recovered_cells.add((solantis_idx, col))
+            if solantis_idx in fillable_ids:
+                actual_recovered_cells.add((solantis_idx, col))
+            else:
+                not_in_mask.setdefault(col, []).append(solantis_idx)
+
+    if not_in_mask:
+        log.warning(
+            '🛡️ [metadata] %d cells that were never missing reached the '
+            'final dataset and were restored: %s',
+            sum(len(ids) for ids in not_in_mask.values()),
+            {col: len(ids) for col, ids in not_in_mask.items()},
+        )
+        base_values = df_baseline.select(['solantis_idx', *not_in_mask]).rename(
+            {col: f'__base_{col}' for col in not_in_mask}
+        )
+        df_recovered = (
+            df_recovered.join(base_values, on='solantis_idx', how='left')
+            .with_columns(
+                [
+                    pl.when(pl.col('solantis_idx').is_in(ids))
+                    .then(pl.col(f'__base_{col}'))
+                    .otherwise(pl.col(col))
+                    .alias(col)
+                    for col, ids in not_in_mask.items()
+                ]
+            )
+            .drop([f'__base_{col}' for col in not_in_mask])
+        )
+        # downstream scoring reads this path again
+        df_recovered.write_parquet(target_recovered_path)
 
     # if no cells were imputed, return early with empty DataFrame
     if not actual_recovered_cells:

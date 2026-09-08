@@ -5,6 +5,9 @@ from typing import Literal
 
 import polars as pl
 
+from solantis_mvp.worker.helpers.missing_value_report import (
+    mask_ids_by_column,
+)
 from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
 from solantis_mvp.worker.schemas.state import ImputationCoreState
@@ -70,33 +73,6 @@ def find_ready_steps(state: ImputationCoreState) -> list[StepUnion]:
         if all(dep_id in completed_ids for dep_id in step.depends_on):
             ready_steps.append(step)
     return ready_steps
-
-
-def mask_ids_by_column(report: MissingValueReport) -> dict[str, list[int]]:
-    """Expand the report's spans into the row ids that may be filled.
-
-    solantis_idx is assigned as each row's position in the frame the
-    report was built on, so a span index is also that row's solantis_idx.
-    The annotation accepts SampleMissingValueReport too, since it
-    subclasses this one — pass the report built on the same frame whose
-    rows you are matching.
-
-    Args:
-        report: Missing value report for the target dataset.
-
-    Returns:
-        The solantis_idx values that are missing, keyed by column name.
-        Columns with no missing values are absent.
-    """
-    return {
-        # expand each inclusive (start, end) span into its row ids
-        col.name: [
-            row_idx
-            for start_row, end_row in col.spans
-            for row_idx in range(start_row, end_row + 1)
-        ]
-        for col in report.columns
-    }
 
 
 def _drop_source_entries(
