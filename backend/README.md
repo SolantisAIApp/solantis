@@ -47,17 +47,25 @@ cp .env.example .env
 
 Fill the file with your environment variables:
 
-```
+```bash
 REDIS_BROKER_URL=redis://localhost:6379/0
 REDIS_RESULT_BACKEND_URL=redis://localhost:6379/1
 REDIS_CHECKPOINT_URL=redis://localhost:6380/0
 AWS_REGION=us-east-1
 AWS_DATA_BUCKET=your-bucket-name
+ANTHROPIC_API_KEY=sk-ant-...
+APP_VERSION=0.1.0
 ```
 
 The above Redis values are aligned with the instances created by `docker compose up`.
+S3 is used even when running locally: raw uploads, intermediary files and step
+notebooks are read from and written to `AWS_DATA_BUCKET`, so valid AWS
+credentials are needed too.
 
 ### Running the Application
+
+A full run needs four processes. Each command is run from `backend/` in its
+own terminal.
 
 5. Run the API
 
@@ -65,32 +73,64 @@ The above Redis values are aligned with the instances created by `docker compose
 make dev
 ```
 
-6. In a second terminal, run the Celery worker
+6. Run the graph worker (consumes the `celery` queue)
 
 ```bash
-cd backend
 make start_celery_worker
 ```
 
+7. Run the sandbox worker (consumes the `sandbox` queue)
+
+```bash
+make start_sandbox_worker
+```
+
+The sandbox worker executes the step notebooks and SQL queries, which are
+routed to their own queue. Without it a run reaches its first step and waits
+there indefinitely with no error.
+
 ### Testing the API
 
-7. Send a POST request to kick off a job
+8. Send a POST request to kick off a job
+
+The endpoint takes multipart form data, not JSON. `source_files` is optional
+and may be repeated.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/tasks/enqueue \
-  -H 'Content-Type: application/json' \
-  -d '{"source_uri":"s3://your-bucket/path/to/file.csv"}'
+  -F "target_file=@test_data/your_target.csv" \
+  -F "source_files=@test_data/your_source.csv"
 ```
 
 You'll get back a JSON with a task_id.
 
-8. Send a GET request to poll for the result
+9. Send a GET request to poll for the result
 
 ```bash
 curl http://127.0.0.1:8000/tasks/result/<task_id>
 ```
 
-Replace `<task_id>` with the ID from the POST request.
+Replace `<task_id>` with the ID from the POST request. This returns the
+sample run: a plan and a preview built from a sample of the dataset.
+
+10. Approve the sample to run the full dataset
+
+```bash
+curl -X POST http://127.0.0.1:8000/tasks/approve-sample \
+  -H 'Content-Type: application/json' \
+  -d '{"task_id":"<task_id>"}'
+```
+
+This returns a new task_id for the full run, polled at the same
+`/tasks/result/{task_id}` endpoint.
+
+### Health check
+
+```bash
+curl http://127.0.0.1:8000/ping
+```
+
+There is no route at `/`, so a bare host request returns 404.
 
 ## Development
 
@@ -131,12 +171,32 @@ backend/
 
 ### Graph Nodes
 
-- **load_null_profiler**: Profiles dataset for missing values
-- **profiler**: Generates comprehensive dataset profile
-- **prompt_builder**: Constructs prompts for LLM planner
-- **planner**: Agentic planning with tool use (Python REPL)
-- **executor**: Executes tool calls from planner
-- **confidence_scorer**: Adds confidence scores to imputed values
+A run has two stages. The sample graph plans and executes against a sample of
+the dataset; approving that result runs the full-dataset graph, which reuses
+the plan and the step notebooks.
+
+Sample graph:
+
+- **load_null_profiler**: Downloads target and sources, builds the missing
+  value report that defines which cells may be filled
+- **profiler**: Builds the dataset profile and names the user's sources
+- **sampler**: Aligns dtypes and samples the dataset for the planner
+- **imputation_core**: The subgraph below
+- **confidence_scorer**: Scores each filled value and adds provenance
+- **graph_output_handler**: Builds the user-facing result and output files
+
+Full-dataset graph: **full_run_bootstrapper** replaces the first three nodes,
+preparing the full dataset; the rest is identical.
+
+Imputation core subgraph:
+
+- **planner**: Plans the recovery steps
+- **plan_reviewer**: Approves the plan or returns feedback
+- **step_dispatcher**: Dispatches ready steps and folds their output back
+  into the running dataset
+- **templating_engineer**: Scaffolds a notebook for a step
+- **coding_engineer**: Writes and corrects the step's code
+- **executor**: Runs the notebook on the sandbox worker
 
 ### Storage
 

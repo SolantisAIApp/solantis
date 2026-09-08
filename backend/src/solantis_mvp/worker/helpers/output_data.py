@@ -1,4 +1,5 @@
 import logging
+import math
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Optional
@@ -164,6 +165,34 @@ def build_preview_data(
     return (clean_sample, cell_meta)
 
 
+# text shown for a non-finite float, which JSON cannot hold as a number
+NON_FINITE_TEXT = {'nan': 'NaN', 'inf': 'inf', '-inf': '-inf'}
+
+
+def nan_to_json_string(rows: list[tuple]) -> list[list]:
+    """Render NaN and infinity as the text to display for them.
+
+    JSON has no literal for either, so an encoder emits null and the user
+    reads a value they supplied as a missing cell. Only these cells change;
+    finite numbers stay JSON numbers.
+
+    Args:
+        rows: Preview rows as plain Python tuples.
+
+    Returns:
+        The same rows as lists, with non-finite floats replaced by strings.
+    """
+    return [
+        [
+            NON_FINITE_TEXT[str(value)]
+            if isinstance(value, float) and not math.isfinite(value)
+            else value
+            for value in row
+        ]
+        for row in rows
+    ]
+
+
 def sample_to_preview(
     sample_df: pl.DataFrame,
     cell_meta: dict[str, dict],
@@ -189,7 +218,7 @@ def sample_to_preview(
             'preview_row_count': sample_df.height,
             'data': {
                 'columns': sample_df.columns,
-                'rows': sample_df.rows(),
+                'rows': nan_to_json_string(sample_df.rows()),
             },
             'meta': {
                 # persist original datatypes to show them in the frontend
@@ -214,16 +243,19 @@ def drop_horizon_cols(df: pl.DataFrame) -> pl.DataFrame:
 
 def _compute_source_stats(src: SourceMetadata) -> dict:
     """Compute stats for a single source file."""
-    file_type = Path(src.uri).suffix.lstrip('.').lower()
+    # the target is converted to parquet on download, so the file on disk
+    # is not always the type the user uploaded. read by what it is, report
+    # what they gave us.
+    disk_suffix = Path(src.uri).suffix.lstrip('.').lower()
 
-    if file_type == 'csv':
+    if disk_suffix == 'csv':
         df = pl.read_csv(src.uri)
-    elif file_type == 'parquet':
+    elif disk_suffix == 'parquet':
         df = pl.read_parquet(src.uri)
     else:
         return {
             'name': src.source_handle,
-            'type': file_type,
+            'type': src.file_type,
         }
 
     total_cells = df.height * df.width
@@ -234,7 +266,7 @@ def _compute_source_stats(src: SourceMetadata) -> dict:
 
     return {
         'name': src.source_handle,
-        'type': file_type,
+        'type': src.file_type,
         'total_rows': df.height,
         'total_columns': df.width,
         'missing_pct': round(missing_pct, 2),

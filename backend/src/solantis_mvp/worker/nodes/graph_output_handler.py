@@ -132,6 +132,21 @@ def graph_output_handler(
             .alias('source')
         )
 
+    # cast back to the user's original dtypes so the output schema matches
+    # exactly what was uploaded. the pipeline works with profile dtypes
+    # internally but the user expects their schema back. done before
+    # anything reads the frame so the preview and the output file agree.
+    raw_schema = pl.read_parquet_schema(state.local_raw_dataset_uri)
+    for col, raw_dtype in raw_schema.items():
+        if col not in full_df.columns or full_df.schema[col] == raw_dtype:
+            continue
+        full_df = full_df.with_columns(
+            # If a cast fails, throw an error, the user needs to
+            # receive the dataset with the same schema as the raw
+            # upload.
+            pl.col(col).cast(raw_dtype, strict=True),
+        )
+
     # Compute run stats
     run_stats = build_run_stats(
         full_df=full_df,
@@ -163,11 +178,6 @@ def graph_output_handler(
     # Remove horizon metadata columns from output dataset
     clean_df = drop_horizon_cols(full_df)
 
-    # cast back to the user's original dtypes so the output schema
-    # matches exactly what was uploaded. the pipeline works with
-    # profile dtypes internally but the user expects their schema back.
-    raw_schema = pl.read_parquet_schema(state.local_raw_dataset_uri)
-
     # after dropping horizon cols, the output must have exactly the
     # same columns as the raw upload — if not throw and error
     raw_cols = set(raw_schema.keys())
@@ -178,16 +188,6 @@ def graph_output_handler(
         raise ValueError(
             f'Column mismatch between raw and output dataset: '
             f'missing={sorted(missing)}, extra={sorted(extra)}'
-        )
-    # Cast datatypes back to the user's original dtypes
-    for col, raw_dtype in raw_schema.items():
-        if clean_df.schema.get(col) == raw_dtype:
-            continue
-        clean_df = clean_df.with_columns(
-            # If a cast fails, throw an error, the user needs to
-            # receive the dataset with the same schema as the raw
-            # upload.
-            pl.col(col).cast(raw_dtype, strict=True),
         )
 
     # write the cleaned result dataset to tmp as Parquet,
