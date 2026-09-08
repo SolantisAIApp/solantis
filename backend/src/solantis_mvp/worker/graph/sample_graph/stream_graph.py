@@ -5,12 +5,11 @@ from langchain_core.runnables import RunnableConfig
 
 from solantis_mvp.redis.config import RedisSettings
 from solantis_mvp.worker.config import settings as app_settings
-from solantis_mvp.worker.constants import MISSING_VALUE_MARKERS, TTL_SECONDS
+from solantis_mvp.worker.constants import TTL_SECONDS
 from solantis_mvp.worker.graph.sample_graph.build_graph import (
     build_sample_graph,
 )
 from solantis_mvp.worker.helpers.run_node_logger import RunLogger
-from solantis_mvp.worker.schemas.context import ContextSchema
 from solantis_mvp.worker.schemas.state import (
     InputState,
     RunCfg,
@@ -21,7 +20,6 @@ from solantis_mvp.worker.schemas.state import (
 def stream_sample_graph(
     input_state: InputState,
     *,
-    ctx: Optional[ContextSchema] = None,
     run_cfg: Optional[RunCfg] = None,
 ) -> dict[str, Any]:
     """Build SampleGraphState, run the compiled graph once, return result.
@@ -39,9 +37,6 @@ def stream_sample_graph(
     5. Exception during graph.stream — logs are uploaded, exception is
        re-raised as RuntimeError. FastAPI catches it and returns 500.
     """
-    if ctx is None:
-        ctx = ContextSchema(missing_value_markers=MISSING_VALUE_MARKERS)
-
     graph_state = SampleGraphState(input_state=input_state)
     state = graph_state.model_dump()
 
@@ -78,7 +73,6 @@ def stream_sample_graph(
     try:
         for mode, event in graph.stream(
             input=state,
-            context=ctx,
             config=cfg,
             stream_mode=['values', 'debug'],
         ):
