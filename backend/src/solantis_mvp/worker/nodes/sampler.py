@@ -2,7 +2,6 @@ import logging
 from pathlib import Path
 
 import polars as pl
-from langgraph.runtime import Runtime
 
 from solantis_mvp.helpers.file_storage import (
     generate_tmp_path,
@@ -30,9 +29,11 @@ from solantis_mvp.worker.helpers.sampling import (
     dataset_needs_sampling,
 )
 from solantis_mvp.worker.helpers.tmp_storage_utils import (
-    nullify_markers_and_align_to_profile,
+    align_dtypes_to_profile,
 )
-from solantis_mvp.worker.schemas.context import ContextSchema
+from solantis_mvp.worker.schemas.null_reports import (
+    SampleMissingValueReport,
+)
 from solantis_mvp.worker.schemas.state import (
     DatasetProfile,
     SampleGraphState,
@@ -68,9 +69,7 @@ def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:
     return (sum(avg_lengths) / len(avg_lengths)) > TEXT_HEAVY_AVG_STR_LENGTH
 
 
-def sampler(
-    state: SampleGraphState, *, runtime: Runtime[ContextSchema]
-) -> dict:
+def sampler(state: SampleGraphState) -> dict:
     """Prepare the target dataset for the planner prompt.
 
     Reads the local target file, adds a stable row identifier,
@@ -114,23 +113,21 @@ def sampler(
         f'text_heavy={text_heavy}'
     )
 
-    aligned_df = nullify_markers_and_align_to_profile(
-        df,
+    # cast columns to their profiled dtypes, mainly dates and datetimes
+    # that the CSV read left as strings; collected because sampling and
+    # the JSON sample select rows by position
+    aligned_df = align_dtypes_to_profile(
+        df.lazy(),
         raw_dataset_profile,
-        validated_report=raw_state.validated_missing_value_report,
-    )
+    ).collect()
 
     if needs_sampling:
         needs_sampling = dataset_needs_sampling(n_rows, is_wide, text_heavy)
 
     if needs_sampling:
-        if raw_state.validated_missing_value_report is None:
-            raise ValueError(
-                'validated_missing_value_report required for sampling'
-            )
         aligned_df = create_representative_sample(
             aligned_df,
-            raw_state.validated_missing_value_report,
+            raw_state.missing_value_report,
             raw_dataset_profile,
             is_wide=is_wide,
             text_heavy=text_heavy,
@@ -154,14 +151,17 @@ def sampler(
     )
 
     # build null report and dataset profile for the pre-processed target
-    # dataset, these reports are in a LLM friendly format
-    missing_value_report = build_null_report(aligned_df)
+    # dataset, these reports are in a LLM friendly format. the report is
+    # sample-scoped: its spans index the sampled frame, not the full one
+    sample_missing_value_report = SampleMissingValueReport(
+        **build_null_report(aligned_df.lazy()).model_dump()
+    )
     dataset_profile = create_dataset_profile(aligned_df.lazy())
 
     # build compact json sample from the (possibly sampled) aligned dataframe
     json_sample = create_json_sample(
         aligned_df,
-        missing_value_report,
+        sample_missing_value_report,
         dataset_profile,
         category=category,
     )
@@ -224,8 +224,10 @@ def sampler(
         'user_id': state.input_state.user_id,
         # compact JSON rows for planner prompt context
         'sample_json': json_sample,
-        # null summary for planner prompt context
-        'missing_value_report': missing_value_report,
+        # null summary of the sample, for planner prompt context
+        'sample_missing_value_report': sample_missing_value_report,
+        # null summary of the full dataset; the mask of what may be filled
+        'missing_value_report': raw_state.missing_value_report,
         # dataset profile for planner prompt context
         'dataset_profile': dataset_profile,
         # enriched source metadata for planner source exploration tools
