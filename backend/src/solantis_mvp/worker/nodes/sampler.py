@@ -22,7 +22,7 @@ from solantis_mvp.worker.constants import (
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
 from solantis_mvp.worker.helpers.missing_value_report import (
-    build_aligned_null_report,
+    build_null_report,
 )
 from solantis_mvp.worker.helpers.sampling import (
     create_json_sample,
@@ -155,7 +155,7 @@ def sampler(
 
     # build null report and dataset profile for the pre-processed target
     # dataset, these reports are in a LLM friendly format
-    missing_value_report = build_aligned_null_report(aligned_df)
+    missing_value_report = build_null_report(aligned_df)
     dataset_profile = create_dataset_profile(aligned_df, markers_used=[])
 
     # build compact json sample from the (possibly sampled) aligned dataframe
@@ -174,7 +174,7 @@ def sampler(
         step_name='prepare_planner_input',
         ext='parquet',
     )
-    write_dataframe_to_tmp(aligned_df, aligned_path, format='parquet')
+    write_dataframe_to_tmp(aligned_df.lazy(), aligned_path, format='parquet')
 
     aligned_s3_uri = upload_to_s3(
         local_path=aligned_path,
