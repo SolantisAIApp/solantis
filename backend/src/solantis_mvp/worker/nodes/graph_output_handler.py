@@ -201,7 +201,7 @@ def graph_output_handler(
         ext='parquet',
     )
     write_dataframe_to_tmp(
-        clean_df,
+        clean_df.lazy(),
         clean_result_path,
         format='parquet',
     )
@@ -224,7 +224,7 @@ def graph_output_handler(
         step_name='result_dataset',
         ext='csv',
     )
-    write_dataframe_to_tmp(clean_df, clean_csv_path, format='csv')
+    write_dataframe_to_tmp(clean_df.lazy(), clean_csv_path, format='csv')
 
     # upload the final imputed csv dataset to S3
     imputed_csv_uri = upload_to_s3(
