@@ -76,7 +76,7 @@ def confidence_scorer(
     )
 
     # write scored df to the new path as parquet
-    write_dataframe_to_tmp(imputed_df, output_path, format='parquet')
+    write_dataframe_to_tmp(imputed_df.lazy(), output_path, format='parquet')
 
     # Upload intermediary file to S3 for persistence
     upload_to_s3(
