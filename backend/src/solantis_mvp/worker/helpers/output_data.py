@@ -8,6 +8,7 @@ import polars as pl
 
 from solantis_mvp.worker.constants import (
     MIN_IMPUTATION_CONFIDENCE,
+    TARGET_INTERNAL_HANDLE,
     TEMPORAL_TYPES,
 )
 from solantis_mvp.worker.helpers.llm_config import get_summary_llm
@@ -24,6 +25,7 @@ from solantis_mvp.worker.schemas.imputation_plan import (
     StepUnion,
 )
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+from solantis_mvp.worker.schemas.state import UncommittedFills
 
 log = logging.getLogger('horizon.graph')
 
@@ -586,9 +588,11 @@ def _revert_handles(
         original_filename.
     """
     handle_revert_map = {
-        src.semantic_handle: src.original_filename
+        handle: src.original_filename
         for src in sources_metadata
-        if src.semantic_handle is not None
+        if src.source_handle != TARGET_INTERNAL_HANDLE
+        for handle in (src.semantic_handle, src.source_handle)
+        if handle is not None
     }
     if not handle_revert_map:
         return text
@@ -600,21 +604,26 @@ def _revert_handles(
 def build_text_summary_md(
     plan: Optional[PlanUnion],
     run_stats: dict,
+    uncommitted_fills: list[UncommittedFills],
     sources_metadata: Optional[list[SourceMetadata]] = None,
 ) -> str:
     """Build the user-facing text summary as markdown.
 
-    Assembles three sections:
+    Assembles four sections:
     1. Dataset understanding — LLM-summarized from plan fields,
        with raw data_understanding as fallback on failure
     2. Imputation steps — LLM-generated bullet list, with
        deterministic fallback on failure
-    3. Results — deterministic sentence from run_stats
+    3. Results — deterministic sentences from run_stats
+    4. Left empty — the columns holding cells the run attempted to
+       recover but refused, only when there are any
 
     Args:
         plan: The executed ImputationPlan, or None if no plan
             was produced.
         run_stats: Aggregate run statistics from build_run_stats.
+        uncommitted_fills: Per column and reason counts of the values
+            step_dispatcher and confidence_scorer refused.
         sources_metadata: Source file metadata used to revert
             semantic handles in LLM output to original filenames.
 
@@ -688,15 +697,49 @@ def build_text_summary_md(
 
         sections.append(f'## Imputation Steps\n\n{step_summary}')
 
-    # 3. deterministic results sentence from run_stats
-    imputation_stats = run_stats.get('imputation_stats', {})
-    avg_confidence = imputation_stats.get('average_confidence', 0)
-    imputed_pct = imputation_stats.get('imputed_cells_pct', 0)
+    # 3. deterministic results sentences from run_stats, reading as a
+    # chain: how many missing cells the run tried to recover, how much
+    # of that it filled, and how much it left empty
+    recovery_stats = run_stats.get('imputation_stats', {})
+    avg_confidence = recovery_stats.get('average_confidence', 0)
+    missing_before = recovery_stats.get('missing_cells_before', 0)
+    filled = recovery_stats.get('imputed_cells_count', 0)
+
+    # a cell that was never missing holds the user's own value, so no
+    # recovery was attempted for it
+    left_empty = sum(
+        entry.count
+        for entry in uncommitted_fills
+        if entry.reason != 'cell_not_missing'
+    )
+    attempted = filled + left_empty
+    attempted_pct = (
+        round(attempted / missing_before * 100) if missing_before else 0
+    )
+    filled_pct = round(filled / attempted * 100) if attempted else 0
     sections.append(
         f'## Results\n\n'
-        f'Imputation has been performed with an average '
-        f'confidence of {avg_confidence} with {imputed_pct}% '
-        f'of missing cells filled.'
+        f'Recovery was attempted for {attempted} of your {missing_before} '
+        f'missing cells ({attempted_pct}%). {filled_pct}% of the attempted '
+        f'cells were filled, with an average confidence of {avg_confidence}.'
     )
+
+    if left_empty:
+        columns = ', '.join(
+            sorted(
+                {
+                    entry.column
+                    for entry in uncommitted_fills
+                    if entry.reason != 'cell_not_missing'
+                }
+            )
+        )
+        sections.append(
+            f'## Left empty\n\n'
+            f'{round(left_empty / attempted * 100)}% of attempted cells '
+            f'could not be committed to, as we had no confidence in the '
+            f'recovered values. These cells are still empty in your output '
+            f'dataset. Columns affected: {columns}.'
+        )
 
     return '\n\n'.join(sections)
