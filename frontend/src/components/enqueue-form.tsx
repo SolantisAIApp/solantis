@@ -103,7 +103,11 @@ const EnqueueForm = () => {
                 field={field}
                 label='Target dataset (has missing values)'
                 accept='.csv,.parquet'
-                description='Upload CSV or Parquet file (max 200MB)'
+                description={
+                  'Upload CSV or Parquet file (max 200MB). Blank cells ' +
+                  'count as missing — text like "unknown" or "NaN" is ' +
+                  'treated as a real value.'
+                }
               />
             )}
           </form.Field>
