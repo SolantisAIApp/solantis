@@ -12,6 +12,7 @@ from solantis_mvp.helpers.file_storage import (
     write_dataframe_to_tmp,
 )
 from solantis_mvp.worker.config import settings as app_settings
+from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
     build_run_stats,
@@ -106,18 +107,18 @@ def graph_output_handler(
     # source is List(Struct({column, provenance})) — each row may
     # have multiple entries so we map over every struct in the list.
     handle_revert_map = {
-        src.semantic_handle: src.original_filename
+        handle: src.original_filename
         for src in sources_metadata
-        if src.semantic_handle is not None
+        if src.source_handle != TARGET_INTERNAL_HANDLE
+        for handle in (src.semantic_handle, src.source_handle)
+        if handle is not None
     }
     if 'source' in full_df.columns and handle_revert_map:
-        # build a replacement expression for the provenance field
-        # by chaining str.replace_all for each handle → filename
-        reverted_provenance = pl.element().struct.field('provenance')
-        for semantic, original in handle_revert_map.items():
-            reverted_provenance = reverted_provenance.str.replace_all(
-                semantic, original, literal=True
-            )
+        # a provenance is exactly one handle, so map it as a whole value;
+        # a handle no source claims stays as it is
+        reverted_provenance = (
+            pl.element().struct.field('provenance').replace(handle_revert_map)
+        )
         # apply the replacement to every struct in each row's list
         # using list.eval: rebuilds each struct with the original
         # column field unchanged and the provenance field replaced
@@ -287,6 +288,7 @@ def graph_output_handler(
     text_summary_md = build_text_summary_md(
         plan=state.plan,
         run_stats=run_stats,
+        uncommitted_fills=state.uncommitted_fills,
         sources_metadata=sources_metadata,
     )
 

@@ -2,18 +2,37 @@ import logging
 import math
 from datetime import date, datetime, time
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional, TypedDict
 
 import polars as pl
 
-from solantis_mvp.worker.constants import NUMERIC_TYPES, STRING_TYPES
+from solantis_mvp.worker.constants import (
+    NUMERIC_TYPES,
+    WEB_LOOKUP_HANDLE,
+    UncommittedReason,
+)
 from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
+from solantis_mvp.worker.schemas.imputation_plan import PlanUnion
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import DatasetProfile
 
 log = logging.getLogger('horizon.graph')
+
+
+class CellSignals(TypedDict):
+    """The confidence signals collected for one filled cell.
+
+    soft holds every score a check produced, and a check that could
+    not run adds none. zero_confidence_reasons names the checks that
+    scored the value at zero, which is what makes the cell's final
+    confidence zero.
+    """
+
+    soft: list[float]
+    zero_confidence_reasons: list[UncommittedReason]
 
 
 def build_imputation_metadata_dfs(
@@ -171,6 +190,8 @@ def build_imputation_metadata_dfs(
         )
         # a changed cell that was never missing should have been reset at
         # step merge; collect any that got past it
+        # TODO: remove this restore, the step merge already keeps the
+        # base value in every cell that was not missing
         fillable_ids = set(mask_ids.get(col, []))
         for solantis_idx in changed_rows:
             if solantis_idx in fillable_ids:
@@ -456,29 +477,24 @@ def _check_castability(val: Any, profile_dtype: str) -> tuple[bool, bool]:
     return exact, castable
 
 
-def _resolve_source_handle(
+def _resolve_source(
     handle_or_path: str, sources_metadata: list
-) -> str | None:
-    """Resolve source handle to actual file path.
+) -> Optional[SourceMetadata]:
+    """Resolve a source annotation to the registered source it names.
 
     Args:
         handle_or_path: Handle from LLM annotation (e.g., "sales_data")
         sources_metadata: List of available sources with handles and URIs
 
     Returns:
-        Resolved URI if found, None otherwise (logs error)
+        The source's metadata if found, None otherwise (logs error)
     """
-    # use semantic_handle for non-target sources; target is never assigned a
-    # semantic_handle by the profiler so fall back to source_handle for it
+    # the notebook shows an agent `semantic_handle or source_handle`, so
+    # a fill may be annotated with either name. the target is never
+    # assigned a semantic_handle by the profiler
     for src in sources_metadata:
-        effective_handle = (
-            src.source_handle
-            if src.semantic_handle is None
-            and src.source_handle == 'target_internal'
-            else src.semantic_handle
-        )
-        if effective_handle == handle_or_path:
-            return src.uri
+        if handle_or_path in (src.semantic_handle, src.source_handle):
+            return src
 
     # handle not found
     available_handles = [
@@ -495,10 +511,88 @@ def _resolve_source_handle(
     return None
 
 
+def build_lookup_columns(
+    plan: Optional[PlanUnion],
+    sources_metadata: list,
+) -> dict[tuple[str, str], list[str]]:
+    """Map each (source, target column) to the columns to look up in.
+
+    Built from the plan's `source_columns` declarations and keyed by the
+    registered source's `source_handle`, which resolving an annotation
+    also yields, whichever handle the annotation carries.
+
+    Returns a structure like this:
+    {('source_handle', 'target_column'): ['source_column']}
+    """
+    lookup: dict[tuple[str, str], list[str]] = {}
+    if plan is None:
+        return lookup
+    for step in plan.steps:
+        if not step.source_columns or step.source_handle == WEB_LOOKUP_HANDLE:
+            continue
+        source = _resolve_source(step.source_handle, sources_metadata)
+        # a step naming a source the run lacks has nothing to look up in
+        if source is None:
+            continue
+        for column in step.target_columns:
+            lookup[(source.source_handle, column)] = list(step.source_columns)
+    return lookup
+
+
+def _lookup_in_declared_columns(
+    source_lf: pl.LazyFrame,
+    source_schema: pl.Schema,
+    columns: list[str],
+    rec: dict,
+) -> tuple[float, Optional[UncommittedReason]]:
+    """Look the recovered value up in the columns the plan declared.
+
+    The value is cast into each column's dtype before comparing, so a
+    text value still matches a numeric column.
+
+    Returns (source score, the check that failed or None).
+    """
+    cell = f'{rec["column"]}[{rec["solantis_idx"]}]={rec["value"]}'
+    missing = [name for name in columns if name not in source_schema]
+    if missing:
+        log.warning(
+            f'[confidence_scorer] declared source columns {missing} are '
+            f'not in {rec["source_path"]}, cannot look up {cell}'
+        )
+        return 0.0, 'source_lookup_failed'
+
+    value_text = str(rec['value'])
+    castable = False
+    for name in columns:
+        literal = pl.lit(value_text).cast(source_schema[name], strict=False)
+        # a value that does not convert to the column's dtype cannot be
+        # in that column
+        if pl.select(literal).item() is None:
+            continue
+        castable = True
+        if (
+            source_lf.filter(pl.col(name) == literal).limit(1).collect().height
+            > 0
+        ):
+            return 0.9, None
+    if not castable:
+        log.warning(
+            f'[confidence_scorer] {cell} does not convert to the dtype of '
+            f'any declared source column {columns}'
+        )
+        return 0.0, 'source_lookup_failed'
+    log.warning(
+        f'[confidence_scorer] no match for {cell} in declared source '
+        f'columns {columns} of {rec["source_path"]}'
+    )
+    return 0.0, 'value_not_in_source'
+
+
 def build_signals_and_postprocess_struct(
     imputation_metadata_df: pl.DataFrame,
     target_profile: DatasetProfile,
     sources_metadata: list,
+    lookup_columns: Optional[dict[tuple[str, str], list[str]]] = None,
 ) -> tuple[dict, dict]:
     """Compute confidence signals for imputed values.
 
@@ -506,6 +600,12 @@ def build_signals_and_postprocess_struct(
     columns: solantis_idx, column, value, recovered_dtype, dtype, source_path,
     source_type.
     Source columns may be NULL for cells without source annotations.
+
+    Args:
+        lookup_columns: The source columns the plan declared per
+            (source handle, target column), from build_lookup_columns.
+            A cell with an entry is looked up in exactly those columns;
+            a cell without one falls back to searching by column kind.
 
     Returns:
         Tuple of (signal_scores, postprocess) where signal_scores contains
@@ -544,16 +644,12 @@ def build_signals_and_postprocess_struct(
             'imputation_metadata_df; skipping source checks.'
         )
 
-    # get string names of Polars datatypes
-    _numeric_names = {str(t).lower() for t in NUMERIC_TYPES}
-    _string_names = {str(t).lower() for t in STRING_TYPES}
-
     # initialize structure to append signals to
     # TODO: currently only soft (probabilistic) signals are collected.
     # Future: add hard evidence signals that can override the final confidence
     # (for example rules/patterns calibrated from repeated positive
     #  user feedback on similar imputations).
-    signal_scores: dict[str, dict[int, dict[str, list[float]]]] = {}
+    signal_scores: dict[str, dict[int, CellSignals]] = {}
 
     # compute dataset characteristics and source-alignment signals
     for rec in imputation_metadata_df.to_dicts():  # one loop = one imputed cell
@@ -566,116 +662,97 @@ def build_signals_and_postprocess_struct(
             source_type = None
 
         # --- Source verification signal (only when source available) ---
-        if source_path is not None:
+        # a value credited to the public web names no file to read it back
+        # from, so it carries no source signal at all
+        if source_path is not None and source_path != WEB_LOOKUP_HANDLE:
             source_score = 0.0
+            # why the source lookup left the score at zero. it stays set
+            # whether the lookup ran and found nothing or never ran at
+            # all: either way nothing vouches for the value
+            source_check_failure: Optional[UncommittedReason] = (
+                'source_lookup_failed'
+            )
 
-            # resolve handle to actual URI
-            resolved_uri = _resolve_source_handle(source_path, sources_metadata)
-            if resolved_uri is None:
+            # resolve the annotation to the registered source it names
+            # TODO: remove the unknown handle check, the step merge
+            # already refuses values crediting a source the run lacks
+            source = _resolve_source(source_path, sources_metadata)
+            if source is None:
+                source_check_failure = 'unknown_source'
                 log.warning(
                     '[confidence_scorer] 🚫 No source match for '
                     f'{rec["column"]}[{rec["solantis_idx"]}] '
                     f'handle={source_path}'
                 )
             else:
-                # infer source_type from resolved_uri if missing, source_type
-                # is always None here since LLM annotates with handle not uri.
+                # the columns the plan declared for this source and target
+                # column; a cell without any cannot be looked up
+                declared_columns = (lookup_columns or {}).get(
+                    (source.source_handle, rec['column'])
+                )
+                # infer source_type from the uri if missing, source_type is
+                # always None here since LLM annotates with handle not uri.
                 if source_type is None:
-                    if resolved_uri.endswith('.csv'):
+                    if source.uri.endswith('.csv'):
                         source_type = 'csv'
-                    elif resolved_uri.endswith('.parquet'):
+                    elif source.uri.endswith('.parquet'):
                         source_type = 'parquet'
-                    # NOTE: below are dummy branches, later different file
-                    # types need to be resolved here to be handled below.
-                    elif '/api/' in resolved_uri or 'api.' in resolved_uri:
-                        source_type = 'api'
-                    elif resolved_uri.startswith('http'):
-                        source_type = 'web'
 
+                if not declared_columns:
+                    log.warning(
+                        '[confidence_scorer] no source columns declared for '
+                        f'{rec["column"]} from {source_path}, cannot look up '
+                        f'{rec["column"]}[{rec["solantis_idx"]}]'
+                    )
                 # in case of CSV or Parquet source read source as lazy frame
-                if source_type in ('csv', 'parquet'):
+                elif source_type in ('csv', 'parquet'):
                     try:
                         # inspect sources by their validated uris
                         if source_type == 'csv':
-                            lf = pl.scan_csv(resolved_uri)
+                            lf = pl.scan_csv(source.uri)
                         else:  # parquet
-                            lf = pl.scan_parquet(resolved_uri)
-                        schema_lf = lf.collect_schema()
-                        # get the datatype for column based on dataset profile
-                        dtype_norm = (
-                            str(rec['dtype']).lower() if has_dtype else ''
-                        )
-                        # return list of numeric cols in source data
-                        cand_cols: list[str] = []
-                        try:
-                            v: float | str
-                            if dtype_norm in _numeric_names:
-                                # cast to float to preserve precision for
-                                # numeric types; avoids losing fractional
-                                # values
-                                v = float(rec['value'])
-                                # get all numeric columns in the source data
-                                cand_cols = [
-                                    column_name
-                                    for column_name, dtype in (
-                                        schema_lf.items()
-                                    )
-                                    if str(dtype).lower() in _numeric_names
-                                ]
-                            else:
-                                # cast imputed value to string
-                                v = str(rec['value'])
-                                # get all string columns in the source data
-                                cand_cols = [
-                                    n
-                                    for n, dt in schema_lf.items()
-                                    if str(dt).lower() in _string_names
-                                ]
-                        except (ValueError, TypeError):
-                            # conversion failed - leave source_score at 0.0
-                            pass
-
-                        # check one source column at a time; stop on first hit
-                        # if found set score to 0.9 and break the loop
-                        for name in cand_cols:
-                            if (
-                                # check if value exists in the source column
-                                lf.filter(pl.col(name) == v)
-                                # create new column with True value
-                                .select(pl.lit(True))
-                                # limit to first row if several rows match
-                                .limit(1)
-                                .collect()
-                                .height
-                                > 0
-                            ):
-                                source_score = 0.9
-                                break
-                        if source_score == 0.0 and cand_cols:
-                            # warn if value not found in source candidate cols
-                            log.warning(
-                                f'No match in source for {rec["column"]}'
-                                f'[{rec["solantis_idx"]}]={rec["value"]} '
-                                f'from {rec["source_path"]}'
+                            lf = pl.scan_parquet(source.uri)
+                        source_score, source_check_failure = (
+                            _lookup_in_declared_columns(
+                                lf, lf.collect_schema(), declared_columns, rec
                             )
+                        )
                     except Exception as e:
+                        # we could not verify the value exists in the
+                        # source, so the score stays at zero
                         log.warning(
                             f'Failed to read source {rec["source_path"]}: {e}'
                         )
-                # TODO: dummy for v0.0.0, real logic to check these sources!
-                elif source_type in ('web', 'api'):
-                    # for now set score 0.0 since no testing with these sources
-                    # yet in v0.0.0!
-                    source_score = 0.0
+                else:
+                    log.warning(
+                        f'[confidence_scorer] {source.uri} is not a csv or '
+                        'parquet file, cannot look up '
+                        f'{rec["column"]}[{rec["solantis_idx"]}]'
+                    )
 
             # append source verification score to soft signals
             col = rec['column']
             rid = int(rec['solantis_idx'])
             cell_scores = signal_scores.setdefault(col, {}).setdefault(
-                rid, {'soft': []}
+                rid, {'soft': [], 'zero_confidence_reasons': []}
             )
             cell_scores['soft'].append(float(source_score))
-        else:
+            if source_check_failure is not None:
+                cell_scores['zero_confidence_reasons'].append(
+                    source_check_failure
+                )
+        elif source_path is None:
+            # nothing recorded where this value came from, so there is no
+            # claim to verify: score it zero like a failed lookup
+            col = rec['column']
+            rid = int(rec['solantis_idx'])
+            cell_scores = signal_scores.setdefault(col, {}).setdefault(
+                rid, {'soft': [], 'zero_confidence_reasons': []}
+            )
+            cell_scores['soft'].append(0.0)
+            cell_scores['zero_confidence_reasons'].append(
+                'no_source_annotation'
+            )
             log.warning(
                 '[confidence_scorer] 🚫 Source info missing for '
                 f'{rec["column"]}[{rec["solantis_idx"]}] '
@@ -686,12 +763,14 @@ def build_signals_and_postprocess_struct(
         col = rec['column']
         rid = int(rec['solantis_idx'])
         cell_scores = signal_scores.setdefault(col, {}).setdefault(
-            rid, {'soft': []}
+            rid, {'soft': [], 'zero_confidence_reasons': []}
         )
 
         # add a dtype-match soft signal for all imputed cells;
-        # exact_match=0.9, castable=0.8, else=0.1
-        val = rec['value']  # get the imputed value
+        # exact_match=0.9, castable=0.8, else=0.0
+        # TODO: remove the datatype check as a confidence signal, the step
+        # merge already refuses values that do not fit their column
+        val = rec['value']  # get the recovered value
 
         exact = False
         castable = False
@@ -706,14 +785,14 @@ def build_signals_and_postprocess_struct(
                     except (ValueError, TypeError):
                         pass  # keep as string — _check_castability handles it
                 exact, castable = _check_castability(val, profile_dtype)
-                score_dtype = 0.9 if exact else (0.8 if castable else 0.1)
+                # a value that does not fit the column is wrong, not weak
+                score_dtype = 0.9 if exact else (0.8 if castable else 0.0)
+                if not castable:
+                    cell_scores['zero_confidence_reasons'].append('wrong_dtype')
             # for any unexpected error during datatype check set score to 0.1
             except Exception:
                 score_dtype = 0.1
-        else:
-            score_dtype = 0.0
-
-        cell_scores['soft'].append(float(score_dtype))
+            cell_scores['soft'].append(float(score_dtype))
 
         if has_dtype:
             # construct postprocess entry for the next node, so it can handle
@@ -773,9 +852,14 @@ def build_signals_and_postprocess_struct(
                     # if out of range set 0.4 since values out of range may
                     # still be valid imputations
                     cell_scores['soft'].append(0.9 if in_range else 0.4)
-                except Exception:
-                    # treat non-numeric/unparsable as 0; definitely not in range
-                    cell_scores['soft'].append(0.0)
+                except Exception as range_error:
+                    # the check itself failed, so add no score at all: the
+                    # cell is judged on the signals that did run, and the
+                    # dtype signal already scores a value that is no number
+                    log.warning(
+                        '[confidence_scorer] range check failed for '
+                        f'{col}[{rid}]: {range_error}'
+                    )
 
         # for categorical columns only perform a domain check - if imputed value
         # is in domain set score 0.9, if not in domain set score 0.4
@@ -793,12 +877,16 @@ def build_signals_and_postprocess_struct(
                         for d in domain_values
                     )
                     cell_scores['soft'].append(0.9 if is_in_domain else 0.4)
-                except Exception:
-                    cell_scores['soft'].append(0.0)
+                except Exception as domain_error:
+                    # the check itself failed, so add no score at all and
+                    # judge the cell on the signals that did run
+                    log.warning(
+                        '[confidence_scorer] domain check failed for '
+                        f'{col}[{rid}]: {domain_error}'
+                    )
 
         # for string columns only check length smaller equal max length
-        # is <= max_len set score 0.9, if > max_len set score 0.4, if wrong
-        # dtype set score 0.0
+        # is <= max_len set score 0.9, if > max_len set score 0.4
         elif col_meta.get('kind') == 'string':
             max_len = col_meta.get(
                 'max_length'
@@ -809,11 +897,13 @@ def build_signals_and_postprocess_struct(
                         cell_scores['soft'].append(
                             0.9 if len(val) <= int(max_len) else 0.4
                         )
-                    else:
-                        # if not instance of string set score 0.0
-                        cell_scores['soft'].append(0.0)
-                except Exception:
-                    cell_scores['soft'].append(0.0)
+                except Exception as length_error:
+                    # the check itself failed, so add no score at all and
+                    # judge the cell on the signals that did run
+                    log.warning(
+                        '[confidence_scorer] length check failed for '
+                        f'{col}[{rid}]: {length_error}'
+                    )
 
     # Log signal scores summary
     total_cells = sum(len(rows) for rows in signal_scores.values())
@@ -881,6 +971,147 @@ def _geometric_mean(
         for score, weight in zip(floored_scores, weight_list)
     )
     return math.exp(weighted_log_sum / total_weight)
+
+
+def compute_cell_confidence(
+    signal_scores: dict,
+) -> dict[str, dict[int, float]]:
+    """Aggregate each cell's signals into one confidence score.
+
+    A cell whose checks all failed to run carries no signals and gets
+    no score, which is a fault in these checks rather than a verdict on
+    the value. Such a cell is absent from the result and must be
+    disclosed to the user, never presented as scored.
+
+    Args:
+        signal_scores: Nested mapping of column -> solantis_idx ->
+            signals dict, example: {'soft': [0.9, 0.8, 0.7]}
+
+    Returns:
+        {column: {solantis_idx: score}} rounded to one decimal.
+    """
+    # NOTE: assumes solantis_idx is int; if solantis_idx type changes in future,
+    # update type annotation to dict[str, dict[<new_type>, float]]
+    confidence_out: dict[str, dict[int, float]] = {}
+    for col, rows in signal_scores.items():
+        confidence_out[col] = {}
+        for solantis_idx, signals_dict in rows.items():
+            # get all scores in the scores list for the (col, solantis_idx)
+            #  TODO: include non-'soft' signals (e.g., 'hard') once they’re
+            # added to `signals_dict` and decide how to aggregate them and
+            # combine them with the 'soft' signals
+            scores = signals_dict.get('soft', [])
+            if scores:
+                # compute the geometric mean of scores
+                geometric_mean_score = _geometric_mean(scores)
+                # add to output structure, rounded to one decimal
+                # one decimal is good enough for users who'll see this in UI
+                # doesn't overwhelm & suggest precision that isn't there (yet)
+                confidence_out[col][solantis_idx] = round(
+                    geometric_mean_score, 1
+                )
+    return confidence_out
+
+
+def count_zero_confidence_cells(
+    signal_scores: dict,
+) -> dict[tuple[str, UncommittedReason], int]:
+    """Count the cells scored at zero, per column and failed check.
+
+    A cell scores zero when a critical check refused the value or could
+    not run at all, so each one carries the reason that check recorded.
+
+    Returns a structure like this: {('price', 'value_not_in_source'): 2}
+    """
+    zero_counts: dict[tuple[str, UncommittedReason], int] = {}
+    for col, rows in compute_cell_confidence(signal_scores).items():
+        for solantis_idx, score in rows.items():
+            if score > 0.0:
+                continue
+            reasons = signal_scores[col][solantis_idx].get(
+                'zero_confidence_reasons'
+            )
+            if not reasons:
+                log.warning(
+                    f'[confidence_scorer] {col}[{solantis_idx}] scored zero '
+                    'without a recorded reason'
+                )
+                continue
+            # a cell counts once, under the first check that refused it
+            key = (col, reasons[0])
+            zero_counts[key] = zero_counts.get(key, 0) + 1
+    return zero_counts
+
+
+def clear_zero_confidence_fills(scored_df: pl.DataFrame) -> pl.DataFrame:
+    """Empty every cell whose recovered value scored zero confidence.
+
+    The cell goes back to missing and loses its confidence and source
+    entries, so nothing downstream shows a value the checks refused or
+    claims where it came from.
+
+    Args:
+        scored_df: Recovered dataset carrying `confidence_evidence`,
+            and `source` when the steps annotated their fills.
+
+    Returns:
+        The dataset with those cells emptied.
+    """
+    # per row, the columns whose recovered value scored zero
+    scored_df = scored_df.with_columns(
+        pl.col('confidence_evidence')
+        .list.eval(
+            pl.element()
+            .filter(pl.element().struct.field('score') == 0.0)
+            .struct.field('column')
+        )
+        .alias('__zero_columns')
+    )
+    # only columns holding at least one such value need touching
+    cleared_columns = [
+        col
+        for col in scored_df['__zero_columns'].explode().unique().to_list()
+        if col is not None
+    ]
+    has_source = 'source' in scored_df.columns
+
+    for col in cleared_columns:
+        is_cleared = pl.col('__zero_columns').list.contains(pl.lit(col))
+        scored_df = scored_df.with_columns(
+            pl.when(is_cleared).then(None).otherwise(pl.col(col)).alias(col)
+        )
+        if has_source:
+            # the emptied cell must not keep a claim that it was filled
+            scored_df = scored_df.with_columns(
+                pl.when(is_cleared)
+                .then(
+                    pl.col('source').list.eval(
+                        pl.element().filter(
+                            pl.element().struct.field('column') != pl.lit(col)
+                        )
+                    )
+                )
+                .otherwise(pl.col('source'))
+                .alias('source')
+            )
+
+    # drop the evidence of the emptied values. an empty list is how a
+    # row holding no recovered value at all is written
+    scored_df = scored_df.with_columns(
+        pl.col('confidence_evidence')
+        .list.eval(
+            pl.element().filter(pl.element().struct.field('score') != 0.0)
+        )
+        .alias('confidence_evidence')
+    )
+    if has_source:
+        scored_df = scored_df.with_columns(
+            pl.when(pl.col('source').list.len() == 0)
+            .then(None)
+            .otherwise(pl.col('source'))
+            .alias('source')
+        )
+    return scored_df.drop('__zero_columns')
 
 
 def add_confidence_to_imputed(

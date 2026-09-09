@@ -55,6 +55,32 @@ TEXT_HEAVY_AVG_STR_LENGTH = 80
 # minimum acceptable average confidence across all imputed cells
 MIN_IMPUTATION_CONFIDENCE = 0.4
 
+# provenance handles that name no uploaded source file
+TARGET_INTERNAL_HANDLE = 'target_internal'
+WEB_LOOKUP_HANDLE = 'web_lookup'
+SOURCELESS_HANDLES = frozenset({TARGET_INTERNAL_HANDLE, WEB_LOOKUP_HANDLE})
+
+# why a recovered value was dropped instead of committed to the output
+UncommittedReason = Literal[
+    'wrong_dtype',
+    'unknown_source',
+    'value_not_in_source',
+    'no_source_annotation',
+    'source_lookup_failed',
+    'cell_not_missing',
+]
+
+# user-facing phrasing per reason, rendered after a value count:
+# "10 not found in the annotated source"
+UNCOMMITTED_REASON_LABELS: dict[str, str] = {
+    'wrong_dtype': 'did not match the column data type',
+    'unknown_source': 'annotated with an unknown source',
+    'value_not_in_source': 'not found in the annotated source',
+    'no_source_annotation': 'recorded without a source to check them against',
+    'source_lookup_failed': 'could not be looked up in their source',
+    'cell_not_missing': 'written to cells that were not missing',
+}
+
 DatasetSizeCategory = Literal['text_heavy', 'wide', 'narrow_medium']
 
 # JSON sample row counts per dataset size category

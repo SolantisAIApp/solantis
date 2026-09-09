@@ -64,6 +64,17 @@ class BaseImputationStep(BaseModel):
             'For web-based strategies: "web_lookup".'
         )
     )
+    source_columns: list[str] = Field(
+        default_factory=list,
+        description=(
+            'Where the recovered values come from. For a join with a '
+            'source table, name the columns of that table holding the '
+            'values to recover. For a fill from within the target itself, '
+            'name the target columns the values are copied from. Do not '
+            'list the columns used to match rows, those belong in '
+            'retrieval_procedure. Leave empty only for web lookup.'
+        ),
+    )
 
     # --- Dependency (DAG) ---
     depends_on: list[str] = Field(

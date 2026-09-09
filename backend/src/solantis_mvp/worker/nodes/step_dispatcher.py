@@ -24,7 +24,11 @@ from solantis_mvp.worker.helpers.step_dispatch import (
     get_status,
     merge_step_output,
 )
-from solantis_mvp.worker.schemas.state import GraphError, ImputationCoreState
+from solantis_mvp.worker.schemas.state import (
+    GraphError,
+    ImputationCoreState,
+    UncommittedFills,
+)
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
     StepWorkerState,
@@ -78,6 +82,14 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         and step.step_id not in state.merged_step_ids
     ]
     new_merged_ids: set[str] = set()
+    # values the merges refused, reported to the user by the output handler
+    uncommitted_fills: list[UncommittedFills] = []
+    # the handles a step's fills may credit; a fill crediting anything
+    # else names a source this run does not have
+    known_handles = {
+        source.semantic_handle or source.source_handle
+        for source in (state.sources_metadata or [])
+    }
 
     # fold each unmerged step's target_columns into the running base
     for step in unmerged_completed:
@@ -88,7 +100,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 'output_dataset_uri — cannot merge'
             )
         try:
-            current_merged_uri = merge_step_output(
+            current_merged_uri, step_uncommitted = merge_step_output(
                 # merge logic args
                 base_s3_uri=current_merged_uri,
                 step=step,
@@ -100,8 +112,13 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 bucket=app_settings.aws_data_bucket,
                 # defines which cells this step is allowed to fill
                 report=state.missing_value_report,
+                known_handles=known_handles,
             )
             new_merged_ids.add(step.step_id)
+            # add this step's entries, one per column and reason, to
+            # those of the steps already merged in this pass. a step
+            # that refused nothing adds no new entry
+            uncommitted_fills.extend(step_uncommitted)
             log.info(
                 '🔀 [step_dispatcher] merged step %r → %s',
                 step.step_id,
@@ -178,6 +195,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 'imputed_dataset_uri': final_local_path,
                 'merged_dataset_uri': current_merged_uri,
                 'merged_step_ids': new_merged_ids,
+                'uncommitted_fills': uncommitted_fills,
             },
             goto=END,
         )
@@ -218,6 +236,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 update={
                     'merged_dataset_uri': current_merged_uri,
                     'merged_step_ids': new_merged_ids,
+                    'uncommitted_fills': uncommitted_fills,
                 },
                 goto=END,
             )
@@ -298,6 +317,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             'step_statuses': status_updates,
             'merged_dataset_uri': current_merged_uri,
             'merged_step_ids': new_merged_ids,
+            'uncommitted_fills': uncommitted_fills,
         },
         goto=sends,
     )
