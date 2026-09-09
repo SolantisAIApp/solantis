@@ -70,8 +70,9 @@ class BaseImputationStep(BaseModel):
             'Where the recovered values come from. For a join with a '
             'source table, name the columns of that table holding the '
             'values to recover. For a fill from within the target itself, '
-            'name the target columns the missing values are derived from. '
-            'One or more columns. Leave empty only for web lookup.'
+            'name the target columns the values are copied from. Do not '
+            'list the columns used to match rows, those belong in '
+            'retrieval_procedure. Leave empty only for web lookup.'
         ),
     )
 
