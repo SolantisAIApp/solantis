@@ -114,13 +114,11 @@ def graph_output_handler(
         if handle is not None
     }
     if 'source' in full_df.columns and handle_revert_map:
-        # build a replacement expression for the provenance field
-        # by chaining str.replace_all for each handle → filename
-        reverted_provenance = pl.element().struct.field('provenance')
-        for semantic, original in handle_revert_map.items():
-            reverted_provenance = reverted_provenance.str.replace_all(
-                semantic, original, literal=True
-            )
+        # a provenance is exactly one handle, so map it as a whole value;
+        # a handle no source claims stays as it is
+        reverted_provenance = (
+            pl.element().struct.field('provenance').replace(handle_revert_map)
+        )
         # apply the replacement to every struct in each row's list
         # using list.eval: rebuilds each struct with the original
         # column field unchanged and the provenance field replaced

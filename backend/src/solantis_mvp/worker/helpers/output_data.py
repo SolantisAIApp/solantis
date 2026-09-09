@@ -1,5 +1,6 @@
 import logging
 import math
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Optional
@@ -577,15 +578,14 @@ def _revert_handles(
     text: str,
     sources_metadata: list[SourceMetadata],
 ) -> str:
-    """Replace semantic_handle tokens in text with original_filename.
+    """Replace source handle tokens in text with original_filename.
 
     Args:
-        text: String that may contain semantic handles.
+        text: String that may contain source handles.
         sources_metadata: Metadata entries with handle/filename pairs.
 
     Returns:
-        Text with each known semantic_handle replaced by its
-        original_filename.
+        Text with each known handle replaced by its original_filename.
     """
     handle_revert_map = {
         handle: src.original_filename
@@ -596,9 +596,17 @@ def _revert_handles(
     }
     if not handle_revert_map:
         return text
-    for semantic, original in handle_revert_map.items():
-        text = text.replace(semantic, original)
-    return text
+    # one pass over the text, longest handle first, so a filename put in
+    # for one handle is never matched again by a shorter handle
+    handles_pattern = re.compile(
+        '|'.join(
+            re.escape(handle)
+            for handle in sorted(handle_revert_map, key=len, reverse=True)
+        )
+    )
+    return handles_pattern.sub(
+        lambda match: handle_revert_map[match.group(0)], text
+    )
 
 
 def build_text_summary_md(
