@@ -65,6 +65,8 @@ UncommittedReason = Literal[
     'wrong_dtype',
     'unknown_source',
     'value_not_in_source',
+    'no_source_annotation',
+    'source_lookup_failed',
     'cell_not_missing',
 ]
 
@@ -74,6 +76,8 @@ UNCOMMITTED_REASON_LABELS: dict[str, str] = {
     'wrong_dtype': 'did not match the column data type',
     'unknown_source': 'annotated with an unknown source',
     'value_not_in_source': 'not found in the annotated source',
+    'no_source_annotation': 'recorded without a source to check them against',
+    'source_lookup_failed': 'could not be looked up in their source',
     'cell_not_missing': 'written to cells that were not missing',
 }
 
