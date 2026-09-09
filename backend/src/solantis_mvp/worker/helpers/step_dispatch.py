@@ -8,6 +8,7 @@ import polars as pl
 from solantis_mvp.worker.constants import (
     FLOAT_TYPES,
     INTEGER_TYPES,
+    SOURCELESS_HANDLES,
     UncommittedReason,
 )
 from solantis_mvp.worker.helpers.missing_value_report import (
@@ -112,6 +113,29 @@ def _in_column_dtype(
     return step_value.cast(base_dtype, strict=False).alias(f'__cast_{column}')
 
 
+def _unknown_source(column: str, known_handles: set[str]) -> pl.Expr:
+    """Return an expression flagging fills from a handle we do not have.
+
+    True on rows whose __source_step holds an entry for this column
+    naming a provenance outside known_handles. A column the step left
+    unannotated has no entry, so it is never flagged.
+    """
+    handles = list(known_handles | SOURCELESS_HANDLES)
+    return (
+        pl.col('__source_step')
+        .list.eval(
+            pl.element().filter(
+                (pl.element().struct.field('column') == pl.lit(column))
+                & ~pl.element().struct.field('provenance').is_in(handles)
+            )
+        )
+        .list.len()
+        # a null list has a null length, which is no entry, not a match
+        .fill_null(0)
+        > 0
+    )
+
+
 def _count_matches(
     merged: pl.DataFrame,
     to_count: dict[str, pl.Expr],
@@ -183,13 +207,14 @@ def apply_step_fills(
     merged: pl.DataFrame,
     step: StepUnion,
     mask_ids: dict[str, list[int]],
+    known_handles: set[str],
 ) -> tuple[pl.DataFrame, list[UncommittedFills]]:
     """Write the step's values into the columns it is responsible for.
 
     A cell takes the step's value only if it was missing in the user's
-    data. Values written anywhere else are left out, counted per
-    column, and lose their source annotation so nothing claims a fill
-    that did not happen.
+    data and no check refused that value. Values left out are counted
+    per column and reason and lose their source annotation, so nothing
+    claims a fill that did not happen.
 
     Args:
         merged: Base dataset joined with the step's output, carrying a
@@ -198,6 +223,7 @@ def apply_step_fills(
         step: The step whose output is being applied.
         mask_ids: Fillable solantis_idx values, keyed by column, from
             the run's missing value report.
+        known_handles: Semantic handles of the run's uploaded sources.
 
     Returns:
         (dataset with the step's values applied, refused value counts).
@@ -248,13 +274,28 @@ def apply_step_fills(
         & pl.col(f'__cast_{col}').is_null()
         for col in step.target_columns
     }
+    # returns an expression that evaluates to True where the step filled a
+    # cell but credited a source the run does not have; excludes
+    # wrong_dtype so a value both checks refuse is only counted once
+    if step_has_source:
+        unknown_source = {
+            col: fillable[col]
+            & _unknown_source(col, known_handles)
+            & ~wrong_dtype[col]
+            for col in step.target_columns
+        }
+    else:
+        # a step that annotated nothing can not name an unknown source
+        unknown_source = {col: pl.lit(False) for col in step.target_columns}
     cell_not_missing_counts = _count_matches(merged, cell_not_missing)
     wrong_dtype_counts = _count_matches(merged, wrong_dtype)
+    unknown_source_counts = _count_matches(merged, unknown_source)
 
     # merge the step's value into every fillable cell no check refused,
     # every other cell keeps the value the base already held
     commit = {
-        col: fillable[col] & ~wrong_dtype[col] for col in step.target_columns
+        col: fillable[col] & ~wrong_dtype[col] & ~unknown_source[col]
+        for col in step.target_columns
     }
     merged = merged.with_columns(
         [
@@ -287,15 +328,31 @@ def apply_step_fills(
             total_wrong_dtype,
             {col: count for col, count in wrong_dtype_counts.items() if count},
         )
+    total_unknown_source = sum(unknown_source_counts.values())
+    if total_unknown_source:
+        log.warning(
+            '⚠️ [merge] step %r credited %d values to a source the run '
+            'does not have; left the cells missing: %s',
+            step.step_id,
+            total_unknown_source,
+            {
+                col: count
+                for col, count in unknown_source_counts.items()
+                if count
+            },
+        )
 
     # revert values in metadata columns the step added for cells whose value
     # was not taken, the join that created merged added them and even
     # though actual values were not filled, the metadata is still there
-    if (total_cell_not_missing or total_wrong_dtype) and step_has_source:
+    total_refused = (
+        total_cell_not_missing + total_wrong_dtype + total_unknown_source
+    )
+    if total_refused and step_has_source:
         # a cell that kept the base value must not carry a claim that it
         # was filled, so remove any metadata indicating a fill was made
         to_revert = {
-            col: cell_not_missing[col] | wrong_dtype[col]
+            col: cell_not_missing[col] | wrong_dtype[col] | unknown_source[col]
             for col in step.target_columns
         }
         merged = merged.with_columns(
@@ -309,9 +366,15 @@ def apply_step_fills(
 
     # construct the UncommittedFills list used to communicate what was removed
     # to the user, one dict object per column and reason
-    uncommitted = _uncommitted_entries(
-        step.step_id, 'cell_not_missing', cell_not_missing_counts
-    ) + _uncommitted_entries(step.step_id, 'wrong_dtype', wrong_dtype_counts)
+    uncommitted = (
+        _uncommitted_entries(
+            step.step_id, 'cell_not_missing', cell_not_missing_counts
+        )
+        + _uncommitted_entries(step.step_id, 'wrong_dtype', wrong_dtype_counts)
+        + _uncommitted_entries(
+            step.step_id, 'unknown_source', unknown_source_counts
+        )
+    )
     return merged, uncommitted
 
 
@@ -324,6 +387,7 @@ def merge_step_output(
     graph_mode: Literal['sample', 'full'],
     bucket: str,
     report: MissingValueReport,
+    known_handles: set[str],
 ) -> tuple[str, list[UncommittedFills]]:
     """Merge a step's target_columns into the running base dataset.
 
@@ -339,6 +403,7 @@ def merge_step_output(
         run_id, user_id, graph_mode, bucket: S3 namespacing.
         report: Missing value report defining which cells may be filled,
             built on the same frame the base dataset came from.
+        known_handles: Semantic handles of the run's uploaded sources.
 
     Returns:
         (S3 URI of the new merged base, refused value counts).
@@ -398,6 +463,7 @@ def merge_step_output(
         merged=merged,
         step=step,
         mask_ids=mask_ids_by_column(report),
+        known_handles=known_handles,
     )
 
     # both sides have source: merge per-row by 'column' field.
