@@ -1,9 +1,11 @@
+import operator
 from pathlib import Path
 from typing import Annotated, Any, Dict, Literal, Optional, Union
 
 from pydantic import BaseModel, field_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
+from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import (
     PlanUnion,
@@ -83,6 +85,20 @@ class ScoringResult(BaseModel):
     postprocess: Dict[str, Any]
 
 
+class UncommittedFills(BaseModel):
+    """How many recovered values one column dropped for one reason.
+
+    step_id names the step whose output the values came from, or is
+    None when the drop was detected after execution, in the
+    confidence_scorer.
+    """
+
+    step_id: Optional[str] = None
+    column: str
+    reason: UncommittedReason
+    count: int
+
+
 class GraphError(BaseModel):
     """Structured error produced by the imputation core subgraph."""
 
@@ -144,6 +160,10 @@ class ImputationCoreState(BaseModel):
     # reducer unions new ids with existing across dispatcher invocations
     merged_step_ids: Annotated[set[str], lambda a, b: a | b] = set()
 
+    # recovered values dropped at merge; reducer concatenates entries
+    # written by concurrent dispatcher invocations
+    uncommitted_fills: Annotated[list[UncommittedFills], operator.add] = []
+
     # outputs (written back to parent)
     error: Optional[GraphError] = None
     imputed_dataset_uri: Optional[str] = None
@@ -193,6 +213,10 @@ class BaseGraphState(BaseModel):
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
     imputed_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
+
+    # recovered values dropped before reaching the output, written by
+    # step_dispatcher (via the subgraph) and confidence_scorer
+    uncommitted_fills: Annotated[list[UncommittedFills], operator.add] = []
 
     # shared postprocess outputs
     scoring_result: Optional[ScoringResult] = None
