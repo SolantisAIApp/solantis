@@ -84,6 +84,12 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
     new_merged_ids: set[str] = set()
     # values the merges refused, reported to the user by the output handler
     uncommitted_fills: list[UncommittedFills] = []
+    # the handles a step's fills may credit; a fill crediting anything
+    # else names a source this run does not have
+    known_handles = {
+        source.semantic_handle or source.source_handle
+        for source in (state.sources_metadata or [])
+    }
 
     # fold each unmerged step's target_columns into the running base
     for step in unmerged_completed:
@@ -106,6 +112,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 bucket=app_settings.aws_data_bucket,
                 # defines which cells this step is allowed to fill
                 report=state.missing_value_report,
+                known_handles=known_handles,
             )
             new_merged_ids.add(step.step_id)
             # add this step's entries, one per column and reason, to
