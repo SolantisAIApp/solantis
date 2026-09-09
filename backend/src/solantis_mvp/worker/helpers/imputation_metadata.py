@@ -8,14 +8,15 @@ import polars as pl
 
 from solantis_mvp.worker.constants import (
     NUMERIC_TYPES,
-    STRING_TYPES,
     WEB_LOOKUP_HANDLE,
     UncommittedReason,
 )
 from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
+from solantis_mvp.worker.schemas.imputation_plan import PlanUnion
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import DatasetProfile
 
 log = logging.getLogger('horizon.graph')
@@ -476,24 +477,24 @@ def _check_castability(val: Any, profile_dtype: str) -> tuple[bool, bool]:
     return exact, castable
 
 
-def _resolve_source_handle(
+def _resolve_source(
     handle_or_path: str, sources_metadata: list
-) -> str | None:
-    """Resolve source handle to actual file path.
+) -> Optional[SourceMetadata]:
+    """Resolve a source annotation to the registered source it names.
 
     Args:
         handle_or_path: Handle from LLM annotation (e.g., "sales_data")
         sources_metadata: List of available sources with handles and URIs
 
     Returns:
-        Resolved URI if found, None otherwise (logs error)
+        The source's metadata if found, None otherwise (logs error)
     """
     # the notebook shows an agent `semantic_handle or source_handle`, so
     # a fill may be annotated with either name. the target is never
     # assigned a semantic_handle by the profiler
     for src in sources_metadata:
         if handle_or_path in (src.semantic_handle, src.source_handle):
-            return src.uri
+            return src
 
     # handle not found
     available_handles = [
@@ -510,10 +511,88 @@ def _resolve_source_handle(
     return None
 
 
+def build_lookup_columns(
+    plan: Optional[PlanUnion],
+    sources_metadata: list,
+) -> dict[tuple[str, str], list[str]]:
+    """Map each (source, target column) to the columns to look up in.
+
+    Built from the plan's `source_columns` declarations and keyed by the
+    registered source's `source_handle`, which resolving an annotation
+    also yields, whichever handle the annotation carries.
+
+    Returns a structure like this:
+    {('source_handle', 'target_column'): ['source_column']}
+    """
+    lookup: dict[tuple[str, str], list[str]] = {}
+    if plan is None:
+        return lookup
+    for step in plan.steps:
+        if not step.source_columns or step.source_handle == WEB_LOOKUP_HANDLE:
+            continue
+        source = _resolve_source(step.source_handle, sources_metadata)
+        # a step naming a source the run lacks has nothing to look up in
+        if source is None:
+            continue
+        for column in step.target_columns:
+            lookup[(source.source_handle, column)] = list(step.source_columns)
+    return lookup
+
+
+def _lookup_in_declared_columns(
+    source_lf: pl.LazyFrame,
+    source_schema: pl.Schema,
+    columns: list[str],
+    rec: dict,
+) -> tuple[float, Optional[UncommittedReason]]:
+    """Look the recovered value up in the columns the plan declared.
+
+    The value is cast into each column's dtype before comparing, so a
+    text value still matches a numeric column.
+
+    Returns (source score, the check that failed or None).
+    """
+    cell = f'{rec["column"]}[{rec["solantis_idx"]}]={rec["value"]}'
+    missing = [name for name in columns if name not in source_schema]
+    if missing:
+        log.warning(
+            f'[confidence_scorer] declared source columns {missing} are '
+            f'not in {rec["source_path"]}, cannot look up {cell}'
+        )
+        return 0.0, 'source_lookup_failed'
+
+    value_text = str(rec['value'])
+    castable = False
+    for name in columns:
+        literal = pl.lit(value_text).cast(source_schema[name], strict=False)
+        # a value that does not convert to the column's dtype cannot be
+        # in that column
+        if pl.select(literal).item() is None:
+            continue
+        castable = True
+        if (
+            source_lf.filter(pl.col(name) == literal).limit(1).collect().height
+            > 0
+        ):
+            return 0.9, None
+    if not castable:
+        log.warning(
+            f'[confidence_scorer] {cell} does not convert to the dtype of '
+            f'any declared source column {columns}'
+        )
+        return 0.0, 'source_lookup_failed'
+    log.warning(
+        f'[confidence_scorer] no match for {cell} in declared source '
+        f'columns {columns} of {rec["source_path"]}'
+    )
+    return 0.0, 'value_not_in_source'
+
+
 def build_signals_and_postprocess_struct(
     imputation_metadata_df: pl.DataFrame,
     target_profile: DatasetProfile,
     sources_metadata: list,
+    lookup_columns: Optional[dict[tuple[str, str], list[str]]] = None,
 ) -> tuple[dict, dict]:
     """Compute confidence signals for imputed values.
 
@@ -521,6 +600,12 @@ def build_signals_and_postprocess_struct(
     columns: solantis_idx, column, value, recovered_dtype, dtype, source_path,
     source_type.
     Source columns may be NULL for cells without source annotations.
+
+    Args:
+        lookup_columns: The source columns the plan declared per
+            (source handle, target column), from build_lookup_columns.
+            A cell with an entry is looked up in exactly those columns;
+            a cell without one falls back to searching by column kind.
 
     Returns:
         Tuple of (signal_scores, postprocess) where signal_scores contains
@@ -559,10 +644,6 @@ def build_signals_and_postprocess_struct(
             'imputation_metadata_df; skipping source checks.'
         )
 
-    # get string names of Polars datatypes
-    _numeric_names = {str(t).lower() for t in NUMERIC_TYPES}
-    _string_names = {str(t).lower() for t in STRING_TYPES}
-
     # initialize structure to append signals to
     # TODO: currently only soft (probabilistic) signals are collected.
     # Future: add hard evidence signals that can override the final confidence
@@ -592,11 +673,11 @@ def build_signals_and_postprocess_struct(
                 'source_lookup_failed'
             )
 
-            # resolve handle to actual URI
+            # resolve the annotation to the registered source it names
             # TODO: remove the unknown handle check, the step merge
             # already refuses values crediting a source the run lacks
-            resolved_uri = _resolve_source_handle(source_path, sources_metadata)
-            if resolved_uri is None:
+            source = _resolve_source(source_path, sources_metadata)
+            if source is None:
                 source_check_failure = 'unknown_source'
                 log.warning(
                     '[confidence_scorer] 🚫 No source match for '
@@ -604,92 +685,50 @@ def build_signals_and_postprocess_struct(
                     f'handle={source_path}'
                 )
             else:
-                # infer source_type from resolved_uri if missing, source_type
-                # is always None here since LLM annotates with handle not uri.
+                # the columns the plan declared for this source and target
+                # column; a cell without any cannot be looked up
+                declared_columns = (lookup_columns or {}).get(
+                    (source.source_handle, rec['column'])
+                )
+                # infer source_type from the uri if missing, source_type is
+                # always None here since LLM annotates with handle not uri.
                 if source_type is None:
-                    if resolved_uri.endswith('.csv'):
+                    if source.uri.endswith('.csv'):
                         source_type = 'csv'
-                    elif resolved_uri.endswith('.parquet'):
+                    elif source.uri.endswith('.parquet'):
                         source_type = 'parquet'
 
+                if not declared_columns:
+                    log.warning(
+                        '[confidence_scorer] no source columns declared for '
+                        f'{rec["column"]} from {source_path}, cannot look up '
+                        f'{rec["column"]}[{rec["solantis_idx"]}]'
+                    )
                 # in case of CSV or Parquet source read source as lazy frame
-                if source_type in ('csv', 'parquet'):
+                elif source_type in ('csv', 'parquet'):
                     try:
                         # inspect sources by their validated uris
                         if source_type == 'csv':
-                            lf = pl.scan_csv(resolved_uri)
+                            lf = pl.scan_csv(source.uri)
                         else:  # parquet
-                            lf = pl.scan_parquet(resolved_uri)
-                        schema_lf = lf.collect_schema()
-                        # get the datatype for column based on dataset profile
-                        dtype_norm = (
-                            str(rec['dtype']).lower() if has_dtype else ''
+                            lf = pl.scan_parquet(source.uri)
+                        source_score, source_check_failure = (
+                            _lookup_in_declared_columns(
+                                lf, lf.collect_schema(), declared_columns, rec
+                            )
                         )
-                        # return list of numeric cols in source data
-                        cand_cols: list[str] = []
-                        try:
-                            v: float | str
-                            if dtype_norm in _numeric_names:
-                                # cast to float to preserve precision for
-                                # numeric types; avoids losing fractional
-                                # values
-                                v = float(rec['value'])
-                                # get all numeric columns in the source data
-                                cand_cols = [
-                                    column_name
-                                    for column_name, dtype in (
-                                        schema_lf.items()
-                                    )
-                                    if str(dtype).lower() in _numeric_names
-                                ]
-                            else:
-                                # cast imputed value to string
-                                v = str(rec['value'])
-                                # get all string columns in the source data
-                                cand_cols = [
-                                    n
-                                    for n, dt in schema_lf.items()
-                                    if str(dt).lower() in _string_names
-                                ]
-                        except (ValueError, TypeError) as convert_error:
-                            # we could not verify the value exists in the
-                            # source, so the score stays at zero
-                            log.warning(
-                                '[confidence_scorer] cannot look up '
-                                f'{rec["column"]}[{rec["solantis_idx"]}]'
-                                f'={rec["value"]}: {convert_error}'
-                            )
-
-                        # check one source column at a time; stop on first hit
-                        # if found set score to 0.9 and break the loop
-                        for name in cand_cols:
-                            if (
-                                # check if value exists in the source column
-                                lf.filter(pl.col(name) == v)
-                                # one matching row is enough
-                                .limit(1)
-                                .collect()
-                                .height
-                                > 0
-                            ):
-                                source_score = 0.9
-                                # the value is in the source, nothing failed
-                                source_check_failure = None
-                                break
-                        if source_score == 0.0 and cand_cols:
-                            source_check_failure = 'value_not_in_source'
-                            # warn if value not found in source candidate cols
-                            log.warning(
-                                f'No match in source for {rec["column"]}'
-                                f'[{rec["solantis_idx"]}]={rec["value"]} '
-                                f'from {rec["source_path"]}'
-                            )
                     except Exception as e:
                         # we could not verify the value exists in the
                         # source, so the score stays at zero
                         log.warning(
                             f'Failed to read source {rec["source_path"]}: {e}'
                         )
+                else:
+                    log.warning(
+                        f'[confidence_scorer] {source.uri} is not a csv or '
+                        'parquet file, cannot look up '
+                        f'{rec["column"]}[{rec["solantis_idx"]}]'
+                    )
 
             # append source verification score to soft signals
             col = rec['column']
