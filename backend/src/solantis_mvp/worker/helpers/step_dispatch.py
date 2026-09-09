@@ -5,12 +5,20 @@ from typing import Literal
 
 import polars as pl
 
+from solantis_mvp.worker.constants import (
+    FLOAT_TYPES,
+    INTEGER_TYPES,
+    UncommittedReason,
+)
 from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
 from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.state import ImputationCoreState
+from solantis_mvp.worker.schemas.state import (
+    ImputationCoreState,
+    UncommittedFills,
+)
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
 log = logging.getLogger('horizon.graph')
@@ -75,26 +83,236 @@ def find_ready_steps(state: ImputationCoreState) -> list[StepUnion]:
     return ready_steps
 
 
-def _drop_source_entries(
-    source_list: list[dict] | None,
-    dropped_columns: list[str] | None,
-) -> list[dict] | None:
-    """Remove provenance entries for columns whose value was not taken.
+def _in_column_dtype(
+    column: str,
+    base_dtype: pl.DataType,
+    step_dtype: pl.DataType,
+) -> pl.Expr:
+    """Return the step's value in the dtype of the column it fills.
+
+    Values that do not convert become null, which is what marks them
+    as refused later. Values already in the column's dtype pass
+    through untouched.
+    """
+    step_value = pl.col(f'__step_{column}')
+    if step_dtype == base_dtype:
+        return step_value.alias(f'__cast_{column}')
+    if base_dtype in INTEGER_TYPES and step_dtype in FLOAT_TYPES:
+        # casting a float to an integer rounds it, so 3.7 would land in
+        # the column as 3, a value the step never produced. null every
+        # float that is not already a whole number: 3.7 becomes null,
+        # 3.0 stays and casts to 3
+        step_value = (
+            pl.when(step_value == step_value.floor())
+            .then(step_value)
+            .otherwise(None)
+        )
+    # the value as the column's own dtype, e.g. '42' as 42 for an
+    # integer column, and null where it does not convert at all
+    return step_value.cast(base_dtype, strict=False).alias(f'__cast_{column}')
+
+
+def _count_matches(
+    merged: pl.DataFrame,
+    to_count: dict[str, pl.Expr],
+) -> dict[str, int]:
+    """Evaluate one expression per column and count the True cells.
+
+    Returns a structure like this: {'price': 3, 'qty': 0, 'name': 1}
+    """
+    return merged.select(
+        [expr.sum().alias(col) for col, expr in to_count.items()]
+    ).row(0, named=True)
+
+
+def _uncommitted_entries(
+    step_id: str,
+    reason: UncommittedReason,
+    counts: dict[str, int],
+) -> list[UncommittedFills]:
+    """Return one entry per column that refused values, zeros dropped."""
+    return [
+        UncommittedFills(
+            step_id=step_id,
+            column=col,
+            reason=reason,
+            count=count,
+        )
+        for col, count in counts.items()
+        if count
+    ]
+
+
+def _strip_refused_source_entries(
+    to_revert: dict[str, pl.Expr],
+    target_columns: list[str],
+) -> pl.Expr:
+    """Drop provenance entries for cells whose value was not taken.
+
+    For each target column, rows where to_revert is True lose the matching
+    {column, provenance} entry in __source_step. An empty list becomes
+    null.
+    """
+    source = pl.col('__source_step')
+    # for each column in merged affected by the step, for each row if
+    # to_revert[col] is true on that row, drop list entries whose column field
+    # is that name; otherwise leave the list as-is.
+    for col in target_columns:
+        source = (
+            pl.when(to_revert[col])
+            # remove the struct for that column from the list
+            .then(
+                source.list.eval(
+                    pl.element().filter(
+                        pl.element().struct.field('column') != pl.lit(col)
+                    )
+                )
+            )
+            .otherwise(source)
+        )
+    return (
+        pl.when(source.list.len() == 0)
+        .then(None)
+        .otherwise(source)
+        .alias('__source_step')
+    )
+
+
+# TODO: make this one lazy later
+def apply_step_fills(
+    merged: pl.DataFrame,
+    step: StepUnion,
+    mask_ids: dict[str, list[int]],
+) -> tuple[pl.DataFrame, list[UncommittedFills]]:
+    """Write the step's values into the columns it is responsible for.
+
+    A cell takes the step's value only if it was missing in the user's
+    data. Values written anywhere else are left out, counted per
+    column, and lose their source annotation so nothing claims a fill
+    that did not happen.
 
     Args:
-        source_list: Per-row source structs from the step output.
-        dropped_columns: Column names whose value was restored to the base.
+        merged: Base dataset joined with the step's output, carrying a
+            ``__step_{column}`` per target column and ``__source_step``
+            when the step annotated its fills.
+        step: The step whose output is being applied.
+        mask_ids: Fillable solantis_idx values, keyed by column, from
+            the run's missing value report.
 
     Returns:
-        The remaining entries, or None when nothing is left.
+        (dataset with the step's values applied, refused value counts).
     """
-    if not source_list:
-        return None
-    if not dropped_columns:
-        return source_list
-    dropped = set(dropped_columns)
-    kept = [entry for entry in source_list if entry['column'] not in dropped]
-    return kept or None
+    # bool: whether the step annotated the fills it made
+    step_has_source = '__source_step' in merged.columns
+
+    # {column: expression that is True on the solantis_idx values
+    # listed as missing for that column}
+    # example: {'column_1': pl.col('solantis_idx').is_in([1, 2, 3])}
+    fillable = {
+        col: pl.col('solantis_idx').is_in(mask_ids.get(col, []))
+        for col in step.target_columns
+    }
+    # add one __cast_{col} column per target column, holding the step's
+    # value in that column's own dtype and null where it does not
+    # convert. the checks and the merge below read this value and never
+    # the raw one: comparing across dtypes raises, and the converted
+    # value is the one a cell would actually receive
+    merged = merged.with_columns(
+        [
+            _in_column_dtype(
+                col, merged.schema[col], merged.schema[f'__step_{col}']
+            )
+            for col in step.target_columns
+        ]
+    )
+
+    # returns an expression that evaluates to True for all values in a column
+    # that should not have been filled; example expression:
+    # ~fillable['price'] & pl.col('__cast_price').ne_missing(pl.col('price'))
+    cell_not_missing = {
+        # cell was not missing and is not the same as in the base column
+        # this means a cell that shouldn't have been filled was filled
+        # also counts values now missing that weren't missing before
+        # evaluates to True for a cell where values shouldn't have been filled
+        col: ~fillable[col] & pl.col(f'__cast_{col}').ne_missing(pl.col(col))
+        for col in step.target_columns
+    }
+    # returns an expression that evaluates to True where the step wrote a
+    # value into a fillable cell that does not convert to the column's
+    # dtype, like 'n/a' into an integer column; example expression:
+    # fillable['price'] & pl.col('__step_price').is_not_null()
+    #   & pl.col('__cast_price').is_null()
+    wrong_dtype = {
+        col: fillable[col]
+        & pl.col(f'__step_{col}').is_not_null()
+        & pl.col(f'__cast_{col}').is_null()
+        for col in step.target_columns
+    }
+    cell_not_missing_counts = _count_matches(merged, cell_not_missing)
+    wrong_dtype_counts = _count_matches(merged, wrong_dtype)
+
+    # merge the step's value into every fillable cell no check refused,
+    # every other cell keeps the value the base already held
+    commit = {
+        col: fillable[col] & ~wrong_dtype[col] for col in step.target_columns
+    }
+    merged = merged.with_columns(
+        [
+            pl.when(commit[col])
+            .then(pl.col(f'__cast_{col}'))
+            .otherwise(pl.col(col))
+            .alias(col)
+            for col in step.target_columns
+        ]
+    )
+    total_cell_not_missing = sum(cell_not_missing_counts.values())
+    if total_cell_not_missing:
+        log.warning(
+            '⚠️ [merge] step %r wrote %d cells that were not missing; '
+            'restored the original values: %s',
+            step.step_id,
+            total_cell_not_missing,
+            {
+                col: count
+                for col, count in cell_not_missing_counts.items()
+                if count
+            },
+        )
+    total_wrong_dtype = sum(wrong_dtype_counts.values())
+    if total_wrong_dtype:
+        log.warning(
+            '⚠️ [merge] step %r wrote %d values that do not convert to '
+            'the column data type; left the cells missing: %s',
+            step.step_id,
+            total_wrong_dtype,
+            {col: count for col, count in wrong_dtype_counts.items() if count},
+        )
+
+    # revert values in metadata columns the step added for cells whose value
+    # was not taken, the join that created merged added them and even
+    # though actual values were not filled, the metadata is still there
+    if (total_cell_not_missing or total_wrong_dtype) and step_has_source:
+        # a cell that kept the base value must not carry a claim that it
+        # was filled, so remove any metadata indicating a fill was made
+        to_revert = {
+            col: cell_not_missing[col] | wrong_dtype[col]
+            for col in step.target_columns
+        }
+        merged = merged.with_columns(
+            _strip_refused_source_entries(to_revert, step.target_columns)
+        )
+
+    merged = merged.drop(
+        [f'__step_{col}' for col in step.target_columns]
+        + [f'__cast_{col}' for col in step.target_columns]
+    )
+
+    # construct the UncommittedFills list used to communicate what was removed
+    # to the user, one dict object per column and reason
+    uncommitted = _uncommitted_entries(
+        step.step_id, 'cell_not_missing', cell_not_missing_counts
+    ) + _uncommitted_entries(step.step_id, 'wrong_dtype', wrong_dtype_counts)
+    return merged, uncommitted
 
 
 def merge_step_output(
@@ -106,7 +324,7 @@ def merge_step_output(
     graph_mode: Literal['sample', 'full'],
     bucket: str,
     report: MissingValueReport,
-) -> str:
+) -> tuple[str, list[UncommittedFills]]:
     """Merge a step's target_columns into the running base dataset.
 
     Reads base + step output from S3 and takes the step's value only for
@@ -123,12 +341,13 @@ def merge_step_output(
             built on the same frame the base dataset came from.
 
     Returns:
-        S3 URI of the new merged base.
+        (S3 URI of the new merged base, refused value counts).
 
     Raises:
         ValueError: On merge invariant violation (row-count mismatch,
             missing target columns, duplicate solantis_idx).
     """
+    # --- Prep ---
     # polars reads s3:// URIs natively via object_store
     base = pl.read_parquet(base_s3_uri)
     step_output = pl.read_parquet(step_output_s3_uri)
@@ -172,72 +391,14 @@ def merge_step_output(
         validate='1:1',
     )
 
-    # a cell may only take the step's value if it was missing in the
-    # user's data; anything else keeps what the base already held
-    mask_ids = mask_ids_by_column(report)
-    fillable = {
-        col: pl.col('solantis_idx').is_in(mask_ids.get(col, []))
-        for col in step.target_columns
-    }
-    # cells the step changed that it was not allowed to touch. ne_missing
-    # so a null on either side still counts as a difference
-    reverted = {
-        col: ~fillable[col] & pl.col(f'__step_{col}').ne_missing(pl.col(col))
-        for col in step.target_columns
-    }
-    reverted_counts = merged.select(
-        [expr.sum().alias(col) for col, expr in reverted.items()]
-    ).row(0, named=True)
-
-    merged = merged.with_columns(
-        [
-            pl.when(fillable[col])
-            .then(pl.col(f'__step_{col}'))
-            .otherwise(pl.col(col))
-            .alias(col)
-            for col in step.target_columns
-        ]
+    # --- Apply the fills that passed every check ---
+    # values that failed a check are left out of the base and returned
+    # as counts per column and reason
+    merged, uncommitted = apply_step_fills(
+        merged=merged,
+        step=step,
+        mask_ids=mask_ids_by_column(report),
     )
-
-    total_reverted = sum(reverted_counts.values())
-    if total_reverted:
-        log.warning(
-            '🛡️ [merge] step %r wrote %d cells that were not missing; '
-            'restored the original values: %s',
-            step.step_id,
-            total_reverted,
-            {col: n for col, n in reverted_counts.items() if n},
-        )
-        if step_has_source:
-            # a restored cell must not keep a claim that it was filled
-            merged = merged.with_columns(
-                pl.struct(
-                    [
-                        pl.col('__source_step'),
-                        pl.concat_list(
-                            [
-                                pl.when(reverted[col])
-                                .then(pl.lit(col))
-                                .otherwise(None)
-                                for col in step.target_columns
-                            ]
-                        )
-                        .list.drop_nulls()
-                        .alias('__reverted'),
-                    ]
-                )
-                .map_elements(
-                    lambda row: _drop_source_entries(
-                        row['__source_step'], row['__reverted']
-                    ),
-                    return_dtype=pl.List(
-                        pl.Struct({'column': pl.Utf8, 'provenance': pl.Utf8})
-                    ),
-                )
-                .alias('__source_step')
-            )
-
-    merged = merged.drop([f'__step_{col}' for col in step.target_columns])
 
     # both sides have source: merge per-row by 'column' field.
     # filter to rows that have at least one side non-null so the
@@ -276,6 +437,8 @@ def merge_step_output(
         # only step contributed source — promote to the canonical name
         merged = merged.rename({'__source_step': 'source'})
 
+    # --- Clean up ---
+
     # restore base's column order; append 'source' last if it was
     # newly added by this merge. base from the raw target dataset
     # has no 'source' column initially, so 'source' joins the column
@@ -291,8 +454,9 @@ def merge_step_output(
         f's3://{bucket}/{user_id}/{run_id}/{graph_mode}/'
         f'intermediary/merged_{step.step_id}.parquet'
     )
+    # --- Write ---
     merged.write_parquet(new_s3_uri)
-    return new_s3_uri
+    return new_s3_uri, uncommitted
 
 
 def merge_source_entries(
