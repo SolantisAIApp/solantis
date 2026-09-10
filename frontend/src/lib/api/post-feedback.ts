@@ -2,6 +2,8 @@
 // from the reject modal to the backend, which appends it as a JSON
 // line to the user's {user_id}.jsonl file in the feedback S3 bucket.
 
+import { getDeviceHeader } from '@/lib/cookies';
+
 export interface FeedbackPayload {
   type: 'reject';
   run_id: string;
@@ -17,13 +19,16 @@ export interface FeedbackPayload {
 
 export async function postFeedback(payload: FeedbackPayload): Promise<void> {
   // credentials: 'include' sends the solantis_user cookie so the
-  // backend can attribute the feedback to the right user_id
+  // backend can attribute the feedback to the right user_id.
+  // solantis_device is sent alongside it because browsers that block
+  // cross-site cookies drop solantis_user, and the backend rejects
+  // feedback it cannot attribute.
   const res = await fetch(
     `${process.env.NEXT_PUBLIC_API_URL}/persist-feedback`,
     {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...getDeviceHeader() },
       body: JSON.stringify(payload),
     }
   );
