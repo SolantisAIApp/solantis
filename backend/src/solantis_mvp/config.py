@@ -6,6 +6,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # define constants - never overwritten by env
 PARQUET_MAGIC_BYTE = b'PAR1'
 
+# currently accepted target and source input file extensions
+TARGET_EXTENSIONS = frozenset({'.csv', '.parquet'})
+SOURCE_EXTENSIONS = frozenset({'.csv', '.parquet'})
+
 
 class Env(StrEnum):
     local = 'local'

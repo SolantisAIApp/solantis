@@ -5,7 +5,7 @@ from fastapi import HTTPException, UploadFile
 
 def validate_uploaded_file(
     upload_file: UploadFile,
-    allowed_exts: set[str],
+    allowed_exts: frozenset[str],
     max_size: int | None = None,
 ) -> None:
     """

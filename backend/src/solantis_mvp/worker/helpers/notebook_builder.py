@@ -181,7 +181,9 @@ def _find_source_for_step(
     if step.source_handle in ('target_internal', 'web_lookup'):
         return None
     for src in sources_metadata:
-        if src.semantic_handle == step.source_handle:
+        # match on either handle: semantic_handle is assigned by the
+        # profiler LLM and can be missing for an individual source
+        if step.source_handle in (src.semantic_handle, src.source_handle):
             return src
     return None
 
