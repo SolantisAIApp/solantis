@@ -651,97 +651,101 @@ def build_signals_and_postprocess_struct(
     #  user feedback on similar imputations).
     signal_scores: dict[str, dict[int, CellSignals]] = {}
 
+    # TODO: Signal not used since misleading this way, this can not be
+    # implemented correctly before we have a clear way to tell which strategy
+    # was used to fill a cell, since existece in source can only be checked
+    # for fills that are copied from a column in the source which is relevant
+    # only for the source_join and target_lookup strategies.
     # compute dataset characteristics and source-alignment signals
     for rec in imputation_metadata_df.to_dicts():  # one loop = one imputed cell
         # check if source annotation exists for this cell
         if has_source_cols:
             source_path = rec['source_path']
-            source_type = rec['source_type']
+            # source_type = rec['source_type']
         else:
             source_path = None
-            source_type = None
+            # source_type = None
 
-        # --- Source verification signal (only when source available) ---
-        # a value credited to the public web names no file to read it back
-        # from, so it carries no source signal at all
-        if source_path is not None and source_path != WEB_LOOKUP_HANDLE:
-            source_score = 0.0
-            # why the source lookup left the score at zero. it stays set
-            # whether the lookup ran and found nothing or never ran at
-            # all: either way nothing vouches for the value
-            source_check_failure: Optional[UncommittedReason] = (
-                'source_lookup_failed'
-            )
-
-            # resolve the annotation to the registered source it names
-            # TODO: remove the unknown handle check, the step merge
-            # already refuses values crediting a source the run lacks
-            source = _resolve_source(source_path, sources_metadata)
-            if source is None:
-                source_check_failure = 'unknown_source'
-                log.warning(
-                    '[confidence_scorer] 🚫 No source match for '
-                    f'{rec["column"]}[{rec["solantis_idx"]}] '
-                    f'handle={source_path}'
-                )
-            else:
-                # the columns the plan declared for this source and target
-                # column; a cell without any cannot be looked up
-                declared_columns = (lookup_columns or {}).get(
-                    (source.source_handle, rec['column'])
-                )
-                # infer source_type from the uri if missing, source_type is
-                # always None here since LLM annotates with handle not uri.
-                if source_type is None:
-                    if source.uri.endswith('.csv'):
-                        source_type = 'csv'
-                    elif source.uri.endswith('.parquet'):
-                        source_type = 'parquet'
-
-                if not declared_columns:
-                    log.warning(
-                        '[confidence_scorer] no source columns declared for '
-                        f'{rec["column"]} from {source_path}, cannot look up '
-                        f'{rec["column"]}[{rec["solantis_idx"]}]'
-                    )
-                # in case of CSV or Parquet source read source as lazy frame
-                elif source_type in ('csv', 'parquet'):
-                    try:
-                        # inspect sources by their validated uris
-                        if source_type == 'csv':
-                            lf = pl.scan_csv(source.uri)
-                        else:  # parquet
-                            lf = pl.scan_parquet(source.uri)
-                        source_score, source_check_failure = (
-                            _lookup_in_declared_columns(
-                                lf, lf.collect_schema(), declared_columns, rec
-                            )
-                        )
-                    except Exception as e:
-                        # we could not verify the value exists in the
-                        # source, so the score stays at zero
-                        log.warning(
-                            f'Failed to read source {rec["source_path"]}: {e}'
-                        )
-                else:
-                    log.warning(
-                        f'[confidence_scorer] {source.uri} is not a csv or '
-                        'parquet file, cannot look up '
-                        f'{rec["column"]}[{rec["solantis_idx"]}]'
-                    )
-
-            # append source verification score to soft signals
-            col = rec['column']
-            rid = int(rec['solantis_idx'])
-            cell_scores = signal_scores.setdefault(col, {}).setdefault(
-                rid, {'soft': [], 'zero_confidence_reasons': []}
-            )
-            cell_scores['soft'].append(float(source_score))
-            if source_check_failure is not None:
-                cell_scores['zero_confidence_reasons'].append(
-                    source_check_failure
-                )
-        elif source_path is None:
+        # TODO: gate on the strategy here, run for source_join and
+        # target_lookup fills only
+        # if source_path is not None and source_path != WEB_LOOKUP_HANDLE:
+        #     source_score = 0.0
+        #     # why the source lookup left the score at zero. it stays set
+        #     # whether the lookup ran and found nothing or never ran at
+        #     # all: either way nothing vouches for the value
+        #     source_check_failure: Optional[UncommittedReason] = (
+        #         'source_lookup_failed'
+        #     )
+        #
+        #     # resolve the annotation to the registered source it names
+        #     # TODO: remove the unknown handle check, the step merge
+        #     # already refuses values crediting a source the run lacks
+        #     source = _resolve_source(source_path, sources_metadata)
+        #     if source is None:
+        #         source_check_failure = 'unknown_source'
+        #         log.warning(
+        #             '[confidence_scorer] 🚫 No source match for '
+        #             f'{rec["column"]}[{rec["solantis_idx"]}] '
+        #             f'handle={source_path}'
+        #         )
+        #     else:
+        #         # the columns the plan declared for this source and target
+        #         # column; a cell without any cannot be looked up
+        #         declared_columns = (lookup_columns or {}).get(
+        #             (source.source_handle, rec['column'])
+        #         )
+        #         # infer source_type from the uri if missing, source_type is
+        #         # always None here since LLM annotates with handle not uri.
+        #         if source_type is None:
+        #             if source.uri.endswith('.csv'):
+        #                 source_type = 'csv'
+        #             elif source.uri.endswith('.parquet'):
+        #                 source_type = 'parquet'
+        #
+        #         if not declared_columns:
+        #             log.warning(
+        #                 '[confidence_scorer] no source columns declared for '
+        #                 f'{rec["column"]} from {source_path}, cannot look up '
+        #                 f'{rec["column"]}[{rec["solantis_idx"]}]'
+        #             )
+        #         # in case of CSV or Parquet source read source as lazy frame
+        #         elif source_type in ('csv', 'parquet'):
+        #             try:
+        #                 # inspect sources by their validated uris
+        #                 if source_type == 'csv':
+        #                     lf = pl.scan_csv(source.uri)
+        #                 else:  # parquet
+        #                     lf = pl.scan_parquet(source.uri)
+        #                 source_score, source_check_failure = (
+        #                     _lookup_in_declared_columns(
+        #                         lf, lf.collect_schema(), declared_columns, rec
+        #                     )
+        #                 )
+        #             except Exception as e:
+        #                 # we could not verify the value exists in the
+        #                 # source, so the score stays at zero
+        #                 log.warning(
+        #                     f'Failed to read source {rec["source_path"]}: {e}'
+        #                 )
+        #         else:
+        #             log.warning(
+        #                 f'[confidence_scorer] {source.uri} is not a csv or '
+        #                 'parquet file, cannot look up '
+        #                 f'{rec["column"]}[{rec["solantis_idx"]}]'
+        #             )
+        #
+        #     # append source verification score to soft signals
+        #     col = rec['column']
+        #     rid = int(rec['solantis_idx'])
+        #     cell_scores = signal_scores.setdefault(col, {}).setdefault(
+        #         rid, {'soft': [], 'zero_confidence_reasons': []}
+        #     )
+        #     cell_scores['soft'].append(float(source_score))
+        #     if source_check_failure is not None:
+        #         cell_scores['zero_confidence_reasons'].append(
+        #             source_check_failure
+        #         )
+        if source_path is None:
             # nothing recorded where this value came from, so there is no
             # claim to verify: score it zero like a failed lookup
             col = rec['column']

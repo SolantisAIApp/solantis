@@ -10,7 +10,6 @@ from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.imputation_metadata import (
     add_confidence_to_imputed,
     build_imputation_metadata_dfs,
-    build_lookup_columns,
     build_signals_and_postprocess_struct,
     clear_zero_confidence_fills,
     count_zero_confidence_cells,
@@ -70,10 +69,12 @@ def confidence_scorer(
         imputation_metadata_df=imputation_metadata_df,
         target_profile=dataset_profile,
         sources_metadata=state.sources_metadata or [],
-        # the columns the plan declared per source and target column
-        lookup_columns=build_lookup_columns(
-            state.plan, state.sources_metadata or []
-        ),
+        # TODO: pass again once the source verification signal in
+        # imputation_metadata.build_signals_and_postprocess_struct is
+        # fully implemented
+        # lookup_columns=build_lookup_columns(
+        #     state.plan, state.sources_metadata or []
+        # ),
     )
 
     # compute confidence scores and add `confidence_evidence`
