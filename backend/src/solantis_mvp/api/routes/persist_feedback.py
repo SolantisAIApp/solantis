@@ -3,10 +3,11 @@ import logging
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from solantis_mvp.api.config import settings as app_settings
+from solantis_mvp.api.guards import resolve_feedback_user
 from solantis_mvp.helpers.file_storage import (
     StorageError,
     append_jsonl_to_s3,
@@ -58,7 +59,12 @@ class FeedbackRecord(FeedbackPayload):
 
 
 @router.post('', status_code=204)
-def persist_feedback(request: Request, body: FeedbackPayload) -> Response:
+def persist_feedback(
+    body: FeedbackPayload,
+    # runs before this handler: reads the user id off the request and
+    # rejects callers that carry none
+    user_id: str = Depends(resolve_feedback_user),
+) -> Response:
     """Append one feedback record to the user's JSONL file in S3.
 
     Storage path: {feedback_bucket}/{user_id}.jsonl — one file per
@@ -68,14 +74,11 @@ def persist_feedback(request: Request, body: FeedbackPayload) -> Response:
         204 No Content on success.
 
     Raises:
+        403 if the request carries no user id.
         422 if the request body fails ``FeedbackPayload`` validation
             (handled by FastAPI before this handler runs).
         503 if S3 is unavailable or contention persists past retries.
     """
-    # user_id comes from the solantis_user cookie set by
-    # UserCookieMiddleware on every request
-    user_id = request.state.user_id
-
     # build the stored record by extending the request body with the
     # two server-stamped fields. **body.model_dump() spreads all
     # FeedbackPayload fields into FeedbackRecord's constructor.
