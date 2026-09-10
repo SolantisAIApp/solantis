@@ -703,7 +703,7 @@ def build_text_summary_md(
         if sources_metadata:
             step_summary = _revert_handles(step_summary, sources_metadata)
 
-        sections.append(f'## Imputation Steps\n\n{step_summary}')
+        sections.append(f'## Recovery Steps\n\n{step_summary}')
 
     # 3. deterministic results sentences from run_stats, reading as a
     # chain: how many missing cells the run tried to recover, how much

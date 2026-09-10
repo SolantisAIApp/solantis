@@ -21,8 +21,6 @@ from solantis_mvp.api.constants import (
     MAX_SOURCE_FILES,
     MAX_SOURCE_SIZE_BYTES,
     MAX_TARGET_SIZE_BYTES,
-    SOURCE_EXTENSIONS,
-    TARGET_EXTENSIONS,
 )
 from solantis_mvp.api.guards import enqueue_guard, record_run
 from solantis_mvp.api.helpers.ecs_scaler import (
@@ -30,6 +28,7 @@ from solantis_mvp.api.helpers.ecs_scaler import (
     scale_down_if_idle,
 )
 from solantis_mvp.api.helpers.validation import validate_uploaded_file
+from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
 from solantis_mvp.worker.celery_app import app as celery_app
 

@@ -11,7 +11,10 @@ import { Loader2 } from 'lucide-react';
 import FileInputField from '@/components/file-input-field';
 import { track } from '@/lib/analytics/track';
 import { getDeviceHeader } from '@/lib/cookies';
-import { enqueueFormSchema } from '@/lib/validation/enqueue-form-schema';
+import {
+  enqueueFormSchema,
+  MAX_SOURCE_FILES,
+} from '@/lib/validation/enqueue-form-schema';
 import { slideUp } from '@/lib/animations/motion-variants';
 import { motion } from 'framer-motion';
 
@@ -70,7 +73,10 @@ const EnqueueForm = () => {
       const formData = new FormData();
       // add files to the FormData object
       formData.append('target_file', value.target_file![0]); // gets the target file after submit button is clicked
-      formData.append('source_files', value.source_files![0]); // gets the source files after submit button is clicked
+      // sources are optional, so append each selected file if any
+      for (const sourceFile of Array.from(value.source_files ?? [])) {
+        formData.append('source_files', sourceFile);
+      }
 
       enqueueMutation.mutate(formData); // pass form data to the mutation function to send POST request to the backend
     },
@@ -84,9 +90,10 @@ const EnqueueForm = () => {
           Recover missing values from external sources
         </h2>
         <p className='mb-6 text-sm leading-relaxed text-muted-foreground sm:text-base'>
-          Upload a target dataset with missing values and a source dataset.
-          Solantis matches and fills true values, returning an updated dataset
-          with confidence scores.
+          Upload a target dataset with missing values, and optionally source
+          datasets to recover them from. Solantis fills each gap with a value
+          found in your sources or in other rows of your target dataset, and
+          gives every fill a confidence score.
         </p>
 
         <form
@@ -94,7 +101,7 @@ const EnqueueForm = () => {
             e.preventDefault();
             form.handleSubmit();
           }}
-          className='space-y-5 sm:space-y-6'
+          className='space-y-8 sm:space-y-10'
         >
           {/* target file input field */}
           <form.Field name='target_file'>
@@ -103,25 +110,25 @@ const EnqueueForm = () => {
                 field={field}
                 label='Target dataset (has missing values)'
                 accept='.csv,.parquet'
-                description={
-                  'Upload CSV or Parquet file (max 200MB). Blank cells ' +
-                  'count as missing — text like "unknown" or "NaN" is ' +
-                  'treated as a real value.'
-                }
+                hint='CSV or Parquet, max 200MB'
+                description='Only blank cells count as missing.'
               />
             )}
           </form.Field>
 
           {/* source file input field */}
-          {/* TODO: Change label to "Source Files" when multi-file is supported */}
           <form.Field name='source_files'>
             {(field) => (
               <FileInputField
                 field={field}
-                label='Source dataset (reference values)'
+                label='Source datasets (optional)'
                 accept='.csv,.parquet'
-                description='Upload CSV or Parquet file'
-                // TODO: Set multiple={true} when multi-file upload is supported
+                multiple={true}
+                hint={`CSV or Parquet, up to ${MAX_SOURCE_FILES} files, 200MB each`}
+                description={
+                  'If none provided, Solantis attempts recovery from ' +
+                  'related rows and columns within your target dataset.'
+                }
               />
             )}
           </form.Field>

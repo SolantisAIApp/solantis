@@ -23,14 +23,22 @@ const markdownComponents = {
       {children}
     </code>
   ),
+  // first:mt-0 keeps the opening heading tight to the section title,
+  // while later ones get air between the section above and their own text
   h1: ({ children }: { children?: React.ReactNode }) => (
-    <h1 className='mb-2 text-lg font-bold text-foreground'>{children}</h1>
+    <h1 className='mt-6 mb-2 text-lg font-bold text-foreground first:mt-0'>
+      {children}
+    </h1>
   ),
   h2: ({ children }: { children?: React.ReactNode }) => (
-    <h2 className='mb-2 text-base font-bold text-foreground'>{children}</h2>
+    <h2 className='mt-5 mb-2 text-base font-bold text-foreground first:mt-0'>
+      {children}
+    </h2>
   ),
   h3: ({ children }: { children?: React.ReactNode }) => (
-    <h3 className='mb-1 text-sm font-bold text-foreground'>{children}</h3>
+    <h3 className='mt-4 mb-1 text-sm font-bold text-foreground first:mt-0'>
+      {children}
+    </h3>
   ),
   ul: ({ children }: { children?: React.ReactNode }) => (
     <ul className='list-disc pl-4 text-xs text-muted-foreground sm:text-[13px]'>

@@ -45,6 +45,8 @@ def load_null_profiler(state: SampleGraphState) -> dict:
 
     # download and process user-supplied sources
     sources_metadata = []  # list of dictionaries with metadata for each source
+    # handles already given out, to keep two sources from sharing one
+    taken_handles: set[str] = set()
 
     for idx, source_uri in enumerate(source_uris):
         # Parse S3 URI for each of the source URIs
@@ -69,7 +71,13 @@ def load_null_profiler(state: SampleGraphState) -> dict:
             s3.download_file(src_bucket, src_key, str(src_tmp_path))
 
             # generate source_handle from original S3 key for LLM context
-            source_handle = generate_handle(src_key)
+            file_stem = generate_handle(src_key)
+            # generate_handle drops the extension, so files sharing a stem
+            # collide. append the extension to keep the handles distinct
+            source_handle = file_stem
+            if source_handle in taken_handles:
+                source_handle = f'{file_stem}_{src_ext.lstrip(".")}'
+            taken_handles.add(source_handle)
 
             # add source to sources_metadata with uri and source_handle
             sources_metadata.append(
@@ -79,7 +87,7 @@ def load_null_profiler(state: SampleGraphState) -> dict:
                     source_handle=source_handle,
                     # recover original filename: handle already strips
                     # timestamp and run_id suffix appended by upload_raw_to_s3
-                    original_filename=source_handle + src_ext,
+                    original_filename=file_stem + src_ext,
                     file_type=src_ext.lstrip('.'),
                 )
             )

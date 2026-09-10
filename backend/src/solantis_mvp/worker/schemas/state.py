@@ -5,6 +5,7 @@ from typing import Annotated, Any, Dict, Literal, Optional, Union
 from pydantic import BaseModel, field_validator
 
 from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
+from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import (
@@ -31,20 +32,41 @@ class InputState(BaseModel):
 
     user_id: str
     target_uri: str
-    # list of source file URIs, required in this version, later will be optional
+    # list of source file URIs, empty when the user supplies no sources
     source_uris: list[str]
     run_id: str
 
-    # use simple non-io checks here, don't validate the source URIs here,
-    # as this structure will be changed in the next version
+    # use simple non-io checks here. this is the graph's entry point and
+    # the API is the only ingress, so checking extensions here catches a
+    # drift between the API's allowlist and what the pipeline can read
     @field_validator('target_uri')
     @classmethod
-    def must_be_parquet_or_csv_and_s3(cls, v: str) -> str:
-        if not v.startswith('s3://'):
+    def must_be_parquet_or_csv_and_s3(cls, target_uri: str) -> str:
+        if not target_uri.startswith('s3://'):
             raise ValueError('target_uri must start with s3://')
-        if not v.lower().endswith(('.csv', '.parquet')):
-            raise ValueError('target_uri must end in .csv or .parquet')
-        return v
+        if Path(target_uri).suffix.lower() not in TARGET_EXTENSIONS:
+            raise ValueError(
+                f'target_uri must end in one of '
+                f'{sorted(TARGET_EXTENSIONS)}, got {target_uri}'
+            )
+        return target_uri
+
+    @field_validator('source_uris')
+    @classmethod
+    def sources_must_be_parquet_or_csv_and_s3(
+        cls, source_uris: list[str]
+    ) -> list[str]:
+        for source_uri in source_uris:
+            if not source_uri.startswith('s3://'):
+                raise ValueError(
+                    f'source_uri must start with s3://, got {source_uri}'
+                )
+            if Path(source_uri).suffix.lower() not in SOURCE_EXTENSIONS:
+                raise ValueError(
+                    f'source_uri must end in one of '
+                    f'{sorted(SOURCE_EXTENSIONS)}, got {source_uri}'
+                )
+        return source_uris
 
 
 class RawState(BaseModel):
