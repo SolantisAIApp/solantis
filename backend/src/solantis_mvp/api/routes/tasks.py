@@ -6,6 +6,7 @@ from typing import Any, Literal, Optional
 from celery.result import AsyncResult
 from fastapi import (
     APIRouter,
+    Depends,
     File,
     HTTPException,
     Request,
@@ -17,11 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from solantis_mvp.api.config import settings as app_settings
 from solantis_mvp.api.constants import (
+    MAX_SOURCE_FILES,
     MAX_SOURCE_SIZE_BYTES,
     MAX_TARGET_SIZE_BYTES,
     SOURCE_EXTENSIONS,
     TARGET_EXTENSIONS,
 )
+from solantis_mvp.api.guards import enqueue_guard, record_run
 from solantis_mvp.api.helpers.ecs_scaler import (
     ensure_workers_running,
     scale_down_if_idle,
@@ -73,19 +76,28 @@ def enqueue_task(
     response: Response,
     target_file: UploadFile = File(...),
     source_files: list[UploadFile] = File(default=[]),
+    # runs before this handler: rejects non-browser and rate-limited
+    # callers, then returns the user id to attribute the run to
+    user_id: str = Depends(enqueue_guard),
 ) -> EnqueueResponse:
     """
     Receives uploaded files from the user (multipart/form-data),
     validates them, uploads them to S3, and enqueues the Celery run.
     """
-    # user_id set by UserCookieMiddleware on every request
-    user_id = request.state.user_id
-
     # generate a unique run id before sending the task for tracability
     run_id = str(uuid.uuid4())
 
     # define a timestamp to use for unique filenames
     timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
+
+    if len(source_files) > MAX_SOURCE_FILES:
+        raise HTTPException(
+            status_code=400,  # bad request
+            detail=(
+                f'Too many source files. Please upload at most '
+                f'{MAX_SOURCE_FILES}.'
+            ),
+        )
 
     # validate uploaded target file
     validate_uploaded_file(
@@ -152,13 +164,18 @@ def enqueue_task(
             # build the input state to pass to the graph
             kwargs={
                 'input_state': {
-                    'user_id': user_id,  # from horizon_user cookie
+                    'user_id': user_id,  # from solantis_user cookie
                     'target_uri': target_uri,  # target file URI
                     'source_uris': source_uris,  # list of source file URIs
                 }
             },
             task_id=run_id,  # use run_id as task_id for tracability
         )
+
+        # count the queued run against the per-user, per-IP and
+        # global daily caps
+        record_run(request=request, user_id=user_id)
+
         # before returning, add no-cache headers to avoid caching task id
         response.headers['Cache-Control'] = (
             'no-cache, no-store, must-revalidate'
@@ -196,11 +213,6 @@ def approve_sample(
             are present in the body.
         503 if the result backend or broker is unreachable.
     """
-    # TODO: post-MVP — add a Request param and verify
-    # request.state.user_id matches the sample's user_id so a user
-    # cannot trigger a full run on someone else's sample. unguessable
-    # UUIDs make this safe enough for MVP.
-
     # check sample run state before enqueueing
     try:
         sample_state = AsyncResult(body.task_id, app=celery_app).state

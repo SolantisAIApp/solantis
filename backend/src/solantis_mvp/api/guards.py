@@ -1,0 +1,254 @@
+"""Route dependencies that admit a request and resolve who sent it.
+
+FastAPI resolves dependencies only after routing, and only for routes
+that declare them. Paths with no registered route, CORS preflights and
+routes that ask for none never reach this module, which is what keeps
+user ids from being minted for crawler and scanner traffic.
+"""
+
+import logging
+import re
+import uuid
+
+from fastapi import HTTPException, Request, Response
+
+from solantis_mvp.api.config import settings
+from solantis_mvp.api.helpers import rate_limit
+from solantis_mvp.api.helpers.validation import valid_uuid
+from solantis_mvp.config import Env
+
+logger = logging.getLogger(__name__)
+
+TEN_YEARS_SECONDS = 10 * 365 * 24 * 60 * 60
+
+_TOO_FAST = 'Too many requests. Please wait a moment and try again.'
+_DAILY_REACHED = 'Daily run limit reached. Please try again tomorrow.'
+_CAPACITY_REACHED = (
+    'Solantis is at capacity for today. Please try again tomorrow.'
+)
+_NOT_A_BROWSER = 'Forbidden'
+_NO_IDENTITY = 'Could not identify the session for this request.'
+
+
+def client_ip(request: Request) -> str:
+    """
+    Resolve the caller's IP address.
+
+    The ALB appends the peer it saw to X-Forwarded-For, so the rightmost
+    entry is the real client and any client-supplied prefix is not.
+
+    Args:
+        request: Incoming request.
+
+    Returns:
+        str: The client IP, or 'unknown' when there is no peer.
+    """
+    forwarded = request.headers.get('x-forwarded-for')
+    if forwarded:
+        return forwarded.split(',')[-1].strip()
+    return request.client.host if request.client else 'unknown'
+
+
+def require_browser_origin(request: Request) -> None:
+    """
+    Verify the request carries an Origin the frontend is served from.
+
+    Browsers send Origin on every cross-site fetch the frontend makes;
+    command line clients send none. No-op when limits are not enforced.
+
+    Args:
+        request: Incoming request.
+
+    Returns:
+        None. Raises HTTPException 403 when the origin is missing or
+        not allowed.
+    """
+    if not settings.limits_enforced:
+        return
+
+    origin = request.headers.get('origin', '')
+    if origin and origin in settings.cors_origins_list:
+        return
+    if (
+        origin
+        and settings.cors_origin_regex
+        and re.fullmatch(settings.cors_origin_regex, origin)
+    ):
+        return
+
+    logger.info(f'🤖 blocked origin={origin or "none"} ip={client_ip(request)}')
+    raise HTTPException(status_code=403, detail=_NOT_A_BROWSER)
+
+
+def _read_user_id(request: Request) -> str | None:
+    """
+    Read the user id the request already carries.
+
+    Prefers the solantis_user cookie, then the device id the frontend
+    forwards, which matches the id Amplitude uses.
+
+    Args:
+        request: Incoming request.
+
+    Returns:
+        str | None: The user id, or None when the request carries none.
+    """
+    cookie_id = valid_uuid(request.cookies.get('solantis_user'))
+    if cookie_id:
+        logger.info(f'👤 Existing user: {cookie_id}')
+        return cookie_id
+
+    device_id = valid_uuid(request.headers.get('x-solantis-device'))
+    if device_id:
+        logger.info(f'🔗 Adopted device id: {device_id}')
+        return device_id
+
+    return None
+
+
+def _set_user_cookie(response: Response, user_id: str) -> None:
+    """
+    Persist a user id in the solantis_user cookie.
+
+    Args:
+        response: Response the cookie is attached to.
+        user_id: Id to store.
+
+    Returns:
+        None.
+    """
+    # cross-site cookies (e.g. Vercel frontend → AWS-hosted API on
+    # staging/prod) require SameSite=None + Secure to be sent on fetch
+    # requests. Local dev is same-site over HTTP, so it stays on Lax.
+    is_https_env = settings.app_env != Env.local
+    response.set_cookie(
+        key='solantis_user',
+        value=user_id,
+        max_age=TEN_YEARS_SECONDS,
+        path='/',
+        httponly=True,
+        samesite='none' if is_https_env else 'lax',
+        secure=is_https_env,
+    )
+
+
+def resolve_feedback_user(request: Request) -> str:
+    """
+    Resolve the user id a feedback submission belongs to.
+
+    Never mints an id, so feedback is only filed under one a run
+    already used.
+
+    Args:
+        request: Incoming request.
+
+    Returns:
+        str: The user id carried by the request.
+
+    Raises:
+        HTTPException: 403 when the request carries no user id.
+    """
+    user_id = _read_user_id(request)
+    if user_id is None:
+        raise HTTPException(status_code=403, detail=_NO_IDENTITY)
+    return user_id
+
+
+def enqueue_guard(request: Request, response: Response) -> str:
+    """
+    Admit an enqueue request and resolve the caller's user id.
+
+    Checks the origin and the per-IP burst limits before resolving an
+    identity, then the per-user burst limit and the daily caps.
+
+    Args:
+        request: Incoming request.
+        response: Response the solantis_user cookie is attached to.
+
+    Returns:
+        str: The user id to attribute the run to.
+
+    Raises:
+        HTTPException: 403 for a disallowed origin, 429 when a limit is
+            reached, 503 when the counter store is unreachable.
+    """
+    require_browser_origin(request)
+
+    ip_address = client_ip(request)
+    if settings.limits_enforced:
+        rate_limit.enforce(
+            key=rate_limit.build_key('ip', ip_address, 'second'),
+            limit=settings.ip_requests_per_second,
+            message=_TOO_FAST,
+            window_seconds=1,
+        )
+        rate_limit.enforce(
+            key=rate_limit.build_key('ip', ip_address, 'minute'),
+            limit=settings.ip_requests_per_minute,
+            message=_TOO_FAST,
+            window_seconds=rate_limit.SECONDS_PER_MINUTE,
+        )
+
+    # /tasks/enqueue is the only route that declares this dependency,
+    # so it is the only path on which a new id can be minted
+    user_id = _read_user_id(request)
+    if user_id is None:
+        user_id = str(uuid.uuid4())
+        logger.info(f'🆕 New user: {user_id}')
+    _set_user_cookie(response, user_id)
+
+    if settings.limits_enforced:
+        rate_limit.enforce(
+            key=rate_limit.build_key('user', user_id, 'minute'),
+            limit=settings.user_requests_per_minute,
+            message=_TOO_FAST,
+            window_seconds=rate_limit.SECONDS_PER_MINUTE,
+        )
+        # daily counters only move once a run is accepted, so these
+        # read them without counting the request
+        rate_limit.enforce(
+            key=rate_limit.build_key('user', user_id, 'day'),
+            limit=settings.user_runs_per_day,
+            message=_DAILY_REACHED,
+        )
+        rate_limit.enforce(
+            key=rate_limit.build_key('ip', ip_address, 'day'),
+            limit=settings.ip_runs_per_day,
+            message=_DAILY_REACHED,
+        )
+        rate_limit.enforce(
+            key=rate_limit.build_key('global', 'day'),
+            limit=settings.global_runs_per_day,
+            message=_CAPACITY_REACHED,
+        )
+
+    return user_id
+
+
+def record_run(request: Request, user_id: str) -> None:
+    """
+    Count one accepted run against the per-user, per-IP and global caps.
+
+    Args:
+        request: Incoming request, used for the caller's IP.
+        user_id: Id the run is attributed to.
+
+    Returns:
+        None. Raises HTTPException 503 when the counter store is
+        unreachable.
+    """
+    if not settings.limits_enforced:
+        return
+
+    rate_limit.count_daily(
+        rate_limit.build_key('user', user_id, 'day'),
+        settings.user_runs_per_day,
+    )
+    rate_limit.count_daily(
+        rate_limit.build_key('ip', client_ip(request), 'day'),
+        settings.ip_runs_per_day,
+    )
+    rate_limit.count_daily(
+        rate_limit.build_key('global', 'day'),
+        settings.global_runs_per_day,
+    )
