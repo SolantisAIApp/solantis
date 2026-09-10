@@ -90,10 +90,10 @@ const EnqueueForm = () => {
           Recover missing values from external sources
         </h2>
         <p className='mb-6 text-sm leading-relaxed text-muted-foreground sm:text-base'>
-          Upload a dataset with missing values, and optionally the files that
-          might hold the answers. Solantis tracks down the real values — from
-          your sources or from other rows in your own data — and tells you how
-          confident it is in each fill, so you know which ones to trust.
+          Upload a target dataset with missing values, and optionally source
+          datasets to recover them from. Solantis fills each gap with a value
+          found in your sources or in other rows of your target dataset, and
+          gives every fill a confidence score.
         </p>
 
         <form
@@ -101,7 +101,7 @@ const EnqueueForm = () => {
             e.preventDefault();
             form.handleSubmit();
           }}
-          className='space-y-5 sm:space-y-6'
+          className='space-y-8 sm:space-y-10'
         >
           {/* target file input field */}
           <form.Field name='target_file'>
@@ -110,11 +110,8 @@ const EnqueueForm = () => {
                 field={field}
                 label='Target dataset (has missing values)'
                 accept='.csv,.parquet'
-                description={
-                  'Upload CSV or Parquet file (max 200MB). Blank cells ' +
-                  'count as missing — text like "unknown" or "NaN" is ' +
-                  'treated as a real value.'
-                }
+                hint='CSV or Parquet, max 200MB'
+                description='Only blank cells count as missing.'
               />
             )}
           </form.Field>
@@ -127,10 +124,10 @@ const EnqueueForm = () => {
                 label='Source datasets (optional)'
                 accept='.csv,.parquet'
                 multiple={true}
+                hint={`CSV or Parquet, up to ${MAX_SOURCE_FILES} files, 200MB each`}
                 description={
-                  `Up to ${MAX_SOURCE_FILES} CSV or Parquet files, max ` +
-                  '200MB each. Without a source, Solantis attempts ' +
-                  'recovery from within your target dataset itself.'
+                  'If none provided, Solantis attempts recovery from ' +
+                  'related rows and columns within your target dataset.'
                 }
               />
             )}
