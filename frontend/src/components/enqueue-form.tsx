@@ -11,7 +11,10 @@ import { Loader2 } from 'lucide-react';
 import FileInputField from '@/components/file-input-field';
 import { track } from '@/lib/analytics/track';
 import { getDeviceHeader } from '@/lib/cookies';
-import { enqueueFormSchema } from '@/lib/validation/enqueue-form-schema';
+import {
+  enqueueFormSchema,
+  MAX_SOURCE_FILES,
+} from '@/lib/validation/enqueue-form-schema';
 import { slideUp } from '@/lib/animations/motion-variants';
 import { motion } from 'framer-motion';
 
@@ -70,7 +73,10 @@ const EnqueueForm = () => {
       const formData = new FormData();
       // add files to the FormData object
       formData.append('target_file', value.target_file![0]); // gets the target file after submit button is clicked
-      formData.append('source_files', value.source_files![0]); // gets the source files after submit button is clicked
+      // sources are optional, so append each selected file if any
+      for (const sourceFile of Array.from(value.source_files ?? [])) {
+        formData.append('source_files', sourceFile);
+      }
 
       enqueueMutation.mutate(formData); // pass form data to the mutation function to send POST request to the backend
     },
@@ -84,9 +90,10 @@ const EnqueueForm = () => {
           Recover missing values from external sources
         </h2>
         <p className='mb-6 text-sm leading-relaxed text-muted-foreground sm:text-base'>
-          Upload a target dataset with missing values and a source dataset.
-          Solantis matches and fills true values, returning an updated dataset
-          with confidence scores.
+          Upload a dataset with missing values, and optionally the files that
+          might hold the answers. Solantis tracks down the real values — from
+          your sources or from other rows in your own data — and tells you how
+          confident it is in each fill, so you know which ones to trust.
         </p>
 
         <form
@@ -113,15 +120,18 @@ const EnqueueForm = () => {
           </form.Field>
 
           {/* source file input field */}
-          {/* TODO: Change label to "Source Files" when multi-file is supported */}
           <form.Field name='source_files'>
             {(field) => (
               <FileInputField
                 field={field}
-                label='Source dataset (reference values)'
+                label='Source datasets (optional)'
                 accept='.csv,.parquet'
-                description='Upload CSV or Parquet file'
-                // TODO: Set multiple={true} when multi-file upload is supported
+                multiple={true}
+                description={
+                  `Up to ${MAX_SOURCE_FILES} CSV or Parquet files, max ` +
+                  '200MB each. Without a source, Solantis attempts ' +
+                  'recovery from within your target dataset itself.'
+                }
               />
             )}
           </form.Field>
