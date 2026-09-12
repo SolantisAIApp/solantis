@@ -8,6 +8,7 @@ on:
       - 'backend/pyproject.toml'
       - 'backend/poetry.lock'
       - 'backend/src/solantis_mvp/**'
+      - 'backend/src/solantis_operators/**'
       - '!backend/src/solantis_mvp/api/**' # don't trigger on API changes
   workflow_dispatch:
 
