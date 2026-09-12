@@ -8,7 +8,7 @@ import polars as pl
 
 from solantis_mvp.worker.constants import (
     NUMERIC_TYPES,
-    WEB_LOOKUP_HANDLE,
+    PUBLIC_WEB_HANDLE,
     UncommittedReason,
 )
 from solantis_mvp.worker.helpers.missing_value_report import (
@@ -528,14 +528,20 @@ def build_lookup_columns(
     if plan is None:
         return lookup
     for step in plan.steps:
-        if not step.source_columns or step.source_handle == WEB_LOOKUP_HANDLE:
+        if not step.source_columns:
             continue
-        source = _resolve_source(step.source_handle, sources_metadata)
-        # a step naming a source the run lacks has nothing to look up in
-        if source is None:
-            continue
-        for column in step.target_columns:
-            lookup[(source.source_handle, column)] = list(step.source_columns)
+        for handle in step.source_handles:
+            if handle == PUBLIC_WEB_HANDLE:
+                continue
+            source = _resolve_source(handle, sources_metadata)
+            # a step naming a source the run lacks has nothing to
+            # look up in
+            if source is None:
+                continue
+            for column in step.target_columns:
+                lookup[(source.source_handle, column)] = list(
+                    step.source_columns
+                )
     return lookup
 
 
@@ -668,7 +674,7 @@ def build_signals_and_postprocess_struct(
 
         # TODO: gate on the strategy here, run for source_join and
         # target_lookup fills only
-        # if source_path is not None and source_path != WEB_LOOKUP_HANDLE:
+        # if source_path is not None and source_path != PUBLIC_WEB_HANDLE:
         #     source_score = 0.0
         #     # why the source lookup left the score at zero. it stays set
         #     # whether the lookup ran and found nothing or never ran at
