@@ -75,7 +75,8 @@ class WebLookupParams(BaseModel):
             'postcode of the address or the year a company was founded. '
             'It is the instruction used to find the value in the page '
             'text when access_method is page, and it documents the step '
-            'for the other two methods.'
+            'for the other two methods. The value it describes is what '
+            'fills the target column.'
         )
     )
     result_selector: Optional[str] = Field(
