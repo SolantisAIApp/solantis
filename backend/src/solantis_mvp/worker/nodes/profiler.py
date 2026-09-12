@@ -3,6 +3,7 @@ from typing import cast
 
 import polars as pl
 
+from solantis_mvp.helpers.sanitize import sanitize_handle
 from solantis_mvp.worker.helpers.dataset_profile import (
     create_dataset_profile,
 )
@@ -71,7 +72,10 @@ def profiler(state: SampleGraphState) -> dict:
         # create a map of original handles to semantic handles and descriptions
         # from structured LLM output
         semantic_map = {
-            item.original_handle: (item.semantic_handle, item.description)
+            item.original_handle: (
+                sanitize_handle(item.semantic_handle),
+                item.description,
+            )
             for item in semantic_handles.sources
         }
         updated_sources_metadata = [
