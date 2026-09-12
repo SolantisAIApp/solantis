@@ -57,8 +57,8 @@ MIN_IMPUTATION_CONFIDENCE = 0.4
 
 # provenance handles that name no uploaded source file
 TARGET_INTERNAL_HANDLE = 'target_internal'
-WEB_LOOKUP_HANDLE = 'web_lookup'
-SOURCELESS_HANDLES = frozenset({TARGET_INTERNAL_HANDLE, WEB_LOOKUP_HANDLE})
+PUBLIC_WEB_HANDLE = 'public_web'
+SOURCELESS_HANDLES = frozenset({TARGET_INTERNAL_HANDLE, PUBLIC_WEB_HANDLE})
 
 # why a recovered value was dropped instead of committed to the output
 UncommittedReason = Literal[
