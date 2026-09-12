@@ -22,7 +22,7 @@ from solantis_mvp.worker.helpers.output_data import (
     validate_imputation_quality,
 )
 from solantis_mvp.worker.helpers.run_errors import RUN_ERROR_MESSAGES
-from solantis_mvp.worker.schemas.imputation_plan import (
+from solantis_mvp.worker.schemas.recovery_plan import (
     SampleImputationPlan,
 )
 from solantis_mvp.worker.schemas.run_results import (

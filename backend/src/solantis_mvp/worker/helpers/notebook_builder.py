@@ -13,7 +13,7 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.imputation_plan import StepUnion
+from solantis_mvp.worker.schemas.recovery_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('horizon.graph')

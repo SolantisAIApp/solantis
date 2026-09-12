@@ -20,7 +20,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     cast_polars_scalar_to_float,
     json_safe_nested_primitives,
 )
-from solantis_mvp.worker.schemas.imputation_plan import (
+from solantis_mvp.worker.schemas.recovery_plan import (
     FullDatasetImputationPlan,
     PlanUnion,
     StepUnion,

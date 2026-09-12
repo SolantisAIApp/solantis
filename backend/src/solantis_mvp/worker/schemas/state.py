@@ -8,13 +8,13 @@ from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.imputation_plan import (
-    PlanUnion,
-    SampleImputationPlan,
-)
 from solantis_mvp.worker.schemas.null_reports import (
     MissingValueReport,
     SampleMissingValueReport,
+)
+from solantis_mvp.worker.schemas.recovery_plan import (
+    PlanUnion,
+    SampleImputationPlan,
 )
 from solantis_mvp.worker.schemas.run_results import (
     FullRunResult,

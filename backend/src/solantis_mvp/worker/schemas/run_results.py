@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
-from solantis_mvp.worker.schemas.imputation_plan import (
+from solantis_mvp.worker.schemas.recovery_plan import (
     SampleImputationPlan,
 )
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
