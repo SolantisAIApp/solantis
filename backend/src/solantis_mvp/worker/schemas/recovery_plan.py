@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from solantis_operators.registry import OperatorParams
 from solantis_operators.shared.row_filter import RowCondition
+from solantis_operators.web_lookup.params import WebAccessMethod
 
 # ---------------------------------------------------------------------------
 # Base classes (shared fields)
@@ -143,6 +144,74 @@ class BaseRecoveryPlan(BaseModel):
     """Shared base for imputation plan variants."""
 
     pass
+
+
+class WebSource(BaseModel):
+    """A website or API a step retrieves values from.
+
+    Each must be a full URL that returns the data itself over HTTP and
+    is reachable without a login. Give the address the answer sits at,
+    not the homepage of the site holding it.
+    """
+
+    url: Optional[str] = Field(
+        default=None,
+        description=(
+            'A fixed address, fetched once and in full so that '
+            'everything it returns is available to every missing row. '
+            'Give the address of the resource itself, not a page '
+            'linking to it, and no placeholders — those belong in '
+            'url_template. Set either url or url_template, never both.'
+        ),
+    )
+    url_template: Optional[str] = Field(
+        default=None,
+        description=(
+            'A URL with target column names in braces, used when the '
+            'address depends on values in the row, for example '
+            "'https://api.postcodes.io/postcodes?q={address_line}'. "
+            'Each name in braces must match a target column exactly, '
+            'because the engineer substitutes the column values by '
+            'name. One URL is built per distinct combination of those '
+            'values, never one per row. Only if the source needs a '
+            'key, which should be rare, write {api_key} where it '
+            'expects it. That is the one placeholder that is not a '
+            'column. Set either url_template or url, never both.'
+        ),
+    )
+    access_method: WebAccessMethod = Field(
+        description=(
+            'How the source is read. download fetches a file and loads '
+            'it as a table, so the URL must return the file itself. '
+            'api_query fetches a URL that answers with json. page '
+            'fetches a web page and reads the value out of its text. '
+            'Prefer download or api_query whenever a source offers '
+            'structured data, because reading text is the least '
+            'precise of the three.'
+        )
+    )
+    purpose: str = Field(
+        description=(
+            'What this source provides and which target columns it '
+            'helps fill. An engineer who has never seen this source '
+            'must be able to tell from it what to look for in the '
+            "response to fill the step's missing values."
+        )
+    )
+    api_key_env: Optional[str] = Field(
+        default=None,
+        description=(
+            'Normally this is empty. A source that needs a key is the '
+            'last resort, reached only after checking that no source '
+            'without one publishes the value and that no other '
+            'strategy can recover it, because a key the run does not '
+            'provide makes the step fail. Then give the name of the '
+            'environment variable holding it, for example '
+            "'OPENCAGE_API_KEY', never the key itself, and only a name "
+            'the run provides. Write {api_key} into url_template where '
+            'the key belongs.'
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
