@@ -230,6 +230,18 @@ class SampleNovelStep(BaseRecoveryStep):
 
     step_kind: Literal['novel'] = 'novel'
 
+    # --- Web sources ---
+    web_sources: list[WebSource] = Field(
+        default_factory=list,
+        description=(
+            'The web sources this step reads from. Required when '
+            '"public_web" is in source_handles and empty otherwise. '
+            'One entry is usual. Add more only when a single address '
+            'does not cover every missing row but others must be used '
+            'in addition to it.'
+        ),
+    )
+
     # --- Generalization ---
     rule: str = Field(
         description=(
