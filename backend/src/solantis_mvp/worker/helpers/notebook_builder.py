@@ -12,6 +12,10 @@ from solantis_mvp.helpers.file_storage import (
     s3_uri_to_key,
 )
 from solantis_mvp.worker.config import settings as app_settings
+from solantis_mvp.worker.constants import (
+    SOURCELESS_HANDLES,
+    TARGET_INTERNAL_HANDLE,
+)
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.recovery_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
@@ -117,7 +121,18 @@ def _null_report_code() -> str:
     )
 
 
-def _source_markdown(source: SourceMetadata) -> str:
+def _source_var_names(source: SourceMetadata) -> tuple[str, str]:
+    """Returns the frame and schema variable names for one source.
+
+    Each source loads into its own pair of notebook variables, named
+    after its handle so a step reading several sources keeps them
+    apart.
+    """
+    handle = source.semantic_handle or source.source_handle
+    return f'source_{handle}_df', f'source_{handle}_schema'
+
+
+def _source_markdown(source: SourceMetadata, source_var_name: str) -> str:
     handle = source.semantic_handle or source.source_handle
     desc = source.description or 'No description available.'
     return (
@@ -127,13 +142,13 @@ def _source_markdown(source: SourceMetadata) -> str:
         '\n'
         f'{desc}\n'
         '\n'
-        '`source_df` — the source dataset for this step (read-only, '
-        'do not modify).'
+        f'`{source_var_name}` — this source dataset (read-only, do '
+        'not modify).'
     )
 
 
-def _source_code(source_uri: str) -> str:
-    """Returns source code for the source dataset cell.
+def _render_source_load_code(source_uri: str, source_var_name: str) -> str:
+    """Returns the code for the cell that loads one source dataset.
 
     Reads the source file directly from its S3 URI via polars + fsspec.
     Source URIs are stable per step (known at notebook-build time) and
@@ -144,48 +159,60 @@ def _source_code(source_uri: str) -> str:
         source_uri: S3 URI for the source file (e.g.
             's3://bucket/sources/geo.parquet'). Used verbatim as the
             path argument to polars' read_parquet / read_csv.
+        source_var_name: notebook variable the loaded frame is bound
+            to.
 
     Returns:
-        Python source code for the cell: loads `source_df` from the
-        S3 URI and displays it.
+        Python code for the cell: loads the frame from the S3 URI and
+        displays it.
     """
-    if source_uri.endswith('.csv'):
-        return f'source_df = pl.read_csv({source_uri!r})\nsource_df'
-    return f'source_df = pl.read_parquet({source_uri!r})\nsource_df'
+    reader = 'read_csv' if source_uri.endswith('.csv') else 'read_parquet'
+    return f'{source_var_name} = pl.{reader}({source_uri!r})\n{source_var_name}'
 
 
 def _source_metadata_markdown() -> str:
     return '## Source metadata\nColumn names, dtypes, and shape.'
 
 
-def _source_metadata_code(source: SourceMetadata) -> str:
+def _source_metadata_code(
+    source: SourceMetadata,
+    source_schema_var_name: str,
+) -> str:
     if source.schema_info is None:
         return (
-            '# source schema not available\nsource_schema = None\nsource_schema'
+            f'# source schema not available\n'
+            f'{source_schema_var_name} = None\n'
+            f'{source_schema_var_name}'
         )
     schema_literal = pprint.pformat(
         source.schema_info, width=88, sort_dicts=False
     )
-    return f'source_schema = {schema_literal}\nsource_schema'
+    return (
+        f'{source_schema_var_name} = {schema_literal}\n{source_schema_var_name}'
+    )
 
 
-def _find_source_for_step(
+def _resolve_step_sources(
     step: StepUnion,
     sources_metadata: list[SourceMetadata],
-) -> SourceMetadata | None:
-    """Match step.source_handle to a SourceMetadata entry.
+) -> list[SourceMetadata]:
+    """Match each of the step's source handles to a SourceMetadata entry.
 
-    Returns None for target_internal and web_lookup strategies, or if
-    no matching source is found.
+    target_internal and public_web name no uploaded file and are
+    skipped, as is a handle with no matching source.
     """
-    if step.source_handle in ('target_internal', 'web_lookup'):
-        return None
-    for src in sources_metadata:
-        # match on either handle: semantic_handle is assigned by the
-        # profiler LLM and can be missing for an individual source
-        if step.source_handle in (src.semantic_handle, src.source_handle):
-            return src
-    return None
+    resolved: list[SourceMetadata] = []
+    for handle in step.source_handles:
+        if handle in SOURCELESS_HANDLES:
+            continue
+        for src in sources_metadata:
+            # match on either handle: semantic_handle is assigned by
+            # the profiler LLM and can be missing for an individual
+            # source
+            if handle in (src.semantic_handle, src.source_handle):
+                resolved.append(src)
+                break
+    return resolved
 
 
 def render_validation_markdown(step: StepUnion) -> str:
@@ -201,7 +228,9 @@ def render_validation_markdown(step: StepUnion) -> str:
         '\n'
         f'**Step objective:** {step.rule}\n'
         '\n'
-        f'**Validation criteria:** {step.validation_criteria}\n'
+        '**Validation criteria:**\n'
+        + '\n'.join(f'- {criterion}' for criterion in step.validation_criteria)
+        + '\n'
         '\n'
         f'**Target columns (to be imputed):** {target_columns}\n'
         '\n'
@@ -281,9 +310,10 @@ def build_step_notebook(
     code cells via nbclient so their outputs are frozen into the .ipynb
     file; validation and output cells are left unexecuted.
 
-    Source cells are only added when the step uses a source-based
-    strategy (step.source_handle matches a semantic_handle in
-    sources_metadata). Skipped for target_internal and web_lookup.
+    One block of source cells is added per handle in
+    step.source_handles that matches a source in sources_metadata.
+    target_internal and public_web name no uploaded file, so they add
+    no cells.
 
     Args:
         step: the dispatched imputation step, providing input/output
@@ -335,21 +365,27 @@ def build_step_notebook(
         _code_cell(_null_report_code(), 'context'),
     ]
 
-    # add source cells for source-based strategies
-    source = _find_source_for_step(step, sources_metadata or [])
-    if source is not None:
+    # add one block of source cells per source the step draws from
+    for source in _resolve_step_sources(step, sources_metadata or []):
         if source.s3_uri is None:
             raise ValueError(
                 f'source {source.source_handle!r} has no s3_uri — '
                 'load_null_profiler must set it for the notebook '
                 'worker to read the source at execution time'
             )
+        source_var_name, source_schema_var_name = _source_var_names(source)
         cells.extend(
             [
-                _context_md_cell(_source_markdown(source)),
-                _code_cell(_source_code(source.s3_uri), 'context'),
+                _context_md_cell(_source_markdown(source, source_var_name)),
+                _code_cell(
+                    _render_source_load_code(source.s3_uri, source_var_name),
+                    'context',
+                ),
                 _context_md_cell(_source_metadata_markdown()),
-                _code_cell(_source_metadata_code(source), 'context'),
+                _code_cell(
+                    _source_metadata_code(source, source_schema_var_name),
+                    'context',
+                ),
             ]
         )
 
@@ -448,6 +484,15 @@ def _find_validation_markdown_index(nb: nbformat.NotebookNode) -> int:
     raise ValueError('No validation code cell found in notebook')
 
 
+def _source_line(handle: str) -> str:
+    """Returns the task cell line for one of the step's source handles."""
+    if handle == TARGET_INTERNAL_HANDLE:
+        return f'- `{handle}` — the target dataset itself'
+    if handle in SOURCELESS_HANDLES:
+        return f'- `{handle}` — retrieved from the web, no dataframe'
+    return f'- `{handle}` → `source_{handle}_df`'
+
+
 def insert_task_cell(
     notebook_path: str,
     step: StepUnion,
@@ -456,7 +501,7 @@ def insert_task_cell(
 
     Creates a markdown cell tagged "task" describing the step's
     objective, target columns, strategy, source context, and source
-    handle. Inserts it before the validation markdown cell.
+    handles. Inserts it before the validation markdown cell.
 
     Args:
         notebook_path: Path to the .ipynb file.
@@ -483,9 +528,8 @@ def insert_task_cell(
         '\n'
         f'{step.retrieval_procedure}\n'
         '\n'
-        '### Source handle\n'
-        '\n'
-        f'`{step.source_handle}`'
+        '### Sources\n'
+        '\n' + '\n'.join(_source_line(handle) for handle in step.source_handles)
     )
 
     cell = nbformat.v4.new_markdown_cell(source=content)
