@@ -4,6 +4,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+# fewest rows holding a value before a group can be judged; the
+# operator applies it and the field descriptions quote it
+MIN_SUPPORT_ROWS = 3
+
 
 class TargetInferenceParams(BaseModel):
     """A step that fills a column from rows that look alike in the target.
@@ -37,8 +41,9 @@ class TargetInferenceParams(BaseModel):
             'filled. Rows agreeing on all of them form one group. Pick '
             'columns that make the rows of a group agree on the value, '
             'checked on the rows where both are present. Too few columns '
-            'leave groups with mixed values. Too many leave groups with a '
-            'handful of rows, which cannot be judged. For example, country '
+            'leave groups with mixed values. Too many leave groups too '
+            f'small to judge, and a group needs at least '
+            f'{MIN_SUPPORT_ROWS} rows holding a value. For example, country '
             'and product_type together predict a vat_rate, while country '
             'alone leaves several rates in one group.'
         ),
