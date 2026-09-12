@@ -3,6 +3,32 @@
 from pathlib import Path
 
 
+def sanitize_handle(handle: str, max_length: int = 50) -> str:
+    """Reduce a handle to the characters every consumer accepts.
+
+    A handle names a source in prompts, in the provenance string of a
+    fill, and in the notebook variable the source loads into, so it is
+    kept to alphanumerics and underscores.
+
+    Args:
+        handle: Raw handle, e.g. one an LLM proposed.
+        max_length: Maximum length for the handle (default: 50)
+
+    Returns:
+        Sanitized handle string, or 'source' if empty after sanitization
+
+    Examples:
+        >>> sanitize_handle('customer_orders')
+        'customer_orders'
+        >>> sanitize_handle('Customer Orders (2023)')
+        'CustomerOrders2023'
+    """
+    sanitized = ''.join(
+        char for char in handle if char.isalnum() or char == '_'
+    )
+    return sanitized[:max_length] if sanitized else 'source'
+
+
 def generate_handle(s3_key: str, max_length: int = 50) -> str:
     """Generate sanitized LLM-friendly file-handle from S3 key.
 
@@ -34,8 +60,6 @@ def generate_handle(s3_key: str, max_length: int = 50) -> str:
         parts = parts[:-2]
     cleaned_name = '_'.join(parts)
 
-    # keep only alphanumeric characters and underscores
-    sanitized = ''.join(c for c in cleaned_name if c.isalnum() or c == '_')
-
-    # truncate to max length, fallback to 'source' if empty
-    return sanitized[:max_length] if sanitized else 'source'
+    # keep only alphanumeric characters and underscores, truncate to
+    # max length, fallback to 'source' if empty
+    return sanitize_handle(cleaned_name, max_length)
