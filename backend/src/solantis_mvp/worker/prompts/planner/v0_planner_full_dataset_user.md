@@ -1,4 +1,4 @@
-Build a `FullDatasetImputationPlan` to fill the missing values in the full target dataset, starting from the sample plan below — keep what still applies, change what does not.
+Build a `FullDatasetRecoveryPlan` to fill the missing values in the full target dataset, starting from the sample plan below — keep what still applies, change what does not.
 
 ## Sample plan
 
