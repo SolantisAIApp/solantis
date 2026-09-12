@@ -7,7 +7,10 @@ readme = 'README.md'
 requires-python = '>=3.11,<3.14'
 
 [tool.poetry]
-packages = [{ include = 'solantis_mvp', from = 'src' }]
+packages = [
+    { include = 'solantis_mvp', from = 'src' },
+    { include = 'solantis_operators', from = 'src' },
+]
 exclude = ['notebooks/**', 'tests/**']
 
 
@@ -70,8 +73,20 @@ extend-exclude = ['notebooks/**', '*.ipynb']
 quote-style = 'single'
 
 [tool.ruff.lint]
-select = ['E', 'F', 'Q', 'I']
+select = ['E', 'F', 'Q', 'I', 'TID251']
 ignore = ["Q000", "Q003"]
+
+# operators run inside sandbox notebooks and are imported by the app,
+# never the other way round: keep them free of app and orchestration
+# imports
+[tool.ruff.lint.per-file-ignores]
+'src/solantis_mvp/**' = ['TID251']
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+'solantis_mvp'.msg = 'operators stay app-independent'
+'celery'.msg = 'operators stay app-independent'
+'langgraph'.msg = 'operators stay app-independent'
+'langchain_anthropic'.msg = 'operators stay app-independent'
 
 [tool.ruff.lint.flake8-quotes]
 inline-quotes = 'single'
