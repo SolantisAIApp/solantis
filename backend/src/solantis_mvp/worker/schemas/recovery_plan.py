@@ -1,11 +1,11 @@
 """Recovery plan and step schemas.
 
-Steps vary along two axes. `step_type` is the planning mode: a sample
-step is written from the representative sample, and a full dataset
-step adapts one for the full run, which is why each full class
-inherits its sample counterpart. `step_kind` is how the step runs: a
-novel step is prose an engineer implements, an operator step is
-parameters an operator runs.
+Steps vary along two axes. The planning mode is the class itself: a
+sample step is written from the representative sample, and a full
+dataset step adapts one for the full run, which is why each full
+class inherits its sample counterpart. `step_kind` is how the step
+runs: a novel step is prose an engineer implements, an operator step
+is parameters an operator runs.
 
 - BaseRecoveryStep / BaseRecoveryPlan: shared fields.
 - SampleNovelStep / FullDatasetNovelStep: prose steps.
@@ -13,8 +13,9 @@ parameters an operator runs.
 - SampleRecoveryPlan / FullDatasetRecoveryPlan: the plans, holding
   novel steps.
 
-StepUnion / PlanUnion are Annotated discriminated unions keyed by
-the `step_type` and `plan_type` literals on each subclass.
+StepUnion is a plain union of the novel steps, resolved by the fields
+each class requires. PlanUnion is an Annotated discriminated union
+keyed by the `plan_type` literal on each plan.
 """
 
 from typing import Annotated, Literal, Optional, Union
@@ -22,6 +23,7 @@ from typing import Annotated, Literal, Optional, Union
 from pydantic import BaseModel, Field
 
 from solantis_operators.registry import OperatorParams
+from solantis_operators.shared.row_filter import RowCondition
 
 # ---------------------------------------------------------------------------
 # Base classes (shared fields)
@@ -48,6 +50,22 @@ class BaseRecoveryStep(BaseModel):
         )
     )
 
+    # --- Row scope ---
+    row_filter: list[RowCondition] = Field(
+        default_factory=list,
+        description=(
+            'Conditions that narrow which rows this step fills, all of '
+            'which must hold for a row to be in scope. Usually it is '
+            'empty, because a step applies to every row where its '
+            'target columns are missing. Add conditions when the step '
+            'only works on part of those rows. For example, a tax rate '
+            'that can be recovered for business accounts but not for '
+            'private ones needs a condition on account_type, and a '
+            'lookup that matches rows on their postcode needs one on '
+            'postcode being present.'
+        ),
+    )
+
     # --- Observation ---
     sample_observations: str = Field(
         description=(
@@ -64,13 +82,14 @@ class BaseRecoveryStep(BaseModel):
         )
     )
 
-    source_handle: str = Field(
+    source_handles: list[str] = Field(
+        min_length=1,
         description=(
-            'Identifies the data source for this step. For source-based '
-            'strategies: use the semantic handle of the source dataset. '
+            'Identifies the data sources for this step. For source-based '
+            'strategies: use the semantic handles of the source datasets. '
             'For target-internal strategies: "target_internal". '
-            'For web-based strategies: "web_lookup".'
-        )
+            'For web-based strategies: "public_web".'
+        ),
     )
     source_columns: list[str] = Field(
         default_factory=list,
@@ -140,7 +159,6 @@ class SampleNovelStep(BaseRecoveryStep):
     it from the prose fields.
     """
 
-    step_type: Literal['sample'] = 'sample'
     step_kind: Literal['novel'] = 'novel'
 
     # --- Generalization ---
@@ -227,32 +245,38 @@ class SampleNovelStep(BaseRecoveryStep):
     )
 
     # --- Verification ---
-    validation_criteria: str = Field(
+    # TODO(#573): render the globally applied checks into the planner
+    # user prompt, so this description can drop its copy of them
+    validation_criteria: list[str] = Field(
+        min_length=1,
         description=(
             "Concrete validation checks for this step's output, written as "
             'conditions that can be directly translated into assert statements '
-            'in Python. Each check must reference specific column names and '
-            'expected outcomes. '
+            'in Python. One entry per check, each a single statement. Each '
+            'check must reference specific column names and expected '
+            'outcomes. '
             'Use proportions in any quantitative check, never absolute counts '
             "— e.g. '≥90% of nulls in X filled', not 'at least 45 rows of X "
             "filled'. "
             'Proportions are measured per target column, against the nulls in '
             "that column on the step's input dataset. "
+            'These checks are asserted globally on every step whatever its '
+            'strategy: values already present are unchanged, column types '
+            'are unchanged, the row count is unchanged, the null count does '
+            'not increase, and every filled cell carries a source '
+            'annotation. Write only the checks specific to this step that '
+            'those do not cover. '
             'Include at minimum: '
             '(1) completeness — the proportion of the nulls in the target '
             "column on the step's input dataset that should end up non-null, "
-            '(2) correctness — a structural property imputed values must '
+            '(2) correctness — a structural property filled values must '
             'satisfy (e.g. membership in a source column, a deterministic '
-            'relationship), '
-            "(3) safety — values non-null in the target column on the step's "
-            'input dataset remain unchanged, and column types are unchanged. '
+            'relationship). '
             'Do not cite sample values or restate the rule. '
-            'Example: for a step imputing column X from source column Y, '
-            "'at least 90% of nulls in X on this step's input dataset are "
-            'filled; every imputed value in X appears in source.Y; values '
-            "non-null in X on this step's input dataset remain unchanged; "
-            "column X dtype is unchanged'."
-        )
+            'Example: for a step filling column X from source column Y, '
+            '["at least 90% of nulls in X on this step\'s input dataset are '
+            'filled", "every filled value in X appears in source.Y"].'
+        ),
     )
 
 
@@ -271,7 +295,6 @@ class SampleOperatorStep(BaseRecoveryStep):
     exactly.
     """
 
-    step_type: Literal['sample'] = 'sample'
     step_kind: Literal['operator'] = 'operator'
 
     params: OperatorParams = Field(
@@ -352,8 +375,6 @@ class FullDatasetNovelStep(SampleNovelStep):
     explaining the reuse decision.
     """
 
-    step_type: Literal['full_dataset'] = 'full_dataset'
-
     # --- Generalization ---
     rule: str = Field(
         description=(
@@ -425,24 +446,44 @@ class FullDatasetNovelStep(SampleNovelStep):
     )
 
     # --- Verification ---
-    validation_criteria: str = Field(
+    validation_criteria: list[str] = Field(
+        min_length=1,
         description=(
-            "Concrete checks for this step's output, written as conditions "
-            'that translate directly to Python asserts. Use proportions '
-            'never absolute counts — measured per target column against '
-            'the nulls remaining in that column when this step starts, '
-            'after earlier dependent steps have run. Include at minimum: '
-            'completeness (proportion filled), correctness (a structural '
-            'property imputed values must satisfy), and safety (non-null '
-            'values and column types unchanged). '
             "Rewrite the step's validation_criteria only when the checks "
             "no longer match this step's rule, strategy, "
             'retrieval_procedure, or expected_confidence, when the '
             'criteria text contains specific values from the sample, for '
             'example row IDs or counts, or when the proportion of nulls '
             'this step can fill at full scale differs from the sample '
-            'plan; otherwise keep it as is.'
-        )
+            'plan; otherwise keep it as is. '
+            'Validation criteria are concrete checks for this '
+            "step's output, written as conditions that can be directly "
+            'translated into assert statements in Python. One entry per '
+            'check, each a single statement. Each check must reference '
+            'specific column names and expected outcomes. '
+            'Use proportions in any quantitative check, never absolute counts '
+            "— e.g. '≥90% of nulls in X filled', not 'at least 45 rows of X "
+            "filled'. "
+            'Proportions are measured per target column, against the nulls '
+            'remaining in that column when this step starts, after earlier '
+            'dependent steps have run. '
+            'These checks are asserted globally on every step whatever its '
+            'strategy: values already present are unchanged, column types '
+            'are unchanged, the row count is unchanged, the null count does '
+            'not increase, and every filled cell carries a source '
+            'annotation. Write only the checks specific to this step that '
+            'those do not cover. '
+            'Include at minimum: '
+            '(1) completeness — the proportion of the nulls in the target '
+            'column that should end up non-null, '
+            '(2) correctness — a structural property filled values must '
+            'satisfy (e.g. membership in a source column, a deterministic '
+            'relationship). '
+            'Do not cite sample values or restate the rule. '
+            'Example: for a step filling column X from source column Y, '
+            '["at least 90% of nulls in X are filled", "every filled value '
+            'in X appears in source.Y"].'
+        ),
     )
 
     # --- Revision (required on this variant) ---
@@ -488,8 +529,6 @@ class FullDatasetOperatorStep(SampleOperatorStep):
     not generalize to the full dataset. Every step must declare a
     reuse_status and a revision_note explaining your reuse decision.
     """
-
-    step_type: Literal['full_dataset'] = 'full_dataset'
 
     # --- Revision (required on this variant) ---
     reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
@@ -589,10 +628,7 @@ class FullDatasetRecoveryPlan(BaseRecoveryPlan):
 # ---------------------------------------------------------------------------
 
 
-StepUnion = Annotated[
-    Union[SampleNovelStep, FullDatasetNovelStep],
-    Field(discriminator='step_type'),
-]
+StepUnion = Union[SampleNovelStep, FullDatasetNovelStep]
 
 PlanUnion = Annotated[
     Union[SampleRecoveryPlan, FullDatasetRecoveryPlan],
