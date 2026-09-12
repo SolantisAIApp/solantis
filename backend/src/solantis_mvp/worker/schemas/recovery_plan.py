@@ -1,11 +1,17 @@
-"""Imputation plan and step schemas, split into base + mode-specific
-subclasses with Pydantic discriminated unions.
+"""Recovery plan and step schemas.
+
+Steps vary along two axes. `step_type` is the planning mode: a sample
+step is written from the representative sample, and a full dataset
+step adapts one for the full run, which is why each full class
+inherits its sample counterpart. `step_kind` is how the step runs: a
+novel step is prose an engineer implements, an operator step is
+parameters an operator runs.
 
 - BaseRecoveryStep / BaseRecoveryPlan: shared fields.
-- SampleNovelStep / SampleRecoveryPlan: emitted by the sample
-  planner.
-- FullDatasetNovelStep / FullDatasetRecoveryPlan: emitted by
-  the full-dataset planner after adapting a SampleRecoveryPlan.
+- SampleNovelStep / FullDatasetNovelStep: prose steps.
+- SampleOperatorStep / FullDatasetOperatorStep: operator steps.
+- SampleRecoveryPlan / FullDatasetRecoveryPlan: the plans, holding
+  novel steps.
 
 StepUnion / PlanUnion are Annotated discriminated unions keyed by
 the `step_type` and `plan_type` literals on each subclass.
@@ -263,7 +269,6 @@ class SampleOperatorStep(BaseRecoveryStep):
     strategy. This step names one and supplies its parameters.
     Use one whenever an operator's parameters can express the step
     exactly.
-
     """
 
     step_type: Literal['sample'] = 'sample'
@@ -271,8 +276,8 @@ class SampleOperatorStep(BaseRecoveryStep):
 
     params: OperatorParams = Field(
         description=(
-            'The operator to run and the parameters it needs to run this step '
-            'params.operator picks the operator, and each '
+            'The operator to run and the parameters it needs to run this '
+            'step. params.operator picks the operator, and each '
             'operator defines the parameters that go with it.'
         )
     )
@@ -467,6 +472,51 @@ class FullDatasetNovelStep(SampleNovelStep):
             'dataset evidence that confirmed the step. '
             'For reuse_status="adapt": one or two sentences stating what '
             'changed in this step and why, referencing the full dataset '
+            'evidence that triggered the change. '
+            'For reuse_status="new": one or two sentences stating why the '
+            'step was added, what null pattern it addresses, and why no '
+            'existing step could be adapted to cover it.'
+        )
+    )
+
+
+class FullDatasetOperatorStep(SampleOperatorStep):
+    """Operator step in a full dataset plan.
+
+    One operator step applied to the full target dataset, adapted
+    from a step in the sample plan. Rewrite params only when they do
+    not generalize to the full dataset. Every step must declare a
+    reuse_status and a revision_note explaining your reuse decision.
+    """
+
+    step_type: Literal['full_dataset'] = 'full_dataset'
+
+    # --- Revision (required on this variant) ---
+    reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
+        description=(
+            'Whether this step is kept from the sample plan, adapted from '
+            'a sample-plan step, or newly added. '
+            '"reuse": the sample step applies as-is to the full dataset; '
+            'its params did not change. '
+            '"adapt": one or more params were rewritten because they did '
+            'not generalize to the full dataset. '
+            '"new": no sample step addresses the null pattern this step '
+            'fills, so a step had to be added to cover it. '
+            'Keep the step_id from the sample plan for "reuse" and "adapt"; '
+            'assign a fresh step_id for "new". '
+            'Prefer "adapt" over "new" when both are viable — adding a new '
+            'step is more expensive than adapting one.'
+        )
+    )
+    revision_note: str = Field(
+        description=(
+            'Required for every step. A short explanation of the reuse '
+            'decision for this step. '
+            'For reuse_status="reuse": one sentence stating why the step '
+            'can be reused on the full dataset, referencing the full '
+            'dataset evidence that confirmed the step. '
+            'For reuse_status="adapt": one or two sentences stating which '
+            'params changed and why, referencing the full dataset '
             'evidence that triggered the change. '
             'For reuse_status="new": one or two sentences stating why the '
             'step was added, what null pattern it addresses, and why no '
