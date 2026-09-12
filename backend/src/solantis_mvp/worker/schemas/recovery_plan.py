@@ -2,9 +2,9 @@
 subclasses with Pydantic discriminated unions.
 
 - BaseRecoveryStep / BaseRecoveryPlan: shared fields.
-- SampleRecoveryStep / SampleRecoveryPlan: emitted by the sample
+- SampleNovelStep / SampleRecoveryPlan: emitted by the sample
   planner.
-- FullDatasetRecoveryStep / FullDatasetRecoveryPlan: emitted by
+- FullDatasetNovelStep / FullDatasetRecoveryPlan: emitted by
   the full-dataset planner after adapting a SampleRecoveryPlan.
 
 StepUnion / PlanUnion are Annotated discriminated unions keyed by
@@ -14,6 +14,8 @@ the `step_type` and `plan_type` literals on each subclass.
 from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
+
+from solantis_operators.registry import OperatorParams
 
 # ---------------------------------------------------------------------------
 # Base classes (shared fields)
@@ -90,7 +92,7 @@ class BaseRecoveryStep(BaseModel):
         )
     )
 
-    # --- Revision (optional on base; required on FullDatasetRecoveryStep) ---
+    # --- Revision (FullDatasetNovelStep redeclares this as required) ---
     revision_note: Optional[str] = Field(
         default=None,
         description=(
@@ -123,15 +125,17 @@ class BaseRecoveryPlan(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class SampleRecoveryStep(BaseRecoveryStep):
-    """Imputation step produced by the sample planner.
+class SampleNovelStep(BaseRecoveryStep):
+    """Recovery step produced by the planning agent from the sample.
 
-    Describes a single imputation task — one strategy applied to one
+    Describes a single recovery task — one strategy applied to one
     set of columns sharing the same source relationship — based on
-    exploration of the representative sample.
+    exploration of the representative sample. An engineer implements
+    it from the prose fields.
     """
 
     step_type: Literal['sample'] = 'sample'
+    step_kind: Literal['novel'] = 'novel'
 
     # --- Generalization ---
     rule: str = Field(
@@ -167,7 +171,7 @@ class SampleRecoveryStep(BaseRecoveryStep):
             "within the target), 'column_derivation' (derive from other "
             "columns via known relationship), 'web_lookup' (retrieve factual "
             'data from the web). Name the approach specifically enough that '
-            'a data engineer knows what to implement.'
+            'an engineer knows what to implement.'
         )
     )
     retrieval_procedure: str = Field(
@@ -246,6 +250,34 @@ class SampleRecoveryStep(BaseRecoveryStep):
     )
 
 
+# TODO(#576): once the registry renders the operator catalog into
+# the planner's user prompt, replace the criterion above with a pointer to
+# it, since each operator's docstring states what it is and when to use it.
+# for now this model is not yet in use so no need.
+
+
+class SampleOperatorStep(BaseRecoveryStep):
+    """Recovery step that runs an operator.
+
+    An operator is a tested function implementing one known recovery
+    strategy. This step names one and supplies its parameters.
+    Use one whenever an operator's parameters can express the step
+    exactly.
+
+    """
+
+    step_type: Literal['sample'] = 'sample'
+    step_kind: Literal['operator'] = 'operator'
+
+    params: OperatorParams = Field(
+        description=(
+            'The operator to run and the parameters it needs to run this step '
+            'params.operator picks the operator, and each '
+            'operator defines the parameters that go with it.'
+        )
+    )
+
+
 class SampleRecoveryPlan(BaseRecoveryPlan):
     """Call this tool ONLY after you have finished exploring all target
     and source datasets. Every field must reflect your actual
@@ -279,7 +311,7 @@ class SampleRecoveryPlan(BaseRecoveryPlan):
             'data — recovery strategies belong in the steps.'
         )
     )
-    steps: list[SampleRecoveryStep] = Field(
+    steps: list[SampleNovelStep] = Field(
         description=(
             'Ordered list of imputation steps. Each step targets one or more '
             'columns with one strategy. Steps are ordered by imputation '
@@ -302,10 +334,10 @@ class SampleRecoveryPlan(BaseRecoveryPlan):
 # ---------------------------------------------------------------------------
 
 
-class FullDatasetRecoveryStep(BaseRecoveryStep):
-    """Imputation step in a full dataset plan.
+class FullDatasetNovelStep(SampleNovelStep):
+    """Recovery step in a full dataset plan.
 
-    One imputation step applied to the full target dataset, adapted
+    One recovery step applied to the full target dataset, adapted
     from a step in the sample plan. Rewrite rule, strategy,
     retrieval_procedure, validation_criteria, and expected_confidence
     only when the full dataset exploration results invalidate the step
@@ -336,7 +368,7 @@ class FullDatasetRecoveryStep(BaseRecoveryStep):
         description=(
             'A strategy names the deterministic value recovery method for '
             'this step (never statistical estimation). Name it specifically '
-            'enough that a data engineer would know how to implement it. '
+            'enough that an engineer would know how to implement it. '
             "Rewrite the step's strategy only when full dataset exploration "
             'shows the original strategy no longer fits, or when the '
             'strategy text contains row IDs, counts, or specific values '
@@ -474,7 +506,7 @@ class FullDatasetRecoveryPlan(BaseRecoveryPlan):
             'for example row IDs or counts.'
         )
     )
-    steps: list[FullDatasetRecoveryStep] = Field(
+    steps: list[FullDatasetNovelStep] = Field(
         description=(
             'List of imputation steps, each applying one strategy to one or '
             'more columns. Every sample step must appear in the list, either '
@@ -508,7 +540,7 @@ class FullDatasetRecoveryPlan(BaseRecoveryPlan):
 
 
 StepUnion = Annotated[
-    Union[SampleRecoveryStep, FullDatasetRecoveryStep],
+    Union[SampleNovelStep, FullDatasetNovelStep],
     Field(discriminator='step_type'),
 ]
 
