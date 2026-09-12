@@ -1,11 +1,11 @@
 """Imputation plan and step schemas, split into base + mode-specific
 subclasses with Pydantic discriminated unions.
 
-- BaseImputationStep / BaseImputationPlan: shared fields.
-- SampleImputationStep / SampleImputationPlan: emitted by the sample
+- BaseRecoveryStep / BaseRecoveryPlan: shared fields.
+- SampleRecoveryStep / SampleRecoveryPlan: emitted by the sample
   planner.
-- FullDatasetImputationStep / FullDatasetImputationPlan: emitted by
-  the full-dataset planner after adapting a SampleImputationPlan.
+- FullDatasetRecoveryStep / FullDatasetRecoveryPlan: emitted by
+  the full-dataset planner after adapting a SampleRecoveryPlan.
 
 StepUnion / PlanUnion are Annotated discriminated unions keyed by
 the `step_type` and `plan_type` literals on each subclass.
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # ---------------------------------------------------------------------------
 
 
-class BaseImputationStep(BaseModel):
+class BaseRecoveryStep(BaseModel):
     """Shared fields for an imputation step across planning modes."""
 
     # --- Identification ---
@@ -90,7 +90,7 @@ class BaseImputationStep(BaseModel):
         )
     )
 
-    # --- Revision (optional on base; required on FullDatasetImputationStep) ---
+    # --- Revision (optional on base; required on FullDatasetRecoveryStep) ---
     revision_note: Optional[str] = Field(
         default=None,
         description=(
@@ -112,7 +112,7 @@ class BaseImputationStep(BaseModel):
     )
 
 
-class BaseImputationPlan(BaseModel):
+class BaseRecoveryPlan(BaseModel):
     """Shared base for imputation plan variants."""
 
     pass
@@ -123,7 +123,7 @@ class BaseImputationPlan(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class SampleImputationStep(BaseImputationStep):
+class SampleRecoveryStep(BaseRecoveryStep):
     """Imputation step produced by the sample planner.
 
     Describes a single imputation task — one strategy applied to one
@@ -246,7 +246,7 @@ class SampleImputationStep(BaseImputationStep):
     )
 
 
-class SampleImputationPlan(BaseImputationPlan):
+class SampleRecoveryPlan(BaseRecoveryPlan):
     """Call this tool ONLY after you have finished exploring all target
     and source datasets. Every field must reflect your actual
     exploration findings.
@@ -279,7 +279,7 @@ class SampleImputationPlan(BaseImputationPlan):
             'data — recovery strategies belong in the steps.'
         )
     )
-    steps: list[SampleImputationStep] = Field(
+    steps: list[SampleRecoveryStep] = Field(
         description=(
             'Ordered list of imputation steps. Each step targets one or more '
             'columns with one strategy. Steps are ordered by imputation '
@@ -302,7 +302,7 @@ class SampleImputationPlan(BaseImputationPlan):
 # ---------------------------------------------------------------------------
 
 
-class FullDatasetImputationStep(BaseImputationStep):
+class FullDatasetRecoveryStep(BaseRecoveryStep):
     """Imputation step in a full dataset plan.
 
     One imputation step applied to the full target dataset, adapted
@@ -443,7 +443,7 @@ class FullDatasetImputationStep(BaseImputationStep):
     )
 
 
-class FullDatasetImputationPlan(BaseImputationPlan):
+class FullDatasetRecoveryPlan(BaseRecoveryPlan):
     """Call this tool ONLY after you have finished exploring the full
     dataset and reviewing each field of the sample plan against what
     exploration showed. Every field must reflect your actual findings
@@ -474,7 +474,7 @@ class FullDatasetImputationPlan(BaseImputationPlan):
             'for example row IDs or counts.'
         )
     )
-    steps: list[FullDatasetImputationStep] = Field(
+    steps: list[FullDatasetRecoveryStep] = Field(
         description=(
             'List of imputation steps, each applying one strategy to one or '
             'more columns. Every sample step must appear in the list, either '
@@ -508,11 +508,11 @@ class FullDatasetImputationPlan(BaseImputationPlan):
 
 
 StepUnion = Annotated[
-    Union[SampleImputationStep, FullDatasetImputationStep],
+    Union[SampleRecoveryStep, FullDatasetRecoveryStep],
     Field(discriminator='step_type'),
 ]
 
 PlanUnion = Annotated[
-    Union[SampleImputationPlan, FullDatasetImputationPlan],
+    Union[SampleRecoveryPlan, FullDatasetRecoveryPlan],
     Field(discriminator='plan_type'),
 ]

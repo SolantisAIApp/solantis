@@ -21,7 +21,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.schemas.recovery_plan import (
-    FullDatasetImputationPlan,
+    FullDatasetRecoveryPlan,
     PlanUnion,
     StepUnion,
 )
@@ -490,7 +490,7 @@ def _format_step_rules(
     and target columns so the LLM can produce a concise bullet list.
 
     Args:
-        steps: List of ImputationStep from the executed plan.
+        steps: List of RecoveryStep from the executed plan.
 
     Returns:
         Formatted string with one step per line.
@@ -514,7 +514,7 @@ def _build_step_summary_fallback(
     a single line of at most 120 characters each.
 
     Args:
-        steps: List of ImputationStep from the executed plan.
+        steps: List of RecoveryStep from the executed plan.
 
     Returns:
         Markdown bullet list string.
@@ -627,7 +627,7 @@ def build_text_summary_md(
        recover but refused, only when there are any
 
     Args:
-        plan: The executed ImputationPlan, or None if no plan
+        plan: The executed RecoveryPlan, or None if no plan
             was produced.
         run_stats: Aggregate run statistics from build_run_stats.
         uncommitted_fills: Per column and reason counts of the values
@@ -652,7 +652,7 @@ def build_text_summary_md(
         # full-dataset plans add Sample Plan Diff describing how
         # the full plan was adapted from the sample plan; this
         # field does not exist on sample plans
-        if isinstance(plan, FullDatasetImputationPlan):
+        if isinstance(plan, FullDatasetRecoveryPlan):
             plan_sections.append(
                 ('Sample Plan Diff', plan.sample_plan_diff),
             )

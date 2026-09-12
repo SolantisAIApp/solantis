@@ -23,7 +23,7 @@ from solantis_mvp.worker.helpers.output_data import (
 )
 from solantis_mvp.worker.helpers.run_errors import RUN_ERROR_MESSAGES
 from solantis_mvp.worker.schemas.recovery_plan import (
-    SampleImputationPlan,
+    SampleRecoveryPlan,
 )
 from solantis_mvp.worker.schemas.run_results import (
     FullRunResult,
@@ -351,11 +351,9 @@ def graph_output_handler(
             ]
         assert isinstance(state, SampleGraphState)
         assert state.raw_state is not None
-        # narrow PlanUnion → SampleImputationPlan; sample mode only
+        # narrow PlanUnion → SampleRecoveryPlan; sample mode only
         # ever produces sample plans
-        assert state.plan is None or isinstance(
-            state.plan, SampleImputationPlan
-        )
+        assert state.plan is None or isinstance(state.plan, SampleRecoveryPlan)
         return {
             'final_response': SampleRunResult(
                 preview=preview_dict,

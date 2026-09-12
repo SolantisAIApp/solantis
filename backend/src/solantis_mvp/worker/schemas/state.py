@@ -14,7 +14,7 @@ from solantis_mvp.worker.schemas.null_reports import (
 )
 from solantis_mvp.worker.schemas.recovery_plan import (
     PlanUnion,
-    SampleImputationPlan,
+    SampleRecoveryPlan,
 )
 from solantis_mvp.worker.schemas.run_results import (
     FullRunResult,
@@ -191,7 +191,7 @@ class ImputationCoreState(BaseModel):
     imputed_dataset_uri: Optional[str] = None
 
     # only populated in full dataset graph
-    sample_plan: Optional[SampleImputationPlan] = None
+    sample_plan: Optional[SampleRecoveryPlan] = None
     # passthrough from FullDatasetGraphState so the dispatcher can
     # look up the prior notebook URI by step_id for reuse/adapt steps
     sample_notebooks: Optional[Dict[str, str]] = None
@@ -273,7 +273,7 @@ class FullDatasetGraphState(BaseGraphState):
     graph_mode: Literal['sample', 'full'] = 'full'
 
     # sample-run artifacts (populated by the Celery task from SampleRunResult)
-    sample_plan: Optional[SampleImputationPlan] = None
+    sample_plan: Optional[SampleRecoveryPlan] = None
     sample_notebooks: Optional[Dict[str, str]] = None
 
     # user-provided full-run knob (not consumed yet, future story)

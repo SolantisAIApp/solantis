@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel
 
 from solantis_mvp.worker.schemas.recovery_plan import (
-    SampleImputationPlan,
+    SampleRecoveryPlan,
 )
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
@@ -29,7 +29,7 @@ class SampleRunResult(BaseModel):
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     # full-dataset-graph inputs
-    plan: Optional[SampleImputationPlan] = None
+    plan: Optional[SampleRecoveryPlan] = None
     step_notebooks: Optional[Dict[str, str]] = None
     full_dataset_uri: Optional[str] = None
     sources_metadata: Optional[List[SourceMetadata]] = None

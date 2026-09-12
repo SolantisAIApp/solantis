@@ -208,7 +208,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             'run_id and user_id must be set on state — cannot dispatch steps'
         )
 
-    # get ready list[ImputationStep]
+    # get ready list[RecoveryStep]
     ready_steps = find_ready_steps(state)
     if not ready_steps:
         # ============================================================
@@ -278,7 +278,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             else None
         )
 
-        # initialize worker state with ImputationStep definition and the
+        # initialize worker state with RecoveryStep definition and the
         # dataset profile propagated from parent state
         worker_state = StepWorkerState(
             step=dispatched_step,
