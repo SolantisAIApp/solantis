@@ -2,12 +2,11 @@
 
 Steps vary along two axes. The planning mode is the class itself: a
 sample step is written from the representative sample, and a full
-dataset step adapts one for the full run, which is why each full
-class inherits its sample counterpart. `step_kind` is how the step
+dataset step adapts one for the full run. `step_kind` is how the step
 runs: a novel step is prose an engineer implements, an operator step
 is parameters an operator runs.
 
-- BaseRecoveryStep / BaseRecoveryPlan: shared fields.
+- BaseRecoveryPlan: shared base of the two plans.
 - SampleNovelStep / FullDatasetNovelStep: prose steps.
 - SampleOperatorStep / FullDatasetOperatorStep: operator steps.
 - SampleRecoveryPlan / FullDatasetRecoveryPlan: the plans, holding
@@ -27,123 +26,19 @@ from solantis_operators.shared.row_filter import RowCondition
 from solantis_operators.web_lookup.params import WebAccessMethod
 
 # ---------------------------------------------------------------------------
-# Base classes (shared fields)
+# Plan base
 # ---------------------------------------------------------------------------
-
-
-class BaseRecoveryStep(BaseModel):
-    """Shared fields for an imputation step across planning modes."""
-
-    # --- Identification ---
-    step_id: str = Field(
-        description=(
-            "Unique identifier for this step, e.g. 'step_1', 'step_2'. "
-            'Must be referenced in depends_on by downstream steps.'
-        )
-    )
-    target_columns: list[str] = Field(
-        description=(
-            'Exact column names in the target dataset that this step will '
-            'fill. A column may appear in multiple steps if different subsets '
-            'of its missing values require different strategies — later steps '
-            'handle what earlier steps could not fill. If two columns require '
-            'different strategies, they belong in separate steps.'
-        )
-    )
-
-    # --- Row scope ---
-    row_filter: list[RowCondition] = Field(
-        default_factory=list,
-        description=(
-            'Conditions that narrow which rows this step fills, all of '
-            'which must hold for a row to be in scope. Usually it is '
-            'empty, because a step applies to every row where its '
-            'target columns are missing. Add conditions when the step '
-            'only works on part of those rows. For example, a tax rate '
-            'that can be recovered for business accounts but not for '
-            'private ones needs a condition on account_type, and a '
-            'lookup that matches rows on their postcode needs one on '
-            'postcode being present.'
-        ),
-    )
-
-    # --- Observation ---
-    sample_observations: str = Field(
-        description=(
-            'What you observed in the sample about the missing values '
-            'this step will fill: which rows, IDs, specific values, '
-            'counts, patterns you noticed. Record facts, not rules.'
-        )
-    )
-    source_observations: str = Field(
-        description=(
-            'Evidence from exploration that the source can supply the '
-            'values this step needs — the concrete facts that justify '
-            'your choice of source and method. Record facts, not rules.'
-        )
-    )
-
-    source_handles: list[str] = Field(
-        min_length=1,
-        description=(
-            'Identifies the data sources for this step. For source-based '
-            'strategies: use the semantic handles of the source datasets. '
-            'For target-internal strategies: "target_internal". '
-            'For web-based strategies: "public_web".'
-        ),
-    )
-    source_columns: list[str] = Field(
-        default_factory=list,
-        description=(
-            'Where the recovered values come from. For a join with a '
-            'source table, name the columns of that table holding the '
-            'values to recover. For a fill from within the target itself, '
-            'name the target columns the values are copied from. Do not '
-            'list the columns used to match rows, those belong in '
-            'retrieval_procedure. Leave empty only for web lookup.'
-        ),
-    )
-
-    # --- Dependency (DAG) ---
-    depends_on: list[str] = Field(
-        description=(
-            'List of step_ids that must complete before this step can run. '
-            'Root steps (no prerequisites) have an empty list, and a step '
-            'with prerequisites lists exactly one step_id. Steps whose '
-            'dependency lists do not overlap run in parallel. '
-            'When two steps do not need to run in sequence, do not chain '
-            'them: either give them the same predecessor so they run in '
-            'parallel after it, or leave both with no predecessor so they '
-            'run in parallel from the start.'
-        )
-    )
-
-    # --- Revision (FullDatasetNovelStep redeclares this as required) ---
-    revision_note: Optional[str] = Field(
-        default=None,
-        description=(
-            'Leave empty on initial sample planning. Populate when '
-            'revising a sample plan after reviewer feedback — for '
-            'modified steps, explain what changed and why; for newly '
-            'added steps, explain why the step was added.'
-        ),
-    )
-
-    # --- System-populated URIs (do not populate) ---
-    input_dataset_uri: Optional[str] = Field(
-        default=None,
-        description='Do not populate.',
-    )
-    output_dataset_uri: Optional[str] = Field(
-        default=None,
-        description='Do not populate.',
-    )
 
 
 class BaseRecoveryPlan(BaseModel):
     """Shared base for imputation plan variants."""
 
     pass
+
+
+# ---------------------------------------------------------------------------
+# Web source
+# ---------------------------------------------------------------------------
 
 
 class WebSource(BaseModel):
@@ -215,24 +110,118 @@ class WebSource(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Sample variants
+# Shared step fields
 # ---------------------------------------------------------------------------
 
+# --- All step classes ---
+StepId = Annotated[
+    str,
+    Field(
+        description=(
+            "Unique identifier for this step, e.g. 'step_1', 'step_2'. "
+            'Must be referenced in depends_on by downstream steps.'
+        )
+    ),
+]
+DependsOn = Annotated[
+    list[str],
+    Field(
+        description=(
+            'List of step_ids that must complete before this step can run. '
+            'Root steps (no prerequisites) have an empty list, and a step '
+            'with prerequisites lists exactly one step_id. Steps whose '
+            'dependency lists do not overlap run in parallel. '
+            'When two steps do not need to run in sequence, do not chain '
+            'them: either give them the same predecessor so they run in '
+            'parallel after it, or leave both with no predecessor so they '
+            'run in parallel from the start.'
+        )
+    ),
+]
+TargetColumns = Annotated[
+    list[str],
+    Field(
+        description=(
+            'Exact column names in the target dataset that this step will '
+            'fill. A column may appear in multiple steps if different subsets '
+            'of its missing values require different strategies — later steps '
+            'handle what earlier steps could not fill. If two columns require '
+            'different strategies, they belong in separate steps.'
+        )
+    ),
+]
+RowFilter = Annotated[
+    list[RowCondition],
+    Field(
+        description=(
+            'Conditions that narrow which rows this step fills, all of '
+            'which must hold for a row to be in scope. Usually it is '
+            'empty, because a step applies to every row where its '
+            'target columns are missing. Add conditions when the step '
+            'only works on part of those rows. For example, a tax rate '
+            'that can be recovered for business accounts but not for '
+            'private ones needs a condition on account_type, and a '
+            'lookup that matches rows on their postcode needs one on '
+            'postcode being present.'
+        ),
+    ),
+]
+SampleObservations = Annotated[
+    str,
+    Field(
+        description=(
+            'What you observed in the sample about the missing values '
+            'this step will fill: which rows, IDs, specific values, '
+            'counts, patterns you noticed. Record facts, not rules.'
+        )
+    ),
+]
+SourceObservations = Annotated[
+    str,
+    Field(
+        description=(
+            'Evidence from exploration that the source can supply the '
+            'values this step needs — the concrete facts that justify '
+            'your choice of source and method. Record facts, not rules.'
+        )
+    ),
+]
+SourceHandles = Annotated[
+    list[str],
+    Field(
+        min_length=1,
+        description=(
+            'Identifies the data sources for this step. For source-based '
+            'strategies: use the semantic handles of the source datasets. '
+            'For target-internal strategies: "target_internal". '
+            'For web-based strategies: "public_web".'
+        ),
+    ),
+]
+InputDatasetUri = Annotated[
+    Optional[str], Field(description='Do not populate.')
+]
+OutputDatasetUri = Annotated[
+    Optional[str], Field(description='Do not populate.')
+]
 
-class SampleNovelStep(BaseRecoveryStep):
-    """Recovery step produced by the planning agent from the sample.
-
-    Describes a single recovery task — one strategy applied to one
-    set of columns sharing the same source relationship — based on
-    exploration of the representative sample. An engineer implements
-    it from the prose fields.
-    """
-
-    step_kind: Literal['novel'] = 'novel'
-
-    # --- Web sources ---
-    web_sources: list[WebSource] = Field(
-        default_factory=list,
+# --- Novel steps, both modes ---
+SourceColumns = Annotated[
+    list[str],
+    Field(
+        description=(
+            'Where the recovered values come from. For a join with a '
+            'source table, name the columns of that table holding the '
+            'values to recover. For a fill from within the target itself, '
+            'name the target columns the values are copied from. Do not '
+            'list the columns used to match rows, those belong in '
+            'retrieval_procedure. Leave empty only for web lookup.'
+        ),
+    ),
+]
+WebSources = Annotated[
+    list[WebSource],
+    Field(
         description=(
             'The web sources this step reads from. Required when '
             '"public_web" is in source_handles and empty otherwise. '
@@ -240,53 +229,17 @@ class SampleNovelStep(BaseRecoveryStep):
             'does not cover every missing row but others must be used '
             'in addition to it.'
         ),
-    )
-
-    # --- Generalization ---
-    rule: str = Field(
-        description=(
-            'The general relationship that makes this step work. '
-            'Write it as a claim that holds for the whole dataset, not '
-            'just the rows you observed. Name three things: which '
-            'target column has the missing values, where the correct '
-            'values can be found (another column, another dataset, a '
-            'public fact, etc.), and what connects the two — typically '
-            'a shared key, a matching value, a formula, or an '
-            'identifier. A rule states the general relationship, not '
-            'specific facts from the sample. '
-            'Good: "In the employee records, each `department_id` is '
-            "managed by a single person; the manager's name is stored "
-            'in the `departments` source table, keyed by '
-            '`department_id`. Missing `manager_name` values in the '
-            'target can be recovered by matching `department_id` '
-            'against the source." '
-            'Bad: "Employees E042 and E058 have missing `manager_name` '
-            "and `department_id`='D12'; other employees with "
-            "`department_id`='D12' have `manager_name`='Alex Chen'."
-        )
-    )
-
-    # --- Mechanics ---
-    strategy: str = Field(
-        description=(
-            'The imputation approach for this step. Must be a deterministic '
-            'value recovery method — never statistical estimation. Examples: '
-            "'key_join_source' (join source data on a shared key), "
-            "'target_internal_propagation' (copy values from matching rows "
-            "within the target), 'column_derivation' (derive from other "
-            "columns via known relationship), 'web_lookup' (retrieve factual "
-            'data from the web). Name the approach specifically enough that '
-            'an engineer knows what to implement.'
-        )
-    )
-    # TODO(#576): the one-line operator summaries in this description
-    # are a stopgap. Once the operator catalog (each operator and when
-    # to use it) is rendered into the planner's context and the planner
-    # has tools to look up each operator's params, drop the summaries
-    # and point at the catalog instead. How the planner decides whether
-    # a step adapts, combines or has no related operator stays as is.
-    related_operators: list[OperatorName] = Field(
-        default_factory=list,
+    ),
+]
+# TODO(#576): the one-line operator summaries in this description
+# are a stopgap. Once the operator catalog (each operator and when
+# to use it) is rendered into the planner's context and the planner
+# has tools to look up each operator's params, drop the summaries
+# and point at the catalog instead. How the planner decides whether
+# a step adapts, combines or has no related operator stays as is.
+RelatedOperators = Annotated[
+    list[OperatorName],
+    Field(
         description=(
             'The operators this step adapts or combines, if any. An '
             'operator is a tested function in the operator library that '
@@ -334,6 +287,107 @@ class SampleNovelStep(BaseRecoveryStep):
             'way this step does. The engineer then implements the step '
             'from strategy and retrieval_procedure alone.'
         ),
+    ),
+]
+
+# --- Operator steps, both modes ---
+StepParams = Annotated[
+    OperatorParams,
+    Field(
+        description=(
+            'The operator to run and the parameters it needs to run this '
+            'step. params.operator picks the operator, and each '
+            'operator defines the parameters that go with it.'
+        )
+    ),
+]
+
+# --- Sample steps, novel and operator ---
+SampleRevisionNote = Annotated[
+    Optional[str],
+    Field(
+        description=(
+            'Leave empty on initial sample planning. Populate when '
+            'revising a sample plan after reviewer feedback — for '
+            'modified steps, explain what changed and why; for newly '
+            'added steps, explain why the step was added.'
+        ),
+    ),
+]
+
+
+# ---------------------------------------------------------------------------
+# Sample variants
+# ---------------------------------------------------------------------------
+
+
+class SampleNovelStep(BaseModel):
+    """Recovery step produced by the planning agent from the sample.
+
+    Describes a single recovery task — one strategy applied to one
+    set of columns sharing the same source relationship — based on
+    exploration of the representative sample. An engineer implements
+    it from the prose fields.
+    """
+
+    # --- Identification ---
+    step_id: StepId
+
+    # --- Dependency (DAG) ---
+    depends_on: DependsOn
+
+    step_kind: Literal['novel'] = 'novel'
+
+    # --- Scope ---
+    target_columns: TargetColumns
+    row_filter: RowFilter = Field(default_factory=list)
+
+    # --- Observation ---
+    sample_observations: SampleObservations
+    source_observations: SourceObservations
+
+    # --- Generalization ---
+    rule: str = Field(
+        description=(
+            'The general relationship that makes this step work. '
+            'Write it as a claim that holds for the whole dataset, not '
+            'just the rows you observed. Name three things: which '
+            'target column has the missing values, where the correct '
+            'values can be found (another column, another dataset, a '
+            'public fact, etc.), and what connects the two — typically '
+            'a shared key, a matching value, a formula, or an '
+            'identifier. A rule states the general relationship, not '
+            'specific facts from the sample. '
+            'Good: "In the employee records, each `department_id` is '
+            "managed by a single person; the manager's name is stored "
+            'in the `departments` source table, keyed by '
+            '`department_id`. Missing `manager_name` values in the '
+            'target can be recovered by matching `department_id` '
+            'against the source." '
+            'Bad: "Employees E042 and E058 have missing `manager_name` '
+            "and `department_id`='D12'; other employees with "
+            "`department_id`='D12' have `manager_name`='Alex Chen'."
+        )
+    )
+
+    # --- Sources ---
+    source_handles: SourceHandles
+    source_columns: SourceColumns = Field(default_factory=list)
+    web_sources: WebSources = Field(default_factory=list)
+
+    # --- Mechanics ---
+    related_operators: RelatedOperators = Field(default_factory=list)
+    strategy: str = Field(
+        description=(
+            'The imputation approach for this step. Must be a deterministic '
+            'value recovery method — never statistical estimation. Examples: '
+            "'key_join_source' (join source data on a shared key), "
+            "'target_internal_propagation' (copy values from matching rows "
+            "within the target), 'column_derivation' (derive from other "
+            "columns via known relationship), 'web_lookup' (retrieve factual "
+            'data from the web). Name the approach specifically enough that '
+            'an engineer knows what to implement.'
+        )
     )
     retrieval_procedure: str = Field(
         description=(
@@ -353,32 +407,6 @@ class SampleNovelStep(BaseRecoveryStep):
             'Do not cite sample values or restate the rule — describe '
             'the retrieval strategy.'
         )
-    )
-
-    # --- Judgment ---
-    expected_confidence: float = Field(
-        ge=0.0,
-        le=1.0,
-        description=(
-            'Probability the recovered values will be correct, on a 0.0–1.0 '
-            'scale. Assess two factors and take the lower of the two: '
-            'determinism — how unambiguous is the mapping from source '
-            'information to imputed value? Is there exactly one correct '
-            'answer, or does it require interpretation? '
-            'and coverage — does the method produce correct results '
-            'consistently across all observable cases in the data, or are '
-            'there known gaps or exceptions? '
-            'Anchor your value to the rubric: '
-            '0.95+ when one correct answer is derivable with certainty and '
-            'the method is verified across all observable cases; '
-            '0.80–0.95 when sound but with some ambiguity, assumptions, or '
-            'incomplete coverage; '
-            '0.60–0.80 when relying on inference or patterns with known '
-            'exceptions; '
-            '0.40–0.60 when largely speculative but still grounded in some '
-            'observable signal. '
-            'Be honest — inflated confidence misleads downstream evaluation.'
-        ),
     )
 
     # --- Verification ---
@@ -416,6 +444,39 @@ class SampleNovelStep(BaseRecoveryStep):
         ),
     )
 
+    # --- Judgment ---
+    expected_confidence: float = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            'Probability the recovered values will be correct, on a 0.0–1.0 '
+            'scale. Assess two factors and take the lower of the two: '
+            'determinism — how unambiguous is the mapping from source '
+            'information to imputed value? Is there exactly one correct '
+            'answer, or does it require interpretation? '
+            'and coverage — does the method produce correct results '
+            'consistently across all observable cases in the data, or are '
+            'there known gaps or exceptions? '
+            'Anchor your value to the rubric: '
+            '0.95+ when one correct answer is derivable with certainty and '
+            'the method is verified across all observable cases; '
+            '0.80–0.95 when sound but with some ambiguity, assumptions, or '
+            'incomplete coverage; '
+            '0.60–0.80 when relying on inference or patterns with known '
+            'exceptions; '
+            '0.40–0.60 when largely speculative but still grounded in some '
+            'observable signal. '
+            'Be honest — inflated confidence misleads downstream evaluation.'
+        ),
+    )
+
+    # --- Revision ---
+    revision_note: SampleRevisionNote = None
+
+    # --- System-populated URIs (do not populate) ---
+    input_dataset_uri: InputDatasetUri = None
+    output_dataset_uri: OutputDatasetUri = None
+
 
 # TODO(#576): once the registry renders the operator catalog into
 # the planner's user prompt, replace the criterion above with a pointer to
@@ -423,7 +484,7 @@ class SampleNovelStep(BaseRecoveryStep):
 # for now this model is not yet in use so no need.
 
 
-class SampleOperatorStep(BaseRecoveryStep):
+class SampleOperatorStep(BaseModel):
     """Recovery step that runs an operator.
 
     An operator is a tested function implementing one known recovery
@@ -432,15 +493,34 @@ class SampleOperatorStep(BaseRecoveryStep):
     exactly.
     """
 
+    # --- Identification ---
+    step_id: StepId
+
+    # --- Dependency (DAG) ---
+    depends_on: DependsOn
+
     step_kind: Literal['operator'] = 'operator'
 
-    params: OperatorParams = Field(
-        description=(
-            'The operator to run and the parameters it needs to run this '
-            'step. params.operator picks the operator, and each '
-            'operator defines the parameters that go with it.'
-        )
-    )
+    # --- Scope ---
+    target_columns: TargetColumns
+    row_filter: RowFilter = Field(default_factory=list)
+
+    # --- Observation ---
+    sample_observations: SampleObservations
+    source_observations: SourceObservations
+
+    # --- Sources ---
+    source_handles: SourceHandles
+
+    # --- Operator ---
+    params: StepParams
+
+    # --- Revision ---
+    revision_note: SampleRevisionNote = None
+
+    # --- System-populated URIs (do not populate) ---
+    input_dataset_uri: InputDatasetUri = None
+    output_dataset_uri: OutputDatasetUri = None
 
 
 class SampleRecoveryPlan(BaseRecoveryPlan):
@@ -499,7 +579,7 @@ class SampleRecoveryPlan(BaseRecoveryPlan):
 # ---------------------------------------------------------------------------
 
 
-class FullDatasetNovelStep(SampleNovelStep):
+class FullDatasetNovelStep(BaseModel):
     """Recovery step in a full dataset plan.
 
     One recovery step applied to the full target dataset, adapted
@@ -511,6 +591,56 @@ class FullDatasetNovelStep(SampleNovelStep):
     Every step must declare a reuse_status and a revision_note
     explaining the reuse decision.
     """
+
+    # --- Identification ---
+    step_id: StepId
+
+    # --- Revision (required on this variant) ---
+    reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
+        description=(
+            'Whether this step is kept from the sample plan, adapted from '
+            'a sample-plan step, or newly added. '
+            '"reuse": the sample step applies as-is to the full dataset; '
+            'no content fields were changed. '
+            '"adapt": one or more content fields were rewritten because '
+            'full dataset evidence required it, or to strip sample '
+            'specifics from the text. '
+            '"new": no sample step addresses the null pattern this step '
+            'fills, so a step had to be added to cover it. '
+            'Keep the step_id from the sample plan for "reuse" and "adapt"; '
+            'assign a fresh step_id for "new". '
+            'Prefer "adapt" over "new" when both are viable — adding a new '
+            'step is more expensive than adapting one.'
+        )
+    )
+    revision_note: str = Field(
+        description=(
+            'Required for every step. A short explanation of the reuse '
+            'decision for this step. '
+            'For reuse_status="reuse": one sentence stating why the step '
+            'can be reused on the full dataset, referencing the full '
+            'dataset evidence that confirmed the step. '
+            'For reuse_status="adapt": one or two sentences stating what '
+            'changed in this step and why, referencing the full dataset '
+            'evidence that triggered the change. '
+            'For reuse_status="new": one or two sentences stating why the '
+            'step was added, what null pattern it addresses, and why no '
+            'existing step could be adapted to cover it.'
+        )
+    )
+
+    # --- Dependency (DAG) ---
+    depends_on: DependsOn
+
+    step_kind: Literal['novel'] = 'novel'
+
+    # --- Scope ---
+    target_columns: TargetColumns
+    row_filter: RowFilter = Field(default_factory=list)
+
+    # --- Observation ---
+    sample_observations: SampleObservations
+    source_observations: SourceObservations
 
     # --- Generalization ---
     rule: str = Field(
@@ -526,7 +656,13 @@ class FullDatasetNovelStep(SampleNovelStep):
         )
     )
 
+    # --- Sources ---
+    source_handles: SourceHandles
+    source_columns: SourceColumns = Field(default_factory=list)
+    web_sources: WebSources = Field(default_factory=list)
+
     # --- Mechanics ---
+    related_operators: RelatedOperators = Field(default_factory=list)
     strategy: str = Field(
         description=(
             'A strategy names the deterministic value recovery method for '
@@ -551,35 +687,6 @@ class FullDatasetNovelStep(SampleNovelStep):
             'or when the procedure text contains row IDs, counts, or '
             'specific values from the sample; otherwise keep it as is.'
         )
-    )
-
-    # --- Judgment ---
-    expected_confidence: float = Field(
-        ge=0.0,
-        le=1.0,
-        description=(
-            'Probability the recovered values will be correct, on a 0.0–1.0 '
-            'scale. Assess two factors and take the lower of the two: '
-            'determinism — how unambiguous is the mapping from source '
-            'information to imputed value? Is there exactly one correct '
-            'answer, or does it require interpretation? '
-            'and coverage — does the method produce correct results '
-            'consistently across all observable cases in the data, or are '
-            'there known gaps or exceptions? '
-            'Anchor your value to the rubric: '
-            '0.95+ when one correct answer is derivable with certainty and '
-            'the method is verified across all observable cases; '
-            '0.80–0.95 when sound but with some ambiguity, assumptions, or '
-            'incomplete coverage; '
-            '0.60–0.80 when relying on inference or patterns with known '
-            'exceptions; '
-            '0.40–0.60 when largely speculative but still grounded in some '
-            'observable signal. '
-            'Be honest — inflated confidence misleads downstream evaluation. '
-            "Rewrite the step's expected_confidence only when full dataset "
-            'exploration shifts determinism or coverage into a different '
-            'rubric band; otherwise keep it as is.'
-        ),
     )
 
     # --- Verification ---
@@ -623,42 +730,41 @@ class FullDatasetNovelStep(SampleNovelStep):
         ),
     )
 
-    # --- Revision (required on this variant) ---
-    reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
+    # --- Judgment ---
+    expected_confidence: float = Field(
+        ge=0.0,
+        le=1.0,
         description=(
-            'Whether this step is kept from the sample plan, adapted from '
-            'a sample-plan step, or newly added. '
-            '"reuse": the sample step applies as-is to the full dataset; '
-            'no content fields were changed. '
-            '"adapt": one or more content fields were rewritten because '
-            'full dataset evidence required it, or to strip sample '
-            'specifics from the text. '
-            '"new": no sample step addresses the null pattern this step '
-            'fills, so a step had to be added to cover it. '
-            'Keep the step_id from the sample plan for "reuse" and "adapt"; '
-            'assign a fresh step_id for "new". '
-            'Prefer "adapt" over "new" when both are viable — adding a new '
-            'step is more expensive than adapting one.'
-        )
-    )
-    revision_note: str = Field(
-        description=(
-            'Required for every step. A short explanation of the reuse '
-            'decision for this step. '
-            'For reuse_status="reuse": one sentence stating why the step '
-            'can be reused on the full dataset, referencing the full '
-            'dataset evidence that confirmed the step. '
-            'For reuse_status="adapt": one or two sentences stating what '
-            'changed in this step and why, referencing the full dataset '
-            'evidence that triggered the change. '
-            'For reuse_status="new": one or two sentences stating why the '
-            'step was added, what null pattern it addresses, and why no '
-            'existing step could be adapted to cover it.'
-        )
+            'Probability the recovered values will be correct, on a 0.0–1.0 '
+            'scale. Assess two factors and take the lower of the two: '
+            'determinism — how unambiguous is the mapping from source '
+            'information to imputed value? Is there exactly one correct '
+            'answer, or does it require interpretation? '
+            'and coverage — does the method produce correct results '
+            'consistently across all observable cases in the data, or are '
+            'there known gaps or exceptions? '
+            'Anchor your value to the rubric: '
+            '0.95+ when one correct answer is derivable with certainty and '
+            'the method is verified across all observable cases; '
+            '0.80–0.95 when sound but with some ambiguity, assumptions, or '
+            'incomplete coverage; '
+            '0.60–0.80 when relying on inference or patterns with known '
+            'exceptions; '
+            '0.40–0.60 when largely speculative but still grounded in some '
+            'observable signal. '
+            'Be honest — inflated confidence misleads downstream evaluation. '
+            "Rewrite the step's expected_confidence only when full dataset "
+            'exploration shifts determinism or coverage into a different '
+            'rubric band; otherwise keep it as is.'
+        ),
     )
 
+    # --- System-populated URIs (do not populate) ---
+    input_dataset_uri: InputDatasetUri = None
+    output_dataset_uri: OutputDatasetUri = None
 
-class FullDatasetOperatorStep(SampleOperatorStep):
+
+class FullDatasetOperatorStep(BaseModel):
     """Operator step in a full dataset plan.
 
     One operator step applied to the full target dataset, adapted
@@ -666,6 +772,9 @@ class FullDatasetOperatorStep(SampleOperatorStep):
     not generalize to the full dataset. Every step must declare a
     reuse_status and a revision_note explaining your reuse decision.
     """
+
+    # --- Identification ---
+    step_id: StepId
 
     # --- Revision (required on this variant) ---
     reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
@@ -699,6 +808,29 @@ class FullDatasetOperatorStep(SampleOperatorStep):
             'existing step could be adapted to cover it.'
         )
     )
+
+    # --- Dependency (DAG) ---
+    depends_on: DependsOn
+
+    step_kind: Literal['operator'] = 'operator'
+
+    # --- Scope ---
+    target_columns: TargetColumns
+    row_filter: RowFilter = Field(default_factory=list)
+
+    # --- Observation ---
+    sample_observations: SampleObservations
+    source_observations: SourceObservations
+
+    # --- Sources ---
+    source_handles: SourceHandles
+
+    # --- Operator ---
+    params: StepParams
+
+    # --- System-populated URIs (do not populate) ---
+    input_dataset_uri: InputDatasetUri = None
+    output_dataset_uri: OutputDatasetUri = None
 
 
 class FullDatasetRecoveryPlan(BaseRecoveryPlan):
