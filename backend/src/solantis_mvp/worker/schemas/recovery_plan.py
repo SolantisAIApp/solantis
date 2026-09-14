@@ -22,7 +22,7 @@ from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
-from solantis_operators.registry import OperatorParams
+from solantis_operators.registry import OperatorName, OperatorParams
 from solantis_operators.shared.row_filter import RowCondition
 from solantis_operators.web_lookup.params import WebAccessMethod
 
@@ -278,6 +278,62 @@ class SampleNovelStep(BaseRecoveryStep):
             'data from the web). Name the approach specifically enough that '
             'an engineer knows what to implement.'
         )
+    )
+    # TODO(#576): the one-line operator summaries in this description
+    # are a stopgap. Once the operator catalog (each operator and when
+    # to use it) is rendered into the planner's context and the planner
+    # has tools to look up each operator's params, drop the summaries
+    # and point at the catalog instead. How the planner decides whether
+    # a step adapts, combines or has no related operator stays as is.
+    related_operators: list[OperatorName] = Field(
+        default_factory=list,
+        description=(
+            'The operators this step adapts or combines, if any. An '
+            'operator is a tested function in the operator library that '
+            'implements one known recovery strategy. An engineer '
+            'implementing this step starts from the code of the '
+            'operators listed here, follows the strategy field for how '
+            'to adapt or combine them, and follows retrieval_procedure '
+            'for how the values are retrieved and written into the '
+            'target. Every operator listed here is also named in the '
+            'strategy field, and every operator named there is listed '
+            'here. Each operator recovers values in one way. '
+            'source_join matches target rows to rows of one or more '
+            'uploaded sources on equal key columns and copies a source '
+            'column. target_lookup copies the value from other target '
+            'rows holding the same key. target_inference fills with the '
+            'value most target rows sharing the same feature values '
+            'hold. target_compute calculates the value from other '
+            'columns of the same row with a formula. web_lookup fetches '
+            'a URL, fixed or built from row values, and selects the '
+            'value out of the response. Check these before writing a '
+            'step from scratch, because starting from an operator saves '
+            'work. '
+            'A step adapts one operator when it recovers values the way '
+            'that operator does, from the same kind of source and '
+            'matching a missing row to its value in the same way, and '
+            "differs only in a detail the operator's parameters cannot "
+            'express. For example, a step that joins the customers '
+            'source onto the target on customer_id, where the target '
+            "writes the id as 'C-00042' and the source as 42, adapts "
+            'source_join: it is still an equality join that copies a '
+            'source column, and only the key has to be normalized '
+            'before matching. strategy names the operator and the '
+            'detail that differs. retrieval_procedure gives the full '
+            'mechanics for this step — the join keys, the columns '
+            'copied, and the extra step the adaptation needs, such as '
+            'normalizing the key before matching. '
+            'A step combines several operators when it runs them one '
+            'after another, each on the output of the one before. For '
+            'example, source_join brings an exchange rate beside each '
+            'row and target_compute multiplies the amount by it. List '
+            'them in the order they run. strategy names the operators '
+            'in order and how they connect. retrieval_procedure gives '
+            'the mechanics of each stage in that order. '
+            'Leave the list empty when no operator recovers values the '
+            'way this step does. The engineer then implements the step '
+            'from strategy and retrieval_procedure alone.'
+        ),
     )
     retrieval_procedure: str = Field(
         description=(
