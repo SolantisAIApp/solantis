@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from solantis_operators.registry import OperatorName, OperatorParams
 from solantis_operators.shared.row_filter import RowCondition
+from solantis_operators.target_inference.params import MIN_SUPPORT_ROWS
 from solantis_operators.web_lookup.params import WebAccessMethod
 
 # ---------------------------------------------------------------------------
@@ -377,14 +378,21 @@ class SampleNovelStep(BaseModel):
 
     # --- Mechanics ---
     related_operators: RelatedOperators = Field(default_factory=list)
+    # TODO(#577): once the planner sees the operator catalog and can plan
+    # operator steps, have strategy state how the listed operators are
+    # adapted or combined, or first why none fits and then the approach
     strategy: str = Field(
         description=(
-            'The imputation approach for this step. Must be a deterministic '
+            'The recovery approach for this step. Must be a deterministic '
             'value recovery method — never statistical estimation. Examples: '
-            "'key_join_source' (join source data on a shared key), "
-            "'target_internal_propagation' (copy values from matching rows "
-            "within the target), 'column_derivation' (derive from other "
-            "columns via known relationship), 'web_lookup' (retrieve factual "
+            "'source_join' (join source data on a shared key), "
+            "'target_lookup' (copy values from matching rows "
+            "within the target), 'target_compute' (derive from other "
+            "columns via known relationship), 'target_inference' (fill with "
+            'the value most rows sharing the same feature values hold, only '
+            f'when at least {MIN_SUPPORT_ROWS} of them hold a value and 80% '
+            'of those agree), '
+            "'web_lookup' (retrieve factual "
             'data from the web). Name the approach specifically enough that '
             'an engineer knows what to implement.'
         )
