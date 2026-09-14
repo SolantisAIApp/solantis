@@ -4,6 +4,9 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+# how a web address is read; shared with the novel-step web source
+WebAccessMethod = Literal['download', 'api_query', 'page']
+
 
 class WebLookupParams(BaseModel):
     """A step that reads missing values from the public web.
@@ -21,7 +24,7 @@ class WebLookupParams(BaseModel):
     """
 
     operator: Literal['web_lookup'] = 'web_lookup'
-    access_method: Literal['download', 'api_query', 'page'] = Field(
+    access_method: WebAccessMethod = Field(
         description=(
             'How the source is read. download fetches a file and loads '
             'it as a table, for example a published csv of every region '
