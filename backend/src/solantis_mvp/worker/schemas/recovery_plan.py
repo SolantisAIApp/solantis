@@ -374,10 +374,8 @@ class SampleNovelStep(BaseModel):
     # --- Sources ---
     source_handles: SourceHandles
     source_columns: SourceColumns = Field(default_factory=list)
-    web_sources: WebSources = Field(default_factory=list)
 
     # --- Mechanics ---
-    related_operators: RelatedOperators = Field(default_factory=list)
     # TODO(#577): once the planner sees the operator catalog and can plan
     # operator steps, have strategy state how the listed operators are
     # adapted or combined, or first why none fits and then the approach
@@ -416,6 +414,10 @@ class SampleNovelStep(BaseModel):
             'the retrieval strategy.'
         )
     )
+    related_operators: RelatedOperators = Field(default_factory=list)
+
+    # --- Web sources ---
+    web_sources: WebSources = Field(default_factory=list)
 
     # --- Verification ---
     # TODO(#573): render the globally applied checks into the planner
@@ -667,10 +669,8 @@ class FullDatasetNovelStep(BaseModel):
     # --- Sources ---
     source_handles: SourceHandles
     source_columns: SourceColumns = Field(default_factory=list)
-    web_sources: WebSources = Field(default_factory=list)
 
     # --- Mechanics ---
-    related_operators: RelatedOperators = Field(default_factory=list)
     strategy: str = Field(
         description=(
             'A strategy names the deterministic value recovery method for '
@@ -696,6 +696,10 @@ class FullDatasetNovelStep(BaseModel):
             'specific values from the sample; otherwise keep it as is.'
         )
     )
+    related_operators: RelatedOperators = Field(default_factory=list)
+
+    # --- Web sources ---
+    web_sources: WebSources = Field(default_factory=list)
 
     # --- Verification ---
     validation_criteria: list[str] = Field(
