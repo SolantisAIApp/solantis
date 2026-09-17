@@ -35,7 +35,7 @@ from solantis_operators.web_lookup.params import WebAccessMethod
 
 
 class BaseRecoveryPlan(BaseModel):
-    """Shared base for imputation plan variants."""
+    """Shared base for the sample and full dataset recovery plans."""
 
     pass
 
@@ -500,7 +500,7 @@ class SampleNovelStep(BaseModel):
             'Probability the recovered values will be correct, on a 0.0–1.0 '
             'scale. Assess two factors and take the lower of the two: '
             'determinism — how unambiguous is the mapping from source '
-            'information to imputed value? Is there exactly one correct '
+            'information to recovered value? Is there exactly one correct '
             'answer, or does it require interpretation? '
             'and coverage — does the method produce correct results '
             'consistently across all observable cases in the data, or are '
@@ -611,7 +611,7 @@ class SampleRecoveryPlan(BaseRecoveryPlan):
             'rates, column-level patterns (columns that go missing together), '
             'row-level patterns (contiguous row ranges or identifiable row '
             'groups where values are missing across multiple columns), and '
-            'which missing values will not be imputed with a specific '
+            'which missing values will not be recovered with a specific '
             'explanation why for each. This field describes the state of the '
             'data — recovery strategies belong in the steps.'
         )
@@ -621,8 +621,8 @@ class SampleRecoveryPlan(BaseRecoveryPlan):
     # cannot reach SampleOperatorStep
     steps: list[SampleNovelStep] = Field(
         description=(
-            'Ordered list of imputation steps. Each step targets one or more '
-            'columns with one strategy. Steps are ordered by imputation '
+            'Ordered list of recovery steps. Each step targets one or more '
+            'columns with one strategy. Steps are ordered by recovery '
             'priority.'
         )
     )
@@ -805,7 +805,7 @@ class FullDatasetNovelStep(BaseModel):
             'Probability the recovered values will be correct, on a 0.0–1.0 '
             'scale. Assess two factors and take the lower of the two: '
             'determinism — how unambiguous is the mapping from source '
-            'information to imputed value? Is there exactly one correct '
+            'information to recovered value? Is there exactly one correct '
             'answer, or does it require interpretation? '
             'and coverage — does the method produce correct results '
             'consistently across all observable cases in the data, or are '
@@ -948,7 +948,7 @@ class FullDatasetRecoveryPlan(BaseRecoveryPlan):
     # cannot reach FullDatasetOperatorStep
     steps: list[FullDatasetNovelStep] = Field(
         description=(
-            'List of imputation steps, each applying one strategy to one or '
+            'List of recovery steps, each applying one strategy to one or '
             'more columns. Every sample step must appear in the list, either '
             'reused or adapted. If the full dataset shows a null pattern that '
             'no sample step covers, add a new step for it.'

@@ -384,6 +384,8 @@ def build_run_stats(
     )
 
 
+# NOTE: not used for a retry yet — graph_output_handler only logs the
+# rationale, and no planner prompt reads it
 def _build_retry_rationale(
     run_stats: dict,
     postprocess: Optional[dict[str, Any]],
@@ -396,8 +398,7 @@ def _build_retry_rationale(
     Issues considered in this version are datatype mismatches
     """
     lines: list[str] = [
-        'The previous imputation attempt had the'
-        ' following data quality issues:',
+        'The previous recovery attempt had the following data quality issues:',
         '',
     ]
     issue_no = 0
@@ -426,10 +427,10 @@ def _build_retry_rationale(
     if avg <= MIN_RECOVERY_CONFIDENCE:
         issue_no += 1
         lines.append(
-            f'{issue_no}. Average imputation confidence'
+            f'{issue_no}. Average recovery confidence'
             f' is {avg}'
             f' (minimum: >{MIN_RECOVERY_CONFIDENCE}).'
-            ' Imputed values are not well-supported by'
+            ' Filled values are not well-supported by'
             ' source data and column constraints.'
         )
         lines.append('')
@@ -449,7 +450,7 @@ def _build_retry_rationale(
         ' secondary summaries or loosely related'
         ' pages.\n'
         '\n'
-        'Enforce schema: every imputed value must'
+        'Enforce schema: every filled value must'
         " match the column's dtype and constraints"
         " and cast cleanly, or don't fill."
     )

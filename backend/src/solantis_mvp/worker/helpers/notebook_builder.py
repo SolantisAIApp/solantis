@@ -61,7 +61,7 @@ def _input_markdown() -> str:
         '\n'
         '- `df_input` — the input dataset for this step (read-only, '
         'do not modify).\n'
-        '- `df` — working copy to be modified by the imputation code.\n'
+        "- `df` — working copy to be modified by this step's code.\n"
         '\n'
         'The validation cell should compare `df` against `df_input` '
         'to verify correctness.'
@@ -248,7 +248,7 @@ def render_validation_markdown(step: StepUnion) -> str:
         + '\n'.join(f'- {criterion}' for criterion in step.validation_criteria)
         + '\n'
         '\n'
-        f'**Target columns (to be imputed):** {target_columns}\n'
+        f'**Target columns (to be filled):** {target_columns}\n'
         '\n'
         f'{row_filter_md}'
         f'**Strategy:** {step.strategy}\n'
@@ -262,7 +262,7 @@ def render_validation_markdown(step: StepUnion) -> str:
 
 
 def _output_markdown() -> str:
-    return '## Output\nWrites the imputed dataset to the step output path.'
+    return '## Output\nWrites the filled dataset to the step output path.'
 
 
 def _output_code() -> str:
