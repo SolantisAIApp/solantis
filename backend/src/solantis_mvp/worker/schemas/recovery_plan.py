@@ -371,6 +371,8 @@ class SampleNovelStep(BaseModel):
     # --- Dependency (DAG) ---
     depends_on: DependsOn
 
+    # TODO(#576): describe this field once a plan accepts both kinds and
+    # the planner has to choose between them
     step_kind: Literal['novel'] = 'novel'
 
     # --- Scope ---
@@ -555,6 +557,8 @@ class SampleOperatorStep(BaseModel):
     # --- Dependency (DAG) ---
     depends_on: DependsOn
 
+    # TODO(#576): describe this field once a plan accepts both kinds and
+    # the planner has to choose between them
     step_kind: Literal['operator'] = 'operator'
 
     # --- Scope ---
@@ -689,6 +693,8 @@ class FullDatasetNovelStep(BaseModel):
     # --- Dependency (DAG) ---
     depends_on: DependsOn
 
+    # TODO(#576): describe this field once a plan accepts both kinds and
+    # the planner has to choose between them
     step_kind: Literal['novel'] = 'novel'
 
     # --- Scope ---
@@ -883,6 +889,8 @@ class FullDatasetOperatorStep(BaseModel):
     # --- Dependency (DAG) ---
     depends_on: DependsOn
 
+    # TODO(#576): describe this field once a plan accepts both kinds and
+    # the planner has to choose between them
     step_kind: Literal['operator'] = 'operator'
 
     # --- Scope ---
