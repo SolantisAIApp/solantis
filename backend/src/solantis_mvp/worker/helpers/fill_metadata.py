@@ -68,7 +68,7 @@ def build_fill_metadata_dfs(
         - solantis_idx: Row identifier
         - column: Column name that was imputed
         - value: Imputed value (cast to string for consistency)
-        - recovered_dtype: Dtype from imputed dataset schema
+        - recovered_dtype: Dtype from recovered dataset schema
         - dtype: Expected data type from profile
         - source_path: Source file/API the LLM claimed to use
         - source_type: Type of source - csv, api, web
@@ -137,7 +137,7 @@ def build_fill_metadata_dfs(
     recovered_schema_df = pl.DataFrame(
         {
             'column': df_recovered.columns,
-            'imputed_dtype': [
+            'recovered_dtype': [
                 recovered_dtypes[col] for col in df_recovered.columns
             ],
         }
@@ -236,7 +236,7 @@ def build_fill_metadata_dfs(
                 'solantis_idx': pl.Int64,
                 'column': pl.Utf8,
                 'value': pl.Utf8,
-                'imputed_dtype': pl.Utf8,
+                'recovered_dtype': pl.Utf8,
                 'dtype': pl.Utf8,
                 'source_path': pl.Utf8,
                 'source_type': pl.Utf8,
@@ -264,7 +264,7 @@ def build_fill_metadata_dfs(
         .join(values_all_recovered, on=['solantis_idx', 'column'], how='left')
         .join(recovered_schema_df, on='column', how='left')
         .join(profile_df, on='column', how='left')
-        .select('solantis_idx', 'column', 'value', 'imputed_dtype', 'dtype')
+        .select('solantis_idx', 'column', 'value', 'recovered_dtype', 'dtype')
         .with_columns(pl.col('value').cast(pl.Utf8))
     )
 
@@ -633,7 +633,7 @@ def build_signals_and_postprocess_struct(
         )
 
     has_dtype = 'dtype' in df_cols
-    has_recovered_dtype = 'imputed_dtype' in df_cols
+    has_recovered_dtype = 'recovered_dtype' in df_cols
     if not has_dtype:
         log.warning(
             'Missing dtype column in fill_metadata_df; '
@@ -808,12 +808,12 @@ def build_signals_and_postprocess_struct(
                 'target_dtype': str(rec['dtype']),  # dtype from profile
             }
             if has_recovered_dtype:
-                entry['imputed_dtype'] = rec.get('imputed_dtype')
+                entry['recovered_dtype'] = rec.get('recovered_dtype')
 
             # check if imputed schema already matches profile schema
             # if schemas match, no cast needed (skip adding to dtype_casts)
             recovered_dtype = (
-                rec.get('imputed_dtype') if has_recovered_dtype else None
+                rec.get('recovered_dtype') if has_recovered_dtype else None
             )
             profile_dtype_str = str(rec['dtype'])
             schemas_match = recovered_dtype == profile_dtype_str

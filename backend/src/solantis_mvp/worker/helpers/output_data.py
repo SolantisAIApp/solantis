@@ -109,7 +109,7 @@ def build_preview_data(
 ) -> tuple[pl.DataFrame, dict[str, dict]]:
     """Build a representative sample with imputation metadata."""
     df = df.with_columns(
-        pl.col('confidence_evidence').list.len().alias('_n_imputations'),
+        pl.col('confidence_evidence').list.len().alias('_n_fills'),
     )
 
     first_n = df.head(PREVIEW_FIRST_N)
@@ -119,13 +119,13 @@ def build_preview_data(
     # get frist 10 rows out of all rows, imputed and not imputed, these will
     # not be used in imputed rows or random rows
     if df.height <= PREVIEW_SAMPLE_SIZE:
-        imputed = after_first_n.filter(pl.col('_n_imputations') > 0).sort(
-            '_n_imputations', descending=True
+        imputed = after_first_n.filter(pl.col('_n_fills') > 0).sort(
+            '_n_fills', descending=True
         )
         # these are all rows where there is no confidence evidence annotation
         # that means rows that were unchanged between raw and imputed
         non_imputed = after_first_n.filter(
-            pl.col('_n_imputations') == 0,
+            pl.col('_n_fills') == 0,
         )
         sample = pl.concat([first_n, imputed, non_imputed])
     # in case of 200 or more rows get the first 10 rows, add imputed rows in
@@ -133,8 +133,8 @@ def build_preview_data(
     # 70 remaining rows to make the sample size 200
     else:
         imputed = (
-            after_first_n.filter(pl.col('_n_imputations') > 0)
-            .sort('_n_imputations', descending=True)
+            after_first_n.filter(pl.col('_n_fills') > 0)
+            .sort('_n_fills', descending=True)
             .head(PREVIEW_FILLED_ROWS_CAP)
         )
         used_ids = pl.concat(
@@ -158,7 +158,7 @@ def build_preview_data(
         sample = pl.concat([first_n, imputed, random_rows])
     # drop all Horizon metadata columns
     # TODO: Before the dropping create the metadata JSON used by frontend
-    drop = SOLANTIS_COLS | {'_n_imputations'}
+    drop = SOLANTIS_COLS | {'_n_fills'}
     # compute clean column list and build all preview metadata BEFORE
     # dropping horizon cols (confidence_evidence + source are needed)
     data_columns = [c for c in sample.columns if c not in drop]
@@ -415,7 +415,7 @@ def _build_retry_rationale(
         for entry in incompat:
             col = entry['column']
             target = entry['target_dtype']
-            actual = entry.get('imputed_dtype', 'unknown')
+            actual = entry.get('recovered_dtype', 'unknown')
             lines.append(
                 f"   - Column '{col}': expected {target}, received {actual}"
             )
