@@ -19,8 +19,9 @@ keyed by the `plan_type` literal on each plan.
 
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from solantis_mvp.worker.constants import PUBLIC_WEB_HANDLE
 from solantis_operators.registry import OperatorName, OperatorParams
 from solantis_operators.shared.row_filter import RowCondition
 from solantis_operators.target_inference.params import MIN_SUPPORT_ROWS
@@ -328,6 +329,33 @@ SampleRevisionNote = Annotated[
 # ---------------------------------------------------------------------------
 
 
+def _check_web_sources(
+    source_handles: list[str],
+    web_sources: list[WebSource],
+) -> None:
+    """Check the web sources of a step against the handles it names.
+
+    Args:
+        source_handles: Handles the step draws its values from.
+        web_sources: Web sources the step declares.
+
+    Raises:
+        ValueError: When the step names public_web without a web
+            source, or declares one without naming public_web.
+    """
+    names_web = PUBLIC_WEB_HANDLE in source_handles
+    if names_web and not web_sources:
+        raise ValueError(
+            f'a step naming {PUBLIC_WEB_HANDLE!r} in source_handles '
+            'must declare the web sources it reads from'
+        )
+    if web_sources and not names_web:
+        raise ValueError(
+            'a step declaring web_sources must name '
+            f'{PUBLIC_WEB_HANDLE!r} in source_handles'
+        )
+
+
 class SampleNovelStep(BaseModel):
     """Recovery step produced by the planning agent from the sample.
 
@@ -493,6 +521,16 @@ class SampleNovelStep(BaseModel):
     # --- System-populated URIs (do not populate) ---
     input_dataset_uri: InputDatasetUri = None
     output_dataset_uri: OutputDatasetUri = None
+
+    @model_validator(mode='after')
+    def _web_sources_match_handles(self) -> 'SampleNovelStep':
+        """Check the web sources against the handles the step names.
+
+        Returns:
+            The step, when the two agree.
+        """
+        _check_web_sources(self.source_handles, self.web_sources)
+        return self
 
 
 # TODO(#576): once the registry renders the operator catalog into
@@ -785,6 +823,16 @@ class FullDatasetNovelStep(BaseModel):
     # --- System-populated URIs (do not populate) ---
     input_dataset_uri: InputDatasetUri = None
     output_dataset_uri: OutputDatasetUri = None
+
+    @model_validator(mode='after')
+    def _web_sources_match_handles(self) -> 'FullDatasetNovelStep':
+        """Check the web sources against the handles the step names.
+
+        Returns:
+            The step, when the two agree.
+        """
+        _check_web_sources(self.source_handles, self.web_sources)
+        return self
 
 
 class FullDatasetOperatorStep(BaseModel):
