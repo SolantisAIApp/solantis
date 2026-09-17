@@ -8,7 +8,7 @@ from typing import Any, Optional
 import polars as pl
 
 from solantis_mvp.worker.constants import (
-    MIN_IMPUTATION_CONFIDENCE,
+    MIN_RECOVERY_CONFIDENCE,
     TARGET_INTERNAL_HANDLE,
     TEMPORAL_TYPES,
 )
@@ -41,10 +41,10 @@ SOLANTIS_COLS = {
     'confidence_evidence',
     'planner_confidence',
 }
-SAMPLE_SIZE = 200  # sample size in rows
-FIRST_N = 10
-IMPUTED_CAP = 120
-RANDOM_CAP = 70
+PREVIEW_SAMPLE_SIZE = 200  # sample size in rows
+PREVIEW_FIRST_N = 10
+PREVIEW_FILLED_ROWS_CAP = 120
+PREVIEW_RANDOM_ROWS_CAP = 70
 
 
 # TODO: V0 limitation — cell_meta only tracks imputed cells. Add a
@@ -112,12 +112,13 @@ def build_preview_data(
         pl.col('confidence_evidence').list.len().alias('_n_imputations'),
     )
 
-    first_n = df.head(FIRST_N)
-    after_first_n = df.slice(FIRST_N)  # get rows starting after the first n
+    first_n = df.head(PREVIEW_FIRST_N)
+    # get rows starting after the first n
+    after_first_n = df.slice(PREVIEW_FIRST_N)
 
     # get frist 10 rows out of all rows, imputed and not imputed, these will
     # not be used in imputed rows or random rows
-    if df.height <= SAMPLE_SIZE:
+    if df.height <= PREVIEW_SAMPLE_SIZE:
         imputed = after_first_n.filter(pl.col('_n_imputations') > 0).sort(
             '_n_imputations', descending=True
         )
@@ -134,7 +135,7 @@ def build_preview_data(
         imputed = (
             after_first_n.filter(pl.col('_n_imputations') > 0)
             .sort('_n_imputations', descending=True)
-            .head(IMPUTED_CAP)
+            .head(PREVIEW_FILLED_ROWS_CAP)
         )
         used_ids = pl.concat(
             [
@@ -147,7 +148,7 @@ def build_preview_data(
         )
         # fill remaining budget with random rows — if fewer than 120
         # imputed rows exist, take more random rows to still reach 200
-        budget = SAMPLE_SIZE - first_n.height - imputed.height
+        budget = PREVIEW_SAMPLE_SIZE - first_n.height - imputed.height
         n_random = min(budget, remaining.height)
         # sample random rows from the remaining rows using df.shuffle() from
         # polars
@@ -302,7 +303,7 @@ def build_run_stats(
     # confidence_evidence is List[Struct{column, score}] per row.
     # list.len() gives the number of imputed cells per row,
     # .sum() totals across all rows into a single scalar
-    imputed_cells_count = full_df.select(
+    recovered_cells_count = full_df.select(
         pl.col('confidence_evidence').list.len().sum()
     ).item()
 
@@ -315,10 +316,10 @@ def build_run_stats(
 
     # total missing before imputation = cells that were imputed + cells
     # that are still null after imputation
-    missing_cells_before = imputed_cells_count + missing_cells_after
+    missing_cells_before = recovered_cells_count + missing_cells_after
 
-    imputed_cells_pct = (
-        (imputed_cells_count / missing_cells_before * 100)
+    recovered_cells_pct = (
+        (recovered_cells_count / missing_cells_before * 100)
         if missing_cells_before > 0
         else 0.0
     )
@@ -332,7 +333,7 @@ def build_run_stats(
         .struct.field('score')
         .alias('score')
     )['score']
-    if imputed_cells_count > 0:
+    if recovered_cells_count > 0:
         average_confidence = cast_polars_scalar_to_float(
             scores.mean(),
             default=0.0,
@@ -362,11 +363,11 @@ def build_run_stats(
 
     return json_safe_nested_primitives(
         {
-            'imputation_stats': {
+            'recovery_stats': {
                 'missing_cells_before': missing_cells_before,
                 'missing_cells_after': missing_cells_after,
-                'imputed_cells_count': imputed_cells_count,
-                'imputed_cells_pct': round(imputed_cells_pct, 2),
+                'recovered_cells_count': recovered_cells_count,
+                'recovered_cells_pct': round(recovered_cells_pct, 2),
                 'average_confidence': round(average_confidence, 2),
             },
             'target_stats': {
@@ -421,13 +422,13 @@ def _build_retry_rationale(
         lines.append('')
 
     # low average confidence
-    avg = run_stats.get('imputation_stats', {}).get('average_confidence', 0.0)
-    if avg <= MIN_IMPUTATION_CONFIDENCE:
+    avg = run_stats.get('recovery_stats', {}).get('average_confidence', 0.0)
+    if avg <= MIN_RECOVERY_CONFIDENCE:
         issue_no += 1
         lines.append(
             f'{issue_no}. Average imputation confidence'
             f' is {avg}'
-            f' (minimum: >{MIN_IMPUTATION_CONFIDENCE}).'
+            f' (minimum: >{MIN_RECOVERY_CONFIDENCE}).'
             ' Imputed values are not well-supported by'
             ' source data and column constraints.'
         )
@@ -455,20 +456,20 @@ def _build_retry_rationale(
     return '\n'.join(lines)
 
 
-def validate_imputation_quality(
+def validate_recovery_output_quality(
     run_stats: dict,
     postprocess: Optional[dict[str, Any]],
 ) -> Optional[dict[str, Any]]:
-    """Check imputed dataset against core quality requirements.
+    """Check recovered dataset against core quality requirements.
 
     Returns None if all checks pass, or a dict with a
     'rationale' string if any check fails.
     """
     has_dtype_incompat = bool(postprocess and postprocess.get('dtype_incompat'))
-    avg_confidence = run_stats.get('imputation_stats', {}).get(
+    avg_confidence = run_stats.get('recovery_stats', {}).get(
         'average_confidence', 0.0
     )
-    has_low_confidence = avg_confidence <= MIN_IMPUTATION_CONFIDENCE
+    has_low_confidence = avg_confidence <= MIN_RECOVERY_CONFIDENCE
 
     if not has_dtype_incompat and not has_low_confidence:
         return None
@@ -708,10 +709,10 @@ def build_text_summary_md(
     # 3. deterministic results sentences from run_stats, reading as a
     # chain: how many missing cells the run tried to recover, how much
     # of that it filled, and how much it left empty
-    recovery_stats = run_stats.get('imputation_stats', {})
+    recovery_stats = run_stats.get('recovery_stats', {})
     avg_confidence = recovery_stats.get('average_confidence', 0)
     missing_before = recovery_stats.get('missing_cells_before', 0)
-    filled = recovery_stats.get('imputed_cells_count', 0)
+    filled = recovery_stats.get('recovered_cells_count', 0)
 
     # a cell that was never missing holds the user's own value, so no
     # recovery was attempted for it
