@@ -193,7 +193,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
         )
         return Command(
             update={
-                'imputed_dataset_uri': final_local_path,
+                'result_dataset_uri': final_local_path,
                 'merged_dataset_uri': current_merged_uri,
                 'merged_step_ids': new_merged_ids,
                 'uncommitted_fills': uncommitted_fills,

@@ -12,12 +12,12 @@ def route_pipeline_builder_result(
     """Route after the pipeline builder subgraph based on its outputs.
 
     - error set         → graph_output_handler
-    - imputed_dataset_uri → confidence_scorer
+    - result_dataset_uri → confidence_scorer
     - neither           → graph_output_handler
     """
     if state.error is not None:
         return 'graph_output_handler'
 
-    if state.imputed_dataset_uri is not None:
+    if state.result_dataset_uri is not None:
         return 'confidence_scorer'
     return 'graph_output_handler'

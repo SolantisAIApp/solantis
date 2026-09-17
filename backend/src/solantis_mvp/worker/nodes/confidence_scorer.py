@@ -33,9 +33,9 @@ def confidence_scorer(
     # raise if required fields are missing
     if state.dataset_profile is None:
         raise ValueError('dataset_profile required for confidence_scorer')
-    if state.imputed_dataset_uri is None:
+    if state.result_dataset_uri is None:
         raise ValueError(
-            'imputed_dataset_uri required for confidence_scorer '
+            'result_dataset_uri required for confidence_scorer '
             '(set by step_dispatcher on completion)'
         )
     if state.target_dataset_uri is None:
@@ -51,14 +51,14 @@ def confidence_scorer(
             '(set by sampler or full_run_bootstrapper)'
         )
 
-    imputed_dataset_uri = state.imputed_dataset_uri
+    result_dataset_uri = state.result_dataset_uri
     dataset_profile = state.dataset_profile
     target_baseline_uri = state.target_dataset_uri
 
     # build imputation metadata: all imputed cells with
     # source provenance
     fill_metadata_df = build_fill_metadata_dfs(
-        target_recovered_path=imputed_dataset_uri,
+        target_recovered_path=result_dataset_uri,
         target_baseline_uri=target_baseline_uri,
         target_profile=dataset_profile,
         # defines which cells were allowed to be filled
@@ -81,7 +81,7 @@ def confidence_scorer(
     # col to imputed df
     imputed_df = add_confidence_to_recovered(
         signal_scores=signals_struct,
-        recovered_file_path=imputed_dataset_uri,
+        recovered_file_path=result_dataset_uri,
     )
 
     # values that could not be verified against the source they name,

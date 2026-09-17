@@ -193,7 +193,7 @@ class PipelineBuilderState(BaseModel):
 
     # outputs (written back to parent)
     error: Optional[GraphError] = None
-    imputed_dataset_uri: Optional[str] = None
+    result_dataset_uri: Optional[str] = None
 
     # only populated in full dataset graph
     sample_plan: Optional[SampleRecoveryPlan] = None
@@ -238,7 +238,7 @@ class BaseGraphState(BaseModel):
     # subgraph outputs (key-match writeback from PipelineBuilderState)
     plan: Optional[PlanUnion] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
-    imputed_dataset_uri: Optional[str] = None
+    result_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
 
     # recovered values dropped before reaching the output, written by
