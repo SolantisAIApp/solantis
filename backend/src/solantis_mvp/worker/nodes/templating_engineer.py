@@ -25,6 +25,7 @@ from solantis_mvp.worker.helpers.notebook_builder import (
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.engineer_models import ReuseDecision
+from solantis_mvp.worker.schemas.recovery_plan import reuse_status_of
 from solantis_mvp.worker.schemas.state import GraphError
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -625,7 +626,7 @@ def templating_engineer(worker_state: StepWorkerState) -> Command:
     Returns:
         Command from the selected branch.
     """
-    reuse_status = getattr(worker_state.step, 'reuse_status', None)
+    reuse_status = reuse_status_of(worker_state.step)
     if reuse_status == 'adapt':
         return _adapt_branch(worker_state)
     # reuse_status in (None, 'new') — sample mode or full-mode new step

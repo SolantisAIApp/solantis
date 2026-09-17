@@ -20,6 +20,7 @@ from solantis_mvp.worker.helpers.notebook_builder import (
     replace_task_cell,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
+from solantis_mvp.worker.schemas.recovery_plan import reuse_status_of
 from solantis_mvp.worker.schemas.step_execution import StepWorkerState
 from solantis_mvp.worker.tools.notebook_tools import (
     edit_code_cell,
@@ -233,7 +234,7 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
     is_first_reuse_failure = (
         is_correction
         and len(worker_state.code_attempts) == 1
-        and getattr(step, 'reuse_status', None) == 'reuse'
+        and reuse_status_of(step) == 'reuse'
     )
     if is_first_reuse_failure:
         log.info(

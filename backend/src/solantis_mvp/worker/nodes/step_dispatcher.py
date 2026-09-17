@@ -24,6 +24,7 @@ from solantis_mvp.worker.helpers.step_dispatch import (
     get_status,
     merge_step_output,
 )
+from solantis_mvp.worker.schemas.recovery_plan import reuse_status_of
 from solantis_mvp.worker.schemas.state import (
     GraphError,
     ImputationCoreState,
@@ -274,7 +275,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         sample_notebook_uri = (
             state.sample_notebooks.get(ready_step.step_id)
             if state.sample_notebooks
-            and getattr(ready_step, 'reuse_status', None) in ('reuse', 'adapt')
+            and reuse_status_of(ready_step) in ('reuse', 'adapt')
             else None
         )
 
@@ -292,7 +293,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
 
         # full-mode reuse → executor populates the notebook with full
         # dataset values and runs it; everything else → templating_engineer
-        reuse_status = getattr(dispatched_step, 'reuse_status', None)
+        reuse_status = reuse_status_of(dispatched_step)
         target_node = (
             'executor'
             if state.graph_mode == 'full' and reuse_status == 'reuse'

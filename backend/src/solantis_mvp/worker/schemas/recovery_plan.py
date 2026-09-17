@@ -303,6 +303,10 @@ StepParams = Annotated[
     ),
 ]
 
+# --- Reuse decision ---
+# how a full dataset step relates to the sample step it came from
+ReuseStatus = Literal['reuse', 'adapt', 'new']
+
 # --- Sample steps, novel and operator ---
 SampleRevisionNote = Annotated[
     Optional[str],
@@ -608,7 +612,7 @@ class FullDatasetNovelStep(BaseModel):
     step_id: StepId
 
     # --- Revision (required on this variant) ---
-    reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
+    reuse_status: ReuseStatus = Field(
         description=(
             'Whether this step is kept from the sample plan, adapted from '
             'a sample-plan step, or newly added. '
@@ -794,7 +798,7 @@ class FullDatasetOperatorStep(BaseModel):
     step_id: StepId
 
     # --- Revision (required on this variant) ---
-    reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
+    reuse_status: ReuseStatus = Field(
         description=(
             'Whether this step is kept from the sample plan, adapted from '
             'a sample-plan step, or newly added. '
@@ -915,6 +919,20 @@ class FullDatasetRecoveryPlan(BaseRecoveryPlan):
 
 
 StepUnion = Union[SampleNovelStep, FullDatasetNovelStep]
+
+
+def reuse_status_of(step: StepUnion) -> Optional[ReuseStatus]:
+    """Read the reuse decision a full dataset step carries.
+
+    Args:
+        step: Step from either plan.
+
+    Returns:
+        The step's reuse_status, or None for a sample step, which
+        makes no reuse decision.
+    """
+    return step.reuse_status if isinstance(step, FullDatasetNovelStep) else None
+
 
 PlanUnion = Annotated[
     Union[SampleRecoveryPlan, FullDatasetRecoveryPlan],
