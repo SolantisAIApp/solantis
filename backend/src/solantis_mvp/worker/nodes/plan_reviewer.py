@@ -11,7 +11,7 @@ import logging
 from typing import TypedDict
 
 from solantis_mvp.worker.schemas.recovery_plan import PlanUnion
-from solantis_mvp.worker.schemas.state import GraphError, ImputationCoreState
+from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
 log = logging.getLogger('horizon.graph')
@@ -25,14 +25,14 @@ class PlanReviewerOutput(TypedDict, total=False):
     error: GraphError
 
 
-def plan_reviewer(state: ImputationCoreState) -> PlanReviewerOutput:
+def plan_reviewer(state: PipelineBuilderState) -> PlanReviewerOutput:
     """Approve the pending plan and initialize per-step status tracking.
 
     Promotes pending_plan to plan and creates a pending StepStatus for
     every step in the plan so the step dispatcher can start dispatching.
 
     Args:
-        state: Current ImputationCoreState with a planner-emitted
+        state: Current PipelineBuilderState with a planner-emitted
             pending_plan.
 
     Returns:

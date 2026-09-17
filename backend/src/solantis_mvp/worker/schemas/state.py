@@ -139,11 +139,16 @@ class GraphError(BaseModel):
     attempts_made: int  # how many retries happened before failure
 
 
-class ImputationCoreState(BaseModel):
+class PipelineBuilderState(BaseModel):
     """State for the imputation core subgraph. Fields shared with
     SampleGraphState and FullDatasetGraphState pass through via key-name
     match.
     """
+
+    # NOTE: missing_value_report, sample_missing_value_report,
+    # uncommitted_fills and confidence_threshold are specific to missing
+    # value recovery. To serve other tasks they would move into a per-task
+    # subclass passed into this state, whose fields decide what nodes do.
 
     # inputs (read from parent)
     target_dataset_uri: Optional[str] = None
@@ -204,12 +209,12 @@ class BaseGraphState(BaseModel):
     """Fields shared between SampleGraphState and FullDatasetGraphState.
 
     Nodes and edges that only depend on these fields
-    (route_imputation_core_result, confidence_scorer, graph_output_handler)
+    (route_pipeline_builder_result, confidence_scorer, graph_output_handler)
     type their signature against BaseGraphState so they work in both graphs
     without duplication.
     """
 
-    # subgraph inputs (key-match passthrough to ImputationCoreState)
+    # subgraph inputs (key-match passthrough to PipelineBuilderState)
     target_dataset_uri: Optional[str] = None
     target_s3_uri: Optional[str] = None
     # initial running base dataset for step merging; sampler /
@@ -230,7 +235,7 @@ class BaseGraphState(BaseModel):
     # runs sharing a run_id don't overwrite each other. Fixed per subclass.
     graph_mode: Literal['sample', 'full']
 
-    # subgraph outputs (key-match writeback from ImputationCoreState)
+    # subgraph outputs (key-match writeback from PipelineBuilderState)
     plan: Optional[PlanUnion] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
     imputed_dataset_uri: Optional[str] = None

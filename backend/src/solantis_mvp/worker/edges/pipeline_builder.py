@@ -6,7 +6,7 @@ from solantis_mvp.worker.schemas.state import (
 )
 
 
-def route_imputation_core_result(
+def route_pipeline_builder_result(
     state: Union[SampleGraphState, FullDatasetGraphState],
 ) -> str:
     """Route after the imputation core subgraph based on its outputs.

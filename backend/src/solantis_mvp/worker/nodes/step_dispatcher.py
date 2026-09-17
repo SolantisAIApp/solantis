@@ -27,7 +27,7 @@ from solantis_mvp.worker.helpers.step_dispatch import (
 from solantis_mvp.worker.schemas.recovery_plan import reuse_status_of
 from solantis_mvp.worker.schemas.state import (
     GraphError,
-    ImputationCoreState,
+    PipelineBuilderState,
     UncommittedFills,
 )
 from solantis_mvp.worker.schemas.step_execution import (
@@ -38,7 +38,7 @@ from solantis_mvp.worker.schemas.step_execution import (
 log = logging.getLogger('horizon.graph')
 
 
-def step_dispatcher(state: ImputationCoreState) -> Command:
+def step_dispatcher(state: PipelineBuilderState) -> Command:
     """Decide what to do next for the current plan execution.
 
     Folds outputs of newly-completed steps into the running merged
@@ -47,7 +47,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
     in_progress.
 
     Args:
-        state: Current ImputationCoreState with plan, step_statuses,
+        state: Current PipelineBuilderState with plan, step_statuses,
             target_dataset_uri, and run_id populated.
 
     Returns:

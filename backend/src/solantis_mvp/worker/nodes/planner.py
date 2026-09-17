@@ -26,7 +26,7 @@ from solantis_mvp.worker.schemas.recovery_plan import (
 )
 from solantis_mvp.worker.schemas.state import (
     GraphError,
-    ImputationCoreState,
+    PipelineBuilderState,
     SourceMetadata,
 )
 from solantis_mvp.worker.tools.exploration_tools import (
@@ -113,7 +113,7 @@ def _build_sources_summary(sources_metadata: list[SourceMetadata]) -> str:
 
 def _build_sample_messages(
     mode: Literal['initial', 'fix'],
-    state: ImputationCoreState,
+    state: PipelineBuilderState,
     sources_summary: str,
 ) -> list:
     """Load and format sample-mode planner prompts.
@@ -121,7 +121,7 @@ def _build_sample_messages(
     Args:
         mode: Sample planning mode — 'initial' for first-time planning,
             'fix' for revising after reviewer feedback.
-        state: Current ImputationCoreState with dataset context.
+        state: Current PipelineBuilderState with dataset context.
         sources_summary: Pre-built text summary of available sources.
 
     Returns:
@@ -187,11 +187,11 @@ def _build_sample_messages(
     return build_prompt_messages(prompt_ids, values_by_prompt)
 
 
-def _build_full_dataset_messages(state: ImputationCoreState) -> list:
+def _build_full_dataset_messages(state: PipelineBuilderState) -> list:
     """Load and format the full-dataset planner prompts.
 
     Args:
-        state: Current ImputationCoreState. Requires `sample_plan`,
+        state: Current PipelineBuilderState. Requires `sample_plan`,
             `dataset_profile`, and `missing_value_report` to be set.
 
     Returns:
@@ -382,13 +382,13 @@ def _run_planner_agent_loop(
 
 
 def _plan_sample(
-    state: ImputationCoreState,
+    state: PipelineBuilderState,
     mode: Literal['initial', 'fix'],
 ) -> PlannerOutput:
     """Plan against the sample dataset (initial or revision-after-feedback).
 
     Args:
-        state: Current ImputationCoreState. Requires `target_dataset_uri`.
+        state: Current PipelineBuilderState. Requires `target_dataset_uri`.
         mode: 'initial' for first-time planning, 'fix' for revising
             after plan_reviewer feedback.
 
@@ -470,11 +470,11 @@ def _plan_sample(
         }
 
 
-def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
+def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
     """Adapt the approved sample plan into a FullDatasetRecoveryPlan.
 
     Args:
-        state: Current ImputationCoreState. Requires `sample_plan`,
+        state: Current PipelineBuilderState. Requires `sample_plan`,
             `target_dataset_uri`, and `target_s3_uri` to be set.
 
     Returns:
@@ -574,7 +574,7 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
         }
 
 
-def planner(state: ImputationCoreState) -> PlannerOutput:
+def planner(state: PipelineBuilderState) -> PlannerOutput:
     """Planner node: dispatch to the right planning branch based on state.
 
     Routing rules:
@@ -592,7 +592,7 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
     node does not yet run in full-dataset mode.
 
     Args:
-        state: Current ImputationCoreState.
+        state: Current PipelineBuilderState.
 
     Returns:
         {'pending_plan': PlanUnion} on success,

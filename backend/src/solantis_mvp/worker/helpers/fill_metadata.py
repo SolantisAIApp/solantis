@@ -39,7 +39,7 @@ class CellSignals(TypedDict):
     zero_confidence_reasons: list[UncommittedReason]
 
 
-def build_imputation_metadata_dfs(
+def build_fill_metadata_dfs(
     target_recovered_path: str,
     target_baseline_uri: str,
     target_profile: DatasetProfile,
@@ -591,14 +591,14 @@ def _lookup_in_declared_columns(
 
 
 def build_signals_and_postprocess_struct(
-    imputation_metadata_df: pl.DataFrame,
+    fill_metadata_df: pl.DataFrame,
     target_profile: DatasetProfile,
     sources_metadata: list,
     lookup_columns: Optional[dict[tuple[str, str], list[str]]] = None,
 ) -> tuple[dict, dict]:
     """Compute confidence signals for imputed values.
 
-    Expects imputation_metadata_df from build_imputation_metadata_dfs() with
+    Expects fill_metadata_df from build_fill_metadata_dfs() with
     columns: solantis_idx, column, value, recovered_dtype, dtype, source_path,
     source_type.
     Source columns may be NULL for cells without source annotations.
@@ -621,14 +621,14 @@ def build_signals_and_postprocess_struct(
         'dtype_incompat': [],
     }
 
-    # define required columns for the imputation_metadata_df, if these columns
+    # define required columns for the fill_metadata_df, if these columns
     # are missing no signals can be computed
     required_cols = {'solantis_idx', 'column', 'value'}
-    df_cols = set(imputation_metadata_df.columns)
+    df_cols = set(fill_metadata_df.columns)
     missing_required = required_cols - df_cols
     if missing_required:
         raise ValueError(
-            'imputation_metadata_df missing required columns: '
+            'fill_metadata_df missing required columns: '
             f'{sorted(missing_required)}'
         )
 
@@ -636,14 +636,14 @@ def build_signals_and_postprocess_struct(
     has_recovered_dtype = 'imputed_dtype' in df_cols
     if not has_dtype:
         log.warning(
-            'Missing dtype column in imputation_metadata_df; '
+            'Missing dtype column in fill_metadata_df; '
             'skipping dtype checks and using score 0.0.'
         )
     has_source_cols = {'source_path', 'source_type'}.issubset(df_cols)
     if not has_source_cols:
         log.warning(
             'Missing source_path/source_type columns in '
-            'imputation_metadata_df; skipping source checks.'
+            'fill_metadata_df; skipping source checks.'
         )
 
     # initialize structure to append signals to
@@ -659,7 +659,7 @@ def build_signals_and_postprocess_struct(
     # for fills that are copied from a column in the source which is relevant
     # only for the source_join and target_lookup strategies.
     # compute dataset characteristics and source-alignment signals
-    for rec in imputation_metadata_df.to_dicts():  # one loop = one imputed cell
+    for rec in fill_metadata_df.to_dicts():  # one loop = one imputed cell
         # check if source annotation exists for this cell
         if has_source_cols:
             source_path = rec['source_path']
@@ -1120,7 +1120,7 @@ def clear_zero_confidence_fills(scored_df: pl.DataFrame) -> pl.DataFrame:
     return scored_df.drop('__zero_columns')
 
 
-def add_confidence_to_imputed(
+def add_confidence_to_recovered(
     signal_scores: dict, recovered_file_path: str
 ) -> pl.DataFrame:
     """

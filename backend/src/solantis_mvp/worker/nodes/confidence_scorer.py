@@ -8,8 +8,8 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.fill_metadata import (
-    add_confidence_to_imputed,
-    build_imputation_metadata_dfs,
+    add_confidence_to_recovered,
+    build_fill_metadata_dfs,
     build_signals_and_postprocess_struct,
     clear_zero_confidence_fills,
     count_zero_confidence_cells,
@@ -57,7 +57,7 @@ def confidence_scorer(
 
     # build imputation metadata: all imputed cells with
     # source provenance
-    imputation_metadata_df = build_imputation_metadata_dfs(
+    fill_metadata_df = build_fill_metadata_dfs(
         target_recovered_path=imputed_dataset_uri,
         target_baseline_uri=target_baseline_uri,
         target_profile=dataset_profile,
@@ -66,11 +66,11 @@ def confidence_scorer(
     )
     # detect imputation quality signals in imputed df
     signals_struct, postprocess_struct = build_signals_and_postprocess_struct(
-        imputation_metadata_df=imputation_metadata_df,
+        fill_metadata_df=fill_metadata_df,
         target_profile=dataset_profile,
         sources_metadata=state.sources_metadata or [],
         # TODO: pass again once the source verification signal in
-        # imputation_metadata.build_signals_and_postprocess_struct is
+        # fill_metadata.build_signals_and_postprocess_struct is
         # fully implemented
         # lookup_columns=build_lookup_columns(
         #     state.plan, state.sources_metadata or []
@@ -79,7 +79,7 @@ def confidence_scorer(
 
     # compute confidence scores and add `confidence_evidence`
     # col to imputed df
-    imputed_df = add_confidence_to_imputed(
+    imputed_df = add_confidence_to_recovered(
         signal_scores=signals_struct,
         recovered_file_path=imputed_dataset_uri,
     )
