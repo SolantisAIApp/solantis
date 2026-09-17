@@ -48,16 +48,16 @@ import type {
 function countCells(
   cellMeta: Record<string, Record<string, CellMeta>>,
   minConfidence: number
-): { imputed: number; active: number } {
-  let imputed = 0;
+): { filled: number; active: number } {
+  let filled = 0;
   let active = 0;
   for (const row of Object.values(cellMeta)) {
     for (const meta of Object.values(row)) {
-      imputed++;
+      filled++;
       if (meta.confidence_score >= minConfidence) active++;
     }
   }
-  return { imputed, active };
+  return { filled, active };
 }
 
 export type Phase = 'sample_review' | 'full_review';
@@ -94,9 +94,9 @@ export function ResultsContent({
   optional markdown summary, and CSV/Parquet download URIs on full runs.
   Typed as FinalResult */
   const { final_response: result } = taskResult;
-  const avgConfidence = result?.run_stats?.imputation_stats?.average_confidence;
+  const avgConfidence = result?.run_stats?.recovery_stats?.average_confidence;
   const cellMeta = result.preview?.meta.cell_meta ?? {};
-  const { imputed: imputedCount, active: activeCount } = countCells(
+  const { filled: filledCount, active: activeCount } = countCells(
     cellMeta,
     threshold
   );
@@ -178,7 +178,7 @@ export function ResultsContent({
         <ConfidenceThreshold
           value={threshold}
           onChange={setThreshold}
-          imputedCount={imputedCount}
+          filledCount={filledCount}
           activeCount={activeCount}
           min={phase === 'full_review' ? sampleThreshold : 0}
         />
@@ -261,13 +261,13 @@ export function ResultsContent({
             if (!open) setStep(4);
           }}
           csvUrl={
-            'imputed_csv_url' in result
-              ? (result as FullResult).imputed_csv_url
+            'result_csv_url' in result
+              ? (result as FullResult).result_csv_url
               : null
           }
           parquetUrl={
-            'imputed_parquet_url' in result
-              ? (result as FullResult).imputed_parquet_url
+            'result_parquet_url' in result
+              ? (result as FullResult).result_parquet_url
               : null
           }
         />

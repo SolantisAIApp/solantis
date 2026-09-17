@@ -16,7 +16,7 @@ interface RunSummaryProps {
 }
 
 const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
-  const { imputation_stats, target_stats } = runStats;
+  const { recovery_stats, target_stats } = runStats;
 
   // Compute min/max confidence from all imputed cells
   const confidenceRange = useMemo(() => {
@@ -54,9 +54,9 @@ const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
 
   // Format remaining cells text
   const remainingText = [
-    imputation_stats.missing_cells_before,
+    recovery_stats.missing_cells_before,
     '→',
-    imputation_stats.missing_cells_after,
+    recovery_stats.missing_cells_after,
     'remaining',
   ].join(' ');
 
@@ -72,7 +72,7 @@ const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
       {/* How many missing cells were filled */}
       <StatCard
         label='Missing → Filled'
-        value={String(imputation_stats.imputed_cells_count)}
+        value={String(recovery_stats.recovered_cells_count)}
         sub={remainingText}
         accent='text-primary'
       />
@@ -80,7 +80,7 @@ const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
       {/* Percentage of missing cells filled */}
       <StatCard
         label='Fill Rate'
-        value={`${imputation_stats.imputed_cells_pct}%`}
+        value={`${recovery_stats.recovered_cells_pct}%`}
         sub='of missing cells'
       />
 

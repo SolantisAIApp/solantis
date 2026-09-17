@@ -5,7 +5,7 @@ import { Slider } from '@/components/ui/slider';
 interface ConfidenceThresholdProps {
   value: number;
   onChange: (value: number) => void;
-  imputedCount: number;
+  filledCount: number;
   activeCount: number;
   /** Minimum allowed value (0-1), locks the slider floor. Default 0. */
   min?: number;
@@ -14,7 +14,7 @@ interface ConfidenceThresholdProps {
 const ConfidenceThreshold = ({
   value,
   onChange,
-  imputedCount,
+  filledCount,
   activeCount,
   min = 0,
 }: ConfidenceThresholdProps) => {
@@ -49,7 +49,7 @@ const ConfidenceThreshold = ({
         <span>{minPct}%</span>
         <span>
           <span className='font-bold text-primary'>{activeCount}</span> of{' '}
-          {imputedCount} cells active
+          {filledCount} cells active
         </span>
         <span>100%</span>
       </div>

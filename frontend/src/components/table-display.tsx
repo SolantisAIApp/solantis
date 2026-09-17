@@ -75,7 +75,7 @@ const TableDisplay = ({
     );
   }, [sortedRows, filter, hasActiveCell]);
 
-  const hasImputedRows = sortedRows.some(({ originalIndex }) =>
+  const hasFilledRows = sortedRows.some(({ originalIndex }) =>
     hasActiveCell(originalIndex)
   );
 
@@ -138,7 +138,7 @@ const TableDisplay = ({
             {
               label: 'Imputed rows',
               value: 'imputed',
-              disabled: !hasImputedRows,
+              disabled: !hasFilledRows,
             },
           ]}
           value={filter}
@@ -173,9 +173,9 @@ const TableDisplay = ({
                   {row.map((cell, colIdx) => {
                     const colName = columns[colIdx];
                     const meta = rowMeta?.[colName];
-                    const isImputed = !!meta;
+                    const isFilled = !!meta;
                     const isAboveThreshold =
-                      isImputed && meta.confidence_score >= threshold;
+                      isFilled && meta.confidence_score >= threshold;
                     const isPopoverOpen =
                       activeCell?.row === rowIdx && activeCell?.col === colIdx;
                     const isNull = cell === null || cell === undefined;
@@ -186,10 +186,10 @@ const TableDisplay = ({
                         className={`relative border-b border-border px-3.5 py-2 font-mono text-xs whitespace-nowrap ${
                           isAboveThreshold
                             ? 'cursor-pointer border-l-2 border-l-primary/25 bg-primary/10 text-primary'
-                            : isImputed && !isAboveThreshold
+                            : isFilled && !isAboveThreshold
                               ? 'border-l-2 border-l-transparent text-muted-foreground'
                               : 'border-l-2 border-l-transparent'
-                        } ${isNull && !isImputed ? 'italic text-muted-foreground/50' : ''}`}
+                        } ${isNull && !isFilled ? 'italic text-muted-foreground/50' : ''}`}
                         onClick={
                           isAboveThreshold
                             ? () =>
@@ -208,7 +208,7 @@ const TableDisplay = ({
                           ? isNull
                             ? 'null'
                             : String(cell)
-                          : isImputed
+                          : isFilled
                             ? 'null'
                             : isNull
                               ? 'null'
