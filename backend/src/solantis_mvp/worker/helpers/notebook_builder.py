@@ -219,13 +219,29 @@ def _resolve_step_sources(
 
 
 def render_validation_markdown(step: StepUnion) -> str:
-    """Returns markdown for the validation cell.
+    """Render the markdown for the validation cell.
 
     Displays the step objective, validation criteria, target columns,
-    strategy, and expected confidence. Validation code should be written
-    in the cell below.
+    strategy, and expected confidence, plus the row filter when the
+    step declares one. Validation code should be written in the cell
+    below.
+
+    Args:
+        step: Step whose validation context is rendered.
+
+    Returns:
+        Markdown headed '## Validation', holding the step objective,
+        one bullet per validation criterion, the target columns, the
+        row filter when the step has one, the strategy and the
+        expected confidence.
     """
     target_columns = ', '.join(step.target_columns)
+    row_filter_md = ''
+    if step.row_filter:
+        row_filter_md = (
+            '**Row filter:** this step fills only the rows meeting all '
+            'of these conditions.\n' + _render_row_filter_block(step) + '\n\n'
+        )
     return (
         '## Validation\n'
         '\n'
@@ -237,6 +253,7 @@ def render_validation_markdown(step: StepUnion) -> str:
         '\n'
         f'**Target columns (to be imputed):** {target_columns}\n'
         '\n'
+        f'{row_filter_md}'
         f'**Strategy:** {step.strategy}\n'
         '\n'
         f'**Expected confidence:** {step.expected_confidence}\n'
