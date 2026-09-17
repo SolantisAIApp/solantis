@@ -641,13 +641,11 @@ class FullDatasetNovelStep(BaseModel):
     """Recovery step in a full dataset plan.
 
     One recovery step applied to the full target dataset, adapted
-    from a step in the sample plan. Rewrite rule, strategy,
-    retrieval_procedure, validation_criteria, and expected_confidence
-    only when the full dataset exploration results invalidate the step
-    as written, or when the sample version contains values, IDs, or
-    counts that do not generalize. Otherwise leave them as they are.
-    Every step must declare a reuse_status and a revision_note
-    explaining the reuse decision.
+    from a step in the sample plan. Rewrite a field only when the full
+    dataset exploration results invalidate it, or when the sample
+    version contains values, IDs, or counts that do not generalize.
+    Otherwise leave it as it is. Every step must declare a
+    reuse_status and a revision_note explaining the reuse decision.
     """
 
     # --- Identification ---
