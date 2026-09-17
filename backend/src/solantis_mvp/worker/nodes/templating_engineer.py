@@ -476,7 +476,7 @@ def _adapt_branch(worker_state: StepWorkerState) -> Command:
     Downloads the sample-run notebook, updates it for full-mode use,
     runs the adapt-mode agent loop, and routes based on the agent's
     decision: adapted=True → strip working cells and route to
-    coding_engineer for fresh imputation code; adapted=False → route
+    coding_engineer for fresh step code; adapted=False → route
     to executor (Papermill overrides parameters at run time).
     """
     step = worker_state.step

@@ -46,15 +46,15 @@ def build_fill_metadata_dfs(
     report: MissingValueReport,
 ) -> pl.DataFrame:
     """
-    Analyzes imputed dataset to extract comprehensive imputation metadata.
+    Analyzes the recovered dataset to extract comprehensive fill metadata.
 
-    Compares baseline and imputed target datasets to find all changed cells,
-    then extracts imputation data with optional source annotations for
+    Compares baseline and recovered target datasets to find all changed
+    cells, then extracts fill data with optional source annotations for
     confidence scoring.
 
     Args:
-        target_recovered_path: Path to imputed dataset (CSV or Parquet)
-        target_baseline_uri: Pre-imputation target parquet (same rows/order
+        target_recovered_path: Path to recovered dataset (CSV or Parquet)
+        target_baseline_uri: Pre-recovery target parquet (same rows/order
             as subgraph input; includes ``solantis_idx``). Written by the
             sampler in the sample graph or the full_run_bootstrapper in
             the full-dataset graph.
@@ -64,17 +64,17 @@ def build_fill_metadata_dfs(
             baseline value and left out of the returned metadata.
 
     Returns:
-        DataFrame with ALL imputed cells and columns:
+        DataFrame with ALL filled cells and columns:
         - solantis_idx: Row identifier
-        - column: Column name that was imputed
-        - value: Imputed value (cast to string for consistency)
+        - column: Column name that was filled
+        - value: Filled value (cast to string for consistency)
         - recovered_dtype: Dtype from recovered dataset schema
         - dtype: Expected data type from profile
         - source_path: Source file/API the LLM claimed to use
         - source_type: Type of source - csv, api, web
 
     Raises:
-        ValueError: If imputed df file format is unsupported
+        ValueError: If recovered df file format is unsupported
 
     Note:
         If 'source' column or profile columns are missing, logs warning but
@@ -90,7 +90,7 @@ def build_fill_metadata_dfs(
             'proceed without dtype validation signal'
         )
 
-    # auto-detect format and read imputed dataset
+    # auto-detect format and read recovered dataset
     ext = Path(target_recovered_path).suffix.lower()
     if ext == '.csv':
         df_recovered = pl.read_csv(target_recovered_path)
@@ -112,13 +112,13 @@ def build_fill_metadata_dfs(
 
     if df_baseline.height != df_recovered.height:
         raise ValueError(
-            f'Target baseline ({df_baseline.height} rows) and imputed '
+            f'Target baseline ({df_baseline.height} rows) and recovered '
             f'dataset ({df_recovered.height} rows) must have the same row '
             f'count.'
         )
 
     # create a Polars DataFrame from the profile struct to lookup data types
-    # this maps datatypes from profile to columns in imputed dataset
+    # this maps datatypes from profile to columns in recovered dataset
     if target_profile.columns:
         profile_cols = list(target_profile.columns.keys())
         profile_df = pl.DataFrame(
@@ -143,15 +143,15 @@ def build_fill_metadata_dfs(
         }
     )
 
-    # get columns that exist in both sample baseline and imputed datasets
+    # get columns that exist in both sample baseline and recovered datasets
     common_cols = [
         col
         for col in df_baseline.columns
         if col in df_recovered.columns and col != 'solantis_idx'
     ]
 
-    # find ALL cells that changed from baseline to imputed
-    # this identifies all imputed cells, even if LLM didn't annotate them
+    # find ALL cells that changed from baseline to recovered
+    # this identifies all filled cells, even if LLM didn't annotate them
     actual_recovered_cells = set()
     mask_ids = mask_ids_by_column(report)
     # changed cells that were not missing, keyed by column
@@ -164,7 +164,7 @@ def build_fill_metadata_dfs(
             # if both columns are numeric but different dtypes, cast to float64
             # and compare as floats, this ensures that if the LLM changed the
             # column dtype but the values are the same, they are not considered
-            # imputed/changed
+            # filled/changed
             if (
                 baseline_col_dtype in NUMERIC_TYPES
                 and recovered_dtype in NUMERIC_TYPES
@@ -229,7 +229,7 @@ def build_fill_metadata_dfs(
         # downstream scoring reads this path again
         df_recovered.write_parquet(target_recovered_path)
 
-    # if no cells were imputed, return early with empty DataFrame
+    # if no cells were filled, return early with empty DataFrame
     if not actual_recovered_cells:
         return pl.DataFrame(
             schema={
@@ -243,7 +243,7 @@ def build_fill_metadata_dfs(
             }
         )
 
-    # build DataFrame of ALL imputed cells with values and dtypes
+    # build DataFrame of ALL filled cells with values and dtypes
     recovered_cols_all = list(set(col for _, col in actual_recovered_cells))
     values_all_recovered = df_recovered.select(
         ['solantis_idx'] + recovered_cols_all
@@ -268,7 +268,7 @@ def build_fill_metadata_dfs(
         .with_columns(pl.col('value').cast(pl.Utf8))
     )
 
-    # check if source column exists in imputed dataset - if not log a warning
+    # check if source column exists in recovered dataset - if not log a warning
     if 'source' not in df_recovered.columns:
         log.warning(
             "🚨 'source' column MISSING - confidence scoring will proceed "
@@ -289,7 +289,7 @@ def build_fill_metadata_dfs(
         )
 
     # if the source column exists, define schema of new `source` column
-    # to add to imputed dataset
+    # to add to recovered dataset
     schema = pl.List(
         pl.Struct(
             [
@@ -304,9 +304,9 @@ def build_fill_metadata_dfs(
         source=pl.coalesce([pl.col('source'), pl.lit([], dtype=schema)])
     )
 
-    # extract (solantis_idx, column, source_path) from imputed df source column
-    # into a dataframe with these fields as columns
-    # contains only columns that were actually imputed
+    # extract (solantis_idx, column, source_path) from the recovered df's
+    # source column into a dataframe with these fields as columns
+    # contains only columns that were actually filled
     try:
         recovered_source_data = (
             df_recovered.select('solantis_idx', 'source')
@@ -331,7 +331,7 @@ def build_fill_metadata_dfs(
             }
         )
 
-    # get unique list of columns imputed
+    # get unique list of columns filled
     recovered_cols = (
         recovered_source_data.select('column').unique().to_series().to_list()
     )
@@ -339,8 +339,8 @@ def build_fill_metadata_dfs(
     # handle edge case where no source annotations exist
     if not recovered_cols:
         log.warning(
-            'No source annotations found in imputed dataset - returning '
-            'all imputed cells with NULL source columns'
+            'No source annotations found in recovered dataset - returning '
+            'all filled cells with NULL source columns'
         )
         # return all_recovered_cells_df with NULL source columns
         return all_recovered_cells_df.with_columns(
@@ -349,7 +349,7 @@ def build_fill_metadata_dfs(
         )
 
     # join all_recovered_cells_df with source annotations
-    # LEFT JOIN ensures all imputed cells are included, with NULL source columns
+    # LEFT JOIN ensures all filled cells are included, with NULL source columns
     # for cells without annotations
     metadata_df = all_recovered_cells_df.join(
         recovered_source_data, on=['solantis_idx', 'column'], how='left'
@@ -361,20 +361,20 @@ def build_fill_metadata_dfs(
         source_type=pl.lit(None, dtype=pl.Utf8)
     )
 
-    # compare actual imputed cells to source-annotated cells
+    # compare actual filled cells to source-annotated cells
     annotated_cells = set(
         metadata_df.filter(pl.col('source_path').is_not_null())
         .select('solantis_idx', 'column')
-        .unique()  # if several sources were annotated for one imputed cell
+        .unique()  # if several sources were annotated for one filled cell
         .iter_rows()
     )
     missing_annotations = actual_recovered_cells - annotated_cells
 
-    # emit a warning if LLM missed annotating some imputations
+    # emit a warning if LLM missed annotating some fills
     if missing_annotations:
         log.warning(
-            f'Found {len(missing_annotations)} imputed cells without source '
-            f'annotations. LLM may have missed annotating some imputations.'
+            f'Found {len(missing_annotations)} filled cells without source '
+            f'annotations. LLM may have missed annotating some fills.'
         )
 
     return metadata_df
@@ -596,7 +596,7 @@ def build_signals_and_postprocess_struct(
     sources_metadata: list,
     lookup_columns: Optional[dict[tuple[str, str], list[str]]] = None,
 ) -> tuple[dict, dict]:
-    """Compute confidence signals for imputed values.
+    """Compute confidence signals for filled values.
 
     Expects fill_metadata_df from build_fill_metadata_dfs() with
     columns: solantis_idx, column, value, recovered_dtype, dtype, source_path,
@@ -650,7 +650,7 @@ def build_signals_and_postprocess_struct(
     # TODO: currently only soft (probabilistic) signals are collected.
     # Future: add hard evidence signals that can override the final confidence
     # (for example rules/patterns calibrated from repeated positive
-    #  user feedback on similar imputations).
+    #  user feedback on similar fills).
     signal_scores: dict[str, dict[int, CellSignals]] = {}
 
     # TODO: Signal not used since misleading this way, this can not be
@@ -659,7 +659,7 @@ def build_signals_and_postprocess_struct(
     # for fills that are copied from a column in the source which is relevant
     # only for the source_join and target_lookup strategies.
     # compute dataset characteristics and source-alignment signals
-    for rec in fill_metadata_df.to_dicts():  # one loop = one imputed cell
+    for rec in fill_metadata_df.to_dicts():  # one loop = one filled cell
         # check if source annotation exists for this cell
         if has_source_cols:
             source_path = rec['source_path']
@@ -765,14 +765,14 @@ def build_signals_and_postprocess_struct(
                 f'source_path={source_path}'
             )
 
-        # initialize cell_scores for ALL imputed cells (with or without source)
+        # initialize cell_scores for ALL filled cells (with or without source)
         col = rec['column']
         rid = int(rec['solantis_idx'])
         cell_scores = signal_scores.setdefault(col, {}).setdefault(
             rid, {'soft': [], 'zero_confidence_reasons': []}
         )
 
-        # add a dtype-match soft signal for all imputed cells;
+        # add a dtype-match soft signal for all filled cells;
         # exact_match=0.9, castable=0.8, else=0.0
         # TODO: remove the datatype check as a confidence signal, the step
         # merge already refuses values that do not fit their column
@@ -810,7 +810,7 @@ def build_signals_and_postprocess_struct(
             if has_recovered_dtype:
                 entry['recovered_dtype'] = rec.get('recovered_dtype')
 
-            # check if imputed schema already matches profile schema
+            # check if recovered schema already matches profile schema
             # if schemas match, no cast needed (skip adding to dtype_casts)
             recovered_dtype = (
                 rec.get('recovered_dtype') if has_recovered_dtype else None
@@ -818,7 +818,7 @@ def build_signals_and_postprocess_struct(
             profile_dtype_str = str(rec['dtype'])
             schemas_match = recovered_dtype == profile_dtype_str
 
-            # add entries for imputed values that don't match profile dtype:
+            # add entries for filled values that don't match profile dtype:
             # castable → needs type conversion, not castable → incompatible
             # track per column + dtype only
             # ONLY add if schemas don't match AND value is castable
@@ -843,8 +843,8 @@ def build_signals_and_postprocess_struct(
                     postprocess['dtype_incompat'].append(entry_err)
 
         # for numeric columns additionally get a in robust range signal
-        # this is based on observed data, imputed values may be out of that
-        # range and still valid imputations
+        # this is based on observed data, filled values may be out of that
+        # range and still valid fills
         col_meta = target_profile.columns.get(col, {})
         if col_meta.get('kind') == 'numeric':
             lb = col_meta.get('lower_bound')
@@ -853,10 +853,10 @@ def build_signals_and_postprocess_struct(
                 try:
                     # convert value to float for range comparison
                     x = float(val)
-                    # check if imputed value is within lower and upper bound
+                    # check if filled value is within lower and upper bound
                     in_range = (x >= float(lb)) and (x <= float(ub))
                     # if out of range set 0.4 since values out of range may
-                    # still be valid imputations
+                    # still be valid fills
                     cell_scores['soft'].append(0.9 if in_range else 0.4)
                 except Exception as range_error:
                     # the check itself failed, so add no score at all: the
@@ -867,7 +867,7 @@ def build_signals_and_postprocess_struct(
                         f'{col}[{rid}]: {range_error}'
                     )
 
-        # for categorical columns only perform a domain check - if imputed value
+        # for categorical columns only perform a domain check - if filled value
         # is in domain set score 0.9, if not in domain set score 0.4
         elif col_meta.get('kind') == 'categorical':
             domain_values = col_meta.get(
@@ -876,7 +876,7 @@ def build_signals_and_postprocess_struct(
             # make sure it is a list and non-empty
             if isinstance(domain_values, list) and domain_values:
                 try:
-                    # loop through domain list and check if the imputed value
+                    # loop through domain list and check if the filled value
                     # matches any list item
                     is_in_domain = any(
                         (val == d) or (str(val).lower() == str(d).lower())
@@ -1124,11 +1124,11 @@ def add_confidence_to_recovered(
     signal_scores: dict, recovered_file_path: str
 ) -> pl.DataFrame:
     """
-    Augments an imputed dataset with per-row confidence evidence.
+    Augments a recovered dataset with per-row confidence evidence.
 
-    Aggregates available confidence information for imputed values into a single
+    Aggregates available confidence information for filled values into a single
     score per (solantis_idx, column), rounds to 1 decimal place, and joins the
-    results onto the imputed dataset as a `confidence_evidence` column
+    results onto the recovered dataset as a `confidence_evidence` column
     containing a list of `{column, score}` structs per row. Rows without
     evidence receive an empty list.
 
@@ -1140,7 +1140,7 @@ def add_confidence_to_recovered(
             to join on.
 
     Returns:
-        Polars DataFrame of the imputed dataset with an added
+        Polars DataFrame of the recovered dataset with an added
         `confidence_evidence` column.
     """
     # NOTE: assumes solantis_idx is int; if solantis_idx type changes in future,
@@ -1176,7 +1176,7 @@ def add_confidence_to_recovered(
     struct_dtype = pl.Struct({'column': pl.Utf8, 'score': pl.Float64})
     empty_list = pl.lit([], dtype=pl.List(struct_dtype))
 
-    # `triples` may be empty if no scores were produced (e.g., no imputed
+    # `triples` may be empty if no scores were produced (e.g., no filled
     # cells); in this case return an empty DataFrame with the expected schema.
     if not triples:
         df_with_confidence = pl.DataFrame(
@@ -1196,13 +1196,13 @@ def add_confidence_to_recovered(
             pl.struct(['column', 'score']).alias('confidence_evidence'),
         )
 
-        # Group by row (solantis_idx): if several values were imputed in
-        # one row, this collects one struct per imputed column into a list.
+        # Group by row (solantis_idx): if several values were filled in
+        # one row, this collects one struct per filled column into a list.
         df_with_confidence = df_with_confidence.group_by(
             'solantis_idx', maintain_order=True
         ).agg(pl.col('confidence_evidence'))
 
-    # auto-detect format and read imputed dataset, allows for CSV and Parquet
+    # auto-detect format and read recovered dataset, allows for CSV and Parquet
     ext = Path(recovered_file_path).suffix.lower()
     if ext == '.csv':
         df_recovered = pl.read_csv(recovered_file_path)
@@ -1213,7 +1213,7 @@ def add_confidence_to_recovered(
 
     if 'solantis_idx' not in df_recovered.columns:
         raise ValueError(
-            "Imputed dataset must include a 'solantis_idx' column to join "
+            "Recovered dataset must include a 'solantis_idx' column to join "
             'confidence evidence on'
         )
 
@@ -1224,17 +1224,17 @@ def add_confidence_to_recovered(
         )
     except Exception as e:
         raise ValueError(
-            "Imputed dataset 'solantis_idx' column must be integer "
+            "Recovered dataset 'solantis_idx' column must be integer "
             '(or castable to integer)'
         ) from e
 
-    # join confidence evidence onto the imputed dataframe on solantis_idx
+    # join confidence evidence onto the recovered dataframe on solantis_idx
     df_recovered = df_recovered.join(
         df_with_confidence, on='solantis_idx', how='left'
     ).with_columns(
         pl.when(pl.col('confidence_evidence').is_null())
         # empty list if no confidence evidence for row, all rows without
-        # imputed values
+        # filled values
         .then(empty_list)
         # otherwise add the confidence evidence column
         .otherwise(pl.col('confidence_evidence'))

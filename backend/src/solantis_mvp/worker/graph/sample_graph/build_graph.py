@@ -29,7 +29,7 @@ def build_sample_graph(
     *,
     debug: bool = True,
 ) -> Runnable:
-    """Build the sample imputation graph."""
+    """Build the sample recovery graph."""
     global _graph
     if _graph is not None:
         return _graph
@@ -41,7 +41,7 @@ def build_sample_graph(
     builder.add_node('profiler', profiler)
     builder.add_node('sampler', sampler)
 
-    # core imputation — compiled subgraph as a single node
+    # core recovery — compiled subgraph as a single node
     builder.add_node('pipeline_builder', build_pipeline_builder())
 
     # postprocessing
@@ -56,7 +56,7 @@ def build_sample_graph(
         'pipeline_builder',
         route_pipeline_builder_result,
         {
-            # happy path: subgraph produced an imputed dataset, score it
+            # happy path: subgraph produced a recovered dataset, score it
             'confidence_scorer': 'confidence_scorer',
             # nothing to score: skip scoring and render error response
             'graph_output_handler': 'graph_output_handler',

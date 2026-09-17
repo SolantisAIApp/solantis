@@ -29,7 +29,7 @@ def build_full_dataset_graph(
     *,
     debug: bool = True,
 ) -> Runnable:
-    """Build the full-dataset imputation graph."""
+    """Build the full-dataset recovery graph."""
     global _graph
     if _graph is not None:
         return _graph
@@ -40,7 +40,7 @@ def build_full_dataset_graph(
     # and missing_value_report on the full raw dataset
     builder.add_node('full_run_bootstrapper', full_run_bootstrapper)
 
-    # core imputation — compiled subgraph as a single node, same
+    # core recovery — compiled subgraph as a single node, same
     # compiled subgraph used by the sample graph
     builder.add_node('pipeline_builder', build_pipeline_builder())
 
@@ -54,7 +54,7 @@ def build_full_dataset_graph(
         'pipeline_builder',
         route_pipeline_builder_result,
         {
-            # happy path: subgraph produced an imputed dataset, score it
+            # happy path: subgraph produced a recovered dataset, score it
             'confidence_scorer': 'confidence_scorer',
             # nothing to score: skip scoring and render error response
             'graph_output_handler': 'graph_output_handler',

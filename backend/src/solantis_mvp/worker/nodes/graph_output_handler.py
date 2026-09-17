@@ -103,7 +103,7 @@ def graph_output_handler(
 
     # revert semantic handles → original filenames in the provenance
     # field so the user sees the names of the files they uploaded,
-    # not the LLM-generated internal names used during imputation.
+    # not the LLM-generated internal names used during recovery.
     # source is List(Struct({column, provenance})) — each row may
     # have multiple entries so we map over every struct in the list.
     handle_revert_map = {
@@ -154,7 +154,7 @@ def graph_output_handler(
         sources_metadata=sources_metadata,
     )
 
-    # Validate imputation quality
+    # Validate recovery output quality
     # TODO: use quality_issues to resolve fixable dataset issues
     # using the postprocess struct (dtype casts, incompatibilities)
     quality_issues = validate_recovery_output_quality(

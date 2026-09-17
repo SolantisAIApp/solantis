@@ -242,7 +242,7 @@ def _strip_uri_fields(
     code sees the canonical None sentinel.
 
     Args:
-        plan: Any imputation plan (sample or full-dataset).
+        plan: Any recovery plan (sample or full-dataset).
     """
     for step in plan.steps:
         step.input_dataset_uri = None
@@ -606,12 +606,12 @@ def planner(state: PipelineBuilderState) -> PlannerOutput:
 
     # full-dataset mode: adapt sample plan into a FullDatasetRecoveryPlan
     # graph_mode == 'full' if the planner node is running in the full dataset
-    # imputation graph
+    # recovery graph
     if state.graph_mode == 'full':
         return _plan_full_dataset(state)
 
     # sample mode with reviewer feedback: revise the prior plan, this is set
-    # if planner is running in the sample imputation graph and the plan_reviewer
+    # if planner is running in the sample recovery graph and the plan_reviewer
     # node has set plan_review_feedback
     # NOTE: plan_reviewer node is not yet implemented, but planner should be
     # able to handle it when it is
@@ -619,7 +619,7 @@ def planner(state: PipelineBuilderState) -> PlannerOutput:
         return _plan_sample(state, mode='fix')
 
     # sample mode, first-time planning, set when planner is running in the
-    # sample imputation graph
+    # sample recovery graph
     if state.graph_mode == 'sample':
         return _plan_sample(state, mode='initial')
 

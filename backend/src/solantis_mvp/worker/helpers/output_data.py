@@ -34,7 +34,7 @@ log = logging.getLogger('horizon.graph')
 # columns added by the graph during processing (not part of the
 # original user dataset). removed from the preview data rows but
 # kept in the preview metadata so the frontend can use them for
-# formatting (e.g. confidence badges, imputation highlights)
+# formatting (e.g. confidence badges, fill highlights)
 SOLANTIS_COLS = {
     'solantis_idx',
     'source',
@@ -47,24 +47,24 @@ PREVIEW_FILLED_ROWS_CAP = 120
 PREVIEW_RANDOM_ROWS_CAP = 70
 
 
-# TODO: V0 limitation — cell_meta only tracks imputed cells. Add a
-# "missing but not imputed" status by comparing null-state before and after
-# imputation in the output handler.
+# TODO: V0 limitation — cell_meta only tracks filled cells. Add a
+# "missing but not filled" status by comparing null-state before and after
+# recovery in the output handler.
 
 
 def _build_cell_meta(
     sample_df: pl.DataFrame,
     data_columns: list[str],
 ) -> dict[str, dict]:
-    """Build sparse per-cell imputation metadata keyed by row index.
+    """Build sparse per-cell fill metadata keyed by row index.
 
-    Only rows with imputed cells get an entry. Each entry maps
+    Only rows with filled cells get an entry. Each entry maps
     column name → {confidence_score, provenance}. Rows without
-    imputations are omitted entirely.
+    fills are omitted entirely.
     """
     cell_meta: dict[str, dict] = {}
     for row_idx, row in enumerate(sample_df.iter_rows(named=True)):
-        # extract confidence scores per imputed column from the
+        # extract confidence scores per filled column from the
         # confidence_evidence column (List[Struct{column, score}])
         confidence_evidence = row.get('confidence_evidence') or []
         if not confidence_evidence:
@@ -74,7 +74,7 @@ def _build_cell_meta(
             entry['column']: entry['score'] for entry in confidence_evidence
         }
 
-        # extract provenance per imputed column from the source
+        # extract provenance per filled column from the source
         # column — a List(Struct) with column and provenance
         # written by the coding engineer
         source_annotations = row.get('source')
@@ -88,8 +88,8 @@ def _build_cell_meta(
             except (TypeError, KeyError):
                 pass
 
-        # build metadata object for this row — only imputed columns
-        # get an entry, non-imputed columns are omitted
+        # build metadata object for this row — only filled columns
+        # get an entry, unfilled columns are omitted
         row_metadata: dict = {}
         for col in data_columns:
             if col in confidence_by_column:
@@ -107,7 +107,7 @@ def _build_cell_meta(
 def build_preview_data(
     df: pl.DataFrame,
 ) -> tuple[pl.DataFrame, dict[str, dict]]:
-    """Build a representative sample with imputation metadata."""
+    """Build a representative sample with fill metadata."""
     df = df.with_columns(
         pl.col('confidence_evidence').list.len().alias('_n_fills'),
     )
@@ -116,23 +116,23 @@ def build_preview_data(
     # get rows starting after the first n
     after_first_n = df.slice(PREVIEW_FIRST_N)
 
-    # get frist 10 rows out of all rows, imputed and not imputed, these will
-    # not be used in imputed rows or random rows
+    # get first 10 rows out of all rows, filled and not filled, these will
+    # not be used in filled rows or random rows
     if df.height <= PREVIEW_SAMPLE_SIZE:
-        imputed = after_first_n.filter(pl.col('_n_fills') > 0).sort(
+        filled_rows = after_first_n.filter(pl.col('_n_fills') > 0).sort(
             '_n_fills', descending=True
         )
         # these are all rows where there is no confidence evidence annotation
-        # that means rows that were unchanged between raw and imputed
-        non_imputed = after_first_n.filter(
+        # that means rows that were unchanged between raw and recovered
+        unfilled_rows = after_first_n.filter(
             pl.col('_n_fills') == 0,
         )
-        sample = pl.concat([first_n, imputed, non_imputed])
-    # in case of 200 or more rows get the first 10 rows, add imputed rows in
-    # descending order by number of imputations, then add a random sample of
+        sample = pl.concat([first_n, filled_rows, unfilled_rows])
+    # in case of 200 or more rows get the first 10 rows, add filled rows in
+    # descending order by number of fills, then add a random sample of
     # 70 remaining rows to make the sample size 200
     else:
-        imputed = (
+        filled_rows = (
             after_first_n.filter(pl.col('_n_fills') > 0)
             .sort('_n_fills', descending=True)
             .head(PREVIEW_FILLED_ROWS_CAP)
@@ -140,22 +140,22 @@ def build_preview_data(
         used_ids = pl.concat(
             [
                 first_n.select('solantis_idx'),
-                imputed.select('solantis_idx'),
+                filled_rows.select('solantis_idx'),
             ]
         )['solantis_idx']
         remaining = after_first_n.filter(
             ~pl.col('solantis_idx').is_in(used_ids),
         )
         # fill remaining budget with random rows — if fewer than 120
-        # imputed rows exist, take more random rows to still reach 200
-        budget = PREVIEW_SAMPLE_SIZE - first_n.height - imputed.height
+        # filled rows exist, take more random rows to still reach 200
+        budget = PREVIEW_SAMPLE_SIZE - first_n.height - filled_rows.height
         n_random = min(budget, remaining.height)
         # sample random rows from the remaining rows using df.shuffle() from
         # polars
         random_rows = remaining.sample(n=n_random, shuffle=True, seed=42)
-        # concat the first 10 rows, the imputed rows in descending order
-        # by number of imputations, and the random rows
-        sample = pl.concat([first_n, imputed, random_rows])
+        # concat the first 10 rows, the filled rows in descending order
+        # by number of fills, and the random rows
+        sample = pl.concat([first_n, filled_rows, random_rows])
     # drop all Horizon metadata columns
     # TODO: Before the dropping create the metadata JSON used by frontend
     drop = SOLANTIS_COLS | {'_n_fills'}
@@ -229,7 +229,7 @@ def sample_to_preview(
                 'dtypes': dict(
                     zip(sample_df.columns, original_dtypes),
                 ),
-                # sparse dict keyed by row index — only rows with imputed
+                # sparse dict keyed by row index — only rows with filled
                 # cells have entries. each entry maps column name to
                 # {confidence_score, provenance} for UI highlighting
                 'cell_meta': cell_meta,
@@ -284,7 +284,7 @@ def build_run_stats(
     """Compute deterministic run statistics from graph state.
 
     Args:
-        full_df: Imputed dataset with horizon metadata columns
+        full_df: Recovered dataset with horizon metadata columns
             (confidence_evidence, source, solantis_idx, planner_confidence).
         sources_metadata: List of source file metadata from load_null_profiler,
             each with a local /tmp URI, source handle name, and file_type.
@@ -298,10 +298,10 @@ def build_run_stats(
     target_file_type = target_entry.file_type if target_entry else None
     data_cols = [c for c in full_df.columns if c not in SOLANTIS_COLS]
 
-    # -- Construct imputation stats JSON section --
+    # -- Construct recovery stats JSON section --
 
     # confidence_evidence is List[Struct{column, score}] per row.
-    # list.len() gives the number of imputed cells per row,
+    # list.len() gives the number of filled cells per row,
     # .sum() totals across all rows into a single scalar
     recovered_cells_count = full_df.select(
         pl.col('confidence_evidence').list.len().sum()
@@ -314,8 +314,8 @@ def build_run_stats(
         full_df.select(data_cols).null_count().sum_horizontal().item()
     )
 
-    # total missing before imputation = cells that were imputed + cells
-    # that are still null after imputation
+    # total missing before recovery = cells that were filled + cells
+    # that are still null after recovery
     missing_cells_before = recovered_cells_count + missing_cells_after
 
     recovered_cells_pct = (
@@ -351,15 +351,13 @@ def build_run_stats(
         else 0.0
     )
 
-    # count rows that had any missing values: either imputed (non-empty
+    # count rows that had any missing values: either filled (non-empty
     # confidence_evidence) or still null in any data column
-    has_imputation = pl.col('confidence_evidence').list.len() > 0
+    has_fill = pl.col('confidence_evidence').list.len() > 0
     has_remaining_null = pl.any_horizontal(
         pl.col(col).is_null() for col in data_cols
     )
-    rows_with_missing = full_df.filter(
-        has_imputation | has_remaining_null
-    ).height
+    rows_with_missing = full_df.filter(has_fill | has_remaining_null).height
 
     return json_safe_nested_primitives(
         {
@@ -622,7 +620,7 @@ def build_text_summary_md(
     Assembles four sections:
     1. Dataset understanding — LLM-summarized from plan fields,
        with raw data_understanding as fallback on failure
-    2. Imputation steps — LLM-generated bullet list, with
+    2. Recovery steps — LLM-generated bullet list, with
        deterministic fallback on failure
     3. Results — deterministic sentences from run_stats
     4. Left empty — the columns holding cells the run attempted to

@@ -55,7 +55,7 @@ def confidence_scorer(
     dataset_profile = state.dataset_profile
     target_baseline_uri = state.target_dataset_uri
 
-    # build imputation metadata: all imputed cells with
+    # build fill metadata: all filled cells with
     # source provenance
     fill_metadata_df = build_fill_metadata_dfs(
         target_recovered_path=result_dataset_uri,
@@ -64,7 +64,7 @@ def confidence_scorer(
         # defines which cells were allowed to be filled
         report=state.missing_value_report,
     )
-    # detect imputation quality signals in imputed df
+    # detect fill quality signals in recovered df
     signals_struct, postprocess_struct = build_signals_and_postprocess_struct(
         fill_metadata_df=fill_metadata_df,
         target_profile=dataset_profile,
@@ -78,8 +78,8 @@ def confidence_scorer(
     )
 
     # compute confidence scores and add `confidence_evidence`
-    # col to imputed df
-    imputed_df = add_confidence_to_recovered(
+    # col to recovered df
+    recovered_df = add_confidence_to_recovered(
         signal_scores=signals_struct,
         recovered_file_path=result_dataset_uri,
     )
@@ -107,7 +107,7 @@ def confidence_scorer(
 
     # empty the cells holding those values, so the dataset written below
     # carries only values a check vouches for
-    imputed_df = clear_zero_confidence_fills(imputed_df)
+    recovered_df = clear_zero_confidence_fills(recovered_df)
 
     # build standardized tmp output path for scored dataset
     output_path = generate_tmp_path(
@@ -120,7 +120,7 @@ def confidence_scorer(
     )
 
     # write scored df to the new path as parquet
-    write_dataframe_to_tmp(imputed_df.lazy(), output_path, format='parquet')
+    write_dataframe_to_tmp(recovered_df.lazy(), output_path, format='parquet')
 
     # Upload intermediary file to S3 for persistence
     upload_to_s3(

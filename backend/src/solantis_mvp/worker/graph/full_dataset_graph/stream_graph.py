@@ -54,8 +54,8 @@ def stream_full_dataset_graph(
         RunnableConfig,
         {
             'configurable': run_cfg.model_dump(),
-            # bumped above the default 25 to accommodate the imputation
-            # core subgraph's internal loops
+            # bumped above the default 25 to accommodate the pipeline
+            # builder subgraph's internal loops
             'recursion_limit': 200,
         },
     )

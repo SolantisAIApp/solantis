@@ -146,7 +146,7 @@ def _build_s3_key(
                     Controls whether the file goes into 'targets'
                     or 'sources'.
         original_filename (str): The original uploaded file name.
-        run_id (str): Unique ID for the imputation run.
+        run_id (str): Unique ID for the run.
         timestamp (str): UTC timestamp in ISO-like compact format.
         user_id (str): The user's ID.
 

@@ -34,7 +34,7 @@ def _parameters_code(
     """Returns source code for the parameters cell.
 
     Args:
-        step: Imputation step with input/output dataset URIs.
+        step: Recovery step with input/output dataset URIs.
         dataset_profile: Dataset profile, or None if unavailable.
 
     Returns:
@@ -333,7 +333,7 @@ def build_step_notebook(
     no cells.
 
     Args:
-        step: the dispatched imputation step, providing input/output
+        step: the dispatched recovery step, providing input/output
             dataset URIs, description, target columns, strategy,
             validation criteria, source context, and expected confidence.
         dataset_profile: sample dataset profile propagated from parent
@@ -442,7 +442,7 @@ def prepare_adapt_notebook(
     Args:
         sample_notebook_s3_uri: s3://bucket/key URI of the step's
             sample-run notebook to adapt.
-        step: Full-mode imputation step. Its input_dataset_uri,
+        step: Full-mode recovery step. Its input_dataset_uri,
             output_dataset_uri, and the fields rendered into the
             validation markdown (rule, validation_criteria,
             target_columns, strategy, expected_confidence) drive the
@@ -629,7 +629,7 @@ def insert_task_cell(
 
     Args:
         notebook_path: Path to the .ipynb file.
-        step: The imputation step with task details.
+        step: The recovery step with task details.
     """
     nb = nbformat.read(notebook_path, as_version=4)
 
@@ -712,7 +712,7 @@ def strip_code_and_task_cells(notebook_uri: str) -> None:
 
     Called by templating_engineer when an adapt decision is
     adapted=True and the next stop is coding_engineer for fresh
-    imputation code — coding_engineer's first-entry scaffolding
+    step code — coding_engineer's first-entry scaffolding
     block re-inserts a fresh task cell + seed cell.
 
     Args:
@@ -742,7 +742,7 @@ def replace_task_cell(notebook_uri: str, step: StepUnion) -> None:
 
     Args:
         notebook_uri: Path to the .ipynb file.
-        step: The full-mode imputation step whose details are rendered
+        step: The full-mode recovery step whose details are rendered
             into the new task cell.
     """
     # strip the existing task cell, then reuse insert_task_cell to add

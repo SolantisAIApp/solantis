@@ -534,7 +534,7 @@ def merge_source_entries(
     Each list contains structs of shape
     {'column': str, 'provenance': str}. On column collision, the
     entry from `step_list` overrides the one from `base_list` (later
-    step wins, supports re-imputation of the same column). Otherwise
+    step wins, supports refilling the same column). Otherwise
     entries are concatenated. Returns None when both inputs are
     None/empty.
     """

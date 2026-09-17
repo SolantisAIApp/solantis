@@ -78,7 +78,7 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
 
     # upload the nullified target parquet to S3 so the notebook worker
     # (out-of-process, no access to this worker's /tmp) can read it via
-    # target_s3_uri when executing imputation step notebooks.
+    # target_s3_uri when executing step notebooks.
     aligned_s3_uri = upload_to_s3(
         local_path=aligned_path,
         bucket=app_settings.aws_data_bucket,

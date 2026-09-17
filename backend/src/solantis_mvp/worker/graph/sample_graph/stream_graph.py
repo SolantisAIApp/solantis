@@ -26,7 +26,7 @@ def stream_sample_graph(
 
     Possible outcomes:
     1. Happy path — graph_output_handler populated `final_response` from a
-       successful imputation. Returned dict has the serialized
+       successful recovery. Returned dict has the serialized
        SampleRunResult and the run_id.
     2. Subgraph error — graph_output_handler builds an error
        SampleRunResult from `state.error` with user-facing message.

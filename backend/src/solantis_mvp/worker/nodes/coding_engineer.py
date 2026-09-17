@@ -1,4 +1,4 @@
-"""Coding engineer node: writes imputation code cells in the step notebook.
+"""Coding engineer node: writes code cells in the step notebook.
 
 Runs an LLM agent that reads the notebook, drafts a solution script,
 structures it into notebook cells, and validates the result. Always
@@ -205,7 +205,7 @@ def _run_coding_agent_loop(
 
 
 def coding_engineer(worker_state: StepWorkerState) -> Command:
-    """Write imputation code into the step notebook via an LLM agent.
+    """Write step code into the step notebook via an LLM agent.
 
     On first entry, scaffolds the notebook with task and seed cells,
     then runs the agent. On re-entry after executor failure, runs the
