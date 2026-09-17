@@ -645,11 +645,12 @@ def insert_task_cell(
     sections.append('### Sources\n\n' + _render_sources_block(step))
     sections.append(f'### Strategy\n\n{step.strategy}')
     sections.append(f'### Retrieval procedure\n\n{step.retrieval_procedure}')
-    if step.related_operators:
-        sections.append(
-            '### Related operators\n\n'
-            + '\n'.join(f'- `{name}`' for name in step.related_operators)
-        )
+    # TODO(#575): uncomment once steps carry related_operators again
+    # if step.related_operators:
+    #     sections.append(
+    #         '### Related operators\n\n'
+    #         + '\n'.join(f'- `{name}`' for name in step.related_operators)
+    #     )
 
     content = '\n\n'.join(sections)
 
