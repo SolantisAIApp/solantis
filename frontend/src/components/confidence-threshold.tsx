@@ -23,7 +23,7 @@ const ConfidenceThreshold = ({
 
   // describes the slider's actual UI behavior: cells below the
   // threshold are dimmed in the preview table, cells at or above
-  // are highlighted as imputations
+  // are highlighted as fills
   const description =
     'Filters the preview to cells at or above this confidence';
 

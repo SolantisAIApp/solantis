@@ -18,7 +18,7 @@ interface RunSummaryProps {
 const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
   const { recovery_stats, target_stats } = runStats;
 
-  // Compute min/max confidence from all imputed cells
+  // Compute min/max confidence from all filled cells
   const confidenceRange = useMemo(() => {
     const allScores = Object.values(cellMeta)
       .flatMap((row) => Object.values(row))
@@ -84,7 +84,7 @@ const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
         sub='of missing cells'
       />
 
-      {/* Min–Max confidence across imputed cells */}
+      {/* Min–Max confidence across filled cells */}
       <StatCard
         label='Confidence Range'
         value={confidenceRangeValue}
@@ -106,7 +106,7 @@ const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
                 </span>
               </TooltipTrigger>
               <TooltipContent>
-                All imputed cells share the same confidence score
+                All filled cells share the same confidence score
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>

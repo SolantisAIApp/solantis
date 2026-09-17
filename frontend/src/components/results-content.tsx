@@ -90,7 +90,7 @@ export function ResultsContent({
   const [rejectOpen, setRejectOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const taskResult = data.result as TaskResult;
-  /* `final_response` is the imputation output: preview table + cell_meta, run_stats,
+  /* `final_response` is the recovery output: preview table + cell_meta, run_stats,
   optional markdown summary, and CSV/Parquet download URIs on full runs.
   Typed as FinalResult */
   const { final_response: result } = taskResult;
@@ -126,7 +126,7 @@ export function ResultsContent({
                 className='border-success/30 bg-success/20 text-success-foreground'
               >
                 <p className='font-semibold text-success'>
-                  You are reviewing the full imputed dataset
+                  You are reviewing the full dataset
                 </p>
                 <p className='mt-0.5 font-normal text-muted-foreground'>
                   Use the confidence threshold slider to filter the preview to

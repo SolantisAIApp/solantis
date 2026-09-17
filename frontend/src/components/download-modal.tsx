@@ -222,7 +222,7 @@ export default function DownloadModal({
               <DialogHeader className='items-center'>
                 <DialogTitle>Download complete</DialogTitle>
                 <DialogDescription>
-                  Your imputed dataset has been downloaded.
+                  Your filled dataset has been downloaded.
                 </DialogDescription>
               </DialogHeader>
             </div>
