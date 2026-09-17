@@ -129,7 +129,7 @@ def test_approve_sample_happy() -> None:
         f'Expected 202, got {response.status_code}: {response.text}'
     )
     assert response.json() == {'task_id': 'full-task-happy'}
-    assert captured['task_name'] == 'run_full_dataset_imputation'
+    assert captured['task_name'] == 'run_full_dataset_graph'
     assert captured['kwargs'] == {
         'task_id': sample_task_id,
         'confidence_threshold': 0.7,

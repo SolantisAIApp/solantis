@@ -21,8 +21,8 @@ from solantis_mvp.worker.schemas.state import FullDatasetGraphState
 log = logging.getLogger('horizon.graph')
 
 
-@celery_app.task(name='run_full_dataset_imputation')
-def run_full_dataset_imputation(
+@celery_app.task(name='run_full_dataset_graph')
+def run_full_dataset_graph(
     task_id: str,
     confidence_threshold: Optional[float] = None,
 ) -> dict:

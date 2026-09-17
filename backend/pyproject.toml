@@ -81,6 +81,7 @@ ignore = ["Q000", "Q003"]
 # imports
 [tool.ruff.lint.per-file-ignores]
 'src/solantis_mvp/**' = ['TID251']
+'tests/**' = ['TID251']
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 'solantis_mvp'.msg = 'operators stay app-independent'

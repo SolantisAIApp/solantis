@@ -159,7 +159,7 @@ def enqueue_task(
 
     try:
         r = celery_app.send_task(
-            'run_true_impute_graph',
+            'run_sample_graph',
             # build the input state to pass to the graph
             kwargs={
                 'input_state': {
@@ -263,7 +263,7 @@ def approve_sample(
         # logical run_id is reused inside the task from the sample's
         # SampleRunResult.run_id
         async_result = celery_app.send_task(
-            'run_full_dataset_imputation',
+            'run_full_dataset_graph',
             kwargs={
                 'task_id': body.task_id,
                 'confidence_threshold': body.confidence_threshold,
