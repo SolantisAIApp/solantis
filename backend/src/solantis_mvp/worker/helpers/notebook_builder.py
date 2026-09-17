@@ -2,6 +2,7 @@
 
 import logging
 import pprint
+import re
 from typing import Optional
 
 import nbformat
@@ -13,12 +14,14 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import (
+    PUBLIC_WEB_HANDLE,
     SOURCELESS_HANDLES,
     TARGET_INTERNAL_HANDLE,
 )
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.recovery_plan import StepUnion
+from solantis_mvp.worker.schemas.recovery_plan import StepUnion, WebSource
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+from solantis_operators.web_lookup.params import WebAccessMethod
 
 log = logging.getLogger('horizon.graph')
 
@@ -484,13 +487,118 @@ def _find_validation_markdown_index(nb: nbformat.NotebookNode) -> int:
     raise ValueError('No validation code cell found in notebook')
 
 
+ACCESS_METHOD_INSTRUCTIONS: dict[WebAccessMethod, str] = {
+    'download': 'fetch the file and load it as a table',
+    'api_query': 'fetch the URL and read the json response',
+    'page': 'fetch the page and read the value out of its text',
+}
+
+
+def _web_source_line(source: WebSource) -> str:
+    """Render one web source as an instruction the engineer can follow.
+
+    Args:
+        source: Web source declared on the step.
+
+    Returns:
+        An indented markdown bullet holding the address, with what the
+        source provides, how to fetch it, and the environment variable
+        supplying its key on their own lines, for example:
+        '  - `https://api.io/{city}`
+           - Provides: the population of each city.
+           - How: fetch the URL and read the json response. Build one
+             URL per distinct combination of `city`, never one per row.'
+    """
+    address = source.url_template or source.url or ''
+    how = [ACCESS_METHOD_INSTRUCTIONS[source.access_method] + '.']
+    if source.url_template:
+        # read the names out of the template's braces, so
+        # 'https://api.io/{city}/{year}' gives ['city', 'year'].
+        # every name is a target column except {api_key}
+        placeholders = re.findall(r'{(\w+)}', source.url_template)
+        columns = [name for name in placeholders if name != 'api_key']
+        if columns:
+            named = ', '.join(f'`{column}`' for column in columns)
+            how.append(
+                f'Build one URL per distinct combination of {named}, '
+                'never one per row.'
+            )
+    lines = [
+        f'  - `{address}`',
+        f'    - Provides: {source.purpose}',
+        '    - How: ' + ' '.join(how),
+    ]
+    if source.api_key_env:
+        lines.append(
+            f'    - Key: put the value of the {source.api_key_env} '
+            'environment variable where {api_key} appears.'
+        )
+    return '\n'.join(lines)
+
+
 def _source_line(handle: str) -> str:
     """Returns the task cell line for one of the step's source handles."""
     if handle == TARGET_INTERNAL_HANDLE:
         return f'- `{handle}` — the target dataset itself'
     if handle in SOURCELESS_HANDLES:
-        return f'- `{handle}` — retrieved from the web, no dataframe'
+        return f'- `{handle}` — fetch these addresses:'
     return f'- `{handle}` → `source_{handle}_df`'
+
+
+def _render_sources_block(step: StepUnion) -> str:
+    """Render the source list of the task cell.
+
+    Each source handle gets its own line. The public_web handle is
+    followed by one line per web source the step declares, giving its
+    address, how to read it, and what it provides.
+
+    Args:
+        step: Step whose source handles and web sources are rendered.
+
+    Returns:
+        One markdown bullet per source handle, each web source bullet
+        indented under the public_web handle it belongs to.
+    """
+    lines: list[str] = []
+    for handle in step.source_handles:
+        lines.append(_source_line(handle))
+        if handle == PUBLIC_WEB_HANDLE:
+            lines.extend(
+                _web_source_line(source) for source in step.web_sources
+            )
+    return '\n'.join(lines)
+
+
+def _render_row_filter_block(step: StepUnion) -> str:
+    """Render the row conditions that narrow which rows the step fills.
+
+    Args:
+        step: Step whose row filter is rendered.
+
+    Returns:
+        One markdown bullet per condition, for example
+        '- `account_type` equals `business`', or
+        '- `postcode` is present' for a condition without a value.
+    """
+    comparisons = {
+        'equals': 'equals',
+        'not_equals': 'does not equal',
+        'is_one_of': 'is one of',
+        'is_not_one_of': 'is not one of',
+        'is_missing': 'is missing',
+        'is_present': 'is present',
+        'greater_than': 'is greater than',
+        'less_than': 'is less than',
+        'greater_or_equal': 'is greater than or equal to',
+        'less_or_equal': 'is less than or equal to',
+    }
+    lines = []
+    for condition in step.row_filter:
+        text = f'- `{condition.column}` {comparisons[condition.comparison]}'
+        if condition.value is not None:
+            text += f' `{condition.value}`'
+        lines.append(text)
+    return '\n'.join(lines)
 
 
 def insert_task_cell(
@@ -501,7 +609,9 @@ def insert_task_cell(
 
     Creates a markdown cell tagged "task" describing the step's
     objective, target columns, strategy, source context, and source
-    handles. Inserts it before the validation markdown cell.
+    handles. Inserts it before the validation markdown cell. The row
+    filter and related operators sections appear only when the step
+    declares them.
 
     Args:
         notebook_path: Path to the .ipynb file.
@@ -509,28 +619,25 @@ def insert_task_cell(
     """
     nb = nbformat.read(notebook_path, as_version=4)
 
-    target_columns = ', '.join(step.target_columns)
+    sections = [
+        f'## Task\n\n### Context\n\n{step.rule}',
+        '### Target columns\n\n' + ', '.join(step.target_columns),
+    ]
+    if step.row_filter:
+        sections.append(
+            '### Row filter\n\nFill only the rows meeting all of these '
+            'conditions.\n\n' + _render_row_filter_block(step)
+        )
+    sections.append('### Sources\n\n' + _render_sources_block(step))
+    sections.append(f'### Strategy\n\n{step.strategy}')
+    sections.append(f'### Retrieval procedure\n\n{step.retrieval_procedure}')
+    if step.related_operators:
+        sections.append(
+            '### Related operators\n\n'
+            + '\n'.join(f'- `{name}`' for name in step.related_operators)
+        )
 
-    content = (
-        '## Task\n'
-        '\n'
-        f'{step.rule}\n'
-        '\n'
-        '### Target columns\n'
-        '\n'
-        f'{target_columns}\n'
-        '\n'
-        '### Strategy\n'
-        '\n'
-        f'{step.strategy}\n'
-        '\n'
-        '### Retrieval procedure\n'
-        '\n'
-        f'{step.retrieval_procedure}\n'
-        '\n'
-        '### Sources\n'
-        '\n' + '\n'.join(_source_line(handle) for handle in step.source_handles)
-    )
+    content = '\n\n'.join(sections)
 
     cell = nbformat.v4.new_markdown_cell(source=content)
     cell.metadata['tags'] = ['task']
