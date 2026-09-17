@@ -9,7 +9,7 @@ from solantis_mvp.worker.schemas.state import (
 def route_pipeline_builder_result(
     state: Union[SampleGraphState, FullDatasetGraphState],
 ) -> str:
-    """Route after the imputation core subgraph based on its outputs.
+    """Route after the pipeline builder subgraph based on its outputs.
 
     - error set         → graph_output_handler
     - imputed_dataset_uri → confidence_scorer

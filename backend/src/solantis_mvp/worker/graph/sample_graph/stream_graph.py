@@ -57,7 +57,7 @@ def stream_sample_graph(
         RunnableConfig,
         {
             'configurable': run_cfg.model_dump(),
-            # bumped to 200 to accommodate the imputation core subgraph's
+            # bumped to 200 to accommodate the pipeline builder subgraph's
             # internal loops
             'recursion_limit': 200,
         },

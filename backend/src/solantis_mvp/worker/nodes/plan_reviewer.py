@@ -1,4 +1,4 @@
-"""Plan reviewer node for the imputation core subgraph.
+"""Plan reviewer node for the pipeline builder subgraph.
 
 TODO: stub — this node currently auto-approves every plan the planner
 emits without any review logic. Replace with a real plan_reviewer node

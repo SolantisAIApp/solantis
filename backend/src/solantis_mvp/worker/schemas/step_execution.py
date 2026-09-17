@@ -1,4 +1,4 @@
-"""Schemas for per-step execution state in the imputation core subgraph."""
+"""Schemas for per-step execution state in the pipeline builder subgraph."""
 
 from typing import Literal, Optional
 

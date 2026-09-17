@@ -1,4 +1,4 @@
-"""Planner node for the imputation core subgraph.
+"""Planner node for the pipeline builder subgraph.
 
 Explores the target and source datasets via tools, then emits a
 structured SampleRecoveryPlan as a terminal tool call.

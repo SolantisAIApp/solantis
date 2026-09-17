@@ -57,12 +57,12 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
 
     # cast each column to its inferred profile dtype. matches the
     # preprocessed contract the sample graph produces in the sampler
-    # node so the imputation core subgraph sees the same shape in both
+    # node so the pipeline builder subgraph sees the same shape in both
     # modes.
     df = align_dtypes_to_profile(df.lazy(), initial_profile).collect()
 
     # rebuild profile + null report on the aligned df so they reflect
-    # the final dtypes the imputation core subgraph will actually see.
+    # the final dtypes the pipeline builder subgraph will actually see.
     dataset_profile = create_dataset_profile(df.lazy())
     missing_value_report = build_null_report(df.lazy())
 

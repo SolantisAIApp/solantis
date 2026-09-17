@@ -1,4 +1,4 @@
-"""Step dispatcher node for the imputation core subgraph.
+"""Step dispatcher node for the pipeline builder subgraph.
 
 Folds outputs of newly-completed steps into the running base dataset,
 then makes one of three routing decisions:

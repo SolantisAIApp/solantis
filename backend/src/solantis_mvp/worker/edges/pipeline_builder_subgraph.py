@@ -1,4 +1,4 @@
-"""Conditional edge functions for the imputation core subgraph.
+"""Conditional edge functions for the pipeline builder subgraph.
 Each function routes between nodes within the subgraph
 based on state inspection.
 """

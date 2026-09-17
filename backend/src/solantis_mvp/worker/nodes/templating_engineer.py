@@ -1,4 +1,4 @@
-"""Templating engineer node for the imputation core subgraph.
+"""Templating engineer node for the pipeline builder subgraph.
 
 Builds a per-step Jupyter notebook, runs an LLM agent to write
 assertion-based validation code into the validation cell, and routes

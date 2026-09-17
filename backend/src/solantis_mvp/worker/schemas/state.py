@@ -122,7 +122,7 @@ class UncommittedFills(BaseModel):
 
 
 class GraphError(BaseModel):
-    """Structured error produced by the imputation core subgraph."""
+    """Structured error produced by the pipeline builder subgraph."""
 
     error_type: Literal[
         'planning_failure',
@@ -140,7 +140,7 @@ class GraphError(BaseModel):
 
 
 class PipelineBuilderState(BaseModel):
-    """State for the imputation core subgraph. Fields shared with
+    """State for the pipeline builder subgraph. Fields shared with
     SampleGraphState and FullDatasetGraphState pass through via key-name
     match.
     """
