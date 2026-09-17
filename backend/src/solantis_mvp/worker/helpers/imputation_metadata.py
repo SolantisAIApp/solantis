@@ -14,6 +14,10 @@ from solantis_mvp.worker.constants import (
 from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
+from solantis_mvp.worker.helpers.source_metadata import (
+    available_handles,
+    resolve_source_handle,
+)
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
 from solantis_mvp.worker.schemas.recovery_plan import PlanUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
@@ -492,21 +496,13 @@ def _resolve_source(
     # the notebook shows an agent `semantic_handle or source_handle`, so
     # a fill may be annotated with either name. the target is never
     # assigned a semantic_handle by the profiler
-    for src in sources_metadata:
-        if handle_or_path in (src.semantic_handle, src.source_handle):
-            return src
+    source = resolve_source_handle(handle_or_path, sources_metadata)
+    if source is not None:
+        return source
 
-    # handle not found
-    available_handles = [
-        src.source_handle
-        if src.semantic_handle is None
-        and src.source_handle == 'target_internal'
-        else src.semantic_handle
-        for src in sources_metadata
-    ]
     log.error(
         f"Source handle '{handle_or_path}' not found. "
-        f'Available handles: {available_handles}'
+        f'Available handles: {available_handles(sources_metadata)}'
     )
     return None
 

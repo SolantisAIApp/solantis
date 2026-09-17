@@ -20,6 +20,10 @@ from celery.exceptions import (
 )
 from langchain_core.tools import InjectedToolArg, tool
 
+from solantis_mvp.worker.helpers.source_metadata import (
+    available_handles,
+    resolve_source_handle,
+)
 from solantis_mvp.worker.helpers.web_search import tavily_search
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
@@ -56,15 +60,12 @@ def _resolve_source(
 
     Matches against semantic_handle first, then source_handle.
     """
-    for source in sources_metadata:
-        if source.semantic_handle == handle or source.source_handle == handle:
-            return source
-    available = [
-        source.semantic_handle or source.source_handle
-        for source in sources_metadata
-    ]
+    source = resolve_source_handle(handle, sources_metadata)
+    if source is not None:
+        return source
     raise ValueError(
-        f'Unknown source handle {handle!r}. Available sources: {available}'
+        f'Unknown source handle {handle!r}. '
+        f'Available sources: {available_handles(sources_metadata)}'
     )
 
 

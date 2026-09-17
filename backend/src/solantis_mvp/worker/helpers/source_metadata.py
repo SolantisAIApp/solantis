@@ -1,7 +1,7 @@
-"""Utilities for profiling and characterising source datasets."""
+"""Read, preview and look up the metadata describing a run's sources."""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import polars as pl
 
@@ -81,3 +81,41 @@ def build_source_preview_xml(sources: list[SourceMetadata]) -> str:
             f'  </source>'
         )
     return '<sources>\n' + '\n'.join(parts) + '\n</sources>'
+
+
+def resolve_source_handle(
+    handle: str,
+    sources_metadata: list[SourceMetadata],
+) -> Optional[SourceMetadata]:
+    """Find the source a handle names.
+
+    Args:
+        handle: Either handle a source answers to, its semantic_handle
+            or its file-stem source_handle.
+        sources_metadata: Sources registered for this run.
+
+    Returns:
+        The SourceMetadata entry of that source, holding its local and
+        s3 URIs, description and schema info, or None when no source
+        carries the handle.
+    """
+    for source in sources_metadata:
+        if handle in (source.semantic_handle, source.source_handle):
+            return source
+    return None
+
+
+def available_handles(sources_metadata: list[SourceMetadata]) -> list[str]:
+    """List the LLM-friendly names of this run's sources.
+
+    Args:
+        sources_metadata: Sources registered for this run.
+
+    Returns:
+        One handle per source, referred to by its semantic_handle or if not
+        present its source_handle otherwise.
+    """
+    return [
+        source.semantic_handle or source.source_handle
+        for source in sources_metadata
+    ]

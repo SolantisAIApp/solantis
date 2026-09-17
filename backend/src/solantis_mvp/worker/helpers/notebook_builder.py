@@ -18,6 +18,7 @@ from solantis_mvp.worker.constants import (
     SOURCELESS_HANDLES,
     TARGET_INTERNAL_HANDLE,
 )
+from solantis_mvp.worker.helpers.source_metadata import resolve_source_handle
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.recovery_plan import StepUnion, WebSource
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
@@ -208,13 +209,9 @@ def _resolve_step_sources(
     for handle in step.source_handles:
         if handle in SOURCELESS_HANDLES:
             continue
-        for src in sources_metadata:
-            # match on either handle: semantic_handle is assigned by
-            # the profiler LLM and can be missing for an individual
-            # source
-            if handle in (src.semantic_handle, src.source_handle):
-                resolved.append(src)
-                break
+        source = resolve_source_handle(handle, sources_metadata)
+        if source is not None:
+            resolved.append(source)
     return resolved
 
 

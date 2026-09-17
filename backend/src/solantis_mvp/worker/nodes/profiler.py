@@ -11,7 +11,7 @@ from solantis_mvp.worker.helpers.llm_config import (
     get_profiler_llm,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from solantis_mvp.worker.helpers.source_profiling import (
+from solantis_mvp.worker.helpers.source_metadata import (
     build_source_preview_xml,
     read_source_file_metadata,
 )
