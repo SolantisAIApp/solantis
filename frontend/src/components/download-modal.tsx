@@ -114,7 +114,7 @@ export default function DownloadModal({
       // fetch + Blob via shared helper; existing per-card spinner
       // handles the loading affordance, no progress bar needed
       try {
-        await downloadFile(url, `recovered_dataset.${format}`);
+        await downloadFile(url, `filled_dataset.${format}`);
         track('Dataset Downloaded', { format });
         setState('complete');
       } catch (err) {
