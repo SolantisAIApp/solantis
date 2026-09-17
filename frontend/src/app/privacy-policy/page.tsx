@@ -39,12 +39,12 @@ const PrivacyPolicyPage = () => {
         <h2 className='heading-md text-foreground'>2. What we collect</h2>
         <p>
           <strong className='text-foreground'>You provide:</strong> the dataset
-          files (CSV or Parquet) you upload for imputation, and any free-text
-          feedback you submit when rejecting a result. Because the contents of
-          uploaded files are entirely user-controlled, they may include any
-          category of personal or sensitive information you choose to upload —
-          we do not know what specific categories of data you will provide in
-          advance.
+          files (CSV or Parquet) you upload to have missing values filled, and
+          any free-text feedback you submit when rejecting a result. Because the
+          contents of uploaded files are entirely user-controlled, they may
+          include any category of personal or sensitive information you choose
+          to upload — we do not know what specific categories of data you will
+          provide in advance.
         </p>
         <p>
           <strong className='text-foreground'>We collect automatically:</strong>{' '}
@@ -58,16 +58,17 @@ const PrivacyPolicyPage = () => {
           3. Why we use it (purposes and legal basis)
         </h2>
         <p>
-          We use your information to deliver the imputation service, secure and
-          improve it, and comply with our legal obligations. For visitors in the
-          EU or UK, our legal bases are:
+          We use your information to deliver the missing value recovery service,
+          secure and improve it, and comply with our legal obligations. For
+          visitors in the EU or UK, our legal bases are:
         </p>
         <ul className='list-disc space-y-1 pl-6'>
           <li>
             <strong className='text-foreground'>
               Performance of a contract
             </strong>{' '}
-            — to run imputation on the data you upload and return results.
+            — to fill the missing values in the data you upload and return
+            results.
           </li>
           <li>
             <strong className='text-foreground'>Legitimate interests</strong> —
@@ -97,13 +98,13 @@ const PrivacyPolicyPage = () => {
         <ul className='list-disc space-y-1 pl-6'>
           <li>
             <strong className='text-foreground'>Anthropic</strong> (US) —
-            provides the AI model that performs imputation. Your uploaded
+            provides the AI model that fills the missing values. Your uploaded
             dataset content is sent to Anthropic for processing.
           </li>
           <li>
             <strong className='text-foreground'>Tavily</strong> (US) — a
             web-search API the AI agent uses to look up reference information
-            during imputation.
+            while filling missing values.
           </li>
           <li>
             <strong className='text-foreground'>Amplitude</strong> (US) —
@@ -116,7 +117,7 @@ const PrivacyPolicyPage = () => {
           </li>
           <li>
             <strong className='text-foreground'>AWS</strong> (US) — hosts the
-            backend imputation pipeline and short-term storage of uploaded
+            backend recovery pipeline and short-term storage of uploaded
             datasets.
           </li>
         </ul>
@@ -134,8 +135,8 @@ const PrivacyPolicyPage = () => {
 
         <h2 className='heading-md text-foreground'>6. How long we keep it</h2>
         <p>
-          Uploaded datasets and imputation results are stored only for as long
-          as needed to complete the active task and are then deleted from the
+          Uploaded datasets and recovery results are stored only for as long as
+          needed to complete the active task and are then deleted from the
           processing pipeline. Anonymous identifier cookies persist for up to 10
           years; the consent record cookie persists for 6 months. Analytics
           events follow Amplitude&apos;s default retention. We may keep some

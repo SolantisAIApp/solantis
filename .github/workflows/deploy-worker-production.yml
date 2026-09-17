@@ -9,7 +9,7 @@ env:
   STAGING_ECR_REPOSITORY: 'horizonapp-staging/worker'
   PROD_ECR_REPOSITORY: 'horizonapp-prod/worker'
   PROD_ECS_CLUSTER: horizonapp-prod
-  # Graph worker (main imputation graph, -Q celery)
+  # Graph worker (main recovery graph, -Q celery)
   PROD_ECS_TASK_DEFINITION: horizonapp-prod-worker
   PROD_ECS_SERVICE: horizonapp-prod-worker-service
   # Notebook executor (isolated notebook execution, -Q notebook)

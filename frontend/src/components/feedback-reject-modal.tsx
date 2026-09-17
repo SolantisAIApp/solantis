@@ -41,7 +41,7 @@ interface FeedbackRejectModalProps {
 type ModalState = 'form' | 'retry' | 'thankyou';
 
 const SAMPLE_FEEDBACK_OPTIONS = [
-  'The imputed values look incorrect',
+  'The filled values look incorrect',
   'Not enough values were filled',
   'Values filled but formatting is wrong',
   'Something else (add details below)',
@@ -50,7 +50,7 @@ const SAMPLE_FEEDBACK_OPTIONS = [
 const FULL_REVIEW_FEEDBACK_OPTIONS = [
   'Unexpected values appeared in rows not in the sample',
   'Too many cells were left empty at this confidence level',
-  'Data types or formatting issues in imputed values',
+  'Data types or formatting issues in filled values',
   'Something else (add details below)',
 ];
 
