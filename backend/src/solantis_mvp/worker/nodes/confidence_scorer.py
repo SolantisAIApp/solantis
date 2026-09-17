@@ -7,7 +7,7 @@ from solantis_mvp.helpers.file_storage import (
     write_dataframe_to_tmp,
 )
 from solantis_mvp.worker.config import settings as app_settings
-from solantis_mvp.worker.helpers.imputation_metadata import (
+from solantis_mvp.worker.helpers.fill_metadata import (
     add_confidence_to_imputed,
     build_imputation_metadata_dfs,
     build_signals_and_postprocess_struct,
