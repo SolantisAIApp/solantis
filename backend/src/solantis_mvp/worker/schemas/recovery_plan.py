@@ -216,7 +216,9 @@ SourceColumns = Annotated[
             'values to recover. For a fill from within the target itself, '
             'name the target columns the values are copied from. Do not '
             'list the columns used to match rows, those belong in '
-            'retrieval_procedure. Leave empty only for web lookup.'
+            'retrieval_procedure. Leave empty when no column holds the '
+            'value, as for a web lookup or a value computed from a '
+            'formula.'
         ),
     ),
 ]
@@ -436,24 +438,23 @@ class SampleNovelStep(BaseModel):
             'in Python. One entry per check, each a single statement. Each '
             'check must reference specific column names and expected '
             'outcomes. '
-            'Use proportions in any quantitative check, never absolute counts '
-            "— e.g. '≥90% of nulls in X filled', not 'at least 45 rows of X "
-            "filled'. "
-            'Proportions are measured per target column, against the nulls in '
-            "that column on the step's input dataset. "
-            'These checks are asserted globally on every step whatever its '
-            'strategy: values already present are unchanged, column types '
-            'are unchanged, the row count is unchanged, the null count does '
-            'not increase, and every filled cell carries a source '
-            'annotation. Write only the checks specific to this step that '
-            'those do not cover. '
             'Include at minimum: '
             '(1) completeness — the proportion of the nulls in the target '
             "column on the step's input dataset that should end up non-null, "
             '(2) correctness — a structural property filled values must '
             'satisfy (e.g. membership in a source column, a deterministic '
             'relationship). '
-            'Do not cite sample values or restate the rule. '
+            'Use proportions in any quantitative check, never absolute counts '
+            "— e.g. '≥90% of nulls in X filled', not 'at least 45 rows of X "
+            "filled'. "
+            'Proportions are measured per target column, against the nulls in '
+            "that column on the step's input dataset. "
+            'Five checks are applied automatically to every step, so do not '
+            'write them: values that were not missing are unchanged, column '
+            'types and the row count are unchanged, the null count does not '
+            'increase, and every filled cell carries a source annotation. '
+            'List only the checks specific to this step. Do not cite sample '
+            'values or restate the rule. '
             'Example: for a step filling column X from source column Y, '
             '["at least 90% of nulls in X on this step\'s input dataset are '
             'filled", "every filled value in X appears in source.Y"].'
@@ -572,6 +573,9 @@ class SampleRecoveryPlan(BaseRecoveryPlan):
             'data — recovery strategies belong in the steps.'
         )
     )
+    # TODO(#577): widen to a union discriminated on step_kind once
+    # operator steps can be planned. Novel-only for now, so the planner
+    # cannot reach SampleOperatorStep
     steps: list[SampleNovelStep] = Field(
         description=(
             'Ordered list of imputation steps. Each step targets one or more '
@@ -721,33 +725,31 @@ class FullDatasetNovelStep(BaseModel):
             'example row IDs or counts, or when the proportion of nulls '
             'this step can fill at full scale differs from the sample '
             'plan; otherwise keep it as is. '
-            'Validation criteria are concrete checks for this '
-            "step's output, written as conditions that can be directly "
-            'translated into assert statements in Python. One entry per '
-            'check, each a single statement. Each check must reference '
-            'specific column names and expected outcomes. '
-            'Use proportions in any quantitative check, never absolute counts '
-            "— e.g. '≥90% of nulls in X filled', not 'at least 45 rows of X "
-            "filled'. "
-            'Proportions are measured per target column, against the nulls '
-            'remaining in that column when this step starts, after earlier '
-            'dependent steps have run. '
-            'These checks are asserted globally on every step whatever its '
-            'strategy: values already present are unchanged, column types '
-            'are unchanged, the row count is unchanged, the null count does '
-            'not increase, and every filled cell carries a source '
-            'annotation. Write only the checks specific to this step that '
-            'those do not cover. '
+            "Concrete validation checks for this step's output, written as "
+            'conditions that can be directly translated into assert statements '
+            'in Python. One entry per check, each a single statement. Each '
+            'check must reference specific column names and expected '
+            'outcomes. '
             'Include at minimum: '
             '(1) completeness — the proportion of the nulls in the target '
-            'column that should end up non-null, '
+            "column on the step's input dataset that should end up non-null, "
             '(2) correctness — a structural property filled values must '
             'satisfy (e.g. membership in a source column, a deterministic '
             'relationship). '
-            'Do not cite sample values or restate the rule. '
+            'Use proportions in any quantitative check, never absolute counts '
+            "— e.g. '≥90% of nulls in X filled', not 'at least 45 rows of X "
+            "filled'. "
+            'Proportions are measured per target column, against the nulls in '
+            "that column on the step's input dataset. "
+            'Five checks are applied automatically to every step, so do not '
+            'write them: values that were not missing are unchanged, column '
+            'types and the row count are unchanged, the null count does not '
+            'increase, and every filled cell carries a source annotation. '
+            'List only the checks specific to this step. Do not cite sample '
+            'values or restate the rule. '
             'Example: for a step filling column X from source column Y, '
-            '["at least 90% of nulls in X are filled", "every filled value '
-            'in X appears in source.Y"].'
+            '["at least 90% of nulls in X on this step\'s input dataset are '
+            'filled", "every filled value in X appears in source.Y"].'
         ),
     )
 
@@ -885,6 +887,9 @@ class FullDatasetRecoveryPlan(BaseRecoveryPlan):
             'for example row IDs or counts.'
         )
     )
+    # TODO(#577): widen to a union discriminated on step_kind once
+    # operator steps can be planned. Novel-only for now, so the planner
+    # cannot reach FullDatasetOperatorStep
     steps: list[FullDatasetNovelStep] = Field(
         description=(
             'List of imputation steps, each applying one strategy to one or '
