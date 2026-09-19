@@ -8,6 +8,39 @@ from pydantic import BaseModel, Field
 WebAccessMethod = Literal['download', 'api_query', 'page']
 
 
+class WebValue(BaseModel):
+    """How to find the value for one target column in a fetched response.
+
+    The description says in plain words which value to look for. When
+    the response is structured, result_selector points to where the
+    value sits, which is the column name in a downloaded table or the
+    path to the value in a JSON response. A page of text has no fixed
+    place for a value, so there the description alone is used to find
+    it.
+    """
+
+    description: str = Field(
+        description=(
+            'The value to take from the source, described in one line. '
+            'Every access method needs it. When access_method is page, '
+            'it is the instruction used to find the value in the page '
+            'text. For download and api_query, it documents what '
+            'result_selector points to.'
+        )
+    )
+    result_selector: Optional[str] = Field(
+        default=None,
+        description=(
+            'Where the value sits in a structured response. For '
+            'download it is the column name in the fetched table, for '
+            "example 'population'. For api_query it is a path into the "
+            "json, for example 'result[0].postcode'. Leave it empty when "
+            'access_method is page, since here the value is then read '
+            'from the page text using the description instead.'
+        ),
+    )
+
+
 class WebLookupParams(BaseModel):
     """A step that reads missing values from the public web.
 
@@ -16,11 +49,38 @@ class WebLookupParams(BaseModel):
     together, so prefer a source that covers many entities per fetch
     over one that has to be queried per row.
 
-    For example, a target is missing a postcode column and holds
-    address_line. With access_method 'api_query', url_template
-    'https://api.postcodes.io/postcodes?q={address_line}' and
-    result_selector 'result[0].postcode', every distinct address is
-    fetched once and its postcode fills all the rows that share it.
+    The access method says what kind of response a source returns and
+    how values are read from it. There are three. With download, a URL
+    returns a whole file such as a csv table, and values are read from
+    its columns. With api_query, a URL built for each lookup returns
+    json, and values are read from a path in it. With page, a URL
+    returns a web page as plain text, and values are read from that
+    text.
+
+    Download example: the target has missing values in population and
+    a region column. A published csv at 'https://example.org/regions.csv'
+    lists the population of every region. The step sets access_method
+    to 'download', urls to ['https://example.org/regions.csv'],
+    query_key_columns to ['region'], and values to {'population':
+    {'description': 'the population of the region', 'result_selector':
+    'population'}}.
+
+    Api_query example: the target has missing values in postcode and
+    an address_line column. postcodes.io answers a query for an address
+    with json that contains its postcode. The step sets access_method
+    to 'api_query', url_template to
+    'https://api.postcodes.io/postcodes?q={address_line}',
+    query_key_columns to ['address_line'], and values to {'postcode':
+    {'description': 'the postcode of the address', 'result_selector':
+    'result[0].postcode'}}.
+
+    Page example: the target has missing values in founded_year and a
+    company_name column. Each company in the target has an encyclopedia
+    article whose text states when it was founded. The step sets
+    access_method to 'page', url_template to
+    'https://en.wikipedia.org/wiki/{company_name}', query_key_columns
+    to ['company_name'], and values to {'founded_year': {'description':
+    'the year the company was founded'}}.
     """
 
     operator: Literal['web_lookup'] = 'web_lookup'
@@ -72,25 +132,19 @@ class WebLookupParams(BaseModel):
             'whose postcode is wanted.'
         ),
     )
-    value_description: str = Field(
+    values: dict[str, WebValue] = Field(
+        min_length=1,
         description=(
-            'What to take from the source, in one line, for example the '
-            'postcode of the address or the year a company was founded. '
-            'It is the instruction used to find the value in the page '
-            'text when access_method is page, and it documents the step '
-            'for the other two methods. The value it describes is what '
-            'fills the target column.'
-        )
-    )
-    result_selector: Optional[str] = Field(
-        default=None,
-        description=(
-            'Where the value sits in a structured response. For '
-            'download it is the column name in the fetched table, for '
-            "example 'population'. For api_query it is a path into the "
-            "json, for example 'result[0].postcode' for the postcode of "
-            'the first result. Leave it empty for page, where the value '
-            'is read from the text instead.'
+            'Maps each target column this step fills to how its value is '
+            'found in a fetched response. There is one entry for each '
+            'target column. '
+            "Use the column names exactly as they appear in the step's "
+            'target_columns. For example, one company page may hold the '
+            "values for two of the step's target columns, the founding "
+            'year and the headquarters city. Their entries are then '
+            "{'founded_year': {'description': 'the year the company was "
+            "founded'}, 'hq_city': {'description': 'the city of the "
+            "headquarters'}}, and the page is fetched once for both."
         ),
     )
     api_key_env: Optional[str] = Field(
