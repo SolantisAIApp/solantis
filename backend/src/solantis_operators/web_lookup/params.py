@@ -125,11 +125,16 @@ class WebLookupParams(BaseModel):
     query_key_columns: list[str] = Field(
         min_length=1,
         description=(
-            'The target columns whose values say what to look up. One '
-            'lookup happens per distinct combination of their values, '
-            'and their names are what the url_template placeholders '
-            'refer to. For example, address_line holds the address '
-            'whose postcode is wanted.'
+            'The target columns whose values identify what to look up '
+            'in a source to fill the missing values of a target column. '
+            'They define the mapping through which values retrieved '
+            'from a web source reach the target rows. One lookup happens '
+            'per distinct combination of their values. For example, an '
+            'isin column identifies the stock whose missing currency is '
+            'looked up. Use several columns when one alone does not '
+            'identify the value: a city column together with a year '
+            'column identify the city and year whose missing average '
+            'rent is looked up.'
         ),
     )
     values: dict[str, WebValue] = Field(
