@@ -1,7 +1,7 @@
-"""Imputation plan and step schemas, split into base + mode-specific
-subclasses with Pydantic discriminated unions.
+"""Imputation plan and step schemas, one class per planning mode,
+joined in Pydantic discriminated unions.
 
-- BaseImputationStep / BaseImputationPlan: shared fields.
+- BaseImputationPlan: shared base of the two plans.
 - SampleImputationStep / SampleImputationPlan: emitted by the sample
   planner.
 - FullDatasetImputationStep / FullDatasetImputationPlan: emitted by
@@ -110,68 +110,35 @@ class WebLookupSpec(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Base classes (shared fields)
+# Plan base
 # ---------------------------------------------------------------------------
 
 
-class BaseImputationStep(BaseModel):
-    """Shared fields for an imputation step across planning modes."""
+class BaseImputationPlan(BaseModel):
+    """Shared base for imputation plan variants."""
 
-    # --- Identification ---
-    step_id: str = Field(
+    pass
+
+
+# ---------------------------------------------------------------------------
+# Shared step fields
+# ---------------------------------------------------------------------------
+
+# --- Identification ---
+StepId = Annotated[
+    str,
+    Field(
         description=(
             "Unique identifier for this step, e.g. 'step_1', 'step_2'. "
             'Must be referenced in depends_on by downstream steps.'
         )
-    )
-    target_columns: list[str] = Field(
-        description=(
-            'Exact column names in the target dataset that this step will '
-            'fill. A column may appear in multiple steps if different subsets '
-            'of its missing values require different strategies — later steps '
-            'handle what earlier steps could not fill. If two columns require '
-            'different strategies, they belong in separate steps.'
-        )
-    )
+    ),
+]
 
-    # --- Observation ---
-    sample_observations: str = Field(
-        description=(
-            'What you observed in the sample about the missing values '
-            'this step will fill: which rows, IDs, specific values, '
-            'counts, patterns you noticed. Record facts, not rules.'
-        )
-    )
-    source_observations: str = Field(
-        description=(
-            'Evidence from exploration that the source can supply the '
-            'values this step needs — the concrete facts that justify '
-            'your choice of source and method. Record facts, not rules.'
-        )
-    )
-
-    source_handle: str = Field(
-        description=(
-            'Identifies the data source for this step. For source-based '
-            'strategies: use the semantic handle of the source dataset. '
-            'For target-internal strategies: "target_internal". '
-            'For web-based strategies: "web_lookup".'
-        )
-    )
-    source_columns: list[str] = Field(
-        default_factory=list,
-        description=(
-            'Where the recovered values come from. For a join with a '
-            'source table, name the columns of that table holding the '
-            'values to recover. For a fill from within the target itself, '
-            'name the target columns the values are copied from. Do not '
-            'list the columns used to match rows, those belong in '
-            'retrieval_procedure. Leave empty only for web lookup.'
-        ),
-    )
-
-    # --- Dependency (DAG) ---
-    depends_on: list[str] = Field(
+# --- Dependency (DAG) ---
+DependsOn = Annotated[
+    list[str],
+    Field(
         description=(
             'List of step_ids that must complete before this step can run. '
             'Root steps (no prerequisites) have an empty list, and a step '
@@ -182,34 +149,91 @@ class BaseImputationStep(BaseModel):
             'parallel after it, or leave both with no predecessor so they '
             'run in parallel from the start.'
         )
-    )
+    ),
+]
 
-    # --- Revision (optional on base; required on FullDatasetImputationStep) ---
-    revision_note: Optional[str] = Field(
-        default=None,
+# --- Scope ---
+TargetColumns = Annotated[
+    list[str],
+    Field(
+        description=(
+            'Exact column names in the target dataset that this step will '
+            'fill. A column may appear in multiple steps if different subsets '
+            'of its missing values require different strategies — later steps '
+            'handle what earlier steps could not fill. If two columns require '
+            'different strategies, they belong in separate steps.'
+        )
+    ),
+]
+
+# --- Observation ---
+SampleObservations = Annotated[
+    str,
+    Field(
+        description=(
+            'What you observed in the sample about the missing values '
+            'this step will fill: which rows, IDs, specific values, '
+            'counts, patterns you noticed. Record facts, not rules.'
+        )
+    ),
+]
+SourceObservations = Annotated[
+    str,
+    Field(
+        description=(
+            'Evidence from exploration that the source can supply the '
+            'values this step needs — the concrete facts that justify '
+            'your choice of source and method. Record facts, not rules.'
+        )
+    ),
+]
+
+# --- Sources ---
+SourceHandle = Annotated[
+    str,
+    Field(
+        description=(
+            'Identifies the data source for this step. For source-based '
+            'strategies: use the semantic handle of the source dataset. '
+            'For target-internal strategies: "target_internal". '
+            'For web-based strategies: "web_lookup".'
+        )
+    ),
+]
+SourceColumns = Annotated[
+    list[str],
+    Field(
+        description=(
+            'Where the recovered values come from. For a join with a '
+            'source table, name the columns of that table holding the '
+            'values to recover. For a fill from within the target itself, '
+            'name the target columns the values are copied from. Do not '
+            'list the columns used to match rows, those belong in '
+            'retrieval_procedure. Leave empty only for web lookup.'
+        ),
+    ),
+]
+
+# --- Revision (optional on sample steps; required on full dataset steps) ---
+SampleRevisionNote = Annotated[
+    Optional[str],
+    Field(
         description=(
             'Leave empty on initial sample planning. Populate when '
             'revising a sample plan after reviewer feedback — for '
             'modified steps, explain what changed and why; for newly '
             'added steps, explain why the step was added.'
         ),
-    )
+    ),
+]
 
-    # --- System-populated URIs (do not populate) ---
-    input_dataset_uri: Optional[str] = Field(
-        default=None,
-        description='Do not populate.',
-    )
-    output_dataset_uri: Optional[str] = Field(
-        default=None,
-        description='Do not populate.',
-    )
-
-
-class BaseImputationPlan(BaseModel):
-    """Shared base for imputation plan variants."""
-
-    pass
+# --- System-populated URIs (do not populate) ---
+InputDatasetUri = Annotated[
+    Optional[str], Field(description='Do not populate.')
+]
+OutputDatasetUri = Annotated[
+    Optional[str], Field(description='Do not populate.')
+]
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +241,7 @@ class BaseImputationPlan(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class SampleImputationStep(BaseImputationStep):
+class SampleImputationStep(BaseModel):
     """Imputation step produced by the sample planner.
 
     Describes a single imputation task — one strategy applied to one
@@ -225,7 +249,20 @@ class SampleImputationStep(BaseImputationStep):
     exploration of the representative sample.
     """
 
+    # --- Identification ---
+    step_id: StepId
+
+    # --- Dependency (DAG) ---
+    depends_on: DependsOn
+
     step_type: Literal['sample'] = 'sample'
+
+    # --- Scope ---
+    target_columns: TargetColumns
+
+    # --- Observation ---
+    sample_observations: SampleObservations
+    source_observations: SourceObservations
 
     # --- Generalization ---
     rule: str = Field(
@@ -250,6 +287,10 @@ class SampleImputationStep(BaseImputationStep):
             "`department_id`='D12' have `manager_name`='Alex Chen'."
         )
     )
+
+    # --- Sources ---
+    source_handle: SourceHandle
+    source_columns: SourceColumns = Field(default_factory=list)
 
     # --- Mechanics ---
     strategy: str = Field(
@@ -339,6 +380,13 @@ class SampleImputationStep(BaseImputationStep):
         )
     )
 
+    # --- Revision ---
+    revision_note: SampleRevisionNote = None
+
+    # --- System-populated URIs (do not populate) ---
+    input_dataset_uri: InputDatasetUri = None
+    output_dataset_uri: OutputDatasetUri = None
+
 
 class SampleImputationPlan(BaseImputationPlan):
     """Call this tool ONLY after you have finished exploring all target
@@ -396,7 +444,7 @@ class SampleImputationPlan(BaseImputationPlan):
 # ---------------------------------------------------------------------------
 
 
-class FullDatasetImputationStep(BaseImputationStep):
+class FullDatasetImputationStep(BaseModel):
     """Imputation step in a full dataset plan.
 
     One imputation step applied to the full target dataset, adapted
@@ -409,7 +457,54 @@ class FullDatasetImputationStep(BaseImputationStep):
     explaining the reuse decision.
     """
 
+    # --- Identification ---
+    step_id: StepId
+
+    # --- Revision (required on this variant) ---
+    reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
+        description=(
+            'Whether this step is kept from the sample plan, adapted from '
+            'a sample-plan step, or newly added. '
+            '"reuse": the sample step applies as-is to the full dataset; '
+            'no content fields were changed. '
+            '"adapt": one or more content fields were rewritten because '
+            'full dataset evidence required it, or to strip sample '
+            'specifics from the text. '
+            '"new": no sample step addresses the null pattern this step '
+            'fills, so a step had to be added to cover it. '
+            'Keep the step_id from the sample plan for "reuse" and "adapt"; '
+            'assign a fresh step_id for "new". '
+            'Prefer "adapt" over "new" when both are viable — adding a new '
+            'step is more expensive than adapting one.'
+        )
+    )
+    revision_note: str = Field(
+        description=(
+            'Required for every step. A short explanation of the reuse '
+            'decision for this step. '
+            'For reuse_status="reuse": one sentence stating why the step '
+            'can be reused on the full dataset, referencing the full '
+            'dataset evidence that confirmed the step. '
+            'For reuse_status="adapt": one or two sentences stating what '
+            'changed in this step and why, referencing the full dataset '
+            'evidence that triggered the change. '
+            'For reuse_status="new": one or two sentences stating why the '
+            'step was added, what null pattern it addresses, and why no '
+            'existing step could be adapted to cover it.'
+        )
+    )
+
+    # --- Dependency (DAG) ---
+    depends_on: DependsOn
+
     step_type: Literal['full_dataset'] = 'full_dataset'
+
+    # --- Scope ---
+    target_columns: TargetColumns
+
+    # --- Observation ---
+    sample_observations: SampleObservations
+    source_observations: SourceObservations
 
     # --- Generalization ---
     rule: str = Field(
@@ -424,6 +519,10 @@ class FullDatasetImputationStep(BaseImputationStep):
             'or specific values from the sample; otherwise keep it as is.'
         )
     )
+
+    # --- Sources ---
+    source_handle: SourceHandle
+    source_columns: SourceColumns = Field(default_factory=list)
 
     # --- Mechanics ---
     strategy: str = Field(
@@ -502,39 +601,9 @@ class FullDatasetImputationStep(BaseImputationStep):
         )
     )
 
-    # --- Revision (required on this variant) ---
-    reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
-        description=(
-            'Whether this step is kept from the sample plan, adapted from '
-            'a sample-plan step, or newly added. '
-            '"reuse": the sample step applies as-is to the full dataset; '
-            'no content fields were changed. '
-            '"adapt": one or more content fields were rewritten because '
-            'full dataset evidence required it, or to strip sample '
-            'specifics from the text. '
-            '"new": no sample step addresses the null pattern this step '
-            'fills, so a step had to be added to cover it. '
-            'Keep the step_id from the sample plan for "reuse" and "adapt"; '
-            'assign a fresh step_id for "new". '
-            'Prefer "adapt" over "new" when both are viable — adding a new '
-            'step is more expensive than adapting one.'
-        )
-    )
-    revision_note: str = Field(
-        description=(
-            'Required for every step. A short explanation of the reuse '
-            'decision for this step. '
-            'For reuse_status="reuse": one sentence stating why the step '
-            'can be reused on the full dataset, referencing the full '
-            'dataset evidence that confirmed the step. '
-            'For reuse_status="adapt": one or two sentences stating what '
-            'changed in this step and why, referencing the full dataset '
-            'evidence that triggered the change. '
-            'For reuse_status="new": one or two sentences stating why the '
-            'step was added, what null pattern it addresses, and why no '
-            'existing step could be adapted to cover it.'
-        )
-    )
+    # --- System-populated URIs (do not populate) ---
+    input_dataset_uri: InputDatasetUri = None
+    output_dataset_uri: OutputDatasetUri = None
 
 
 class FullDatasetImputationPlan(BaseImputationPlan):
