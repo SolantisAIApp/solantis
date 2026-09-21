@@ -16,6 +16,100 @@ from typing import Annotated, Literal, Optional, Union
 from pydantic import BaseModel, Field
 
 # ---------------------------------------------------------------------------
+# Web lookup
+# ---------------------------------------------------------------------------
+
+
+class WebLookupSpec(BaseModel):
+    """Where a web lookup step finds the missing values on the web, and
+    how they are retrieved from there. Set only on steps whose strategy
+    is web_lookup."""
+
+    key_columns: list[str] = Field(
+        description=(
+            'The target columns that hold the key value for each missing '
+            'value. A key value is the value you use to find a missing '
+            'value on the web. With several key columns, the key value is '
+            'the combination of their values. Rows with the same key value '
+            'share one lookup, and its result fills all of them. For '
+            'example, in a table of flights where some rows are missing the '
+            'arrival city, the key column is arrival_airport_code. One '
+            'lookup for the arrival airport code "LIS" finds Lisbon and '
+            'fills the missing arrival city of every flight arriving at LIS. '
+            'Use several key columns when one column alone does not '
+            'identify the missing value. For example, to find who was CEO '
+            'of a company on a given date, the key columns are the company '
+            'and the date, since the same company had different CEOs at '
+            'different times. A key value is used to build the web '
+            'request, to pick the right value out of the response, or '
+            'both. In the CEO example, the request can use both columns, '
+            'such as a search for "Acme CEO 2019-03-01". Or the request '
+            "can use only the company to open the company's page, and the "
+            'date then picks out who was CEO on that date from the page '
+            'text. Choose key columns that hold values in every row this '
+            'step fills, since a row without a key value cannot be looked '
+            'up.'
+        )
+    )
+    source_type: Literal['api', 'page', 'search'] = Field(
+        description=(
+            'The kind of web source that holds the missing values. "api" '
+            'is a web API that returns the value for a key value as '
+            'structured data, such as JSON. "page" is a web page at a '
+            'known URL, in '
+            'one of two forms. A URL with the key value in it, such as '
+            '"https://airports.example.com/LIS", opens one page per key '
+            'value. A fixed URL, such as "https://airports.example.com/list", '
+            'opens one page that lists all airports with their cities, so '
+            'it holds the missing values for all key values. "search" is a '
+            'web search for each key value whose top results, spread over '
+            'several pages, hold the value. Use an API when one exists. '
+            'Use a page when you know the URL of the page that holds the '
+            'values, either one URL per key value or one fixed URL for all '
+            'of them. Use search when the values are spread over several '
+            'pages, or when you are confident that the top search results '
+            'hold them but you cannot tell in advance which page does.'
+        )
+    )
+    request_template: str = Field(
+        description=(
+            'The search query or URL for the web request, with key column '
+            'names in braces. For each key value, the braces are replaced '
+            'with that key value, e.g. "{arrival_airport_code} airport '
+            'city" becomes "LIS airport city". Write the text outside the '
+            'braces in the words that find the missing value best. A page '
+            'or API URL works the same way, e.g. '
+            '"https://airports.example.com/{arrival_airport_code}" becomes '
+            '"https://airports.example.com/LIS". A fixed URL for one page '
+            'that holds all the values has no braces, e.g. '
+            '"https://airports.example.com/list". With several key columns, '
+            '"{company} CEO {date}" becomes "Acme CEO 2019-03-01".'
+        )
+    )
+    extract_instructions: dict[str, str] = Field(
+        description=(
+            'What to read from the response, as one instruction for every '
+            'target column of this step. The key is the target column '
+            'name. The value is an instruction naming the value to read '
+            'and the format to write it in, matching the existing values '
+            'of the column. Most steps have one target column and one '
+            'instruction, e.g. {"arrival_city": "The city the arrival '
+            'airport serves, city name only, e.g. Lisbon"}. A step with '
+            'several target columns has one instruction for each, all '
+            'answered from the same response in one go, e.g. '
+            '{"arrival_city": "The city the arrival airport serves, city '
+            'name only, e.g. Lisbon", "arrival_country": "The country the '
+            'arrival airport is in, full English name, e.g. Portugal"}. '
+            'For an API, name the field in the response that holds the '
+            'value, e.g. {"arrival_city": "The city field of the '
+            'response, e.g. Lisbon"}. An engineer gets each key value '
+            'together with the response, and must be able to use these '
+            'instructions to extract the missing values from the response.'
+        )
+    )
+
+
+# ---------------------------------------------------------------------------
 # Base classes (shared fields)
 # ---------------------------------------------------------------------------
 
