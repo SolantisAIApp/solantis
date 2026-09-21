@@ -214,6 +214,17 @@ SourceColumns = Annotated[
     ),
 ]
 
+# --- Web lookup ---
+WebLookup = Annotated[
+    Optional[WebLookupSpec],
+    Field(
+        description=(
+            'How this step retrieves its values from the web. Set it only '
+            'when the strategy is web_lookup.'
+        )
+    ),
+]
+
 # --- Revision (optional on sample steps; required on full dataset steps) ---
 SampleRevisionNote = Annotated[
     Optional[str],
@@ -316,14 +327,22 @@ class SampleImputationStep(BaseModel):
             'the match and the column whose values are copied (or the '
             'formula, if values are derived from other columns in the '
             'same row), and how to handle rows with no match. '
-            'For web-based strategies: the search query constructed '
-            'from an identifier column in the target, how to parse the '
-            'fill value from the result, and how the parsed value is '
-            'written into the target column. '
+            'For web-based strategies: one high-level sentence that names '
+            'the source, what is looked up there and by which key. For '
+            'example, "Query the REST Countries API for each country\'s '
+            'capital by its country code.", "Open each species\' Wikipedia '
+            'page for its conservation status by its scientific name." or '
+            '"Search the web for the city each airport serves by its '
+            'airport code." Give only this one sentence here. The '
+            'web_lookup field holds the details of how the lookup is '
+            'performed and is required for every web-based step. '
             'Do not cite sample values or restate the rule — describe '
             'the retrieval strategy.'
         )
     )
+
+    # --- Web lookup ---
+    web_lookup: WebLookup = None
 
     # --- Judgment ---
     expected_confidence: float = Field(
@@ -542,14 +561,25 @@ class FullDatasetImputationStep(BaseModel):
             'them to the target. For source-based retrieval: the join '
             'type, keys, and fill columns. For target-internal retrieval: '
             'the match column and the column copied (or the formula). For '
-            'web-based retrieval: the query, how to parse the result, and '
-            'how to write it back. Do not restate the rule. '
+            'web-based retrieval: one high-level sentence that names the '
+            'source, what is looked up there and by which key. For '
+            'example, "Query the REST Countries API for each country\'s '
+            'capital by its country code.", "Open each species\' Wikipedia '
+            'page for its conservation status by its scientific name." or '
+            '"Search the web for the city each airport serves by its '
+            'airport code." Give only this one sentence here. The '
+            'web_lookup field holds the details of how the lookup is '
+            'performed and is required for every web-based step. '
+            'Do not restate the rule. '
             "Rewrite the step's retrieval_procedure only when full dataset "
             'exploration shows the procedure no longer works as written, '
             'or when the procedure text contains row IDs, counts, or '
             'specific values from the sample; otherwise keep it as is.'
         )
     )
+
+    # --- Web lookup ---
+    web_lookup: WebLookup = None
 
     # --- Judgment ---
     expected_confidence: float = Field(
