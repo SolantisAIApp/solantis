@@ -220,7 +220,12 @@ WebLookup = Annotated[
     Field(
         description=(
             'How this step retrieves its values from the web. Set it only '
-            'when the strategy is web_lookup.'
+            'when the strategy is web_lookup. One web lookup step fills all '
+            'its target columns from the same lookup, meaning the same key '
+            'columns, source and request. The target columns differ only '
+            'in what is read from the response, and extract_instructions '
+            'says that for each column. Put target columns that need a '
+            'different key, source or request in separate steps.'
         )
     ),
 ]
