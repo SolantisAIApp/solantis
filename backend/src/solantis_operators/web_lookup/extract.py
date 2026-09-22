@@ -2,7 +2,7 @@
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import polars as pl
 from langchain_anthropic import ChatAnthropic
@@ -208,8 +208,13 @@ def _extract_values_from_pages(
     # call the LLM with the Answers shape; include_raw=True also returns
     # the raw reply, which carries the token usage
     try:
-        reply = llm.with_structured_output(Answers, include_raw=True).invoke(
-            [('system', SYSTEM_PROMPT), ('human', task)]
+        # with include_raw=True the reply is always a dict with the keys
+        # raw, parsed and parsing_error
+        reply = cast(
+            dict[str, Any],
+            llm.with_structured_output(Answers, include_raw=True).invoke(
+                [('system', SYSTEM_PROMPT), ('human', task)]
+            ),
         )
     except Exception as exc:
         log.warning(
@@ -338,8 +343,8 @@ def extract(
     # {"release_year": Int64, "director": String, "director_url": String}
     schema = {column: fetched_df.schema[column] for column in key_columns}
     for name in value_names:
-        schema[name] = pl.Utf8
-        schema[f'{name}_url'] = pl.Utf8
+        schema[name] = pl.Utf8()
+        schema[f'{name}_url'] = pl.Utf8()
 
     # one table of all key values
     all_rows = [row for rows in rows_per_call for row in rows]

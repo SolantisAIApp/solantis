@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Literal, TypedDict
 
 import polars as pl
-import requests
+import requests  # type: ignore[import-untyped]
 from tavily import TavilyClient  # type: ignore[import-untyped]
 
 log = logging.getLogger(__name__)

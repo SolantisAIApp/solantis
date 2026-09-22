@@ -37,6 +37,7 @@ from solantis_mvp.worker.tools.exploration_tools import (
     explore_target_schema,
     inspect_target_rows,
     list_sources,
+    open_url,
     query_target_dataset,
     web_search,
     web_source_spot_check,
@@ -68,6 +69,8 @@ SAMPLE_EXPLORATION_TOOLS = [
     explore_source_rows,
     explore_source_column,
     web_search,
+    open_url,
+    web_source_spot_check,
 ]
 
 # tools available when adapting a sample plan for the full dataset
@@ -75,6 +78,7 @@ FULL_EXPLORATION_TOOLS = [
     inspect_target_rows,
     query_target_dataset,
     web_source_spot_check,
+    open_url,
     list_sources,
     explore_source_rows,
     explore_source_column,
@@ -419,6 +423,8 @@ def _plan_sample(
     # merged into every tool call; tools ignore args they don't declare
     injected_args = {
         'target_df': target_df,
+        # the target's path, for tools that read it lazily (spot check)
+        'target_uri': state.target_dataset_uri,
         'sources_metadata': sources_metadata,
     }
 
