@@ -2,7 +2,7 @@
 
 On success, routes to step_dispatcher with status='completed'.
 On failure with code_attempts below the limit, routes back to
-coding_engineer for correction. Once the limit is reached, routes
+engineer for correction. Once the limit is reached, routes
 to step_dispatcher with status='failed'.
 """
 
@@ -27,7 +27,7 @@ log = logging.getLogger('horizon.graph')
 
 # maximum number of code attempts before giving up — once this limit
 # is reached we route to step_dispatcher with status='failed' instead
-# of routing back to coding_engineer
+# of routing back to engineer
 MAX_CODE_ATTEMPTS = 7
 
 
@@ -40,7 +40,7 @@ def executor(worker_state: StepWorkerState) -> Command:
 
     Returns:
         Command routing to step_dispatcher (success or final failure)
-        or coding_engineer (correctable failure).
+        or engineer (correctable failure).
     """
     step = worker_state.step
 
@@ -72,7 +72,7 @@ def executor(worker_state: StepWorkerState) -> Command:
     if worker_state.notebook_uri is None:
         raise ValueError(
             f'step {step.step_id}: notebook_uri is not set — '
-            'coding_engineer must set it before executor runs'
+            'engineer must set it before executor runs'
         )
 
     log.info(
@@ -147,12 +147,12 @@ def executor(worker_state: StepWorkerState) -> Command:
     ]
 
     if len(updated_attempts) < MAX_CODE_ATTEMPTS:
-        # correctable failure — route back to coding_engineer with
+        # correctable failure — route back to engineer with
         # the error appended to code_attempts so it can compose
         # the correction prompt
         log.warning(
             '⚠️  [executor] step=%r failed (attempt %d/%d), '
-            'routing back to coding_engineer: %s',
+            'routing back to engineer: %s',
             step.step_id,
             len(updated_attempts),
             MAX_CODE_ATTEMPTS,
@@ -162,7 +162,7 @@ def executor(worker_state: StepWorkerState) -> Command:
             update={'code_attempts': updated_attempts}
         )
         return Command(
-            goto=Send('coding_engineer', updated_state),
+            goto=Send('engineer', updated_state),
         )
 
     # retry limit reached — give up and signal failure to step_dispatcher

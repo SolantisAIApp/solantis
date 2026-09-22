@@ -1,4 +1,4 @@
-"""Coding engineer node: writes imputation code cells in the step notebook.
+"""Engineer node: writes imputation code cells in the step notebook.
 
 Runs an LLM agent that reads the notebook, drafts a solution script,
 structures it into notebook cells, and validates the result. Always
@@ -13,7 +13,7 @@ from langchain_core.runnables import Runnable
 from langgraph.types import Command, Send
 
 from solantis_mvp.worker.config import settings
-from solantis_mvp.worker.helpers.llm_config import get_coding_engineer_llm
+from solantis_mvp.worker.helpers.llm_config import get_engineer_llm
 from solantis_mvp.worker.helpers.notebook_builder import (
     insert_seed_code_cell,
     insert_task_cell,
@@ -48,7 +48,7 @@ def _run_coding_agent_loop(
     injected_args: dict,
     correction_context: dict | None = None,
 ) -> tuple[bool, bool, str | None]:
-    """Run the manual tool-calling loop for the coding engineer agent.
+    """Run the manual tool-calling loop for the engineer agent.
 
     Args:
         llm: LLM instance with tools bound.
@@ -67,13 +67,13 @@ def _run_coding_agent_loop(
         - forced_submission=True when validate budget was exhausted
         - failure_reason is a human-readable string on failure
     """
-    system_version = settings.coding_engineer_system_prompt_version
-    system_key = f'v{system_version}_coding_engineer_system'
+    system_version = settings.engineer_system_prompt_version
+    system_key = f'v{system_version}_engineer_system'
 
     # select user prompt based on whether this is a correction run
     if correction_context is not None:
-        user_version = settings.coding_engineer_correction_user_prompt_version
-        user_key = f'v{user_version}_coding_engineer_correction_user'
+        user_version = settings.engineer_correction_user_prompt_version
+        user_key = f'v{user_version}_engineer_correction_user'
         user_values = {
             user_key: {
                 'failed_cell_index': correction_context['failed_cell_index'],
@@ -81,8 +81,8 @@ def _run_coding_agent_loop(
             }
         }
     else:
-        user_version = settings.coding_engineer_user_prompt_version
-        user_key = f'v{user_version}_coding_engineer_user'
+        user_version = settings.engineer_user_prompt_version
+        user_key = f'v{user_version}_engineer_user'
         user_values = {}
 
     # build the prompt messages for the agent
@@ -103,7 +103,7 @@ def _run_coding_agent_loop(
 
         if hasattr(response, 'usage_metadata') and response.usage_metadata:
             log.info(
-                '[coding_engineer] iteration=%d usage=%s',
+                '[engineer] iteration=%d usage=%s',
                 iteration,
                 json.dumps(response.usage_metadata, default=str, indent=None),
             )
@@ -118,7 +118,7 @@ def _run_coding_agent_loop(
         else:
             reasoning = response.content
         if reasoning:
-            log.warning('[coding_engineer] reasoning: %s', reasoning)
+            log.warning('[engineer] reasoning: %s', reasoning)
 
         # agent stopped calling tools — check if this is the expected
         # final summary after validation passed, or an unexpected stop
@@ -131,7 +131,7 @@ def _run_coding_agent_loop(
 
         for tool_call in response.tool_calls:
             log.warning(
-                '[coding_engineer] calling tool=%s args=%s',
+                '[engineer] calling tool=%s args=%s',
                 tool_call['name'],
                 json.dumps(tool_call['args'], default=str),
             )
@@ -150,7 +150,7 @@ def _run_coding_agent_loop(
             # log a preview of the tool result so the loop's trace is
             # readable without dumping the full JSON payload
             log.info(
-                '[coding_engineer] tool=%s result=%s',
+                '[engineer] tool=%s result=%s',
                 tool_call['name'],
                 result_str[:400] + ('…' if len(result_str) > 400 else ''),
             )
@@ -171,8 +171,7 @@ def _run_coding_agent_loop(
                 # check if the validate budget is exhausted
                 elif validate_calls >= MAX_VALIDATE_BUDGET:
                     log.warning(
-                        '[coding_engineer] validate budget exhausted '
-                        '(%d calls)',
+                        '[engineer] validate budget exhausted (%d calls)',
                         validate_calls,
                     )
                     return (
@@ -203,7 +202,7 @@ def _run_coding_agent_loop(
     return (True, False, None)
 
 
-def coding_engineer(worker_state: StepWorkerState) -> Command:
+def engineer(worker_state: StepWorkerState) -> Command:
     """Write imputation code into the step notebook via an LLM agent.
 
     On first entry, scaffolds the notebook with task and seed cells,
@@ -221,7 +220,7 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
     is_correction = len(worker_state.code_attempts) > 0
 
     log.info(
-        '🛠️  [coding_engineer] step=%r correction=%s',
+        '🛠️  [engineer] step=%r correction=%s',
         step.step_id,
         is_correction,
     )
@@ -229,7 +228,7 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
     # first failure for a reuse_status='reuse' step in the full
     # dataset graph: replace the task cell so it reflects the
     # full-mode step fields rather than the sample-mode ones written
-    # by the sample run's coding_engineer
+    # by the sample run's engineer
     is_first_reuse_failure = (
         is_correction
         and len(worker_state.code_attempts) == 1
@@ -237,7 +236,7 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
     )
     if is_first_reuse_failure:
         log.info(
-            '🛠️  [coding_engineer] step=%r first reuse failure, '
+            '🛠️  [engineer] step=%r first reuse failure, '
             'replacing task cell with full-mode step',
             step.step_id,
         )
@@ -269,7 +268,7 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
         validate,
     ]
 
-    llm = get_coding_engineer_llm()
+    llm = get_engineer_llm()
     llm_with_tools = llm.bind_tools(tools).bind(
         cache_control={'type': 'ephemeral'},
     )
@@ -319,18 +318,18 @@ def coding_engineer(worker_state: StepWorkerState) -> Command:
 
     if success:
         log.info(
-            '✅ [coding_engineer] step=%r validation passed',
+            '✅ [engineer] step=%r validation passed',
             step.step_id,
         )
     elif forced_submission:
         log.warning(
-            '⚠️  [coding_engineer] step=%r forced submission: %s',
+            '⚠️  [engineer] step=%r forced submission: %s',
             step.step_id,
             failure_reason,
         )
     else:
         log.error(
-            '❌ [coding_engineer] step=%r agent failure: %s',
+            '❌ [engineer] step=%r agent failure: %s',
             step.step_id,
             failure_reason,
         )

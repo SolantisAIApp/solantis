@@ -33,14 +33,14 @@ class WorkerSettings(BaseSettings):
     templating_engineer_adapt_user_prompt_version: str = Field(
         alias='TEMPLATING_ENGINEER_ADAPT_USER_PROMPT_VERSION',
     )
-    coding_engineer_system_prompt_version: str = Field(
-        alias='CODING_ENGINEER_SYSTEM_PROMPT_VERSION',
+    engineer_system_prompt_version: str = Field(
+        alias='ENGINEER_SYSTEM_PROMPT_VERSION',
     )
-    coding_engineer_user_prompt_version: str = Field(
-        alias='CODING_ENGINEER_USER_PROMPT_VERSION',
+    engineer_user_prompt_version: str = Field(
+        alias='ENGINEER_USER_PROMPT_VERSION',
     )
-    coding_engineer_correction_user_prompt_version: str = Field(
-        alias='CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION',
+    engineer_correction_user_prompt_version: str = Field(
+        alias='ENGINEER_CORRECTION_USER_PROMPT_VERSION',
     )
 
     # presigned download URL lifetime for the imputed dataset

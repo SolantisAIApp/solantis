@@ -195,7 +195,7 @@ Imputation core subgraph:
 - **step_dispatcher**: Dispatches ready steps and folds their output back
   into the running dataset
 - **templating_engineer**: Scaffolds a notebook for a step
-- **coding_engineer**: Writes and corrects the step's code
+- **engineer**: Writes and corrects the step's code
 - **executor**: Runs the notebook on the sandbox worker
 
 ### Storage

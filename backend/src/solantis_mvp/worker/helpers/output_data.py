@@ -76,7 +76,7 @@ def _build_cell_meta(
 
         # extract provenance per imputed column from the source
         # column — a List(Struct) with column and provenance
-        # written by the coding engineer
+        # written by the engineer
         source_annotations = row.get('source')
         provenance_by_column: dict[str, str | None] = {}
         if source_annotations:

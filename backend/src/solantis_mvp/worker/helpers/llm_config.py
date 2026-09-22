@@ -102,8 +102,8 @@ def get_templating_engineer_llm() -> ChatAnthropic:
     )
 
 
-def get_coding_engineer_llm() -> ChatAnthropic:
-    """Get LLM configured for the coding engineer node.
+def get_engineer_llm() -> ChatAnthropic:
+    """Get LLM configured for the engineer node.
 
     Uses Claude Sonnet 4.6
 
@@ -115,8 +115,7 @@ def get_coding_engineer_llm() -> ChatAnthropic:
     """
     if not settings.anthropic_api_key:
         raise ValueError(
-            'ANTHROPIC_API_KEY is required for the coding engineer '
-            'LLM but not set'
+            'ANTHROPIC_API_KEY is required for the engineer LLM but not set'
         )
 
     return ChatAnthropic(

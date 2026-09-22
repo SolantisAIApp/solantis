@@ -545,8 +545,8 @@ def strip_code_and_task_cells(notebook_uri: str) -> None:
     working space).
 
     Called by templating_engineer when an adapt decision is
-    adapted=True and the next stop is coding_engineer for fresh
-    imputation code — coding_engineer's first-entry scaffolding
+    adapted=True and the next stop is engineer for fresh
+    imputation code — engineer's first-entry scaffolding
     block re-inserts a fresh task cell + seed cell.
 
     Args:
@@ -571,7 +571,7 @@ def strip_code_and_task_cells(notebook_uri: str) -> None:
 def replace_task_cell(notebook_uri: str, step: StepUnion) -> None:
     """Remove the existing 'task' cell and insert a fresh one for `step`.
 
-    Used by coding_engineer on first reuse-failure entry, where the
+    Used by engineer on first reuse-failure entry, where the
     sample-run notebook's task cell still reflects the sample step.
 
     Args:

@@ -2,7 +2,7 @@
 
 Builds a per-step Jupyter notebook, runs an LLM agent to write
 assertion-based validation code into the validation cell, and routes
-to the coding_engineer on success.
+to the engineer on success.
 """
 
 import json
@@ -377,7 +377,7 @@ def _new_branch(worker_state: StepWorkerState) -> Command:
     validation code from scratch.
 
     Used for sample-mode steps and full-mode steps with
-    `reuse_status='new'`. On success, routes to coding_engineer. On
+    `reuse_status='new'`. On success, routes to engineer. On
     failure after MAX_ATTEMPTS, returns a GraphError to
     step_dispatcher.
     """
@@ -421,16 +421,16 @@ def _new_branch(worker_state: StepWorkerState) -> Command:
                     'notebook_status': 'ready',
                 }
             )
-            # send updated StepWorkerState to the coding engineer
+            # send updated StepWorkerState to the engineer
             return Command(
-                goto=Send('coding_engineer', next_worker_state),
+                goto=Send('engineer', next_worker_state),
                 update={
                     'step_statuses': [
                         StepStatus(
                             step_id=step.step_id,
                             status='in_progress',
                             attempts=attempt_number,
-                            # dispatch notebook to the coding engineer so it
+                            # dispatch notebook to the engineer so it
                             # can keep working on it
                             notebook_uri=notebook_path,
                         )
@@ -475,7 +475,7 @@ def _adapt_branch(worker_state: StepWorkerState) -> Command:
     Downloads the sample-run notebook, updates it for full-mode use,
     runs the adapt-mode agent loop, and routes based on the agent's
     decision: adapted=True → strip working cells and route to
-    coding_engineer for fresh imputation code; adapted=False → route
+    engineer for fresh imputation code; adapted=False → route
     to executor (Papermill overrides parameters at run time).
     """
     step = worker_state.step
@@ -554,12 +554,12 @@ def _adapt_branch(worker_state: StepWorkerState) -> Command:
         )
 
         # adapted=True (validation cell modified) → strip working
-        # cells so coding_engineer scaffolds and writes fresh code.
+        # cells so engineer scaffolds and writes fresh code.
         # adapted=False (validation cell unchanged) → executor runs
         # the sample-run code as-is with Papermill parameter overrides.
         if decision.adapted:
             strip_code_and_task_cells(notebook_path)
-            target_node = 'coding_engineer'
+            target_node = 'engineer'
         else:
             target_node = 'executor'
 

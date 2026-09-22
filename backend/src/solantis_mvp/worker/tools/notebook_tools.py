@@ -1,7 +1,7 @@
 """LLM-facing tools for notebook reading and editing.
 
 Used by both the templating engineer (read_notebook_cell,
-modify_notebook_cell) and the coding engineer (all other tools).
+modify_notebook_cell) and the engineer (all other tools).
 """
 
 import ast
@@ -272,7 +272,7 @@ def modify_notebook_cell(
 
 
 # ---------------------------------------------------------------------------
-# Coding engineer tools
+# Engineer tools
 # ---------------------------------------------------------------------------
 
 
