@@ -115,7 +115,7 @@ Lusitano FC | Portugal    | null
 Ajax        | Netherlands | Johan Cruyff Arena
 ```
 
-Join `found` onto `df` on the key columns and fill only missing cells. One found value fills every row with its key value. A null in `found` leaves the cell missing. `found` holds strings, so cast each value to its column's dtype, and a value that does not cast stays missing.
+Join `found` onto `df` on the key columns with `maintain_order='left'`, so `df` keeps its row order, and fill only missing cells. One found value fills every row with its key value. A null in `found` leaves the cell missing. `found` holds strings, so cast each value to its column's dtype, and a value that does not cast stays missing.
 
 ### Code quality
 
