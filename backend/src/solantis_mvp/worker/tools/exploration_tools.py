@@ -6,9 +6,8 @@ Web search is a stub pending a real provider integration.
 """
 
 import json
-import string
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 import polars as pl
 from celery.exceptions import (
@@ -23,10 +22,10 @@ from langchain_core.tools import InjectedToolArg, tool
 from solantis_mvp.worker.helpers.web_search import tavily_search
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
+from solantis_operators import web_lookup
 
 MAX_SAMPLE_ROWS = 50
 MAX_VALUE_COUNTS = 20
-WEB_SOURCE_SPOT_CHECK_QUERIES = 3
 # search results shown to the planner per web_search call
 WEB_SEARCH_RESULTS = 10
 SQL_TOOL_TIMEOUT_S = 30  # tool-side wait; Celery task hard-kills at 35s
@@ -388,98 +387,89 @@ def web_search(query: str) -> str:
 
 
 @tool
-def web_source_spot_check(
-    target_column: str,
-    query_string: str,
-    target_uri: Annotated[str, InjectedToolArg],
+def open_url(
+    url: str,
+    source_type: Literal['api', 'page'],
+    start: int = 0,
 ) -> str:
-    """Check whether web search can find values for rows where
-    `target_column` is null. For up to 3 randomly selected rows where
-    `target_column` is null, fills `query_string` with the row's other
-    column values and runs the search. Use only to verify that a
-    `web_lookup` strategy from the sample plan still finds answers at
-    full-dataset scale.
+    """Open one web page or API URL and read its text. Use it to check
+    that a page holds the missing values, to read an API's
+    documentation, or to see an API's response before writing a
+    web_lookup spec. Open only pages that likely hold the missing
+    values. It shows the first 30,000 characters, which covers most
+    pages. The result gives the page's total length. Only call it again
+    with `start` set to the returned `end` when the part you need is
+    likely beyond what was shown.
 
     Args:
-        target_column: Column with nulls to check, e.g.
-            "closing_price".
-        query_string: Python `str.format` template. Reference any other
-            column from the target dataset by name in `{...}`
-            placeholders — column names must match the target schema.
-            Example, assuming `ticker` and `date` are target columns:
-            "closing price of {ticker} on {date}".
+        url: The full URL of the page or API request.
+        source_type: "page" for a web page, "api" for an API URL that
+            returns data such as JSON.
+        start: Optional. The character position to read from. Leave it
+            unset to read from the beginning.
 
     Returns:
-        JSON object with `query_results` — one entry per checked null
-        row, each with the formatted query and its search results.
-        Example:
-            {"query_results": [
-              {"query": "closing price of AAPL on 2024-01-15",
-               "results": [
-                 {"title": "...", "snippet": "...", "url": "..."}
-               ]}
-            ]}
-
-        If any input is invalid, returns a plain string describing the
-        issue (starting with `Validation error:`) instead of JSON.
+        JSON with `url`, `total_chars`, `start`, `end` and `text`. `text`
+        is empty when the URL could not be opened.
     """
-    df = pl.read_parquet(target_uri)
-    schema_cols = set(df.columns)
+    return json.dumps(web_lookup.open_url(url, source_type, start), default=str)
 
-    # verify target_column is a real column in the target dataset
-    if target_column not in schema_cols:
-        return (
-            f'Validation error: target_column {target_column!r} not in target'
+
+@tool
+def web_source_spot_check(
+    key_columns: list[str],
+    source_type: Literal['api', 'page', 'search'],
+    request_template: str,
+    extract_instructions: dict[str, str],
+    target_uri: Annotated[str, InjectedToolArg],
+) -> str:
+    """Check whether a web_lookup spec returns the correct missing values
+    for the step's target columns. Call it for every web lookup step
+    before putting the step in the plan. It confirms that the source
+    actually holds the values, that the request and extract
+    instructions return them correctly and in the right format, and
+    that they are found for the rows that are missing. A step that skips
+    this check can fill wrong values or none, and that only shows after
+    the whole run.
+
+    The check runs the spec on up to 3 rows whose target values are
+    known, with those values hidden, and on up to 3 rows whose values
+    are missing. The spec works when it finds the actual values for the
+    known rows and finds values for the missing rows. When it does not,
+    revise the spec and run the check again. If no spec works, plan no
+    web lookup step for these values.
+
+    Known rows show the actual value next to the found value. Rows where
+    nothing was found show the start of the page that came back. This
+    shows what to correct: a page about something else points to a
+    wrong source or request, and a page that states the value points to
+    an extract instruction that misses it. Rows are picked at random.
+    Run the check again on the same spec only when the result is mixed,
+    e.g. one known row is wrong, to test more rows.
+
+    Args:
+        key_columns: The target columns whose values identify each
+            missing value, e.g. ["museum_name"].
+        source_type: "api", "page" or "search".
+        request_template: The search query or URL, with key column
+            names in braces.
+        extract_instructions: One instruction per target column, saying
+            what to read from the response and in which format.
+
+    Returns:
+        JSON with `known_rows` (key_value, actual, found, urls) and
+        `missing_rows` (key_value, found, urls), plus `page_excerpt` for
+        rows where nothing was found. A plain string starting with
+        `Validation error:` when the spec is invalid.
+    """
+    try:
+        report = web_lookup.spot_check(
+            pl.scan_parquet(target_uri),
+            key_columns,
+            source_type,
+            request_template,
+            extract_instructions,
         )
-
-    # parse out column names referenced in `{...}` placeholders and
-    # verify each is a valid identifier (catches empty `{}`, positional
-    # `{0}`, and dotted `{a.b}` placeholders)
-    referenced_cols = []
-    for _, field_name, _, _ in string.Formatter().parse(query_string):
-        if field_name is None:
-            continue
-        if not field_name.isidentifier():
-            return (
-                f'Validation error: query_string contains placeholder '
-                f'{{{field_name}}} which is not a valid column name'
-            )
-        referenced_cols.append(field_name)
-
-    # verify the template uses at least one column — without row-specific
-    # values every checked row would produce the same query
-    if not referenced_cols:
-        return (
-            'Validation error: query_string must reference at least '
-            'one column from the target dataset (use `{column_name}` '
-            'placeholders); without row-specific values there is '
-            'nothing to spot-check'
-        )
-
-    # verify each referenced column actually exists in the target schema
-    missing_cols = [col for col in referenced_cols if col not in schema_cols]
-    if missing_cols:
-        return (
-            f'Validation error: query_string references columns not '
-            f'in target: {missing_cols!r}'
-        )
-
-    null_rows = df.filter(pl.col(target_column).is_null())
-    if null_rows.height == 0:
-        return f'No null rows for column {target_column!r}.'
-    random_rows = null_rows.sample(
-        min(WEB_SOURCE_SPOT_CHECK_QUERIES, null_rows.height)
-    )
-
-    query_results = []
-    for row in random_rows.to_dicts():
-        query = query_string.format(
-            **{col: row[col] for col in referenced_cols}
-        )
-        query_results.append(
-            {
-                'query': query,
-                'results': tavily_search(query, max_results=3),
-            }
-        )
-    return json.dumps({'query_results': query_results}, default=str)
+    except (ValueError, pl.exceptions.PolarsError) as exc:
+        return f'Validation error: {exc}'
+    return json.dumps(report, default=str)
