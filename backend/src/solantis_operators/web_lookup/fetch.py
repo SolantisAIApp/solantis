@@ -25,6 +25,8 @@ MAX_PAGE_CHARS = 100_000
 REQUEST_TIMEOUT_SECONDS = 30
 # waits before the retries of a failed request
 RETRY_WAITS_SECONDS = (2, 4)
+# characters of a page shown per open_url call
+PAGE_WINDOW_CHARS = 30_000
 
 
 class Page(TypedDict):
@@ -35,6 +37,20 @@ class Page(TypedDict):
     """
 
     url: str
+    text: str
+
+
+class PageWindow(TypedDict):
+    """A part of one page's text, for reading a long page in parts.
+
+    `total_chars` is the page's full length; `start` and `end` are the
+    character positions of the shown `text`.
+    """
+
+    url: str
+    total_chars: int
+    start: int
+    end: int
     text: str
 
 
@@ -392,3 +408,40 @@ def fetch(
         pl.any_horizontal(pl.col(target_columns).is_null())
     )
     return _fetch(rows_to_fill, key_columns, source_type, request_template)
+
+
+def open_url(
+    url: str,
+    source_type: Literal['api', 'page'],
+    start: int = 0,
+) -> PageWindow:
+    """Open one page or API URL and return its text.
+
+    Shows PAGE_WINDOW_CHARS characters from `start`. For a longer page,
+    call again with `start` set to the previous `end` to read on.
+
+    Args:
+        url: A page or API URL, e.g. "https://docs.example.org/rates".
+        source_type: "page" for a web page, "api" for an API URL.
+        start: The character position the shown text starts at; 0 shows
+            the beginning.
+
+    Returns:
+        The URL, the page's full length, and the shown part with its
+        start and end position. The text is empty when the URL could not
+        be opened. Example:
+            {"url": "https://docs.example.org/rates", "total_chars":
+             82000, "start": 0, "end": 30000, "text": "Exchange rates
+             API ..."}
+    """
+    # a page or API URL returns one page; none when every attempt failed
+    pages = _fetch_with_retries(_choose_request_function(source_type), url)
+    page_text = pages[0]['text'] if pages else ''
+    end = min(start + PAGE_WINDOW_CHARS, len(page_text))
+    return {
+        'url': url,
+        'total_chars': len(page_text),
+        'start': start,
+        'end': end,
+        'text': page_text[start:end],
+    }
