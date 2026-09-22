@@ -13,7 +13,7 @@ the `step_type` and `plan_type` literals on each subclass.
 
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # ---------------------------------------------------------------------------
 # Web lookup
@@ -252,6 +252,35 @@ OutputDatasetUri = Annotated[
 ]
 
 
+def _check_extract_instruction_columns(
+    target_columns: list[str], web_lookup: Optional[WebLookupSpec]
+) -> None:
+    """Check that a web lookup step has one instruction per target column.
+
+    Args:
+        target_columns: The step's target columns, e.g. ["city"].
+        web_lookup: The step's web lookup spec, or None for other steps.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: If the keys of `extract_instructions` differ from
+            `target_columns`, in any order, e.g. an instruction for
+            "town" in a step that fills "city".
+    """
+    if web_lookup is None:
+        return
+    # compared as sets, so the order of the columns does not matter
+    if set(web_lookup.extract_instructions) != set(target_columns):
+        raise ValueError(
+            'web_lookup.extract_instructions holds one instruction per '
+            'target column, keyed by the column name. target_columns is '
+            f'{sorted(target_columns)}, but extract_instructions has keys '
+            f'{sorted(web_lookup.extract_instructions)}.'
+        )
+
+
 # ---------------------------------------------------------------------------
 # Sample variants
 # ---------------------------------------------------------------------------
@@ -410,6 +439,16 @@ class SampleImputationStep(BaseModel):
     # --- System-populated URIs (do not populate) ---
     input_dataset_uri: InputDatasetUri = None
     output_dataset_uri: OutputDatasetUri = None
+
+    @model_validator(mode='after')
+    def _check_web_lookup(self) -> 'SampleImputationStep':
+        """Check the web lookup spec against the step's target columns.
+
+        Returns:
+            The step, when the spec has one instruction per target column.
+        """
+        _check_extract_instruction_columns(self.target_columns, self.web_lookup)
+        return self
 
 
 class SampleImputationPlan(BaseImputationPlan):
@@ -639,6 +678,16 @@ class FullDatasetImputationStep(BaseModel):
     # --- System-populated URIs (do not populate) ---
     input_dataset_uri: InputDatasetUri = None
     output_dataset_uri: OutputDatasetUri = None
+
+    @model_validator(mode='after')
+    def _check_web_lookup(self) -> 'FullDatasetImputationStep':
+        """Check the web lookup spec against the step's target columns.
+
+        Returns:
+            The step, when the spec has one instruction per target column.
+        """
+        _check_extract_instruction_columns(self.target_columns, self.web_lookup)
+        return self
 
 
 class FullDatasetImputationPlan(BaseImputationPlan):

@@ -11,6 +11,7 @@ from typing import Literal, TypedDict, TypeVar, cast
 import polars as pl
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolMessage
+from pydantic import ValidationError
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
@@ -253,6 +254,83 @@ def _strip_uri_fields(
         step.output_dataset_uri = None
 
 
+def _name_error_location(
+    location: tuple[int | str, ...], plan_args: dict
+) -> str:
+    """Name where in the plan a validation error is, by step id.
+
+    Args:
+        location: The path to the invalid value, field names and list
+            positions from the top of the plan, e.g. ("steps", 2,
+            "web_lookup").
+        plan_args: The plan the planner submitted, as tool-call args.
+
+    Returns:
+        The path joined with dots, with a step's position replaced by
+        its step_id, e.g. "step_3.web_lookup". A plan-level path stays as
+        it is, e.g. "missing_value_summary".
+    """
+    location_parts = [str(part) for part in location]
+
+    # an error inside a step starts with "steps" and the step's position,
+    # e.g. ("steps", 2, "web_lookup"); any other error is a plan field
+    step_position = location[1] if len(location) >= 2 else None
+    if location[0] != 'steps' or not isinstance(step_position, int):
+        return '.'.join(location_parts)
+
+    # the step at that position in the plan the planner submitted
+    submitted_steps = plan_args.get('steps') or []
+    if step_position >= len(submitted_steps):
+        return '.'.join(location_parts)
+    step = submitted_steps[step_position]
+    step_id = step.get('step_id') if isinstance(step, dict) else None
+
+    # replace "steps.2" with the step's id, e.g. "step_3.web_lookup"
+    if step_id:
+        location_parts = [str(step_id), *location_parts[2:]]
+    return '.'.join(location_parts)
+
+
+def _format_plan_errors(
+    validation_error: ValidationError, plan_args: dict
+) -> str:
+    """Write a rejected plan's validation errors as a reply to the planner.
+
+    Args:
+        validation_error: The error raised when building the plan from
+            the planner's plan tool call.
+        plan_args: The plan the planner submitted, as tool-call args.
+
+    Returns:
+        One line per error with where it is and what is wrong, then what
+        to do next. Example:
+            Your plan was not accepted because it breaks these rules:
+            - step_3: web_lookup.extract_instructions holds one
+              instruction per target column, ...
+
+            Fix only what these errors name and keep the rest of the plan
+            unchanged. If a fix changes a web_lookup spec, check the spec
+            again with web_source_spot_check. After the fixes, check that
+            every other step still works with them, especially steps that
+            depend on a fixed step. Then submit the whole plan again.
+    """
+    error_lines = []
+    for error in validation_error.errors():
+        location = _name_error_location(error['loc'], plan_args)
+        # drop the label pydantic puts before errors our validators raise
+        message = error['msg'].removeprefix('Value error, ')
+        error_lines.append(f'- {location}: {message}')
+    return (
+        'Your plan was not accepted because it breaks these rules:\n'
+        + '\n'.join(error_lines)
+        + '\n\nFix only what these errors name and keep the rest of the '
+        'plan unchanged. If a fix changes a web_lookup spec, check the '
+        'spec again with web_source_spot_check. After the fixes, check '
+        'that every other step still works with them, especially steps '
+        'that depend on a fixed step. Then submit the whole plan again.'
+    )
+
+
 # define loop that runs the sample and full dataset planner agent loops
 # driven by parameters passed and returning the relevant plan type
 def _run_planner_agent_loop(
@@ -335,10 +413,18 @@ def _run_planner_agent_loop(
             ),
             None,
         )
+        plan_errors = ''
         if plan_tool_call:
             # construct the plan instance from the LLM's tool-call args
-            # and return — loop is done
-            return plan_class(**plan_tool_call['args']), iteration
+            # and return — loop is done. A plan that breaks a rule of the
+            # plan model gets its errors as the tool call's reply instead
+            try:
+                return plan_class(**plan_tool_call['args']), iteration
+            except ValidationError as validation_error:
+                plan_errors = _format_plan_errors(
+                    validation_error, plan_tool_call['args']
+                )
+                log.warning('[planner] plan rejected: %s', plan_errors)
 
         # LLM stopped without calling any tools — cannot continue
         if not response.tool_calls:
@@ -356,7 +442,10 @@ def _run_planner_agent_loop(
                 json.dumps(tool_call['args'], default=str),
             )
             tool_fn = tool_map.get(tool_call['name'])
-            if tool_fn is None:
+            if tool_call['name'] == plan_tool_name:
+                # the rejected plan submission gets its validation errors
+                result = plan_errors
+            elif tool_fn is None:
                 result = json.dumps(
                     {'error': f'Unknown tool: {tool_call["name"]}'}
                 )
