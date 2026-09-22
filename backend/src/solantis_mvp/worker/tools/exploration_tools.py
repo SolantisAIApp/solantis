@@ -27,6 +27,8 @@ from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
 MAX_SAMPLE_ROWS = 50
 MAX_VALUE_COUNTS = 20
 WEB_SOURCE_SPOT_CHECK_QUERIES = 3
+# search results shown to the planner per web_search call
+WEB_SEARCH_RESULTS = 10
 SQL_TOOL_TIMEOUT_S = 30  # tool-side wait; Celery task hard-kills at 35s
 
 
@@ -378,10 +380,10 @@ def web_search(query: str) -> str:
         query: Search query describing the factual information needed.
 
     Returns:
-        A JSON list of up to 3 search results, each with `title`,
+        A JSON list of up to 10 search results, each with `title`,
         `snippet`, and `url`.
     """
-    results = tavily_search(query, max_results=3)
+    results = tavily_search(query, max_results=WEB_SEARCH_RESULTS)
     return json.dumps(results, default=str, indent=2)
 
 
