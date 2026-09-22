@@ -492,10 +492,15 @@ def _write_web_lookup_section(step: StepUnion) -> str:
         f'REQUEST_TEMPLATE = {web_lookup.request_template!r}',
         f'EXTRACT_INSTRUCTIONS = {web_lookup.extract_instructions!r}',
     ]
-    # each function's signature and docstring, read from the code itself
+    # each function's signature and docstring, read from the code itself;
+    # polars types are shortened, e.g. polars.lazyframe.frame.LazyFrame
+    # becomes pl.LazyFrame
     function_docs = [
-        f'{function.__name__}{inspect.signature(function)}\n\n'
-        f'{inspect.getdoc(function)}'
+        f'{function.__name__}'
+        + str(inspect.signature(function))
+        .replace('polars.dataframe.frame.', 'pl.')
+        .replace('polars.lazyframe.frame.', 'pl.')
+        + f'\n\n{inspect.getdoc(function)}'
         for function in (fetch, extract)
     ]
     return (
