@@ -1,5 +1,6 @@
 """Build and execute per-step Jupyter notebooks for the templating engineer."""
 
+import inspect
 import logging
 import pprint
 from typing import Optional
@@ -15,6 +16,7 @@ from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+from solantis_operators.web_lookup import extract, fetch
 
 log = logging.getLogger('horizon.graph')
 
@@ -448,6 +450,62 @@ def _find_validation_markdown_index(nb: nbformat.NotebookNode) -> int:
     raise ValueError('No validation code cell found in notebook')
 
 
+def _write_web_lookup_section(step: StepUnion) -> str:
+    """Write the task cell part that tells the engineer how to run a web
+    lookup step.
+
+    Args:
+        step: The step the task cell is for.
+
+    Returns:
+        For a web lookup step, its specification as ready-to-copy Python
+        values and the signature and docstring of `fetch` and `extract`,
+        read from the code. An empty string for any other step. Example:
+            ### Web lookup specification
+
+            ```python
+            TARGET_COLUMNS = ['city']
+            KEY_COLUMNS = ['museum_name']
+            SOURCE_TYPE = 'search'
+            REQUEST_TEMPLATE = '{museum_name} museum city'
+            EXTRACT_INSTRUCTIONS = {'city': 'City the museum is in'}
+            ```
+
+            ### Documentation of fetch and extract
+
+            ```
+            fetch(target, target_columns, key_columns, ...)
+
+            Fetch the web pages that hold the missing target column
+            values. ...
+            ```
+    """
+    web_lookup = step.web_lookup
+    if web_lookup is None:
+        return ''
+
+    # the specification as Python values the engineer copies into its code
+    spec_lines = [
+        f'TARGET_COLUMNS = {step.target_columns!r}',
+        f'KEY_COLUMNS = {web_lookup.key_columns!r}',
+        f'SOURCE_TYPE = {web_lookup.source_type!r}',
+        f'REQUEST_TEMPLATE = {web_lookup.request_template!r}',
+        f'EXTRACT_INSTRUCTIONS = {web_lookup.extract_instructions!r}',
+    ]
+    # each function's signature and docstring, read from the code itself
+    function_docs = [
+        f'{function.__name__}{inspect.signature(function)}\n\n'
+        f'{inspect.getdoc(function)}'
+        for function in (fetch, extract)
+    ]
+    return (
+        '\n\n### Web lookup specification\n\n'
+        '```python\n' + '\n'.join(spec_lines) + '\n```\n\n'
+        '### Documentation of fetch and extract\n\n'
+        '```\n' + '\n\n'.join(function_docs) + '\n```'
+    )
+
+
 def insert_task_cell(
     notebook_path: str,
     step: StepUnion,
@@ -456,7 +514,9 @@ def insert_task_cell(
 
     Creates a markdown cell tagged "task" describing the step's
     objective, target columns, strategy, source context, and source
-    handle. Inserts it before the validation markdown cell.
+    handle, plus for a web lookup step its web lookup specification and
+    the docs of `fetch` and `extract`. Inserts it before the validation
+    markdown cell.
 
     Args:
         notebook_path: Path to the .ipynb file.
@@ -487,6 +547,8 @@ def insert_task_cell(
         '\n'
         f'`{step.source_handle}`'
     )
+    # web lookup steps also get their specification and the function docs
+    content += _write_web_lookup_section(step)
 
     cell = nbformat.v4.new_markdown_cell(source=content)
     cell.metadata['tags'] = ['task']
