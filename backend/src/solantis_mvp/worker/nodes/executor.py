@@ -16,6 +16,7 @@ from solantis_mvp.helpers.file_storage import (
     s3_uri_to_key,
 )
 from solantis_mvp.worker.config import settings as app_settings
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 from solantis_mvp.worker.schemas.step_execution import (
     CodeAttempt,
@@ -31,6 +32,7 @@ log = logging.getLogger('solantis.graph')
 MAX_CODE_ATTEMPTS = 7
 
 
+@measure_node_runtime('executor')
 def executor(worker_state: StepWorkerState) -> Command:
     """Execute the notebook and route based on the result.
 

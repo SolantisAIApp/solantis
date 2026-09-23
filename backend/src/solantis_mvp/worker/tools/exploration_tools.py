@@ -20,6 +20,10 @@ from celery.exceptions import (
 )
 from langchain_core.tools import InjectedToolArg, tool
 
+from solantis_mvp.worker.helpers.llm_cost import (
+    format_cost,
+    record_tavily_credits,
+)
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
 from solantis_operators import web_lookup
@@ -391,13 +395,17 @@ def find_web_sources(query: str) -> str:
     # the url and text of each result, as a web lookup step sees them
     results = [{'url': page['url'], 'text': page['text']} for page in pages]
     result = json.dumps(results, default=str, indent=2)
+    # a Tavily search is 1 credit; it goes to the planner's cost row
+    cost = record_tavily_credits('planner', 1)
     # chars is what this call adds to the planner's context
     log.info(
-        '🔎 [find_web_sources] query=%r results=%d chars=%d seconds=%.1f',
+        '🔎 [find_web_sources] query=%r results=%d chars=%d seconds=%.1f '
+        'tavily_credits=1 cost=%s',
         query,
         len(results),
         len(result),
         time.monotonic() - started,
+        format_cost(cost),
     )
     return result
 
@@ -431,13 +439,20 @@ def open_url(
     started = time.monotonic()
     window = web_lookup.open_url(url, source_type, start)
     result = json.dumps(window, default=str)
+    # Tavily opens a page for 1 credit per 5 pages; an API URL is a plain
+    # HTTP request and costs nothing
+    credits = 0.2 if source_type == 'page' else 0.0
+    cost = record_tavily_credits('planner', credits)
     # chars is what this call adds to the planner's context
     log.info(
-        '📄 [open_url] url=%s chars=%d total_chars=%d seconds=%.1f',
+        '📄 [open_url] url=%s chars=%d total_chars=%d seconds=%.1f '
+        'tavily_credits=%.1f cost=%s',
         url,
         len(result),
         window['total_chars'],
         time.monotonic() - started,
+        credits,
+        format_cost(cost),
     )
     return result
 

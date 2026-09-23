@@ -9,6 +9,10 @@ from solantis_mvp.worker.helpers.dataset_profile import (
 from solantis_mvp.worker.helpers.llm_config import (
     get_profiler_llm,
 )
+from solantis_mvp.worker.helpers.llm_cost import (
+    measure_node_runtime,
+    record_unmeasured_call,
+)
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.helpers.source_profiling import (
     build_source_preview_xml,
@@ -22,6 +26,7 @@ from solantis_mvp.worker.schemas.state import RawState, SampleGraphState
 log = logging.getLogger('solantis.graph')
 
 
+@measure_node_runtime('profiler')
 def profiler(state: SampleGraphState) -> dict:
     """Profile the target dataset and name the user-supplied sources.
 
@@ -62,6 +67,9 @@ def profiler(state: SampleGraphState) -> dict:
             },
         )
         llm = get_profiler_llm()
+        # TODO: measure structured output calls too; their cost is not in
+        # the run's cost table yet, only counted as unmeasured
+        record_unmeasured_call('profiler')
         semantic_handles = cast(
             SourceSemanticHandles,
             llm.with_structured_output(SourceSemanticHandles).invoke(

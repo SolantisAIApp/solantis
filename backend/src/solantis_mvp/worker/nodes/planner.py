@@ -15,6 +15,12 @@ from pydantic import ValidationError
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
+from solantis_mvp.worker.helpers.llm_cost import (
+    format_cost,
+    measure_node_runtime,
+    record_llm_call,
+    record_unmeasured_call,
+)
 from solantis_mvp.worker.helpers.prompt_builder import (
     build_confidence_floor_section,
     build_prompt_messages,
@@ -392,12 +398,17 @@ def _run_planner_agent_loop(
         response = llm_with_tools.invoke(messages)
         messages.append(response)
 
-        # log token usage from the LLM provider for this iteration
+        # log token usage and cost from the LLM provider for this iteration,
+        # and add the call to the run's cost table
         if hasattr(response, 'usage_metadata') and response.usage_metadata:
+            model = response.response_metadata.get('model_name', '')
+            cost = record_llm_call('planner', model, response.usage_metadata)
             log.info(
-                '[planner] iteration=%d usage=%s',
+                '💰 [planner] iteration=%d model=%s usage=%s cost=%s',
                 iteration,
+                model,
                 json.dumps(response.usage_metadata, default=str, indent=None),
+                format_cost(cost),
             )
 
         # log the LLM's reasoning text (content blocks before tool calls)
@@ -492,6 +503,9 @@ def _run_planner_agent_loop(
         '[planner] hit max_iterations=%d, forcing plan emission',
         max_iterations,
     )
+    # TODO: measure structured output calls too; their cost is not in the
+    # run's cost table yet, only counted as unmeasured
+    record_unmeasured_call('planner')
     forced_llm = llm.with_structured_output(plan_class)
     forced_plan = forced_llm.invoke(
         messages + [HumanMessage(content='Submit your plan now.')]
@@ -694,6 +708,7 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
         }
 
 
+@measure_node_runtime('planner')
 def planner(state: ImputationCoreState) -> PlannerOutput:
     """Planner node: dispatch to the right planning branch based on state.
 

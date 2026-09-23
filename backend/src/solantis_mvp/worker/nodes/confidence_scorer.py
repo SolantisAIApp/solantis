@@ -14,6 +14,7 @@ from solantis_mvp.worker.helpers.imputation_metadata import (
     clear_zero_confidence_fills,
     count_zero_confidence_cells,
 )
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
@@ -27,6 +28,7 @@ from solantis_mvp.worker.schemas.state import (
 log = logging.getLogger('solantis.graph')
 
 
+@measure_node_runtime('confidence_scorer')
 def confidence_scorer(
     state: Union[SampleGraphState, FullDatasetGraphState],
 ) -> dict:

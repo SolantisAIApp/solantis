@@ -20,6 +20,7 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.missing_value_report import (
     build_null_report,
 )
@@ -69,6 +70,7 @@ def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:
     return (sum(avg_lengths) / len(avg_lengths)) > TEXT_HEAVY_AVG_STR_LENGTH
 
 
+@measure_node_runtime('sampler')
 def sampler(state: SampleGraphState) -> dict:
     """Prepare the target dataset for the planner prompt.
 

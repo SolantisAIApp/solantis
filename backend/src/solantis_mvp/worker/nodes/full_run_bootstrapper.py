@@ -10,6 +10,7 @@ from solantis_mvp.helpers.file_storage import (
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.missing_value_report import (
     build_null_report,
 )
@@ -21,6 +22,7 @@ from solantis_mvp.worker.schemas.state import FullDatasetGraphState
 log = logging.getLogger('solantis.graph')
 
 
+@measure_node_runtime('full_run_bootstrapper')
 def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
     """Preprocess the full-dataset target and produce subgraph metadata.
 

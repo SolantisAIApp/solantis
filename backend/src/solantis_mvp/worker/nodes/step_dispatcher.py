@@ -19,6 +19,7 @@ from solantis_mvp.helpers.file_storage import (
     s3_uri_to_key,
 )
 from solantis_mvp.worker.config import settings as app_settings
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.step_dispatch import (
     find_ready_steps,
     get_status,
@@ -37,6 +38,7 @@ from solantis_mvp.worker.schemas.step_execution import (
 log = logging.getLogger('solantis.graph')
 
 
+@measure_node_runtime('step_dispatcher')
 def step_dispatcher(state: ImputationCoreState) -> Command:
     """Decide what to do next for the current plan execution.
 

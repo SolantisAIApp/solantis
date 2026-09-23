@@ -237,6 +237,13 @@ def _extract_values_from_pages(
         usage.get('input_tokens'),
         usage.get('output_tokens'),
     )
+    # TODO: remove after the #649 test run; printed so the tokens show in the
+    # step notebook's output, where logging is dropped
+    print(
+        f'💰 [extract] model={EXTRACT_MODEL} key_values={len(key_values)} '
+        f'input_tokens={usage.get("input_tokens")} '
+        f'output_tokens={usage.get("output_tokens")}'
+    )
     # the reply as an Answers object; None when it did not match the shape
     answers = reply['parsed']
     if answers is None:

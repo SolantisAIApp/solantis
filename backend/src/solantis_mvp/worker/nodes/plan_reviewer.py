@@ -10,6 +10,7 @@ plan + initial step_statuses on approval.
 import logging
 from typing import TypedDict
 
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.schemas.imputation_plan import PlanUnion
 from solantis_mvp.worker.schemas.state import GraphError, ImputationCoreState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
@@ -25,6 +26,7 @@ class PlanReviewerOutput(TypedDict, total=False):
     error: GraphError
 
 
+@measure_node_runtime('plan_reviewer')
 def plan_reviewer(state: ImputationCoreState) -> PlanReviewerOutput:
     """Approve the pending plan and initialize per-step status tracking.
 

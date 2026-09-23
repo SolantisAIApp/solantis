@@ -13,6 +13,7 @@ from solantis_mvp.worker.constants import (
     TEMPORAL_TYPES,
 )
 from solantis_mvp.worker.helpers.llm_config import get_summary_llm
+from solantis_mvp.worker.helpers.llm_cost import record_llm_call
 from solantis_mvp.worker.helpers.prompt_builder import (
     build_prompt_messages,
 )
@@ -562,6 +563,12 @@ def _generate_plan_summary(
             },
         )
         response = llm.invoke(messages)
+        # add the call to the run's cost table
+        record_llm_call(
+            'summary',
+            response.response_metadata.get('model_name', ''),
+            response.usage_metadata or {},
+        )
         content = response.content
         if isinstance(content, str):
             return content.strip()
@@ -685,6 +692,12 @@ def build_text_summary_md(
                 },
             )
             response = llm.invoke(messages)
+            # add the call to the run's cost table
+            record_llm_call(
+                'summary',
+                response.response_metadata.get('model_name', ''),
+                response.usage_metadata or {},
+            )
             content = response.content
             if isinstance(content, str):
                 step_summary = content.strip()

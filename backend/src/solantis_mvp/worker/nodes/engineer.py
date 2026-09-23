@@ -15,6 +15,11 @@ from langgraph.types import Command, Send
 from solantis_mvp.helpers.file_storage import build_notebook_s3_key
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_engineer_llm
+from solantis_mvp.worker.helpers.llm_cost import (
+    format_cost,
+    measure_node_runtime,
+    record_llm_call,
+)
 from solantis_mvp.worker.helpers.notebook_builder import (
     insert_seed_code_cell,
     insert_task_cell,
@@ -104,11 +109,16 @@ def _run_engineer_agent_loop(
         response = llm.invoke(messages)
         messages.append(response)
 
+        # log token usage and cost, and add the call to the run's cost table
         if hasattr(response, 'usage_metadata') and response.usage_metadata:
+            model = response.response_metadata.get('model_name', '')
+            cost = record_llm_call('engineer', model, response.usage_metadata)
             log.info(
-                '[engineer] iteration=%d usage=%s',
+                '💰 [engineer] iteration=%d model=%s usage=%s cost=%s',
                 iteration,
+                model,
                 json.dumps(response.usage_metadata, default=str, indent=None),
+                format_cost(cost),
             )
 
         # log the LLM's reasoning text (content blocks before tool calls)
@@ -193,6 +203,7 @@ def _run_engineer_agent_loop(
     )
 
 
+@measure_node_runtime('engineer')
 def engineer(worker_state: StepWorkerState) -> Command:
     """Write imputation code into the step notebook via an LLM agent.
 

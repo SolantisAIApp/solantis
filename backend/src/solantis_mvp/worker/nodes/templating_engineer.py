@@ -17,6 +17,12 @@ from langgraph.types import Command, Send
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_templating_engineer_llm
+from solantis_mvp.worker.helpers.llm_cost import (
+    format_cost,
+    measure_node_runtime,
+    record_llm_call,
+    record_unmeasured_call,
+)
 from solantis_mvp.worker.helpers.notebook_builder import (
     build_step_notebook,
     prepare_adapt_notebook,
@@ -86,11 +92,19 @@ def _run_templating_agent_loop(
         response = llm.invoke(messages)
         messages.append(response)
 
+        # log token usage and cost, and add the call to the run's cost table
         if hasattr(response, 'usage_metadata') and response.usage_metadata:
+            model = response.response_metadata.get('model_name', '')
+            cost = record_llm_call(
+                'templating_engineer', model, response.usage_metadata
+            )
             log.info(
-                '[templating_engineer] iteration=%d usage=%s',
+                '💰 [templating_engineer] iteration=%d model=%s usage=%s '
+                'cost=%s',
                 iteration,
+                model,
                 json.dumps(response.usage_metadata, default=str, indent=None),
+                format_cost(cost),
             )
 
         # log the LLM's reasoning text (content blocks before tool calls)
@@ -255,11 +269,19 @@ def _run_adapt_loop(
         response = llm_with_tools.invoke(messages)
         messages.append(response)
 
+        # log token usage and cost, and add the call to the run's cost table
         if hasattr(response, 'usage_metadata') and response.usage_metadata:
+            model = response.response_metadata.get('model_name', '')
+            cost = record_llm_call(
+                'templating_engineer', model, response.usage_metadata
+            )
             log.info(
-                '[templating_engineer:adapt] iteration=%d usage=%s',
+                '💰 [templating_engineer:adapt] iteration=%d model=%s '
+                'usage=%s cost=%s',
                 iteration,
+                model,
                 json.dumps(response.usage_metadata, default=str, indent=None),
+                format_cost(cost),
             )
 
         # log the LLM's reasoning text (content blocks before tool calls)
@@ -354,6 +376,9 @@ def _run_adapt_loop(
             'forcing ReuseDecision via with_structured_output',
             MAX_ITERATIONS,
         )
+        # TODO: measure structured output calls too; their cost is not in
+        # the run's cost table yet, only counted as unmeasured
+        record_unmeasured_call('templating_engineer')
         try:
             forced_decision = cast(
                 ReuseDecision,
@@ -614,6 +639,7 @@ def _adapt_branch(worker_state: StepWorkerState) -> Command:
     )
 
 
+@measure_node_runtime('templating_engineer')
 def templating_engineer(worker_state: StepWorkerState) -> Command:
     """Route to the new-notebook or adapt branch based on reuse_status.
 

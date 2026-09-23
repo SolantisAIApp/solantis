@@ -1,4 +1,5 @@
 import logging
+import time
 from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
@@ -8,6 +9,10 @@ from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import TTL_SECONDS
 from solantis_mvp.worker.graph.full_dataset_graph.build_graph import (
     build_full_dataset_graph,
+)
+from solantis_mvp.worker.helpers.llm_cost import (
+    log_run_costs,
+    start_cost_recording,
 )
 from solantis_mvp.worker.helpers.run_node_logger import RunLogger
 from solantis_mvp.worker.schemas.state import (
@@ -67,6 +72,9 @@ def stream_full_dataset_graph(
     )
     outputs = None
     logs_uri = None
+    # record the run's LLM and web costs for the cost table logged at the end
+    start_cost_recording()
+    started = time.monotonic()
     try:
         for mode, event in graph.stream(
             input=state,
@@ -98,6 +106,14 @@ def stream_full_dataset_graph(
             logs_uri = None
         raise RuntimeError(str(e)) from e
     finally:
+        # log the run's cost table, also for a failed run
+        try:
+            log_run_costs(
+                graph_state.run_id,
+                time.monotonic() - started,
+            )
+        except Exception as cost_err:
+            logging.exception(f'Failed to log run costs: {cost_err}')
         # only cleanup if not already done in the exception handler
         if logs_uri is None:
             try:

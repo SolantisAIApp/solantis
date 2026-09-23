@@ -13,6 +13,7 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
     build_run_stats,
@@ -37,6 +38,7 @@ from solantis_mvp.worker.schemas.state import (
 log = logging.getLogger('solantis.graph')
 
 
+@measure_node_runtime('graph_output_handler')
 def graph_output_handler(
     state: Union[SampleGraphState, FullDatasetGraphState],
 ) -> dict:
