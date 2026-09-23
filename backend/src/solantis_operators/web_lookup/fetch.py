@@ -27,7 +27,7 @@ REQUEST_TIMEOUT_SECONDS = 30
 # waits before the retries of a failed request
 RETRY_WAITS_SECONDS = (2, 4)
 # characters of a page shown per open_url call
-PAGE_WINDOW_CHARS = 30_000
+PAGE_WINDOW_CHARS = 10_000
 # most distinct web requests one step sends. A search costs about $0.01
 # (Tavily plus Haiku reading the snippets), so 100 is about $1.00
 # TODO: replace with the allowance a paying user buys once billing exists.
@@ -115,11 +115,12 @@ def _create_tavily_client() -> TavilyClient:
     return TavilyClient(api_key=os.environ['TAVILY_API_KEY'])
 
 
-def _search(query: str) -> list[Page]:
+def search(query: str, max_results: int = SEARCH_RESULTS) -> list[Page]:
     """Run one web search and return its top results as pages.
 
     Args:
         query: The filled search query, e.g. "Danube river length".
+        max_results: The most results to return.
 
     Returns:
         One page per result, its text holding the result's title and
@@ -133,7 +134,7 @@ def _search(query: str) -> list[Page]:
     """
     response = _create_tavily_client().search(
         query=query,
-        max_results=SEARCH_RESULTS,
+        max_results=max_results,
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
     pages: list[Page] = []
@@ -253,10 +254,10 @@ def _choose_request_function(
         The function that takes a filled query or URL and returns its
         pages, e.g. `_call_api` for "api".
     """
-    request_functions = {
+    request_functions: dict[str, Callable[[str], list[Page]]] = {
         'api': _call_api,
         'page': open_page,
-        'search': _search,
+        'search': search,
     }
     return request_functions[source_type]
 
@@ -476,7 +477,7 @@ def open_url(
         start and end position. The text is empty when the URL could not
         be opened. Example:
             {"url": "https://docs.example.org/rates", "total_chars":
-             82000, "start": 0, "end": 30000, "text": "Exchange rates
+             82000, "start": 0, "end": 10000, "text": "Exchange rates
              API ..."}
     """
     # a page or API URL returns one page; none when every attempt failed

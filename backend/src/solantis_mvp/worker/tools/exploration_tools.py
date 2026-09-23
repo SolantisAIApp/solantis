@@ -19,15 +19,15 @@ from celery.exceptions import (
 )
 from langchain_core.tools import InjectedToolArg, tool
 
-from solantis_mvp.worker.helpers.web_search import tavily_search
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
 from solantis_operators import web_lookup
+from solantis_operators.web_lookup.fetch import search
 
 MAX_SAMPLE_ROWS = 50
 MAX_VALUE_COUNTS = 20
-# search results shown to the planner per web_search call
-WEB_SEARCH_RESULTS = 10
+# search results shown to the planner per find_web_sources call
+WEB_SEARCH_RESULTS = 5
 SQL_TOOL_TIMEOUT_S = 30  # tool-side wait; Celery task hard-kills at 35s
 
 
@@ -369,20 +369,23 @@ def explore_source_column(
 
 
 @tool
-def web_search(query: str) -> str:
+def find_web_sources(query: str) -> str:
     """Search the web for factual information. Use only when source
-    files and target data cannot provide the needed values. Use to
-    assess whether specific factual data is findable online, not to
-    retrieve actual values during planning.
+    files and target data cannot provide the needed values. Use it to
+    find a source that likely holds the missing values. Do not use it
+    to confirm that the source actually holds them. Use
+    web_source_spot_check instead.
 
     Args:
         query: Search query describing the factual information needed.
 
     Returns:
-        A JSON list of up to 10 search results, each with `title`,
-        `snippet`, and `url`.
+        A JSON list of up to 5 search results, each with `url` and
+        `text`, the result's title and snippet.
     """
-    results = tavily_search(query, max_results=WEB_SEARCH_RESULTS)
+    pages = search(query, max_results=WEB_SEARCH_RESULTS)
+    # the url and text of each result, as a web lookup step sees them
+    results = [{'url': page['url'], 'text': page['text']} for page in pages]
     return json.dumps(results, default=str, indent=2)
 
 
@@ -396,8 +399,8 @@ def open_url(
     that a page holds the missing values, to read an API's
     documentation, or to see an API's response before writing a
     web_lookup spec. Open only pages that likely hold the missing
-    values. It shows the first 30,000 characters, which covers most
-    pages. The result gives the page's total length. Only call it again
+    values. It shows the first 10,000 characters. The result gives the
+    page's total length. Only call it again
     with `start` set to the returned `end` when the part you need is
     likely beyond what was shown.
 

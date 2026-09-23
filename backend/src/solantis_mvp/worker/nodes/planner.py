@@ -36,11 +36,11 @@ from solantis_mvp.worker.tools.exploration_tools import (
     explore_target_column,
     explore_target_rows,
     explore_target_schema,
+    find_web_sources,
     inspect_target_rows,
     list_sources,
     open_url,
     query_target_dataset,
-    web_search,
     web_source_spot_check,
 )
 
@@ -69,7 +69,7 @@ SAMPLE_EXPLORATION_TOOLS = [
     list_sources,
     explore_source_rows,
     explore_source_column,
-    web_search,
+    find_web_sources,
     open_url,
     web_source_spot_check,
 ]
