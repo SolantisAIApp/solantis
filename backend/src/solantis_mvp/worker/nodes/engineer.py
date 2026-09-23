@@ -36,7 +36,7 @@ from solantis_mvp.worker.tools.notebook_tools import (
     write_script,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 # expected normal run: ~8-15 tool calls (1 read_notebook +
 # 1-2 read_notebook_cell + 1 write_script + 3-6 write cells +

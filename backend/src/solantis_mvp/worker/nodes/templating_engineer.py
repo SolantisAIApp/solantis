@@ -35,7 +35,7 @@ from solantis_mvp.worker.tools.notebook_tools import (
     read_notebook_cell,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 # Max LLM calls per agent run (number of agent tool calls, 4 are expected)
 MAX_ITERATIONS = 8

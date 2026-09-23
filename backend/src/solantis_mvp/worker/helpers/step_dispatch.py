@@ -22,7 +22,7 @@ from solantis_mvp.worker.schemas.state import (
 )
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def get_status(

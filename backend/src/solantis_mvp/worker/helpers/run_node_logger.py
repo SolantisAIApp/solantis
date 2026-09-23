@@ -97,7 +97,7 @@ class RunLogger:
         self.superstep_counter = 0
 
         # initialize console logger for debugging
-        self._log = logging.getLogger('horizon.graph')
+        self._log = logging.getLogger('solantis.graph')
 
     def _write_log(self, record: dict[str, Any]) -> None:
         """Write log record to JSONL file."""

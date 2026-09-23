@@ -39,7 +39,7 @@ from solantis_mvp.worker.schemas.state import (
     SampleGraphState,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:

@@ -24,7 +24,7 @@ from solantis_mvp.worker.schemas.state import (
     UncommittedFills,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def confidence_scorer(

@@ -18,7 +18,7 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
 )
 from solantis_mvp.worker.schemas.state import FullDatasetGraphState
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:

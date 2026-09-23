@@ -4,7 +4,7 @@ import polars as pl
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def _profile_dtype_to_polars(profile_dtype: str) -> type[pl.DataType] | None:

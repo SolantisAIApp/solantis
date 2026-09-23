@@ -15,7 +15,7 @@ from langchain_core.tools import InjectedToolArg, tool
 
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 _MAX_OUTPUT_CHARS = 8000
 _TRUNCATION_SUFFIX = '\n...[truncated]'

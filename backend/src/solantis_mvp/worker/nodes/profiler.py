@@ -19,7 +19,7 @@ from solantis_mvp.worker.schemas.profiler_models import (
 )
 from solantis_mvp.worker.schemas.state import RawState, SampleGraphState
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def profiler(state: SampleGraphState) -> dict:

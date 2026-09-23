@@ -14,7 +14,7 @@ from solantis_mvp.worker.schemas.imputation_plan import PlanUnion
 from solantis_mvp.worker.schemas.state import GraphError, ImputationCoreState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 class PlanReviewerOutput(TypedDict, total=False):

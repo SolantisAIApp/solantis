@@ -20,7 +20,7 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.worker.tasks.execute_notebook import execute_notebook
 
-log = logging.getLogger('horizon.notebook_executor')
+log = logging.getLogger('solantis.notebook_executor')
 
 _settings = Settings()  # type: ignore[call-arg]
 

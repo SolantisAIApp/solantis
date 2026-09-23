@@ -44,7 +44,7 @@ from solantis_mvp.worker.tools.exploration_tools import (
     web_source_spot_check,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 # generic over plan subtypes so helpers can accept either
 # SampleImputationPlan or FullDatasetImputationPlan

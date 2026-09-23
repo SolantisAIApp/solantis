@@ -34,7 +34,7 @@ from solantis_mvp.worker.schemas.state import (
     SampleGraphState,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def graph_output_handler(

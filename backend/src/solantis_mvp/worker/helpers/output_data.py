@@ -28,7 +28,7 @@ from solantis_mvp.worker.schemas.imputation_plan import (
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import UncommittedFills
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 # columns added by the graph during processing (not part of the

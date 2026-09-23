@@ -21,7 +21,7 @@ from solantis_mvp.config import Settings
 from solantis_mvp.helpers.file_storage import download_s3_to_tmp
 from solantis_mvp.worker.celery_app import app as celery_app
 
-log = logging.getLogger('horizon.notebook_executor')
+log = logging.getLogger('solantis.notebook_executor')
 
 _settings = Settings()  # type: ignore[call-arg]
 

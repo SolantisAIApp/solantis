@@ -23,7 +23,7 @@ from solantis_mvp.worker.schemas.step_execution import (
     StepWorkerState,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 # maximum number of code attempts before giving up — once this limit
 # is reached we route to step_dispatcher with status='failed' instead

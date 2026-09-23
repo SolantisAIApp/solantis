@@ -18,7 +18,7 @@ from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_operators.web_lookup import extract, fetch
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def _parameters_code(
