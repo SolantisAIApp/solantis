@@ -19,8 +19,9 @@ SourceType = Literal['api', 'page', 'search']
 MAX_WORKERS = 8
 # search results read per query, each with its page text
 SEARCH_RESULTS = 3
-# safety cap per page (~25k tokens); normal pages are never cut
-MAX_PAGE_CHARS = 100_000
+# safety cap per page (~50k tokens); fits long list pages, e.g. the list of
+# S&P 500 companies (~156k characters)
+MAX_PAGE_CHARS = 200_000
 # a request slower than this counts as failed
 REQUEST_TIMEOUT_SECONDS = 30
 # waits before the retries of a failed request

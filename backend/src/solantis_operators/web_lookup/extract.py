@@ -20,8 +20,8 @@ MAX_WORKERS = 8
 # most key values answered in one call, for pages many key values share
 KEY_VALUES_PER_CALL = 50
 # most calls one step makes on full page text. A call costs at most about
-# $0.035 (a 100k-character page plus 50 answers), so 20 is about $0.70
-MAX_PAGE_READS = 20
+# $0.06 (a 200k-character page plus 50 answers), so 12 is about $0.72
+MAX_PAGE_READS = 12
 # characters of a search's top result read when its snippet lacked the
 # value; facts about one entity sit near the top of its page
 FALLBACK_PAGE_CHARS = 30_000
