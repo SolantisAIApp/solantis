@@ -61,7 +61,10 @@ class PlannerOutput(TypedDict, total=False):
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
 # most open_url calls per planner run; each puts up to 10,000 characters of
-# a page into the planner's context, resent on every later turn
+# a page into the planner's context, resent on every later turn. The
+# open_url tool description states this number too
+# NOTE: might need to be raised if there is evidence the planner must open more
+# to get the information it needs
 MAX_OPEN_URL_CALLS = 2
 
 # tools available when planning from a sample

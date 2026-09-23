@@ -2,10 +2,11 @@
 
 Target tools operate on the sampled parquet at target_dataset_uri.
 Source tools operate on local files referenced by sources_metadata.
-Web search is a stub pending a real provider integration.
 """
 
 import json
+import logging
+import time
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 
@@ -23,6 +24,8 @@ from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
 from solantis_operators import web_lookup
 from solantis_operators.web_lookup.fetch import search
+
+log = logging.getLogger('solantis.graph')
 
 MAX_SAMPLE_ROWS = 50
 MAX_VALUE_COUNTS = 20
@@ -383,10 +386,20 @@ def find_web_sources(query: str) -> str:
         A JSON list of up to 5 search results, each with `url` and
         `text`, the result's title and snippet.
     """
+    started = time.monotonic()
     pages = search(query, max_results=WEB_SEARCH_RESULTS)
     # the url and text of each result, as a web lookup step sees them
     results = [{'url': page['url'], 'text': page['text']} for page in pages]
-    return json.dumps(results, default=str, indent=2)
+    result = json.dumps(results, default=str, indent=2)
+    # chars is what this call adds to the planner's context
+    log.info(
+        '🔎 [find_web_sources] query=%r results=%d chars=%d seconds=%.1f',
+        query,
+        len(results),
+        len(result),
+        time.monotonic() - started,
+    )
+    return result
 
 
 @tool
@@ -395,14 +408,14 @@ def open_url(
     source_type: Literal['api', 'page'],
     start: int = 0,
 ) -> str:
-    """Open one web page or API URL and read its text. Use it to check
-    that a page holds the missing values, to read an API's
+    """Open one web page or API URL and read its text. Use it to see
+    whether a page can likely be used as a source, to read an API's
     documentation, or to see an API's response before writing a
     web_lookup spec. Open only pages that likely hold the missing
-    values. It shows the first 10,000 characters. The result gives the
-    page's total length. Only call it again
-    with `start` set to the returned `end` when the part you need is
-    likely beyond what was shown.
+    values. It can be called at most 2 times per plan, and each call
+    shows 10,000 characters. The result gives the page's total length.
+    Only call it again with `start` set to the returned `end` when the part you
+    need is likely beyond what was shown.
 
     Args:
         url: The full URL of the page or API request.
@@ -415,7 +428,18 @@ def open_url(
         JSON with `url`, `total_chars`, `start`, `end` and `text`. `text`
         is empty when the URL could not be opened.
     """
-    return json.dumps(web_lookup.open_url(url, source_type, start), default=str)
+    started = time.monotonic()
+    window = web_lookup.open_url(url, source_type, start)
+    result = json.dumps(window, default=str)
+    # chars is what this call adds to the planner's context
+    log.info(
+        '📄 [open_url] url=%s chars=%d total_chars=%d seconds=%.1f',
+        url,
+        len(result),
+        window['total_chars'],
+        time.monotonic() - started,
+    )
+    return result
 
 
 @tool
