@@ -674,7 +674,7 @@ def validate(
     Use this to confirm a complete solution, not to probe — you have
     a budget of 3 calls.
 
-    On pass: the task is complete. Respond with your summary and stop.
+    On pass: the task is complete.
     On fail: read the error, identify the failing cell, and fix it
     using ``edit_code_cell`` and ``edit_markdown_cell``. If the fix
     affects other cells, update those too.
@@ -692,7 +692,6 @@ def validate(
         user_id=user_id,
         run_id=run_id,
         graph_mode=graph_mode,
-        stop_before_tag='output',
         parameters=parameters,
     )
     return json.dumps(result)
