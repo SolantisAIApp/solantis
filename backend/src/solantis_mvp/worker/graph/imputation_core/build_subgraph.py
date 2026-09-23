@@ -37,11 +37,12 @@ def build_imputation_core_subgraph() -> Runnable:
         templating_engineer,  # type: ignore[arg-type]
         destinations=('engineer', 'executor', 'step_dispatcher'),
     )
-    # engineer always routes to executor via Command
+    # engineer routes to step_dispatcher when validate passed, or to
+    # executor on step failure, via Command
     builder.add_node(
         'engineer',
         engineer,  # type: ignore[arg-type]
-        destinations=('executor',),
+        destinations=('executor', 'step_dispatcher'),
     )
     # executor routes to step_dispatcher on success or final failure,
     # or back to engineer for correction

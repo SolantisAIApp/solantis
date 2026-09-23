@@ -101,7 +101,6 @@ def executor(worker_state: StepWorkerState) -> Command:
         user_id=worker_state.user_id,
         run_id=worker_state.run_id,
         graph_mode=worker_state.graph_mode,
-        stop_before_tag=None,
         parameters=parameters,
     )
     execution_passed = result.get('passed', False)

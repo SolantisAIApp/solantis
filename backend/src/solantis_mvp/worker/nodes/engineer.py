@@ -1,8 +1,8 @@
 """Engineer node: writes imputation code cells in the step notebook.
 
 Runs an LLM agent that reads the notebook, drafts a solution script,
-structures it into notebook cells, and validates the result. Always
-routes to the executor node on completion.
+structures it into notebook cells, and validates the result. Marks the
+step completed when validate passes, otherwise routes to the executor.
 """
 
 import json
@@ -12,6 +12,7 @@ from langchain_core.messages import ToolMessage
 from langchain_core.runnables import Runnable
 from langgraph.types import Command, Send
 
+from solantis_mvp.helpers.file_storage import build_notebook_s3_key
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_engineer_llm
 from solantis_mvp.worker.helpers.notebook_builder import (
@@ -20,7 +21,10 @@ from solantis_mvp.worker.helpers.notebook_builder import (
     replace_task_cell,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from solantis_mvp.worker.schemas.step_execution import StepWorkerState
+from solantis_mvp.worker.schemas.step_execution import (
+    StepStatus,
+    StepWorkerState,
+)
 from solantis_mvp.worker.tools.notebook_tools import (
     edit_code_cell,
     edit_markdown_cell,
@@ -41,7 +45,7 @@ MAX_ITERATIONS = 20
 MAX_VALIDATE_BUDGET = 3
 
 
-def _run_coding_agent_loop(
+def _run_engineer_agent_loop(
     llm: Runnable,
     tools: list,
     notebook_uri: str,
@@ -94,7 +98,6 @@ def _run_coding_agent_loop(
     # map tool names to tool functions for dispatch in the loop
     tool_map = {tool.name: tool for tool in tools}
     validate_calls = 0
-    validation_passed = False
 
     # run the agent tool loop for a maximum of MAX_ITERATIONS
     for iteration in range(MAX_ITERATIONS):
@@ -120,13 +123,8 @@ def _run_coding_agent_loop(
         if reasoning:
             log.warning('[engineer] reasoning: %s', reasoning)
 
-        # agent stopped calling tools — check if this is the expected
-        # final summary after validation passed, or an unexpected stop
+        # agent stopped calling tools before validate passed
         if not response.tool_calls:
-            if validation_passed:
-                # agent produced its final summary after seeing the
-                # validate pass result — clean exit
-                break
             return (False, False, 'agent stopped without calling validate')
 
         for tool_call in response.tool_calls:
@@ -163,10 +161,9 @@ def _run_coding_agent_loop(
                 except (json.JSONDecodeError, TypeError):
                     result_dict = {}
 
+                # validate passed and wrote the output: the step is done
                 if result_dict.get('passed'):
-                    # mark as passed — the loop continues so the agent
-                    # can produce its final summary response
-                    validation_passed = True
+                    return (True, False, None)
 
                 # check if the validate budget is exhausted
                 elif validate_calls >= MAX_VALIDATE_BUDGET:
@@ -187,19 +184,13 @@ def _run_coding_agent_loop(
                     tool_call_id=tool_call['id'],
                 )
             )
-    else:
-        # loop exhausted without the agent stopping — if validation
-        # passed but the agent kept calling tools, still count as success
-        if validation_passed:
-            return (True, False, None)
-        return (
-            False,
-            False,
-            f'agent exceeded iteration cap ({MAX_ITERATIONS}) '
-            'without terminating',
-        )
 
-    return (True, False, None)
+    # loop exhausted without validate passing
+    return (
+        False,
+        False,
+        f'agent exceeded iteration cap ({MAX_ITERATIONS}) without terminating',
+    )
 
 
 def engineer(worker_state: StepWorkerState) -> Command:
@@ -207,14 +198,17 @@ def engineer(worker_state: StepWorkerState) -> Command:
 
     On first entry, scaffolds the notebook with task and seed cells,
     then runs the agent. On re-entry after executor failure, runs the
-    agent with a correction prompt. Always routes to the executor.
+    agent with a correction prompt. When validate passes, the output
+    dataset is written and the step goes to step_dispatcher as completed;
+    otherwise it routes to the executor.
 
     Args:
         worker_state: StepWorkerState with notebook_uri set by the
             templating engineer.
 
     Returns:
-        Command routing to executor.
+        Command routing to step_dispatcher with the step completed when
+        validate passed, or to executor when it did not.
     """
     step = worker_state.step
     is_correction = len(worker_state.code_attempts) > 0
@@ -308,7 +302,7 @@ def engineer(worker_state: StepWorkerState) -> Command:
             'error_traceback': last_attempt.error,
         }
 
-    success, forced_submission, failure_reason = _run_coding_agent_loop(
+    success, forced_submission, failure_reason = _run_engineer_agent_loop(
         llm=llm_with_tools,
         tools=tools,
         notebook_uri=worker_state.notebook_uri,  # type: ignore[arg-type]
@@ -316,12 +310,43 @@ def engineer(worker_state: StepWorkerState) -> Command:
         correction_context=correction_context,
     )
 
+    # validate passed and already wrote the output dataset: mark the step
+    # completed
     if success:
         log.info(
             '✅ [engineer] step=%r validation passed',
             step.step_id,
         )
-    elif forced_submission:
+        # the output file is written: a pass means every cell ran without
+        # error, the last one writing df to output_path, which is this
+        # output_dataset_uri; the assert narrows its optional type
+        assert step.output_dataset_uri is not None
+        # where validate uploaded the notebook it ran, e.g.
+        # s3://bucket/user_id/run_id/intermediary/step_1_notebook.ipynb
+        notebook_s3_uri = f's3://{settings.aws_data_bucket}/' + (
+            build_notebook_s3_key(
+                worker_state.notebook_uri,  # type: ignore[arg-type]
+                worker_state.user_id,
+                worker_state.run_id,
+                worker_state.graph_mode,
+            )
+        )
+        return Command(
+            goto='step_dispatcher',
+            update={
+                'step_statuses': [
+                    StepStatus(
+                        step_id=step.step_id,
+                        status='completed',
+                        output_dataset_uri=step.output_dataset_uri,
+                        notebook_uri=notebook_s3_uri,
+                        attempts=len(worker_state.code_attempts),
+                    )
+                ],
+            },
+        )
+
+    if forced_submission:
         log.warning(
             '⚠️  [engineer] step=%r forced submission: %s',
             step.step_id,
@@ -334,8 +359,11 @@ def engineer(worker_state: StepWorkerState) -> Command:
             failure_reason,
         )
 
-    # always route to executor — the executor handles success/failure
-    # signaling to step_dispatcher via parent state updates
+    # TODO: the executor runs the notebook again although its last validate
+    # failed, only to get an error we already have; wasteful, fix it
+    # no pass: route to executor — it runs the notebook, marks the step
+    # completed if it passes, or sends the error back to the engineer as a
+    # correction prompt
     # copies the entire worker state, and updates the notebook_status to 'done'
     # notebook_uri is passed through as the agent edited notebook.
     updated_state = worker_state.model_copy(update={'notebook_status': 'done'})
