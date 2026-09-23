@@ -60,6 +60,9 @@ class PlannerOutput(TypedDict, total=False):
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
+# most open_url calls per planner run; each puts up to 10,000 characters of
+# a page into the planner's context, resent on every later turn
+MAX_OPEN_URL_CALLS = 2
 
 # tools available when planning from a sample
 SAMPLE_EXPLORATION_TOOLS = [
@@ -379,6 +382,8 @@ def _run_planner_agent_loop(
     )
 
     iteration = 0
+    # open_url calls made so far in this run, capped at MAX_OPEN_URL_CALLS
+    open_url_calls = 0
     while iteration < max_iterations:
         # ask the LLM for the next move (tool call or terminal plan)
         response = llm_with_tools.invoke(messages)
@@ -449,7 +454,24 @@ def _run_planner_agent_loop(
                 result = json.dumps(
                     {'error': f'Unknown tool: {tool_call["name"]}'}
                 )
+            elif (
+                tool_call['name'] == 'open_url'
+                and open_url_calls >= MAX_OPEN_URL_CALLS
+            ):
+                # over the limit: the page is not opened
+                result = json.dumps(
+                    {
+                        'error': (
+                            'open_url has reached its limit of '
+                            f'{MAX_OPEN_URL_CALLS} calls for this plan. '
+                            'Check a candidate source with '
+                            'web_source_spot_check.'
+                        )
+                    }
+                )
             else:
+                if tool_call['name'] == 'open_url':
+                    open_url_calls += 1
                 # merge LLM-supplied args with node-injected args (target_uri
                 # etc). tools silently ignore args they don't declare, so a
                 # single shared injected_args dict works for all of them.
