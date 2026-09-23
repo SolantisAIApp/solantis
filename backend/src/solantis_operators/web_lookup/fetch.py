@@ -27,17 +27,24 @@ REQUEST_TIMEOUT_SECONDS = 30
 RETRY_WAITS_SECONDS = (2, 4)
 # characters of a page shown per open_url call
 PAGE_WINDOW_CHARS = 30_000
+# most distinct web requests one step sends. A search costs about $0.01
+# (Tavily plus Haiku reading the snippets), so 100 is about $1.00
+# TODO: replace with the allowance a paying user buys once billing exists.
+DEFAULT_MAX_WEB_REQUESTS = 100
 
 
 class Page(TypedDict):
     """One web page or API response: its URL and its text.
 
     A request returns a list of pages: three for a search, one for a
-    page or API, none when the request failed.
+    page or API, none when the request failed. `has_page_text` is False
+    for a search result, whose text is only its title and snippet, and
+    True for a page or API response, whose text is the whole page.
     """
 
     url: str
     text: str
+    has_page_text: bool
 
 
 class PageWindow(TypedDict):
@@ -111,44 +118,41 @@ def _search(query: str) -> list[Page]:
     """Run one web search and return its top results as pages.
 
     Args:
-        query: The filled search query, e.g. "LIS airport city".
+        query: The filled search query, e.g. "Danube river length".
 
     Returns:
-        One page per result, its text holding the result's title,
-        snippet and page text. Example:
-            [{'url': 'https://en.wikipedia.org/wiki/Humberto_Delgado_Airport',
-              'text': 'Title: Humberto Delgado Airport - Wikipedia\\n'
-                      'Snippet: ... the international airport serving '
-                      'Lisbon ...\\nPage text: Humberto Delgado Airport '
-                      '(IATA: LIS) is ...'},
+        One page per result, its text holding the result's title and
+        snippet. Example:
+            [{'url': 'https://en.wikipedia.org/wiki/Danube',
+              'text': 'Title: Danube - Wikipedia\\n'
+                      'Snippet: The Danube is 2,850 km long, the second-'
+                      'longest river in Europe ...',
+              'has_page_text': False},
              ...]
     """
     response = _create_tavily_client().search(
         query=query,
         max_results=SEARCH_RESULTS,
-        # also return each result's page text, next to its snippet
-        include_raw_content=True,
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
     pages: list[Page] = []
     for result in response.get('results', []):
         if not result.get('url'):
             continue
-        page_text = (result.get('raw_content') or '')[:MAX_PAGE_CHARS]
         pages.append(
             {
                 'url': result['url'],
                 'text': (
                     f'Title: {result.get("title")}\n'
-                    f'Snippet: {result.get("content")}\n'
-                    f'Page text: {page_text}'
+                    f'Snippet: {result.get("content")}'
                 ),
+                'has_page_text': False,
             }
         )
     return pages
 
 
-def _open_page(url: str) -> list[Page]:
+def open_page(url: str) -> list[Page]:
     """Open one web page and return it as a page.
 
     Args:
@@ -158,7 +162,8 @@ def _open_page(url: str) -> list[Page]:
         One page holding the page text with its markup removed. Example:
             [{'url': 'https://airports.example.com/LIS',
               'text': 'Humberto Delgado Airport (LIS) ... City served: '
-                      'Lisbon ...'}]
+                      'Lisbon ...',
+              'has_page_text': True}]
 
     Raises:
         ValueError: If Tavily could not open the page.
@@ -170,7 +175,7 @@ def _open_page(url: str) -> list[Page]:
     if not results:
         raise ValueError(f'could not open page {url}')
     page_text = (results[0].get('raw_content') or '')[:MAX_PAGE_CHARS]
-    return [{'url': url, 'text': page_text}]
+    return [{'url': url, 'text': page_text, 'has_page_text': True}]
 
 
 def _call_api(url: str) -> list[Page]:
@@ -184,14 +189,21 @@ def _call_api(url: str) -> list[Page]:
             [{'url': 'https://api.zippopotam.us/us/90210',
               'text': '{"country": "United States", "post code": '
                       '"90210", "places": [{"place name": "Beverly '
-                      'Hills", "state": "California", ...}]}'}]
+                      'Hills", "state": "California", ...}]}',
+              'has_page_text': True}]
 
     Raises:
         requests.HTTPError: If the API answers with an error status.
     """
     response = requests.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
     response.raise_for_status()
-    return [{'url': url, 'text': response.text[:MAX_PAGE_CHARS]}]
+    return [
+        {
+            'url': url,
+            'text': response.text[:MAX_PAGE_CHARS],
+            'has_page_text': True,
+        }
+    ]
 
 
 def _fetch_with_retries(
@@ -242,7 +254,7 @@ def _choose_request_function(
     """
     request_functions = {
         'api': _call_api,
-        'page': _open_page,
+        'page': open_page,
         'search': _search,
     }
     return request_functions[source_type]
@@ -253,13 +265,16 @@ def _fetch(
     key_columns: list[str],
     source_type: SourceType,
     request_template: str,
+    max_web_requests: int,
 ) -> pl.LazyFrame:
     """Fetch the web pages for the key value of each row.
 
     Fills the request template with each key value and sends each
     distinct request once, in parallel. Key values that fill in the
     template the same way share one request and its pages. Rows with an
-    empty key column have nothing to look up and are left out.
+    empty key column have nothing to look up and are left out. Only the
+    first `max_web_requests` distinct requests are sent; key values past
+    them get no pages.
 
     Args:
         rows: The target rows to fetch pages for.
@@ -268,14 +283,17 @@ def _fetch(
         source_type: "api", "page" or "search".
         request_template: The search query or URL with key column names
             in braces, e.g. "{arrival_airport_code} airport city".
+        max_web_requests: The most distinct requests to send.
 
     Returns:
         One row per key value with the key columns, `request` (the
-        filled query or URL) and `pages` (the url and text of each page
-        the request returned). Example:
+        filled query or URL) and `pages` (the url, text and has_page_text
+        of each page the request returned). Example:
             arrival_airport_code | request          | pages
-            LIS                  | LIS airport city | [{url, text}, ...]
-            JFK                  | JFK airport city | [{url, text}, ...]
+            LIS                  | LIS airport city | [{url, text,
+                                                    |   has_page_text}, ...]
+            JFK                  | JFK airport city | [{url, text,
+                                                    |   has_page_text}, ...]
 
     Raises:
         ValueError: If a key column is not in `rows`, or the request
@@ -321,6 +339,16 @@ def _fetch(
     ]
     # dict.fromkeys drops repeated requests and keeps their order
     distinct_requests = list(dict.fromkeys(requests_per_key_value))
+    # keep only the first max_web_requests requests; the key values of
+    # the skipped ones get no pages, as when a request fails
+    if len(distinct_requests) > max_web_requests:
+        log.warning(
+            'web lookup skips %d of %d requests over the cap of %d',
+            len(distinct_requests) - max_web_requests,
+            len(distinct_requests),
+            max_web_requests,
+        )
+        distinct_requests = distinct_requests[:max_web_requests]
 
     # send each distinct request once, MAX_WORKERS at a time; map calls
     # _fetch_with_retries(fetch_one, request) for each request
@@ -340,14 +368,19 @@ def _fetch(
     )
 
     # look up each key value's pages through its request, e.g.
-    # {"LIS airport city": [{url, text}, ...]}
+    # {"LIS airport city": [{url, text, has_page_text}, ...]}; a skipped
+    # request has none
     pages_per_request = dict(zip(distinct_requests, fetched_pages))
     pages_per_key_value = [
-        pages_per_request[request] for request in requests_per_key_value
+        pages_per_request.get(request, []) for request in requests_per_key_value
     ]
 
     # add each key value's request and pages as columns
-    pages_dtype = pl.List(pl.Struct({'url': pl.Utf8, 'text': pl.Utf8}))
+    pages_dtype = pl.List(
+        pl.Struct(
+            {'url': pl.Utf8, 'text': pl.Utf8, 'has_page_text': pl.Boolean}
+        )
+    )
     return key_values.with_columns(
         pl.Series('request', requests_per_key_value, dtype=pl.Utf8),
         pl.Series('pages', pages_per_key_value, dtype=pages_dtype),
@@ -360,6 +393,7 @@ def fetch(
     key_columns: list[str],
     source_type: SourceType,
     request_template: str,
+    max_web_requests: int = DEFAULT_MAX_WEB_REQUESTS,
 ) -> pl.LazyFrame:
     """Fetch the web pages that hold the missing target column values.
 
@@ -367,7 +401,9 @@ def fetch(
     columns. Each row is looked up by its key value, the values in its
     key columns, which fill in the request template. Rows with the same
     key value share one request. `extract` then reads the missing values
-    out of the returned pages.
+    out of the returned pages. Only the first `max_web_requests` distinct
+    requests are sent; key values past them get no pages and stay
+    unfilled.
 
     Args:
         target: The target dataset, e.g. `df` in the step notebook.
@@ -378,13 +414,15 @@ def fetch(
         source_type: "api", "page" or "search".
         request_template: The search query or URL with key column names
             in braces, e.g. "{arrival_airport_code} airport city".
+        max_web_requests: The most distinct requests to send.
 
     Returns:
         One row per key value with the key columns, the filled `request`
-        and the `pages` it returned, each page with its url and text.
-        Example:
+        and the `pages` it returned, each page with its url, text and
+        has_page_text. Example:
             arrival_airport_code | request          | pages
-            LIS                  | LIS airport city | [{url, text}, ...]
+            LIS                  | LIS airport city | [{url, text,
+                                                    |   has_page_text}, ...]
 
     Raises:
         ValueError: If a target or key column is not in `target`, or the
@@ -407,7 +445,13 @@ def fetch(
     rows_to_fill = target_lf.filter(
         pl.any_horizontal(pl.col(target_columns).is_null())
     )
-    return _fetch(rows_to_fill, key_columns, source_type, request_template)
+    return _fetch(
+        rows_to_fill,
+        key_columns,
+        source_type,
+        request_template,
+        max_web_requests,
+    )
 
 
 def open_url(
