@@ -1,4 +1,4 @@
-"""Build and execute per-step Jupyter notebooks for the templating engineer."""
+"""Build and execute the Jupyter notebook for each recovery step."""
 
 import inspect
 import logging
@@ -17,72 +17,107 @@ from solantis_operators.web_lookup import extract, fetch
 log = logging.getLogger('solantis.graph')
 
 # body of the validation cell, run after the step's code on `df_input`
-# (the step's input) and `df` (its output); TARGET_COLUMNS is set above it
+# (the step's input) and `df` (its output); TARGET_COLUMNS is set above it.
+# Lazy: each check reads only the row id, target columns and source, and
+# only counts are collected
 BASELINE_CHECKS_CODE = """
+# the checks read only these columns of the input and the output
+output_names = df.lazy().collect_schema().names()
+has_source = 'source' in output_names
+missing_columns = [
+    column
+    for column in ['solantis_idx', *TARGET_COLUMNS]
+    if column not in output_names
+]
+assert not missing_columns, f'df is missing the columns {missing_columns}'
+input_lf = df_input.lazy().select('solantis_idx', *TARGET_COLUMNS)
+output_lf = df.lazy().select(
+    'solantis_idx', *TARGET_COLUMNS, *(['source'] if has_source else [])
+)
+
 # 1. row identity: every input row is still there, exactly once
-assert 'solantis_idx' in df.columns, 'the row id column solantis_idx is missing'
-duplicate_rows = df['solantis_idx'].is_duplicated().sum()
+duplicate_rows, dropped_rows, added_rows = (
+    counted.item()
+    for counted in pl.collect_all([
+        output_lf.select(pl.len() - pl.col('solantis_idx').n_unique()),
+        input_lf.join(output_lf, on='solantis_idx', how='anti').select(
+            pl.len()
+        ),
+        output_lf.join(input_lf, on='solantis_idx', how='anti').select(
+            pl.len()
+        ),
+    ])
+)
 assert duplicate_rows == 0, f'{duplicate_rows} rows appear more than once'
-assert df['solantis_idx'].sort().equals(df_input['solantis_idx'].sort()), (
-    f'rows changed: {df_input.height} rows in, {df.height} rows out'
-)
+assert dropped_rows == 0, f'{dropped_rows} input rows are missing from df'
+assert added_rows == 0, f'{added_rows} rows in df are not in the input'
 
-# line up each output row with its input row
-has_source = 'source' in df.columns
-output_columns = ['solantis_idx', *TARGET_COLUMNS]
-if has_source:
-    output_columns.append('source')
-paired = df_input.select('solantis_idx', *TARGET_COLUMNS).join(
-    df.select(output_columns), on='solantis_idx', suffix='__out'
-)
-
+# 2. dtypes unchanged; an all-null input column of dtype Null may take
+# any dtype, since no value fits Null
+input_schema = input_lf.collect_schema()
+output_schema = output_lf.collect_schema()
 for column in TARGET_COLUMNS:
-    dtype_in, dtype_out = df_input[column].dtype, df[column].dtype
-    # 2. dtype unchanged; an all-null input column of dtype Null may
-    # take any dtype, since no value fits Null
+    dtype_in, dtype_out = input_schema[column], output_schema[column]
     assert dtype_in in (dtype_out, pl.Null), (
         f'{column}: dtype changed from {dtype_in} to {dtype_out}, '
         f'cast the filled values to {dtype_in}'
     )
+
+# 3.-5. count the problem cells of every target column in one pass,
+# with the input and output lined up by row id
+count_exprs = []
+for column in TARGET_COLUMNS:
     before, after = pl.col(column), pl.col(f'{column}__out')
-
-    # 3. no existing value changed, also not to null
-    changed = paired.filter(before.is_not_null() & after.ne_missing(before))
-    assert changed.height == 0, (
-        f'{column}: {changed.height} existing values changed, '
-        'fill only the empty cells'
+    filled = before.is_null() & after.is_not_null()
+    # 3. an existing value changed, also to null
+    count_exprs.append(
+        (before.is_not_null() & after.ne_missing(before))
+        .sum()
+        .alias(f'{column} changed')
     )
-
-    # 4. no blank fills: a cell with no value found stays null
-    if dtype_out == pl.String:
-        blank = paired.filter(
-            before.is_null() & (after.str.strip_chars() == '')
+    # 4. a filled cell holds blank text instead of staying null
+    if output_schema[column] == pl.String:
+        count_exprs.append(
+            (filled & (after.str.strip_chars() == ''))
+            .sum()
+            .alias(f'{column} blank')
         )
-        assert blank.height == 0, (
-            f'{column}: {blank.height} cells filled with blank text, '
-            'leave a cell null when no value was found'
-        )
-
-    # 5. every filled cell has exactly one source entry for this column,
+    # 5. a filled cell lacks exactly one source entry for this column
     # with a non-empty provenance
-    filled = paired.filter(before.is_null() & after.is_not_null())
-    if filled.height == 0:
-        continue
-    assert has_source, (
-        f'{column}: {filled.height} cells filled but df has no source column'
+    if has_source:
+        provenances = pl.col('source').list.eval(
+            pl.element()
+            .filter(pl.element().struct.field('column') == column)
+            .struct.field('provenance')
+        )
+        lacks_source = (provenances.list.len().fill_null(0) != 1) | (
+            provenances.list.first().fill_null('').str.strip_chars() == ''
+        )
+    else:
+        lacks_source = pl.lit(True)
+    count_exprs.append(
+        (filled & lacks_source).sum().alias(f'{column} without source')
     )
-    provenances = filled['source'].list.eval(
-        pl.element()
-        .filter(pl.element().struct.field('column') == column)
-        .struct.field('provenance')
+counts = (
+    input_lf.join(output_lf, on='solantis_idx', suffix='__out')
+    .select(count_exprs)
+    .collect()
+    .row(0, named=True)
+)
+
+for column in TARGET_COLUMNS:
+    assert counts[f'{column} changed'] == 0, (
+        f'{column}: {counts[f"{column} changed"]} existing values '
+        'changed, fill only the empty cells'
     )
-    without_source = (
-        (provenances.list.len().fill_null(0) != 1)
-        | (provenances.list.first().fill_null('').str.strip_chars() == '')
-    ).sum()
-    assert without_source == 0, (
-        f'{column}: {without_source} filled cells lack exactly one source '
-        'entry with a provenance'
+    assert counts.get(f'{column} blank', 0) == 0, (
+        f'{column}: {counts[f"{column} blank"]} cells filled with blank '
+        'text, leave a cell null when no value was found'
+    )
+    assert counts[f'{column} without source'] == 0, (
+        f'{column}: {counts[f"{column} without source"]} filled cells '
+        'lack exactly one source entry with a provenance'
+        + ('' if has_source else ', df has no source column')
     )
 """
 
@@ -123,8 +158,8 @@ def _input_markdown() -> str:
         'do not modify).\n'
         "- `df` — working copy to be modified by this step's code.\n"
         '\n'
-        'The validation cell should compare `df` against `df_input` '
-        'to verify correctness.'
+        'The validation cell below checks `df` against `df_input`, so '
+        "keep `df_input` unchanged and put this step's result in `df`."
     )
 
 
