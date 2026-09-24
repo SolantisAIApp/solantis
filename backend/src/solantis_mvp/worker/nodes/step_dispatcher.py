@@ -6,7 +6,7 @@ then makes one of three routing decisions:
 2. All steps completed — write the final dataset uri and terminate.
 3. Otherwise — resolve input and output dataset uris for every ready
    step, flip their status to in_progress, and dispatch them to the
-   templating engineer for execution.
+   notebook scaffolder.
 """
 
 import logging
@@ -54,7 +54,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     Returns:
         A LangGraph Command — either terminating the subgraph (with an
         error or the final dataset uri) or dispatching one or more
-        ready steps to the templating engineer via Send.
+        ready steps to the notebook scaffolder via Send.
     """
     # ============================================================
     #  MERGE PASS — fold completed step outputs into running base
@@ -203,7 +203,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
         )
 
     # ============================================================
-    #  BRANCH 3 — dispatch every ready step to templating engineer
+    #  BRANCH 3 — dispatch every ready step to the notebook scaffolder
     # ============================================================
     if state.run_id is None or state.user_id is None:
         raise ValueError(
@@ -293,12 +293,12 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
         )
 
         # full-mode reuse → executor populates the notebook with full
-        # dataset values and runs it; everything else → templating_engineer
+        # dataset values and runs it; everything else → notebook_scaffolder
         reuse_status = getattr(dispatched_step, 'reuse_status', None)
         target_node = (
             'executor'
             if state.graph_mode == 'full' and reuse_status == 'reuse'
-            else 'templating_engineer'
+            else 'notebook_scaffolder'
         )
         sends.append(Send(target_node, worker_state))
 
