@@ -618,7 +618,7 @@ def insert_task_cell(
 
     nbformat.write(nb, notebook_path)
     log.info(
-        '📋 [notebook_builder] inserted task cell at index %d in %r',
+        '📓 [notebook_builder] inserted task cell at index %d in %r',
         insert_idx,
         notebook_path,
     )
@@ -654,7 +654,7 @@ def insert_seed_code_cell(notebook_path: str) -> None:
 
     nbformat.write(nb, notebook_path)
     log.info(
-        '🌱 [notebook_builder] inserted seed code cell at index %d in %r',
+        '📓 [notebook_builder] inserted seed code cell at index %d in %r',
         task_idx + 1,
         notebook_path,
     )

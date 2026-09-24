@@ -37,8 +37,7 @@ def executor(worker_state: StepWorkerState) -> Command:
     """Execute the notebook and route based on the result.
 
     Args:
-        worker_state: StepWorkerState with notebook_status='done'
-            and notebook_uri set.
+        worker_state: StepWorkerState with notebook_uri set.
 
     Returns:
         Command routing to step_dispatcher (success or final failure)

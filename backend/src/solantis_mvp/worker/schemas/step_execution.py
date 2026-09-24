@@ -79,7 +79,6 @@ class StepWorkerState(BaseModel):
     graph_mode: Literal['sample', 'full']
     dataset_profile: Optional[DatasetProfile] = None
     notebook_uri: Optional[str] = None
-    notebook_status: Literal['draft', 'ready', 'done'] = 'draft'
     template_attempts: list[TemplateAttempt] = []
     code_attempts: list[CodeAttempt] = []
     sources_metadata: list[SourceMetadata] = []

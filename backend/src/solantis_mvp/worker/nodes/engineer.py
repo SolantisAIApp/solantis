@@ -20,11 +20,7 @@ from solantis_mvp.worker.helpers.llm_cost import (
     measure_node_runtime,
     record_llm_call,
 )
-from solantis_mvp.worker.helpers.notebook_builder import (
-    insert_seed_code_cell,
-    insert_task_cell,
-    replace_task_cell,
-)
+from solantis_mvp.worker.helpers.notebook_builder import replace_task_cell
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -34,7 +30,7 @@ from solantis_mvp.worker.tools.notebook_tools import (
     edit_code_cell,
     edit_markdown_cell,
     read_notebook,
-    read_notebook_cell_coding,
+    read_notebook_cell,
     validate,
     write_code_cell,
     write_markdown_cell,
@@ -207,15 +203,14 @@ def _run_engineer_agent_loop(
 def engineer(worker_state: StepWorkerState) -> Command:
     """Write step code into the step notebook via an LLM agent.
 
-    On first entry, scaffolds the notebook with task and seed cells,
-    then runs the agent. On re-entry after executor failure, runs the
-    agent with a correction prompt. When validate passes, the output
-    dataset is written and the step goes to step_dispatcher as completed;
-    otherwise it routes to the executor.
+    Runs the agent on the notebook the scaffolder built. On re-entry
+    after executor failure, runs the agent with a correction prompt.
+    When validate passes, the output dataset is written and the step goes to
+    step_dispatcher as completed; otherwise it routes to the executor.
 
     Args:
         worker_state: StepWorkerState with notebook_uri set by the
-            templating engineer.
+            notebook scaffolder.
 
     Returns:
         Command routing to step_dispatcher with the step completed when
@@ -248,23 +243,10 @@ def engineer(worker_state: StepWorkerState) -> Command:
         assert worker_state.notebook_uri is not None
         replace_task_cell(worker_state.notebook_uri, step)
 
-    # scaffold notebook on first entry only — on re-entry after
-    # executor failure the task and seed cells already exist
-    if not is_correction:
-        insert_task_cell(
-            worker_state.notebook_uri,  # type: ignore[arg-type]
-            step,
-        )
-        insert_seed_code_cell(
-            worker_state.notebook_uri,  # type: ignore[arg-type]
-        )
-
-    # build tools — read_notebook_cell_coding is bound as
-    # "read_notebook_cell" via LangChain name override so the agent
-    # sees the same tool name as the templating engineer
+    # the agent's tools for reading, writing and validating the notebook
     tools = [
         read_notebook,
-        read_notebook_cell_coding,
+        read_notebook_cell,
         write_script,
         write_markdown_cell,
         write_code_cell,
@@ -375,9 +357,8 @@ def engineer(worker_state: StepWorkerState) -> Command:
     # no pass: route to executor — it runs the notebook, marks the step
     # completed if it passes, or sends the error back to the engineer as a
     # correction prompt
-    # copies the entire worker state, and updates the notebook_status to 'done'
-    # notebook_uri is passed through as the agent edited notebook.
-    updated_state = worker_state.model_copy(update={'notebook_status': 'done'})
+    # the worker state goes on unchanged; notebook_uri is the notebook
+    # the agent edited
     return Command(
-        goto=Send('executor', updated_state),
+        goto=Send('executor', worker_state),
     )
