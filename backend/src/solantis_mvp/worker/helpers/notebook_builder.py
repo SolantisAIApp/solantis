@@ -6,19 +6,85 @@ import pprint
 from typing import Optional
 
 import nbformat
+import polars as pl
 from nbclient import NotebookClient
 
-from solantis_mvp.helpers.file_storage import (
-    download_s3_to_tmp,
-    s3_uri_to_key,
-)
-from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.recovery_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_operators.web_lookup import extract, fetch
 
 log = logging.getLogger('solantis.graph')
+
+# body of the validation cell, run after the step's code on `df_input`
+# (the step's input) and `df` (its output); TARGET_COLUMNS is set above it
+BASELINE_CHECKS_CODE = """
+# 1. row identity: every input row is still there, exactly once
+assert 'solantis_idx' in df.columns, 'the row id column solantis_idx is missing'
+duplicate_rows = df['solantis_idx'].is_duplicated().sum()
+assert duplicate_rows == 0, f'{duplicate_rows} rows appear more than once'
+assert df['solantis_idx'].sort().equals(df_input['solantis_idx'].sort()), (
+    f'rows changed: {df_input.height} rows in, {df.height} rows out'
+)
+
+# line up each output row with its input row
+has_source = 'source' in df.columns
+output_columns = ['solantis_idx', *TARGET_COLUMNS]
+if has_source:
+    output_columns.append('source')
+paired = df_input.select('solantis_idx', *TARGET_COLUMNS).join(
+    df.select(output_columns), on='solantis_idx', suffix='__out'
+)
+
+for column in TARGET_COLUMNS:
+    dtype_in, dtype_out = df_input[column].dtype, df[column].dtype
+    # 2. dtype unchanged; an all-null input column of dtype Null may
+    # take any dtype, since no value fits Null
+    assert dtype_in in (dtype_out, pl.Null), (
+        f'{column}: dtype changed from {dtype_in} to {dtype_out}, '
+        f'cast the filled values to {dtype_in}'
+    )
+    before, after = pl.col(column), pl.col(f'{column}__out')
+
+    # 3. no existing value changed, also not to null
+    changed = paired.filter(before.is_not_null() & after.ne_missing(before))
+    assert changed.height == 0, (
+        f'{column}: {changed.height} existing values changed, '
+        'fill only the empty cells'
+    )
+
+    # 4. no blank fills: a cell with no value found stays null
+    if dtype_out == pl.String:
+        blank = paired.filter(
+            before.is_null() & (after.str.strip_chars() == '')
+        )
+        assert blank.height == 0, (
+            f'{column}: {blank.height} cells filled with blank text, '
+            'leave a cell null when no value was found'
+        )
+
+    # 5. every filled cell has exactly one source entry for this column,
+    # with a non-empty provenance
+    filled = paired.filter(before.is_null() & after.is_not_null())
+    if filled.height == 0:
+        continue
+    assert has_source, (
+        f'{column}: {filled.height} cells filled but df has no source column'
+    )
+    provenances = filled['source'].list.eval(
+        pl.element()
+        .filter(pl.element().struct.field('column') == column)
+        .struct.field('provenance')
+    )
+    without_source = (
+        (provenances.list.len().fill_null(0) != 1)
+        | (provenances.list.first().fill_null('').str.strip_chars() == '')
+    ).sum()
+    assert without_source == 0, (
+        f'{column}: {without_source} filled cells lack exactly one source '
+        'entry with a provenance'
+    )
+"""
 
 
 def _parameters_code(
@@ -68,10 +134,12 @@ def _input_code() -> str:
     Reads the step's input dataset into `df_input` (read-only reference)
     and creates `df` as a working copy for the coding agent.
     Displays `df_input`. Reads from the `input_path` variable declared
-    in the parameters cell.
+    in the parameters cell. The import line names the installed Polars
+    version, e.g. `import polars as pl  # polars 1.32.3; ...`.
     """
     return (
-        'import polars as pl\n\n'
+        f'import polars as pl  # polars {pl.__version__}; write code for '
+        'this version\n\n'
         'df_input = pl.read_parquet(input_path)\n'
         'df = df_input.clone()\n'
         'df_input'
@@ -190,31 +258,26 @@ def _find_source_for_step(
     return None
 
 
-def render_validation_markdown(step: StepUnion) -> str:
-    """Returns markdown for the validation cell.
+def _write_baseline_validation_code(target_columns: list[str]) -> str:
+    """Return the validation cell's code: the fixed baseline checks.
 
-    Displays the step objective, validation criteria, target columns,
-    strategy, and expected confidence. Validation code should be written
-    in the cell below.
+    Args:
+        target_columns: The columns the step fills.
+
+    Returns:
+        Python source for the validation cell, an instruction for whoever
+        edits the notebook, the step's target columns and the checks on
+        the step's output. Starts like:
+            # Checks on this step's output. Keep this cell as it is: when a
+            # check fails, its message says what to change in the code above.
+            TARGET_COLUMNS = ['wind_speed_kmh']
     """
-    target_columns = ', '.join(step.target_columns)
-    return (
-        '## Validation\n'
-        '\n'
-        f'**Step objective:** {step.rule}\n'
-        '\n'
-        f'**Validation criteria:** {step.validation_criteria}\n'
-        '\n'
-        f'**Target columns (to be filled):** {target_columns}\n'
-        '\n'
-        f'**Strategy:** {step.strategy}\n'
-        '\n'
-        f'**Expected confidence:** {step.expected_confidence}\n'
-        '\n'
-        'Write assertion-based validation code in the cell below that '
-        'verifies these criteria are met, along with the global baseline '
-        'checks.'
+    header = (
+        "# Checks on this step's output. Keep this cell as it is: when a\n"
+        '# check fails, its message says what to change in the code above.\n'
+        f'TARGET_COLUMNS = {target_columns!r}\n'
     )
+    return header + BASELINE_CHECKS_CODE
 
 
 def _output_markdown() -> str:
@@ -274,14 +337,16 @@ def build_step_notebook(
     step: StepUnion,
     dataset_profile: Optional[DatasetProfile],
     sources_metadata: Optional[list[SourceMetadata]] = None,
+    run_setup_cells: bool = True,
 ) -> str:
     """Create, execute, and persist a per-step Jupyter notebook.
 
     Builds tagged code cells (input, dataset profile, null report,
-    optionally source load + source metadata, empty validation, output)
-    each preceded by a context markdown cell. Executes input and context
-    code cells via nbclient so their outputs are frozen into the .ipynb
-    file; validation and output cells are left unexecuted.
+    optionally source load + source metadata, baseline validation checks,
+    output), the context and output cells preceded by a context markdown
+    cell. With run_setup_cells, executes input and context code cells via
+    nbclient so their outputs are frozen into the .ipynb file; validation
+    and output cells are left unexecuted.
 
     Source cells are only added when the step uses a source-based
     strategy (step.source_handle matches a semantic_handle in
@@ -296,6 +361,8 @@ def build_step_notebook(
         sources_metadata: source dataset metadata from parent state.
             Used to find and load the source dataset for source-based
             strategies.
+        run_setup_cells: Whether to execute the setup cells now, so an
+            agent can read their outputs. Operator notebooks skip it.
 
     Returns:
         Absolute filesystem path to the written notebook.
@@ -357,8 +424,10 @@ def build_step_notebook(
 
     cells.extend(
         [
-            _context_md_cell(render_validation_markdown(step)),
-            _code_cell('', 'validation'),
+            _code_cell(
+                _write_baseline_validation_code(step.target_columns),
+                'validation',
+            ),
             _context_md_cell(_output_markdown()),
             _code_cell(_output_code(), 'output'),
         ]
@@ -366,7 +435,9 @@ def build_step_notebook(
 
     notebook.cells = cells
 
-    _execute_setup_cells(notebook)
+    # the setup cells' outputs are only read by the engineer agent
+    if run_setup_cells:
+        _execute_setup_cells(notebook)
 
     # write the notebook to the file system path
     nbformat.write(notebook, notebook_path)
@@ -377,61 +448,6 @@ def build_step_notebook(
     )
     # return the path to the notebook
     return notebook_path
-
-
-def prepare_adapt_notebook(
-    sample_notebook_s3_uri: str,
-    step: StepUnion,
-    dataset_profile: Optional[DatasetProfile],
-) -> tuple[str, str]:
-    """Download a step's sample-run notebook to adapt, update its
-    parameters and validation markdown cells for the full dataset, and
-    re-execute setup cells so frozen outputs reflect full-dataset data.
-
-    Args:
-        sample_notebook_s3_uri: s3://bucket/key URI of the step's
-            sample-run notebook to adapt.
-        step: Full-mode recovery step. Its input_dataset_uri,
-            output_dataset_uri, and the fields rendered into the
-            validation markdown (rule, validation_criteria,
-            target_columns, strategy, expected_confidence) drive the
-            cell updates.
-        dataset_profile: Full-mode dataset profile, or None.
-
-    Returns:
-        (local_path, existing_validation_code) — the notebook to adapt
-        on the local filesystem and the existing validation code cell
-        source for the templating-engineer prompt.
-    """
-    # download notebook to adapt from S3
-    bucket = app_settings.aws_data_bucket
-    s3_key = s3_uri_to_key(sample_notebook_s3_uri)
-    local_path = download_s3_to_tmp(s3_key, bucket)
-
-    nb = nbformat.read(local_path, as_version=4)
-
-    # update parameters cell + validation markdown cell; capture
-    # existing validation code source for prompt construction
-    existing_validation_code = ''
-    for cell in nb.cells:
-        tags = set(cell.metadata.get('tags') or [])
-        if 'parameters' in tags:
-            cell.source = _parameters_code(step, dataset_profile)
-        elif 'validation' in tags and cell.cell_type == 'markdown':
-            cell.source = render_validation_markdown(step)
-        elif 'validation' in tags and cell.cell_type == 'code':
-            existing_validation_code = cell.source
-
-    # re-execute parameters/input/context cells against full-dataset data
-    _execute_setup_cells(nb)
-    # persist the updated notebook back to the local path
-    nbformat.write(nb, local_path)
-    log.info(
-        '📓 [notebook_builder] prepared notebook to adapt %r (cells=%d)',
-        local_path,
-        len(nb.cells),
-    )
-    return local_path, existing_validation_code
 
 
 def _find_validation_markdown_index(nb: nbformat.NotebookNode) -> int:
@@ -604,34 +620,6 @@ def insert_seed_code_cell(notebook_path: str) -> None:
         '🌱 [notebook_builder] inserted seed code cell at index %d in %r',
         task_idx + 1,
         notebook_path,
-    )
-
-
-def strip_code_and_task_cells(notebook_uri: str) -> None:
-    """Remove cells tagged 'code' or 'task' (the coding-engineer
-    working space).
-
-    Called by templating_engineer when an adapt decision is
-    adapted=True and the next stop is engineer for fresh
-    step code — engineer's first-entry scaffolding
-    block re-inserts a fresh task cell + seed cell.
-
-    Args:
-        notebook_uri: Path to the .ipynb file.
-    """
-    nb = nbformat.read(notebook_uri, as_version=4)
-    # keep cells whose tags do not intersect with {'code', 'task'}
-    nb.cells = [
-        cell
-        for cell in nb.cells
-        if not (set(cell.metadata.get('tags') or []) & {'code', 'task'})
-    ]
-    nbformat.write(nb, notebook_uri)
-    log.info(
-        '🧹 [notebook_builder] stripped code/task cells from %r '
-        '(remaining cells=%d)',
-        notebook_uri,
-        len(nb.cells),
     )
 
 
