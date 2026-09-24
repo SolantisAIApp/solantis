@@ -1,8 +1,4 @@
-"""LLM-facing tools for notebook reading and editing.
-
-Used by both the templating engineer (read_notebook_cell,
-modify_notebook_cell) and the engineer (all other tools).
-"""
+"""LLM-facing tools the engineer uses to read and edit step notebooks."""
 
 import ast
 import json
@@ -20,8 +16,14 @@ log = logging.getLogger('solantis.graph')
 _MAX_OUTPUT_CHARS = 8000
 _TRUNCATION_SUFFIX = '\n...[truncated]'
 
-_VALID_TAGS_TEMPLATING = ('input', 'context', 'validation', 'output')
-_VALID_TAGS_CODING = _VALID_TAGS_TEMPLATING + ('task', 'code')
+_VALID_TAGS_CODING = (
+    'input',
+    'context',
+    'validation',
+    'output',
+    'task',
+    'code',
+)
 _IMMUTABLE_TAGS = ('input', 'context', 'task', 'validation', 'output')
 
 
@@ -96,7 +98,7 @@ def _read_notebook_cell_impl(
     notebook_uri: str,
     valid_tags: tuple[str, ...],
 ) -> str:
-    """Shared implementation for read_notebook_cell variants."""
+    """Read the cells with the given tag, with their outputs, as JSON."""
     notebook = nbformat.read(notebook_uri, as_version=4)
     cells = _find_cells_by_tag(notebook, tag)
     if not cells:
@@ -125,182 +127,31 @@ def _read_notebook_cell_impl(
 
 
 # ---------------------------------------------------------------------------
-# Templating engineer tools
-# ---------------------------------------------------------------------------
-
-
-@tool
-def read_notebook_cell(
-    tag: str,
-    notebook_uri: Annotated[str, InjectedToolArg],
-) -> str:
-    """Read all notebook cells with the given metadata tag.
-
-    Use this to inspect the input data, context cells (dataset profile,
-    null report, the validation markdown describing what to validate,
-    and source dataset and metadata if present), and the validation
-    cell itself. Read the context cells before writing the validation
-    cell so your assertions are grounded in the actual data shape and
-    values.
-
-    Args:
-        tag: cell metadata tag. One of: "input" (data load cell),
-            "context" (dataset profile, null report, validation
-            markdown, all markdown descriptions, and source dataset
-            and metadata if present), "validation" (the cell you'll
-            write to), "output" (write cell — for reference only).
-
-    Returns:
-        JSON string with one of two shapes:
-
-        Success — ``{"cells": [<cell>, ...]}`` where each cell has:
-            - ``tag`` (str): the requested tag
-            - ``cell_type`` (str): "code" or "markdown"
-            - ``source`` (str): cell source code or markdown text
-            - ``outputs`` (list[dict]): each with ``output_type``
-              (str) and ``text`` (str); empty list for unexecuted
-              cells
-
-        Example:
-            {"cells": [
-                {"tag": "input", "cell_type": "code",
-                 "source": "import polars as pl\\n...",
-                 "outputs": [
-                    {"output_type": "execute_result",
-                     "text": "shape: (500, 12)\\n..."}
-                 ]}
-            ]}
-
-        No match — ``{"error": "<message>"}``
-    """
-    return _read_notebook_cell_impl(tag, notebook_uri, _VALID_TAGS_TEMPLATING)
-
-
-@tool
-def modify_notebook_cell(
-    source: str,
-    notebook_uri: Annotated[str, InjectedToolArg],
-) -> str:
-    """Write Python code into the validation cell of the notebook. Use
-    assertion-based checks that raise on failure.
-
-    Args:
-        source: Python code to write into the validation cell.
-            Overwrites any existing code in the cell.
-
-    Returns:
-        JSON string with one of two shapes:
-
-        Success — ``{"status": str, "tag": str, "source_preview": str}``
-            - ``status``: "success"
-            - ``tag``: "validation"
-            - ``source_preview``: first 200 chars of the written source
-
-        Example:
-            {"status": "success", "tag": "validation",
-             "source_preview": "assert df['fuel_type'].null_count()..."}
-
-        Validation failure — ``{"error": "<message>"}``
-            Use the error message to correct and retry. Possible
-            errors: empty source, invalid Python syntax, or missing
-            ``assert`` statement.
-    """
-    if not source.strip():
-        return json.dumps(
-            {
-                'error': (
-                    'Source cannot be empty. Provide the validation code to '
-                    'write into the cell.'
-                )
-            }
-        )
-    try:
-        ast.parse(source)
-    except SyntaxError as exc:
-        return json.dumps(
-            {
-                'error': (
-                    f'Source is not valid Python: {exc}. Fix the syntax and '
-                    'try again.'
-                )
-            }
-        )
-    if 'assert' not in source:
-        return json.dumps(
-            {
-                'error': (
-                    'Validation cell must contain at least one assert '
-                    'statement. Rewrite with assertion-based checks.'
-                )
-            }
-        )
-
-    notebook = nbformat.read(notebook_uri, as_version=4)
-    validation_cells = _find_cells_by_tag(notebook, 'validation')
-    if not validation_cells:
-        return json.dumps(
-            {
-                'error': (
-                    'Validation cell not found in notebook — the notebook '
-                    'appears to be corrupted. Report this in your final '
-                    'message and stop.'
-                )
-            }
-        )
-    # overwrite validation cell with the new source code
-    validation_cells[0].source = source
-    # write the notebook to the file system path
-    nbformat.write(notebook, notebook_uri)
-
-    # log the successful write
-    log.info(
-        '✍️  [notebook_tools] wrote validation cell (%d chars) in %r',
-        len(source),  # length of the source code in validation cell
-        notebook_uri,
-    )
-
-    # return success message to the LLM with code written, so the LLM can
-    # inspect and decide whether to terminate the run or fix the code and retry
-    # based on the source preview
-    return json.dumps(
-        {
-            'status': 'success',
-            'tag': 'validation',
-            'source_preview': source[:200],
-        }
-    )
-
-
-# ---------------------------------------------------------------------------
 # Engineer tools
 # ---------------------------------------------------------------------------
 
 
 def _find_validation_code_index(nb: nbformat.NotebookNode) -> int:
     """Find the index of the first code cell tagged "validation"."""
-    for i, cell in enumerate(nb.cells):
+    for index, cell in enumerate(nb.cells):
         if cell.cell_type == 'code' and 'validation' in (
             cell.metadata.get('tags') or []
         ):
-            return i
+            return index
     raise ValueError('No validation code cell found in notebook')
 
 
 def _find_insertion_index(nb: nbformat.NotebookNode) -> int:
     """Find where to insert new cells in the working space.
 
-    This is the index of the validation markdown cell — the markdown
-    cell immediately before the validation code cell. New cells are
+    This is the index of the validation code cell. New cells are
     inserted before it, pushing it and everything after it down.
     """
-    val_idx = _find_validation_code_index(nb)
-    if val_idx > 0 and nb.cells[val_idx - 1].cell_type == 'markdown':
-        return val_idx - 1
-    return val_idx
+    return _find_validation_code_index(nb)
 
 
 @tool
-def read_notebook_cell_coding(
+def read_notebook_cell(
     tag: str,
     notebook_uri: Annotated[str, InjectedToolArg],
 ) -> str:
