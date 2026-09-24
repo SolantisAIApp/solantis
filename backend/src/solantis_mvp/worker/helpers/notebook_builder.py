@@ -485,19 +485,21 @@ def build_step_notebook(
     return notebook_path
 
 
-def _find_validation_markdown_index(nb: nbformat.NotebookNode) -> int:
-    """Find the index of the validation markdown cell.
+def _find_validation_cell_index(nb: nbformat.NotebookNode) -> int:
+    """Find the index of the validation code cell.
 
-    This is the markdown cell immediately before the first code cell
-    tagged "validation".
+    Args:
+        nb: The step notebook.
+
+    Returns:
+        The index of the first code cell tagged "validation"; cells
+        inserted at this index land right before the checks.
     """
-    for i, cell in enumerate(nb.cells):
+    for index, cell in enumerate(nb.cells):
         if cell.cell_type == 'code' and 'validation' in (
             cell.metadata.get('tags') or []
         ):
-            if i > 0 and nb.cells[i - 1].cell_type == 'markdown':
-                return i - 1
-            return i
+            return index
     raise ValueError('No validation code cell found in notebook')
 
 
@@ -572,7 +574,7 @@ def insert_task_cell(
     objective, target columns, strategy, source context, and source
     handle, plus for a web lookup step its web lookup specification and
     the docs of `fetch` and `extract`. Inserts it before the validation
-    markdown cell.
+    cell.
 
     Args:
         notebook_path: Path to the .ipynb file.
@@ -609,9 +611,9 @@ def insert_task_cell(
     cell = nbformat.v4.new_markdown_cell(source=content)
     cell.metadata['tags'] = ['task']
 
-    insert_idx = _find_validation_markdown_index(nb)
+    insert_idx = _find_validation_cell_index(nb)
 
-    # insert the task cell before the validation markdown cell
+    # insert the task cell before the validation cell
     nb.cells.insert(insert_idx, cell)
 
     nbformat.write(nb, notebook_path)
@@ -626,7 +628,7 @@ def insert_seed_code_cell(notebook_path: str) -> None:
     """Insert an empty seed code cell tagged "code" into the notebook.
 
     Inserts immediately after the last cell tagged "task", before the
-    validation markdown. This is the first cell in the agent's working
+    validation cell. This is the first cell in the agent's working
     space — write tools will fill or replace it on first use.
 
     Args:
@@ -647,7 +649,7 @@ def insert_seed_code_cell(notebook_path: str) -> None:
     cell.metadata['tags'] = ['code']
 
     # insert the seed code cell after the task cell and above
-    # the validation markdown cell
+    # the validation cell
     nb.cells.insert(task_idx + 1, cell)
 
     nbformat.write(nb, notebook_path)
