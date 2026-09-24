@@ -50,13 +50,6 @@ def merge_step_statuses(
     return list(merged.values())
 
 
-class TemplateAttempt(BaseModel):
-    """Feedback and resolution from a template attempt."""
-
-    feedback: str
-    resolution: str
-
-
 class CodeAttempt(BaseModel):
     """Error and fix applied from a code attempt."""
 
@@ -79,7 +72,6 @@ class StepWorkerState(BaseModel):
     graph_mode: Literal['sample', 'full']
     dataset_profile: Optional[DatasetProfile] = None
     notebook_uri: Optional[str] = None
-    template_attempts: list[TemplateAttempt] = []
     code_attempts: list[CodeAttempt] = []
     sources_metadata: list[SourceMetadata] = []
     code_review_feedback: Optional[str] = None

@@ -76,32 +76,6 @@ def get_planner_llm() -> ChatAnthropic:
     # )
 
 
-def get_templating_engineer_llm() -> ChatAnthropic:
-    """Get LLM configured for the templating engineer node.
-
-    Uses Claude Sonnet 4.6
-
-    Returns:
-        Configured ChatAnthropic instance ready for tool binding.
-
-    Raises:
-        ValueError: If ANTHROPIC_API_KEY is not configured.
-    """
-    if not settings.anthropic_api_key:
-        raise ValueError(
-            'ANTHROPIC_API_KEY is required for the templating engineer '
-            'LLM but not set'
-        )
-
-    return ChatAnthropic(
-        model='claude-sonnet-4-6',  # type: ignore[call-arg]
-        temperature=0.0,
-        max_tokens=4096,
-        max_retries=5,
-        api_key=SecretStr(settings.anthropic_api_key),
-    )
-
-
 def get_engineer_llm() -> ChatAnthropic:
     """Get LLM configured for the engineer node.
 
