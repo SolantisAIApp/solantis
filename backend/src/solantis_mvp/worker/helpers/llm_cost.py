@@ -93,7 +93,7 @@ def measure_node_runtime(node: str) -> Callable[[NodeFn], NodeFn]:
         A decorator that wraps the node function. The wrapper keeps the
         function's name and type hints, which LangGraph reads. Example:
             @measure_node_runtime('planner')
-            def planner(state: ImputationCoreState) -> PlannerOutput: ...
+            def planner(state: PipelineBuilderState) -> PlannerOutput: ...
     """
 
     def wrap_node_fn(node_fn: NodeFn) -> NodeFn:

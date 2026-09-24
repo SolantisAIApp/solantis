@@ -1,7 +1,7 @@
 from langchain_core.runnables import Runnable
 from langgraph.graph import END, StateGraph
 
-from solantis_mvp.worker.edges.imputation_core_subgraph import (
+from solantis_mvp.worker.edges.pipeline_builder_subgraph import (
     route_planner_error_or_review,
 )
 from solantis_mvp.worker.nodes.engineer import engineer
@@ -10,16 +10,16 @@ from solantis_mvp.worker.nodes.plan_reviewer import plan_reviewer
 from solantis_mvp.worker.nodes.planner import planner
 from solantis_mvp.worker.nodes.step_dispatcher import step_dispatcher
 from solantis_mvp.worker.nodes.templating_engineer import templating_engineer
-from solantis_mvp.worker.schemas.state import ImputationCoreState
+from solantis_mvp.worker.schemas.state import PipelineBuilderState
 
 
-def build_imputation_core_subgraph() -> Runnable:
-    """Build the imputation core subgraph.
+def build_pipeline_builder() -> Runnable:
+    """Build the pipeline builder subgraph.
 
     Inputs and outputs share field names with SampleGraphState so state
     passes through automatically via the LangGraph shared-state pattern.
     """
-    builder = StateGraph(ImputationCoreState)
+    builder = StateGraph(PipelineBuilderState)
     builder.add_node('planner', planner)
     builder.add_node('plan_reviewer', plan_reviewer)
     # step_dispatcher returns a Command with routing baked in — declare
@@ -30,7 +30,7 @@ def build_imputation_core_subgraph() -> Runnable:
         destinations=('templating_engineer', END),
     )
     # templating_engineer, engineer, and executor receive
-    # StepWorkerState via Send, not the parent ImputationCoreState,
+    # StepWorkerState via Send, not the parent PipelineBuilderState,
     # so their signatures don't match what StateGraph.add_node expects.
     builder.add_node(
         'templating_engineer',

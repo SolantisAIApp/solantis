@@ -1,11 +1,11 @@
-"""Imputation plan and step schemas, one class per planning mode,
+"""Recovery plan and step schemas, one class per planning mode,
 joined in Pydantic discriminated unions.
 
-- BaseImputationPlan: shared base of the two plans.
-- SampleImputationStep / SampleImputationPlan: emitted by the sample
+- BaseRecoveryPlan: shared base of the two plans.
+- SampleRecoveryStep / SampleRecoveryPlan: emitted by the sample
   planner.
-- FullDatasetImputationStep / FullDatasetImputationPlan: emitted by
-  the full-dataset planner after adapting a SampleImputationPlan.
+- FullDatasetRecoveryStep / FullDatasetRecoveryPlan: emitted by
+  the full-dataset planner after adapting a SampleRecoveryPlan.
 
 StepUnion / PlanUnion are Annotated discriminated unions keyed by
 the `step_type` and `plan_type` literals on each subclass.
@@ -114,8 +114,8 @@ class WebLookupSpec(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class BaseImputationPlan(BaseModel):
-    """Shared base for imputation plan variants."""
+class BaseRecoveryPlan(BaseModel):
+    """Shared base for recovery plan variants."""
 
     pass
 
@@ -286,10 +286,10 @@ def _check_extract_instruction_columns(
 # ---------------------------------------------------------------------------
 
 
-class SampleImputationStep(BaseModel):
-    """Imputation step produced by the sample planner.
+class SampleRecoveryStep(BaseModel):
+    """Recovery step produced by the sample planner.
 
-    Describes a single imputation task — one strategy applied to one
+    Describes a single recovery task — one strategy applied to one
     set of columns sharing the same source relationship — based on
     exploration of the representative sample.
     """
@@ -340,7 +340,7 @@ class SampleImputationStep(BaseModel):
     # --- Mechanics ---
     strategy: str = Field(
         description=(
-            'The imputation approach for this step. Must be a deterministic '
+            'The recovery approach for this step. Must be a deterministic '
             'value recovery method — never statistical estimation. Examples: '
             "'key_join_source' (join source data on a shared key), "
             "'target_internal_propagation' (copy values from matching rows "
@@ -386,7 +386,7 @@ class SampleImputationStep(BaseModel):
             'Probability the recovered values will be correct, on a 0.0–1.0 '
             'scale. Assess two factors and take the lower of the two: '
             'determinism — how unambiguous is the mapping from source '
-            'information to imputed value? Is there exactly one correct '
+            'information to recovered value? Is there exactly one correct '
             'answer, or does it require interpretation? '
             'and coverage — does the method produce correct results '
             'consistently across all observable cases in the data, or are '
@@ -419,15 +419,15 @@ class SampleImputationStep(BaseModel):
             'Include at minimum: '
             '(1) completeness — the proportion of the nulls in the target '
             "column on the step's input dataset that should end up non-null, "
-            '(2) correctness — a structural property imputed values must '
+            '(2) correctness — a structural property filled values must '
             'satisfy (e.g. membership in a source column, a deterministic '
             'relationship), '
             "(3) safety — values non-null in the target column on the step's "
             'input dataset remain unchanged, and column types are unchanged. '
             'Do not cite sample values or restate the rule. '
-            'Example: for a step imputing column X from source column Y, '
+            'Example: for a step filling column X from source column Y, '
             "'at least 90% of nulls in X on this step's input dataset are "
-            'filled; every imputed value in X appears in source.Y; values '
+            'filled; every filled value in X appears in source.Y; values '
             "non-null in X on this step's input dataset remain unchanged; "
             "column X dtype is unchanged'."
         )
@@ -441,7 +441,7 @@ class SampleImputationStep(BaseModel):
     output_dataset_uri: OutputDatasetUri = None
 
     @model_validator(mode='after')
-    def _check_web_lookup(self) -> 'SampleImputationStep':
+    def _check_web_lookup(self) -> 'SampleRecoveryStep':
         """Check the web lookup spec against the step's target columns.
 
         Returns:
@@ -451,7 +451,7 @@ class SampleImputationStep(BaseModel):
         return self
 
 
-class SampleImputationPlan(BaseImputationPlan):
+class SampleRecoveryPlan(BaseRecoveryPlan):
     """Call this tool ONLY after you have finished exploring all target
     and source datasets. Every field must reflect your actual
     exploration findings.
@@ -479,15 +479,15 @@ class SampleImputationPlan(BaseImputationPlan):
             'rates, column-level patterns (columns that go missing together), '
             'row-level patterns (contiguous row ranges or identifiable row '
             'groups where values are missing across multiple columns), and '
-            'which missing values will not be imputed with a specific '
+            'which missing values will not be recovered with a specific '
             'explanation why for each. This field describes the state of the '
             'data — recovery strategies belong in the steps.'
         )
     )
-    steps: list[SampleImputationStep] = Field(
+    steps: list[SampleRecoveryStep] = Field(
         description=(
-            'Ordered list of imputation steps. Each step targets one or more '
-            'columns with one strategy. Steps are ordered by imputation '
+            'Ordered list of recovery steps. Each step targets one or more '
+            'columns with one strategy. Steps are ordered by recovery '
             'priority.'
         )
     )
@@ -507,10 +507,10 @@ class SampleImputationPlan(BaseImputationPlan):
 # ---------------------------------------------------------------------------
 
 
-class FullDatasetImputationStep(BaseModel):
-    """Imputation step in a full dataset plan.
+class FullDatasetRecoveryStep(BaseModel):
+    """Recovery step in a full dataset plan.
 
-    One imputation step applied to the full target dataset, adapted
+    One recovery step applied to the full target dataset, adapted
     from a step in the sample plan. Rewrite rule, strategy,
     retrieval_procedure, validation_criteria, and expected_confidence
     only when the full dataset exploration results invalidate the step
@@ -633,7 +633,7 @@ class FullDatasetImputationStep(BaseModel):
             'Probability the recovered values will be correct, on a 0.0–1.0 '
             'scale. Assess two factors and take the lower of the two: '
             'determinism — how unambiguous is the mapping from source '
-            'information to imputed value? Is there exactly one correct '
+            'information to recovered value? Is there exactly one correct '
             'answer, or does it require interpretation? '
             'and coverage — does the method produce correct results '
             'consistently across all observable cases in the data, or are '
@@ -663,7 +663,7 @@ class FullDatasetImputationStep(BaseModel):
             'the nulls remaining in that column when this step starts, '
             'after earlier dependent steps have run. Include at minimum: '
             'completeness (proportion filled), correctness (a structural '
-            'property imputed values must satisfy), and safety (non-null '
+            'property filled values must satisfy), and safety (non-null '
             'values and column types unchanged). '
             "Rewrite the step's validation_criteria only when the checks "
             "no longer match this step's rule, strategy, "
@@ -680,7 +680,7 @@ class FullDatasetImputationStep(BaseModel):
     output_dataset_uri: OutputDatasetUri = None
 
     @model_validator(mode='after')
-    def _check_web_lookup(self) -> 'FullDatasetImputationStep':
+    def _check_web_lookup(self) -> 'FullDatasetRecoveryStep':
         """Check the web lookup spec against the step's target columns.
 
         Returns:
@@ -690,7 +690,7 @@ class FullDatasetImputationStep(BaseModel):
         return self
 
 
-class FullDatasetImputationPlan(BaseImputationPlan):
+class FullDatasetRecoveryPlan(BaseRecoveryPlan):
     """Call this tool ONLY after you have finished exploring the full
     dataset and reviewing each field of the sample plan against what
     exploration showed. Every field must reflect your actual findings
@@ -721,9 +721,9 @@ class FullDatasetImputationPlan(BaseImputationPlan):
             'for example row IDs or counts.'
         )
     )
-    steps: list[FullDatasetImputationStep] = Field(
+    steps: list[FullDatasetRecoveryStep] = Field(
         description=(
-            'List of imputation steps, each applying one strategy to one or '
+            'List of recovery steps, each applying one strategy to one or '
             'more columns. Every sample step must appear in the list, either '
             'reused or adapted. If the full dataset shows a null pattern that '
             'no sample step covers, add a new step for it.'
@@ -755,11 +755,11 @@ class FullDatasetImputationPlan(BaseImputationPlan):
 
 
 StepUnion = Annotated[
-    Union[SampleImputationStep, FullDatasetImputationStep],
+    Union[SampleRecoveryStep, FullDatasetRecoveryStep],
     Field(discriminator='step_type'),
 ]
 
 PlanUnion = Annotated[
-    Union[SampleImputationPlan, FullDatasetImputationPlan],
+    Union[SampleRecoveryPlan, FullDatasetRecoveryPlan],
     Field(discriminator='plan_type'),
 ]

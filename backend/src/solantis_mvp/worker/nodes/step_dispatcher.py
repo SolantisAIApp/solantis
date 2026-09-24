@@ -1,4 +1,4 @@
-"""Step dispatcher node for the imputation core subgraph.
+"""Step dispatcher node for the pipeline builder subgraph.
 
 Folds outputs of newly-completed steps into the running base dataset,
 then makes one of three routing decisions:
@@ -27,7 +27,7 @@ from solantis_mvp.worker.helpers.step_dispatch import (
 )
 from solantis_mvp.worker.schemas.state import (
     GraphError,
-    ImputationCoreState,
+    PipelineBuilderState,
     UncommittedFills,
 )
 from solantis_mvp.worker.schemas.step_execution import (
@@ -39,7 +39,7 @@ log = logging.getLogger('solantis.graph')
 
 
 @measure_node_runtime('step_dispatcher')
-def step_dispatcher(state: ImputationCoreState) -> Command:
+def step_dispatcher(state: PipelineBuilderState) -> Command:
     """Decide what to do next for the current plan execution.
 
     Folds outputs of newly-completed steps into the running merged
@@ -48,7 +48,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
     in_progress.
 
     Args:
-        state: Current ImputationCoreState with plan, step_statuses,
+        state: Current PipelineBuilderState with plan, step_statuses,
             target_dataset_uri, and run_id populated.
 
     Returns:
@@ -194,7 +194,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         )
         return Command(
             update={
-                'imputed_dataset_uri': final_local_path,
+                'result_dataset_uri': final_local_path,
                 'merged_dataset_uri': current_merged_uri,
                 'merged_step_ids': new_merged_ids,
                 'uncommitted_fills': uncommitted_fills,
@@ -210,7 +210,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             'run_id and user_id must be set on state — cannot dispatch steps'
         )
 
-    # get ready list[ImputationStep]
+    # get ready list[RecoveryStep]
     ready_steps = find_ready_steps(state)
     if not ready_steps:
         # ============================================================
@@ -280,7 +280,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             else None
         )
 
-        # initialize worker state with ImputationStep definition and the
+        # initialize worker state with RecoveryStep definition and the
         # dataset profile propagated from parent state
         worker_state = StepWorkerState(
             step=dispatched_step,

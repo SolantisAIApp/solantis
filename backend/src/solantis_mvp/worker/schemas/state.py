@@ -8,13 +8,13 @@ from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.imputation_plan import (
-    PlanUnion,
-    SampleImputationPlan,
-)
 from solantis_mvp.worker.schemas.null_reports import (
     MissingValueReport,
     SampleMissingValueReport,
+)
+from solantis_mvp.worker.schemas.recovery_plan import (
+    PlanUnion,
+    SampleRecoveryPlan,
 )
 from solantis_mvp.worker.schemas.run_results import (
     FullRunResult,
@@ -122,7 +122,7 @@ class UncommittedFills(BaseModel):
 
 
 class GraphError(BaseModel):
-    """Structured error produced by the imputation core subgraph."""
+    """Structured error produced by the pipeline builder subgraph."""
 
     error_type: Literal[
         'planning_failure',
@@ -139,11 +139,16 @@ class GraphError(BaseModel):
     attempts_made: int  # how many retries happened before failure
 
 
-class ImputationCoreState(BaseModel):
-    """State for the imputation core subgraph. Fields shared with
+class PipelineBuilderState(BaseModel):
+    """State for the pipeline builder subgraph. Fields shared with
     SampleGraphState and FullDatasetGraphState pass through via key-name
     match.
     """
+
+    # NOTE: missing_value_report, sample_missing_value_report,
+    # uncommitted_fills and confidence_threshold are specific to missing
+    # value recovery. To serve other tasks they would move into a per-task
+    # subclass passed into this state, whose fields decide what nodes do.
 
     # inputs (read from parent)
     target_dataset_uri: Optional[str] = None
@@ -188,10 +193,10 @@ class ImputationCoreState(BaseModel):
 
     # outputs (written back to parent)
     error: Optional[GraphError] = None
-    imputed_dataset_uri: Optional[str] = None
+    result_dataset_uri: Optional[str] = None
 
     # only populated in full dataset graph
-    sample_plan: Optional[SampleImputationPlan] = None
+    sample_plan: Optional[SampleRecoveryPlan] = None
     # passthrough from FullDatasetGraphState so the dispatcher can
     # look up the prior notebook URI by step_id for reuse/adapt steps
     sample_notebooks: Optional[Dict[str, str]] = None
@@ -204,12 +209,12 @@ class BaseGraphState(BaseModel):
     """Fields shared between SampleGraphState and FullDatasetGraphState.
 
     Nodes and edges that only depend on these fields
-    (route_imputation_core_result, confidence_scorer, graph_output_handler)
+    (route_pipeline_builder_result, confidence_scorer, graph_output_handler)
     type their signature against BaseGraphState so they work in both graphs
     without duplication.
     """
 
-    # subgraph inputs (key-match passthrough to ImputationCoreState)
+    # subgraph inputs (key-match passthrough to PipelineBuilderState)
     target_dataset_uri: Optional[str] = None
     target_s3_uri: Optional[str] = None
     # initial running base dataset for step merging; sampler /
@@ -230,10 +235,10 @@ class BaseGraphState(BaseModel):
     # runs sharing a run_id don't overwrite each other. Fixed per subclass.
     graph_mode: Literal['sample', 'full']
 
-    # subgraph outputs (key-match writeback from ImputationCoreState)
+    # subgraph outputs (key-match writeback from PipelineBuilderState)
     plan: Optional[PlanUnion] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
-    imputed_dataset_uri: Optional[str] = None
+    result_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
 
     # recovered values dropped before reaching the output, written by
@@ -273,7 +278,7 @@ class FullDatasetGraphState(BaseGraphState):
     graph_mode: Literal['sample', 'full'] = 'full'
 
     # sample-run artifacts (populated by the Celery task from SampleRunResult)
-    sample_plan: Optional[SampleImputationPlan] = None
+    sample_plan: Optional[SampleRecoveryPlan] = None
     sample_notebooks: Optional[Dict[str, str]] = None
 
     # user-provided full-run knob (not consumed yet, future story)

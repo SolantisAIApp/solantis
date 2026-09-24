@@ -1,11 +1,11 @@
-"""Schemas for per-step execution state in the imputation core subgraph."""
+"""Schemas for per-step execution state in the pipeline builder subgraph."""
 
 from typing import Literal, Optional
 
 from pydantic import BaseModel
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.imputation_plan import StepUnion
+from solantis_mvp.worker.schemas.recovery_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 

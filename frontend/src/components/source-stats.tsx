@@ -33,17 +33,17 @@ const SourceStats = (props: SourceStatsProps) => {
   // Count cells contributed by each source from cell_meta provenance
   const contributions = useMemo(() => {
     const counts: Record<string, number> = {};
-    let totalImputed = 0;
+    let totalFilled = 0;
 
     for (const row of Object.values(cellMeta)) {
       for (const meta of Object.values(row)) {
         const source = meta.provenance;
         counts[source] = (counts[source] ?? 0) + 1;
-        totalImputed++;
+        totalFilled++;
       }
     }
 
-    if (totalImputed === 0) return [];
+    if (totalFilled === 0) return [];
 
     // Build contributions sorted by cell count descending
     const sorted: SourceContribution[] = Object.entries(counts)
@@ -51,7 +51,7 @@ const SourceStats = (props: SourceStatsProps) => {
       .map(([name, cellCount], index) => ({
         name,
         cellCount,
-        percentage: Math.round((cellCount / totalImputed) * 100),
+        percentage: Math.round((cellCount / totalFilled) * 100),
         colorClass: CHART_COLORS[index % CHART_COLORS.length],
       }));
 

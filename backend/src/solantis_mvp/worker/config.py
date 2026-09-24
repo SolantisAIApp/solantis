@@ -43,7 +43,7 @@ class WorkerSettings(BaseSettings):
         alias='ENGINEER_CORRECTION_USER_PROMPT_VERSION',
     )
 
-    # presigned download URL lifetime for the imputed dataset
+    # presigned download URL lifetime for the recovered dataset
     # links shared in FullRunResult — defaults to 24 hours
     presigned_url_expiry_seconds: int = Field(
         default=86400,

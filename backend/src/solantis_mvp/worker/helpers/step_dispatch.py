@@ -14,10 +14,10 @@ from solantis_mvp.worker.constants import (
 from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
-from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
+from solantis_mvp.worker.schemas.recovery_plan import StepUnion
 from solantis_mvp.worker.schemas.state import (
-    ImputationCoreState,
+    PipelineBuilderState,
     UncommittedFills,
 )
 from solantis_mvp.worker.schemas.step_execution import StepStatus
@@ -26,13 +26,13 @@ log = logging.getLogger('solantis.graph')
 
 
 def get_status(
-    state: ImputationCoreState,
+    state: PipelineBuilderState,
     step_id: str,
 ) -> StepStatus:
     """Return the status entry for the given step id.
 
     Args:
-        state: Current ImputationCoreState carrying the step_statuses
+        state: Current PipelineBuilderState carrying the step_statuses
             list.
         step_id: Identifier of the step whose status is being fetched.
 
@@ -48,14 +48,14 @@ def get_status(
     raise KeyError(f'no step status found for step_id={step_id!r}')
 
 
-def find_ready_steps(state: ImputationCoreState) -> list[StepUnion]:
+def find_ready_steps(state: PipelineBuilderState) -> list[StepUnion]:
     """Return all plan steps that are ready to run.
 
     A step is ready when its status is pending and every step it
     depends on has completed.
 
     Args:
-        state: Current ImputationCoreState with the approved plan and
+        state: Current PipelineBuilderState with the approved plan and
             step_statuses populated.
 
     Returns:
@@ -534,7 +534,7 @@ def merge_source_entries(
     Each list contains structs of shape
     {'column': str, 'provenance': str}. On column collision, the
     entry from `step_list` overrides the one from `base_list` (later
-    step wins, supports re-imputation of the same column). Otherwise
+    step wins, supports refilling the same column). Otherwise
     entries are concatenated. Returns None when both inputs are
     None/empty.
     """

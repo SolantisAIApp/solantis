@@ -14,7 +14,7 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.imputation_plan import StepUnion
+from solantis_mvp.worker.schemas.recovery_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_operators.web_lookup import extract, fetch
 
@@ -28,7 +28,7 @@ def _parameters_code(
     """Returns source code for the parameters cell.
 
     Args:
-        step: Imputation step with input/output dataset URIs.
+        step: Recovery step with input/output dataset URIs.
         dataset_profile: Dataset profile, or None if unavailable.
 
     Returns:
@@ -55,7 +55,7 @@ def _input_markdown() -> str:
         '\n'
         '- `df_input` — the input dataset for this step (read-only, '
         'do not modify).\n'
-        '- `df` — working copy to be modified by the imputation code.\n'
+        "- `df` — working copy to be modified by this step's code.\n"
         '\n'
         'The validation cell should compare `df` against `df_input` '
         'to verify correctness.'
@@ -205,7 +205,7 @@ def render_validation_markdown(step: StepUnion) -> str:
         '\n'
         f'**Validation criteria:** {step.validation_criteria}\n'
         '\n'
-        f'**Target columns (to be imputed):** {target_columns}\n'
+        f'**Target columns (to be filled):** {target_columns}\n'
         '\n'
         f'**Strategy:** {step.strategy}\n'
         '\n'
@@ -218,7 +218,7 @@ def render_validation_markdown(step: StepUnion) -> str:
 
 
 def _output_markdown() -> str:
-    return '## Output\nWrites the imputed dataset to the step output path.'
+    return '## Output\nWrites the filled dataset to the step output path.'
 
 
 def _output_code() -> str:
@@ -288,7 +288,7 @@ def build_step_notebook(
     sources_metadata). Skipped for target_internal and web_lookup.
 
     Args:
-        step: the dispatched imputation step, providing input/output
+        step: the dispatched recovery step, providing input/output
             dataset URIs, description, target columns, strategy,
             validation criteria, source context, and expected confidence.
         dataset_profile: sample dataset profile propagated from parent
@@ -391,7 +391,7 @@ def prepare_adapt_notebook(
     Args:
         sample_notebook_s3_uri: s3://bucket/key URI of the step's
             sample-run notebook to adapt.
-        step: Full-mode imputation step. Its input_dataset_uri,
+        step: Full-mode recovery step. Its input_dataset_uri,
             output_dataset_uri, and the fields rendered into the
             validation markdown (rule, validation_criteria,
             target_columns, strategy, expected_confidence) drive the
@@ -525,7 +525,7 @@ def insert_task_cell(
 
     Args:
         notebook_path: Path to the .ipynb file.
-        step: The imputation step with task details.
+        step: The recovery step with task details.
     """
     nb = nbformat.read(notebook_path, as_version=4)
 
@@ -613,7 +613,7 @@ def strip_code_and_task_cells(notebook_uri: str) -> None:
 
     Called by templating_engineer when an adapt decision is
     adapted=True and the next stop is engineer for fresh
-    imputation code — engineer's first-entry scaffolding
+    step code — engineer's first-entry scaffolding
     block re-inserts a fresh task cell + seed cell.
 
     Args:
@@ -643,7 +643,7 @@ def replace_task_cell(notebook_uri: str, step: StepUnion) -> None:
 
     Args:
         notebook_uri: Path to the .ipynb file.
-        step: The full-mode imputation step whose details are rendered
+        step: The full-mode recovery step whose details are rendered
             into the new task cell.
     """
     # strip the existing task cell, then reuse insert_task_cell to add

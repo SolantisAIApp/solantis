@@ -1,7 +1,7 @@
-"""Planner node for the imputation core subgraph.
+"""Planner node for the pipeline builder subgraph.
 
 Explores the target and source datasets via tools, then emits a
-structured SampleImputationPlan as a terminal tool call.
+structured SampleRecoveryPlan as a terminal tool call.
 """
 
 import json
@@ -25,15 +25,15 @@ from solantis_mvp.worker.helpers.prompt_builder import (
     build_confidence_floor_section,
     build_prompt_messages,
 )
-from solantis_mvp.worker.schemas.imputation_plan import (
-    BaseImputationPlan,
-    FullDatasetImputationPlan,
+from solantis_mvp.worker.schemas.recovery_plan import (
+    BaseRecoveryPlan,
+    FullDatasetRecoveryPlan,
     PlanUnion,
-    SampleImputationPlan,
+    SampleRecoveryPlan,
 )
 from solantis_mvp.worker.schemas.state import (
     GraphError,
-    ImputationCoreState,
+    PipelineBuilderState,
     SourceMetadata,
 )
 from solantis_mvp.worker.tools.exploration_tools import (
@@ -53,8 +53,8 @@ from solantis_mvp.worker.tools.exploration_tools import (
 log = logging.getLogger('solantis.graph')
 
 # generic over plan subtypes so helpers can accept either
-# SampleImputationPlan or FullDatasetImputationPlan
-PlanT = TypeVar('PlanT', bound=BaseImputationPlan)
+# SampleRecoveryPlan or FullDatasetRecoveryPlan
+PlanT = TypeVar('PlanT', bound=BaseRecoveryPlan)
 
 
 class PlannerOutput(TypedDict, total=False):
@@ -130,7 +130,7 @@ def _build_sources_summary(sources_metadata: list[SourceMetadata]) -> str:
 
 def _build_sample_messages(
     mode: Literal['initial', 'fix'],
-    state: ImputationCoreState,
+    state: PipelineBuilderState,
     sources_summary: str,
 ) -> list:
     """Load and format sample-mode planner prompts.
@@ -138,7 +138,7 @@ def _build_sample_messages(
     Args:
         mode: Sample planning mode — 'initial' for first-time planning,
             'fix' for revising after reviewer feedback.
-        state: Current ImputationCoreState with dataset context.
+        state: Current PipelineBuilderState with dataset context.
         sources_summary: Pre-built text summary of available sources.
 
     Returns:
@@ -204,11 +204,11 @@ def _build_sample_messages(
     return build_prompt_messages(prompt_ids, values_by_prompt)
 
 
-def _build_full_dataset_messages(state: ImputationCoreState) -> list:
+def _build_full_dataset_messages(state: PipelineBuilderState) -> list:
     """Load and format the full-dataset planner prompts.
 
     Args:
-        state: Current ImputationCoreState. Requires `sample_plan`,
+        state: Current PipelineBuilderState. Requires `sample_plan`,
             `dataset_profile`, and `missing_value_report` to be set.
 
     Returns:
@@ -249,7 +249,7 @@ def _build_full_dataset_messages(state: ImputationCoreState) -> list:
 
 
 def _strip_uri_fields(
-    plan: SampleImputationPlan | FullDatasetImputationPlan,
+    plan: SampleRecoveryPlan | FullDatasetRecoveryPlan,
 ) -> None:
     """Reset URI tracking fields on each step to None in-place.
 
@@ -259,7 +259,7 @@ def _strip_uri_fields(
     code sees the canonical None sentinel.
 
     Args:
-        plan: Any imputation plan (sample or full-dataset).
+        plan: Any recovery plan (sample or full-dataset).
     """
     for step in plan.steps:
         step.input_dataset_uri = None
@@ -514,18 +514,18 @@ def _run_planner_agent_loop(
 
 
 def _plan_sample(
-    state: ImputationCoreState,
+    state: PipelineBuilderState,
     mode: Literal['initial', 'fix'],
 ) -> PlannerOutput:
     """Plan against the sample dataset (initial or revision-after-feedback).
 
     Args:
-        state: Current ImputationCoreState. Requires `target_dataset_uri`.
+        state: Current PipelineBuilderState. Requires `target_dataset_uri`.
         mode: 'initial' for first-time planning, 'fix' for revising
             after plan_reviewer feedback.
 
     Returns:
-        {'pending_plan': SampleImputationPlan} on success,
+        {'pending_plan': SampleRecoveryPlan} on success,
         {'error': GraphError} on failure.
     """
     # validate required state
@@ -562,11 +562,11 @@ def _plan_sample(
         plan, iteration = _run_planner_agent_loop(
             llm=get_planner_llm(),
             # pass the full set of sample exploration tools,
-            # including the SampleImputationPlan structured output schema
+            # including the SampleRecoveryPlan structured output schema
             tools=SAMPLE_EXPLORATION_TOOLS,
             messages=messages,
             injected_args=injected_args,
-            plan_class=SampleImputationPlan,
+            plan_class=SampleRecoveryPlan,
         )
 
         if plan is None:
@@ -604,15 +604,15 @@ def _plan_sample(
         }
 
 
-def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
-    """Adapt the approved sample plan into a FullDatasetImputationPlan.
+def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
+    """Adapt the approved sample plan into a FullDatasetRecoveryPlan.
 
     Args:
-        state: Current ImputationCoreState. Requires `sample_plan`,
+        state: Current PipelineBuilderState. Requires `sample_plan`,
             `target_dataset_uri`, and `target_s3_uri` to be set.
 
     Returns:
-        {'pending_plan': FullDatasetImputationPlan} on success,
+        {'pending_plan': FullDatasetRecoveryPlan} on success,
         {'error': GraphError} on failure.
     """
     # validate required state
@@ -666,11 +666,11 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
         plan, iteration = _run_planner_agent_loop(
             llm=get_planner_llm(),
             # pass the full set of full dataset exploration tools,
-            # including the FullDatasetImputationPlan structured output schema
+            # including the FullDatasetRecoveryPlan structured output schema
             tools=FULL_EXPLORATION_TOOLS,
             messages=messages,
             injected_args=injected_args,
-            plan_class=FullDatasetImputationPlan,
+            plan_class=FullDatasetRecoveryPlan,
         )
 
         if plan is None:
@@ -709,14 +709,14 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
 
 
 @measure_node_runtime('planner')
-def planner(state: ImputationCoreState) -> PlannerOutput:
+def planner(state: PipelineBuilderState) -> PlannerOutput:
     """Planner node: dispatch to the right planning branch based on state.
 
     Routing rules:
     - graph_mode == 'sample' (no review feedback): first-time
       sample-dataset planning via `_plan_sample(mode='initial')`.
     - graph_mode == 'full': adapt the approved sample plan into a
-      FullDatasetImputationPlan via `_plan_full_dataset`.
+      FullDatasetRecoveryPlan via `_plan_full_dataset`.
     - graph_mode == 'sample' with `plan_review_feedback` set: revise
       the prior plan based on reviewer feedback via
       `_plan_sample(mode='fix')`.
@@ -727,7 +727,7 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
     node does not yet run in full-dataset mode.
 
     Args:
-        state: Current ImputationCoreState.
+        state: Current PipelineBuilderState.
 
     Returns:
         {'pending_plan': PlanUnion} on success,
@@ -739,14 +739,14 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
         state.plan_review_feedback is not None,
     )
 
-    # full-dataset mode: adapt sample plan into a FullDatasetImputationPlan
+    # full-dataset mode: adapt sample plan into a FullDatasetRecoveryPlan
     # graph_mode == 'full' if the planner node is running in the full dataset
-    # imputation graph
+    # recovery graph
     if state.graph_mode == 'full':
         return _plan_full_dataset(state)
 
     # sample mode with reviewer feedback: revise the prior plan, this is set
-    # if planner is running in the sample imputation graph and the plan_reviewer
+    # if planner is running in the sample recovery graph and the plan_reviewer
     # node has set plan_review_feedback
     # NOTE: plan_reviewer node is not yet implemented, but planner should be
     # able to handle it when it is
@@ -754,7 +754,7 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
         return _plan_sample(state, mode='fix')
 
     # sample mode, first-time planning, set when planner is running in the
-    # sample imputation graph
+    # sample recovery graph
     if state.graph_mode == 'sample':
         return _plan_sample(state, mode='initial')
 

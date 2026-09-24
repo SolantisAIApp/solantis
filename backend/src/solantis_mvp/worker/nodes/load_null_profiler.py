@@ -99,7 +99,7 @@ def load_null_profiler(state: SampleGraphState) -> dict:
             ) from e
 
     # Add target dataset itself as a source with handle "target_internal"
-    # This allows the LLM to reference values imputed from the target dataset
+    # This allows the LLM to reference values filled from the target dataset
     target_ext = Path(urlparse(target_uri).path).suffix.lower()
     sources_metadata.append(
         SourceMetadata(

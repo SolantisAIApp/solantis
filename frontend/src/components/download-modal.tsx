@@ -114,7 +114,7 @@ export default function DownloadModal({
       // fetch + Blob via shared helper; existing per-card spinner
       // handles the loading affordance, no progress bar needed
       try {
-        await downloadFile(url, `imputed_dataset.${format}`);
+        await downloadFile(url, `filled_dataset.${format}`);
         track('Dataset Downloaded', { format });
         setState('complete');
       } catch (err) {
@@ -222,7 +222,7 @@ export default function DownloadModal({
               <DialogHeader className='items-center'>
                 <DialogTitle>Download complete</DialogTitle>
                 <DialogDescription>
-                  Your imputed dataset has been downloaded.
+                  Your filled dataset has been downloaded.
                 </DialogDescription>
               </DialogHeader>
             </div>

@@ -5,14 +5,13 @@
 # errors that build a FullRunResult.errors list directly without going
 # through GraphError).
 RUN_ERROR_MESSAGES = {
-    'planning_failure': "We couldn't create a suitable imputation plan.",
-    'template_failure': 'Issue preparing the imputation steps.',
-    'code_failure': "The imputation code couldn't be completed.",
+    'planning_failure': "We couldn't create a suitable recovery plan.",
+    'template_failure': 'Issue preparing the recovery steps.',
+    'code_failure': "The recovery code couldn't be completed.",
     'timeout': 'The operation timed out.',
     'runtime_error': 'An unexpected error occurred.',
     'dispatch_failure': (
-        "We couldn't combine an imputation step's output into the "
-        'final dataset.'
+        "We couldn't merge a recovery step's output into the final dataset."
     ),
     'sample_result_invalid': (
         'Sample run result was malformed. Please re-run the sample analysis.'

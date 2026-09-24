@@ -23,9 +23,12 @@ const geistMono = Geist_Mono({
   subsets: ['latin'],
 });
 
+// NOTE: first pass at the search copy — tune the title and description
+// against real search terms and the input page positioning
 export const metadata: Metadata = {
-  title: 'Solantis - Recover True Missing Values',
-  description: 'AI-powered data imputation for missing values',
+  title: 'Solantis - Fill Missing Values With Real Data',
+  description:
+    'Fill the gaps in your dataset. Solantis recovers real values from your sources, scores its confidence, and leaves a cell empty rather than guessing.',
 };
 
 export default function RootLayout({

@@ -5,11 +5,11 @@ from langgraph.graph import END, StateGraph
 
 from solantis_mvp.redis.checkpointer import get_checkpointer
 from solantis_mvp.redis.config import RedisSettings
-from solantis_mvp.worker.edges.imputation_core import (
-    route_imputation_core_result,
+from solantis_mvp.worker.edges.pipeline_builder import (
+    route_pipeline_builder_result,
 )
-from solantis_mvp.worker.graph.imputation_core.build_subgraph import (
-    build_imputation_core_subgraph,
+from solantis_mvp.worker.graph.pipeline_builder.build_subgraph import (
+    build_pipeline_builder,
 )
 from solantis_mvp.worker.nodes.confidence_scorer import confidence_scorer
 from solantis_mvp.worker.nodes.full_run_bootstrapper import (
@@ -29,7 +29,7 @@ def build_full_dataset_graph(
     *,
     debug: bool = True,
 ) -> Runnable:
-    """Build the full-dataset imputation graph."""
+    """Build the full-dataset recovery graph."""
     global _graph
     if _graph is not None:
         return _graph
@@ -40,21 +40,21 @@ def build_full_dataset_graph(
     # and missing_value_report on the full raw dataset
     builder.add_node('full_run_bootstrapper', full_run_bootstrapper)
 
-    # core imputation — compiled subgraph as a single node, same
+    # core recovery — compiled subgraph as a single node, same
     # compiled subgraph used by the sample graph
-    builder.add_node('imputation_core', build_imputation_core_subgraph())
+    builder.add_node('pipeline_builder', build_pipeline_builder())
 
     # postprocessing
     builder.add_node('confidence_scorer', confidence_scorer)
     builder.add_node('graph_output_handler', graph_output_handler)
 
     builder.set_entry_point('full_run_bootstrapper')
-    builder.add_edge('full_run_bootstrapper', 'imputation_core')
+    builder.add_edge('full_run_bootstrapper', 'pipeline_builder')
     builder.add_conditional_edges(
-        'imputation_core',
-        route_imputation_core_result,
+        'pipeline_builder',
+        route_pipeline_builder_result,
         {
-            # happy path: subgraph produced an imputed dataset, score it
+            # happy path: subgraph produced a recovered dataset, score it
             'confidence_scorer': 'confidence_scorer',
             # nothing to score: skip scoring and render error response
             'graph_output_handler': 'graph_output_handler',

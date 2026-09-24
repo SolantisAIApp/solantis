@@ -1,4 +1,4 @@
-"""Templating engineer node for the imputation core subgraph.
+"""Templating engineer node for the pipeline builder subgraph.
 
 Builds a per-step Jupyter notebook, runs an LLM agent to write
 assertion-based validation code into the validation cell, and routes
@@ -500,7 +500,7 @@ def _adapt_branch(worker_state: StepWorkerState) -> Command:
     Downloads the sample-run notebook, updates it for full-mode use,
     runs the adapt-mode agent loop, and routes based on the agent's
     decision: adapted=True → strip working cells and route to
-    engineer for fresh imputation code; adapted=False → route
+    engineer for fresh step code; adapted=False → route
     to executor (Papermill overrides parameters at run time).
     """
     step = worker_state.step

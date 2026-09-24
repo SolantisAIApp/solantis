@@ -2,8 +2,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
-from solantis_mvp.worker.schemas.imputation_plan import (
-    SampleImputationPlan,
+from solantis_mvp.worker.schemas.recovery_plan import (
+    SampleRecoveryPlan,
 )
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
@@ -29,7 +29,7 @@ class SampleRunResult(BaseModel):
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     # full-dataset-graph inputs
-    plan: Optional[SampleImputationPlan] = None
+    plan: Optional[SampleRecoveryPlan] = None
     step_notebooks: Optional[Dict[str, str]] = None
     full_dataset_uri: Optional[str] = None
     sources_metadata: Optional[List[SourceMetadata]] = None
@@ -40,7 +40,7 @@ class FullRunResult(BaseModel):
 
     Consumed by:
     - FastAPI GET /tasks/result/{task_id} — serves user-facing fields
-      (preview, text_summary_md, run_stats, errors) and the imputed
+      (preview, text_summary_md, run_stats, errors) and the result
       dataset download URLs to the frontend
     """
 
@@ -53,6 +53,6 @@ class FullRunResult(BaseModel):
     run_id: Optional[str] = None
     user_id: Optional[str] = None
     # full-dataset artifacts — presigned HTTPS download URLs for
-    # the imputed parquet + CSV files; expire per worker config
-    imputed_parquet_url: Optional[str] = None
-    imputed_csv_url: Optional[str] = None
+    # the result parquet + CSV files; expire per worker config
+    result_parquet_url: Optional[str] = None
+    result_csv_url: Optional[str] = None

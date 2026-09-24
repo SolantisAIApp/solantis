@@ -361,7 +361,7 @@ def write_script(
     notebook_uri: Annotated[str, InjectedToolArg],
     step_id: Annotated[str, InjectedToolArg],
 ) -> str:
-    """Draft the complete imputation solution as a single Python script.
+    """Draft the complete recovery solution as a single Python script.
 
     Use this to reason about the full transformation from input to
     output before structuring it into notebook cells. The draft is
@@ -369,7 +369,7 @@ def write_script(
     notebook.
 
     Args:
-        script: Your complete Python script for the imputation step.
+        script: Your complete Python script for the recovery step.
 
     Returns:
         The script with line numbers, plus the working space

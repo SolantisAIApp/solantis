@@ -7,9 +7,9 @@ from solantis_mvp.helpers.file_storage import (
     write_dataframe_to_tmp,
 )
 from solantis_mvp.worker.config import settings as app_settings
-from solantis_mvp.worker.helpers.imputation_metadata import (
-    add_confidence_to_imputed,
-    build_imputation_metadata_dfs,
+from solantis_mvp.worker.helpers.fill_metadata import (
+    add_confidence_to_recovered,
+    build_fill_metadata_dfs,
     build_signals_and_postprocess_struct,
     clear_zero_confidence_fills,
     count_zero_confidence_cells,
@@ -35,9 +35,9 @@ def confidence_scorer(
     # raise if required fields are missing
     if state.dataset_profile is None:
         raise ValueError('dataset_profile required for confidence_scorer')
-    if state.imputed_dataset_uri is None:
+    if state.result_dataset_uri is None:
         raise ValueError(
-            'imputed_dataset_uri required for confidence_scorer '
+            'result_dataset_uri required for confidence_scorer '
             '(set by step_dispatcher on completion)'
         )
     if state.target_dataset_uri is None:
@@ -53,26 +53,26 @@ def confidence_scorer(
             '(set by sampler or full_run_bootstrapper)'
         )
 
-    imputed_dataset_uri = state.imputed_dataset_uri
+    result_dataset_uri = state.result_dataset_uri
     dataset_profile = state.dataset_profile
     target_baseline_uri = state.target_dataset_uri
 
-    # build imputation metadata: all imputed cells with
+    # build fill metadata: all filled cells with
     # source provenance
-    imputation_metadata_df = build_imputation_metadata_dfs(
-        target_recovered_path=imputed_dataset_uri,
+    fill_metadata_df = build_fill_metadata_dfs(
+        target_recovered_path=result_dataset_uri,
         target_baseline_uri=target_baseline_uri,
         target_profile=dataset_profile,
         # defines which cells were allowed to be filled
         report=state.missing_value_report,
     )
-    # detect imputation quality signals in imputed df
+    # detect fill quality signals in recovered df
     signals_struct, postprocess_struct = build_signals_and_postprocess_struct(
-        imputation_metadata_df=imputation_metadata_df,
+        fill_metadata_df=fill_metadata_df,
         target_profile=dataset_profile,
         sources_metadata=state.sources_metadata or [],
         # TODO: pass again once the source verification signal in
-        # imputation_metadata.build_signals_and_postprocess_struct is
+        # fill_metadata.build_signals_and_postprocess_struct is
         # fully implemented
         # lookup_columns=build_lookup_columns(
         #     state.plan, state.sources_metadata or []
@@ -80,10 +80,10 @@ def confidence_scorer(
     )
 
     # compute confidence scores and add `confidence_evidence`
-    # col to imputed df
-    imputed_df = add_confidence_to_imputed(
+    # col to recovered df
+    recovered_df = add_confidence_to_recovered(
         signal_scores=signals_struct,
-        recovered_file_path=imputed_dataset_uri,
+        recovered_file_path=result_dataset_uri,
     )
 
     # values that could not be verified against the source they name,
@@ -109,7 +109,7 @@ def confidence_scorer(
 
     # empty the cells holding those values, so the dataset written below
     # carries only values a check vouches for
-    imputed_df = clear_zero_confidence_fills(imputed_df)
+    recovered_df = clear_zero_confidence_fills(recovered_df)
 
     # build standardized tmp output path for scored dataset
     output_path = generate_tmp_path(
@@ -122,7 +122,7 @@ def confidence_scorer(
     )
 
     # write scored df to the new path as parquet
-    write_dataframe_to_tmp(imputed_df.lazy(), output_path, format='parquet')
+    write_dataframe_to_tmp(recovered_df.lazy(), output_path, format='parquet')
 
     # Upload intermediary file to S3 for persistence
     upload_to_s3(

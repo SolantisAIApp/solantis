@@ -181,14 +181,14 @@ Sample graph:
   value report that defines which cells may be filled
 - **profiler**: Builds the dataset profile and names the user's sources
 - **sampler**: Aligns dtypes and samples the dataset for the planner
-- **imputation_core**: The subgraph below
+- **pipeline_builder**: The subgraph below
 - **confidence_scorer**: Scores each filled value and adds provenance
 - **graph_output_handler**: Builds the user-facing result and output files
 
 Full-dataset graph: **full_run_bootstrapper** replaces the first three nodes,
 preparing the full dataset; the rest is identical.
 
-Imputation core subgraph:
+Pipeline builder subgraph:
 
 - **planner**: Plans the recovery steps
 - **plan_reviewer**: Approves the plan or returns feedback

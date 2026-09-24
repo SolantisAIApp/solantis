@@ -15,7 +15,7 @@ In your task you have:
 - **Exploration tools** — `inspect_target_rows`, `query_target_dataset`; `list_sources`, `explore_source_rows` (tabular sources only), `explore_source_column` (tabular sources only); `web_source_spot_check`, `open_url` (web sources only). Use these to verify claims from the sample plan and surface patterns inline metadata can't show.
 - **A user-set confidence threshold** (optional) — if provided, replaces the default 0.40 floor.
 
-Produce a `FullDatasetImputationPlan` for the full target dataset. The sample plan is a reference, not the object to edit — produce a fresh plan.
+Produce a `FullDatasetRecoveryPlan` for the full target dataset. The sample plan is a reference, not the object to edit — produce a fresh plan.
 
 ## Recovery rules
 
