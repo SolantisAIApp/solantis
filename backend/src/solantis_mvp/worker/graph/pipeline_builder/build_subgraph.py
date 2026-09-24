@@ -6,10 +6,10 @@ from solantis_mvp.worker.edges.pipeline_builder_subgraph import (
 )
 from solantis_mvp.worker.nodes.engineer import engineer
 from solantis_mvp.worker.nodes.executor import executor
+from solantis_mvp.worker.nodes.notebook_scaffolder import notebook_scaffolder
 from solantis_mvp.worker.nodes.plan_reviewer import plan_reviewer
 from solantis_mvp.worker.nodes.planner import planner
 from solantis_mvp.worker.nodes.step_dispatcher import step_dispatcher
-from solantis_mvp.worker.nodes.templating_engineer import templating_engineer
 from solantis_mvp.worker.schemas.state import PipelineBuilderState
 
 
@@ -27,14 +27,16 @@ def build_pipeline_builder() -> Runnable:
     builder.add_node(
         'step_dispatcher',
         step_dispatcher,
-        destinations=('templating_engineer', END),
+        destinations=('notebook_scaffolder', END),
     )
-    # templating_engineer, engineer, and executor receive
+    # notebook_scaffolder, engineer, and executor receive
     # StepWorkerState via Send, not the parent PipelineBuilderState,
     # so their signatures don't match what StateGraph.add_node expects.
+    # notebook_scaffolder sends operator steps to executor, engineer
+    # steps to engineer, and failed builds to step_dispatcher
     builder.add_node(
-        'templating_engineer',
-        templating_engineer,  # type: ignore[arg-type]
+        'notebook_scaffolder',
+        notebook_scaffolder,  # type: ignore[arg-type]
         destinations=('engineer', 'executor', 'step_dispatcher'),
     )
     # engineer routes to step_dispatcher when validate passed, or to
