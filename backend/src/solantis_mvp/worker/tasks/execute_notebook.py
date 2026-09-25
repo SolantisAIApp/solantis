@@ -8,6 +8,7 @@ the notebook_executor helper.
 
 import ast
 import logging
+import re
 import traceback
 
 import nbformat
@@ -24,6 +25,38 @@ from solantis_mvp.worker.celery_app import app as celery_app
 log = logging.getLogger('solantis.notebook_executor')
 
 _settings = Settings()  # type: ignore[call-arg]
+
+# the most characters of an error trace returned to the agents; a longer
+# trace keeps its end, which holds the failing lines and the error
+MAX_ERROR_TRACE_CHARS = 8000
+# terminal color codes in Papermill's trace: ESC, '[', digits and ';',
+# then 'm', e.g. '\x1b[0;31mKeyError\x1b[0m' → 'KeyError' once removed
+ANSI_COLOR_PATTERN = re.compile(r'\x1b\[[0-9;]*m')
+
+
+def _format_error_trace(error: PapermillExecutionError) -> str:
+    """Turn a failed cell's error into a trace an agent can read.
+
+    Args:
+        error: Papermill's error for the failed cell.
+
+    Returns:
+        The error trace without color codes, ending with the error line,
+        at most MAX_ERROR_TRACE_CHARS long. Example:
+            Cell In[14], line 1
+            ----> 1 fill_mask = build_fill_mask(df, found, ...)
+            File .../solantis_operators/shared/fill_mask.py:58, in ...
+            ColumnNotFoundError: isbn
+    """
+    trace = ANSI_COLOR_PATTERN.sub('', '\n'.join(error.traceback))
+    # the error line itself, e.g. 'KeyError: isbn', in case the trace
+    # lacks it
+    error_line = f'{error.ename}: {error.evalue}'
+    if error_line not in trace:
+        trace = f'{trace}\n{error_line}'
+    if len(trace) > MAX_ERROR_TRACE_CHARS:
+        trace = '...[start of the trace cut]\n' + trace[-MAX_ERROR_TRACE_CHARS:]
+    return trace
 
 
 def _syntax_check_cells(nb: nbformat.NotebookNode) -> dict | None:
@@ -114,7 +147,7 @@ def execute_notebook(
         return {
             'passed': False,
             'cell_index': exc.cell_index,
-            'error': f'{exc.ename}: {exc.evalue}',
+            'error': _format_error_trace(exc),
         }
 
     except SoftTimeLimitExceeded:

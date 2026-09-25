@@ -16,15 +16,28 @@ log = logging.getLogger('solantis.graph')
 _MAX_OUTPUT_CHARS = 8000
 _TRUNCATION_SUFFIX = '\n...[truncated]'
 
-_VALID_TAGS_CODING = (
+# tags read_notebook_cell accepts: the cells the engineer can read,
+# including locked ones
+_READABLE_TAGS = (
     'input',
     'context',
     'validation',
     'output',
     'task',
     'code',
+    'operator_parameters',
+    'operator_call',
 )
-_IMMUTABLE_TAGS = ('input', 'context', 'task', 'validation', 'output')
+# cells the engineer's edit tools refuse to change; operator_call cells are
+# the locked calls of an operator notebook
+_IMMUTABLE_TAGS = (
+    'input',
+    'context',
+    'task',
+    'validation',
+    'output',
+    'operator_call',
+)
 
 
 def _render_output(output: Any) -> dict:
@@ -144,9 +157,20 @@ def _find_validation_code_index(nb: nbformat.NotebookNode) -> int:
 def _find_insertion_index(nb: nbformat.NotebookNode) -> int:
     """Find where to insert new cells in the working space.
 
-    This is the index of the validation code cell. New cells are
-    inserted before it, pushing it and everything after it down.
+    New cells are inserted before the returned index, pushing the cell
+    there and everything after it down.
+
+    Args:
+        nb: The step notebook.
+
+    Returns:
+        In an operator notebook, the index of the first operator call
+        cell, so a local fix is defined above the calls that use it;
+        otherwise the index of the validation code cell.
     """
+    for index, cell in enumerate(nb.cells):
+        if 'operator_call' in (cell.metadata.get('tags') or []):
+            return index
     return _find_validation_code_index(nb)
 
 
@@ -164,12 +188,16 @@ def read_notebook_cell(
     code in the real data before writing.
 
     Args:
-        tag: cell metadata tag. One of: "input" (data load cell),
-            "context" (dataset profile, null report, all markdown
-            descriptions, and source dataset and metadata if
-            present), "task" (task instruction cell), "code"
-            (cells you created), "validation" (assertion-based
-            checks), "output" (write cell — for reference only).
+        tag: cell metadata tag. One of: "input" (imports and data load
+            cells), "context" (dataset profile, null report, all
+            markdown descriptions, and source dataset and metadata if
+            present), "task" (task instruction cell), "code" (cells
+            you created), "validation" (assertion-based checks),
+            "output" (write cell — for reference only), and in an
+            operator notebook "operator_parameters" (the values the
+            operator functions run with) and "operator_call" (the
+            locked calls of the operator functions with their
+            headings and outputs).
 
     Returns:
         JSON string with one of two shapes:
@@ -184,7 +212,7 @@ def read_notebook_cell(
 
         No match — ``{"error": "<message>"}``
     """
-    return _read_notebook_cell_impl(tag, notebook_uri, _VALID_TAGS_CODING)
+    return _read_notebook_cell_impl(tag, notebook_uri, _READABLE_TAGS)
 
 
 @tool
@@ -240,14 +268,33 @@ def write_script(
     ]
     numbered_script = '\n'.join(numbered_lines)
 
-    # find the insertion boundaries for the instruction
+    # find the working space boundaries for the instruction: new cells go
+    # before the insertion index, which in an operator notebook is the first
+    # operator call and otherwise the validation cell
     nb = nbformat.read(notebook_uri, as_version=4)
-
-    task_idx = None
-    for i, cell in enumerate(nb.cells):
-        if 'task' in (cell.metadata.get('tags') or []):
-            task_idx = i
-    val_idx = _find_insertion_index(nb)
+    insert_idx = _find_insertion_index(nb)
+    is_operator_notebook = 'operator_call' in (
+        nb.cells[insert_idx].metadata.get('tags') or []
+    )
+    # the working space starts after the Operator parameters cell in an
+    # operator notebook and after the task cell otherwise
+    start_tag = 'operator_parameters' if is_operator_notebook else 'task'
+    start_idx = max(
+        index
+        for index, cell in enumerate(nb.cells)
+        if start_tag in (cell.metadata.get('tags') or [])
+    )
+    if is_operator_notebook:
+        boundaries = (
+            f'between the Operator parameters cell at index {start_idx} and '
+            f'the first operator call at index {insert_idx}. Cells you add '
+            'there run before every operator call.'
+        )
+    else:
+        boundaries = (
+            f'between the task cell at index {start_idx} and the '
+            f'validation cell at index {insert_idx}.'
+        )
 
     log.info(
         '📝 [notebook_tools] saved draft script (%d lines) to %r',
@@ -259,8 +306,7 @@ def write_script(
         f'{numbered_script}\n\n'
         f'Draft saved. Next: structure into cells using '
         f'`write_markdown_cell` and `write_code_cell` in your working '
-        f'space between the task cell at index {task_idx} and the '
-        f'validation cell at index {val_idx}.'
+        f'space {boundaries}'
     )
 
 
