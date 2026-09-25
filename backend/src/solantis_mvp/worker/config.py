@@ -30,6 +30,10 @@ class WorkerSettings(BaseSettings):
     engineer_correction_user_prompt_version: str = Field(
         alias='ENGINEER_CORRECTION_USER_PROMPT_VERSION',
     )
+    # the fix prompt for an operator step's notebook
+    engineer_operator_fix_user_prompt_version: str = Field(
+        alias='ENGINEER_OPERATOR_FIX_USER_PROMPT_VERSION',
+    )
 
     # presigned download URL lifetime for the recovered dataset
     # links shared in FullRunResult — defaults to 24 hours
