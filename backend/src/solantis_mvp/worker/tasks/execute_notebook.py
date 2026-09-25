@@ -19,7 +19,10 @@ from papermill.exceptions import (  # type: ignore[import-untyped]
 )
 
 from solantis_mvp.config import Settings
-from solantis_mvp.helpers.file_storage import download_s3_to_tmp
+from solantis_mvp.helpers.file_storage import (
+    build_executed_notebook_key,
+    download_s3_to_tmp,
+)
 from solantis_mvp.worker.celery_app import app as celery_app
 
 log = logging.getLogger('solantis.notebook_executor')
@@ -124,13 +127,10 @@ def execute_notebook(
 
         # Write the executed notebook to a separate S3 key so the
         # input notebook stays a clean, parameter-injectable
-        # template for reuse in later runs. The executed copy is
-        # kept for traceability only — not read back by the
-        # pipeline or reused in future runs.
+        # template for reuse in later runs. The engineer reads the
+        # executed copy back to fix an operator step's failed run.
         # e.g. user_id/run_id/intermediary/step_1_notebook_executed.ipynb
-        executed_s3_key = notebook_s3_key[: -len('.ipynb')] + (
-            '_executed.ipynb'
-        )
+        executed_s3_key = build_executed_notebook_key(notebook_s3_key)
         output_path = f's3://{bucket}/{executed_s3_key}'
 
         pm.execute_notebook(

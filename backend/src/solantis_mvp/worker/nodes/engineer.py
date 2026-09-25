@@ -21,6 +21,12 @@ from solantis_mvp.worker.helpers.llm_cost import (
     record_llm_call,
 )
 from solantis_mvp.worker.helpers.notebook_builder import replace_task_cell
+from solantis_mvp.worker.helpers.notebook_executor import load_executed_notebook
+from solantis_mvp.worker.helpers.operators import (
+    find_operator,
+    write_operator_functions_text,
+    write_operator_parameters_text,
+)
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -36,6 +42,7 @@ from solantis_mvp.worker.tools.notebook_tools import (
     write_markdown_cell,
     write_script,
 )
+from solantis_mvp.worker.tools.operator_tools import read_operator_source
 
 log = logging.getLogger('solantis.graph')
 
@@ -62,9 +69,10 @@ def _run_engineer_agent_loop(
         injected_args: Args merged into every tool call. Each tool
             only uses the args it defines via InjectedToolArg — extra
             args are ignored by LangChain's invoke.
-        correction_context: If set, use correction prompt with
+        correction_context: If set, use a fix prompt with
             failed_cell_index and error_traceback from a previous
-            executor failure.
+            executor failure; with an operator, e.g. 'web_lookup', the
+            operator fix prompt, else the engineer step's fix prompt.
 
     Returns:
         (success, forced_submission, failure_reason):
@@ -75,8 +83,27 @@ def _run_engineer_agent_loop(
     system_version = settings.engineer_system_prompt_version
     system_key = f'v{system_version}_engineer_system'
 
-    # select user prompt based on whether this is a correction run
-    if correction_context is not None:
+    # the operator the notebook runs, e.g. 'web_lookup'; None on a first
+    # run and for an engineer step
+    operator = (
+        correction_context.get('operator') if correction_context else None
+    )
+    # select the user prompt: an operator fix, an engineer step's fix, or
+    # a first run
+    if correction_context is not None and operator is not None:
+        user_version = settings.engineer_operator_fix_user_prompt_version
+        user_key = f'v{user_version}_engineer_operator_fix_user'
+        # the error, plus the operator context: what each operator
+        # parameter means and the operator functions in call order
+        user_values = {
+            user_key: {
+                'failed_cell_index': correction_context['failed_cell_index'],
+                'error_traceback': correction_context['error_traceback'],
+                'operator_functions': write_operator_functions_text(operator),
+                'operator_parameters': write_operator_parameters_text(operator),
+            }
+        }
+    elif correction_context is not None:
         user_version = settings.engineer_correction_user_prompt_version
         user_key = f'v{user_version}_engineer_correction_user'
         user_values = {
@@ -243,6 +270,28 @@ def engineer(worker_state: StepWorkerState) -> Command:
         assert worker_state.notebook_uri is not None
         replace_task_cell(worker_state.notebook_uri, step)
 
+    # an operator step back from the executor with an error: the engineer
+    # fixes the failed run's notebook, which shows every output up to the
+    # error, and can read the operator's code
+    operator = find_operator(step)
+    is_operator_fix = is_correction and operator is not None
+    if is_operator_fix:
+        assert worker_state.notebook_uri is not None
+        # replace local notebook in tmp with executed notebook from S3
+        # notebook_uri now points to the executed notebook
+        loaded = load_executed_notebook(
+            worker_state.notebook_uri,
+            worker_state.user_id,
+            worker_state.run_id,
+            worker_state.graph_mode,
+        )
+        log.info(
+            "🛠️  [engineer] step=%r operator fix, failed run's notebook "
+            'loaded=%s',
+            step.step_id,
+            loaded,
+        )
+
     # the agent's tools for reading, writing and validating the notebook
     tools = [
         read_notebook,
@@ -254,6 +303,8 @@ def engineer(worker_state: StepWorkerState) -> Command:
         edit_markdown_cell,
         validate,
     ]
+    if is_operator_fix:
+        tools.append(read_operator_source)
 
     llm = get_engineer_llm()
     llm_with_tools = llm.bind_tools(tools).bind(
@@ -293,6 +344,8 @@ def engineer(worker_state: StepWorkerState) -> Command:
         correction_context = {
             'failed_cell_index': last_attempt.cell_index,
             'error_traceback': last_attempt.error,
+            # the operator the notebook runs, None for an engineer step
+            'operator': operator,
         }
 
     success, forced_submission, failure_reason = _run_engineer_agent_loop(
