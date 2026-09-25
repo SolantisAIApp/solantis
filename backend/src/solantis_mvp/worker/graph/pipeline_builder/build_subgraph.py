@@ -39,12 +39,12 @@ def build_pipeline_builder() -> Runnable:
         notebook_scaffolder,  # type: ignore[arg-type]
         destinations=('engineer', 'executor', 'step_dispatcher'),
     )
-    # engineer routes to step_dispatcher when validate passed, or to
-    # executor on step failure, via Command
+    # engineer routes to step_dispatcher with the step completed when
+    # validate passed, or failed when no loop passed, via Command
     builder.add_node(
         'engineer',
         engineer,  # type: ignore[arg-type]
-        destinations=('executor', 'step_dispatcher'),
+        destinations=('step_dispatcher',),
     )
     # executor routes to step_dispatcher on success or final failure,
     # or back to engineer for correction

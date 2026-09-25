@@ -26,10 +26,10 @@ from solantis_mvp.worker.schemas.step_execution import (
 
 log = logging.getLogger('solantis.graph')
 
-# maximum number of code attempts before giving up — once this limit
-# is reached we route to step_dispatcher with status='failed' instead
-# of routing back to engineer
-MAX_CODE_ATTEMPTS = 7
+# code attempts per step: the executor's run, then the engineer's fix; the
+# engineer never sends a step back here, so reaching the limit is only a
+# safety net that routes to step_dispatcher with status='failed'
+MAX_CODE_ATTEMPTS = 2
 
 
 @measure_node_runtime('executor')

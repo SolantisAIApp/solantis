@@ -2,15 +2,17 @@
 
 Runs an LLM agent that reads the notebook, drafts a solution script,
 structures it into notebook cells, and validates the result. Marks the
-step completed when validate passes, otherwise routes to the executor.
+step completed when validate passes, and failed when no loop passes.
 """
 
 import json
 import logging
+import re
+from typing import NamedTuple
 
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import Runnable
-from langgraph.types import Command, Send
+from langgraph.types import Command
 
 from solantis_mvp.helpers.file_storage import build_notebook_s3_key
 from solantis_mvp.worker.config import settings
@@ -48,9 +50,56 @@ log = logging.getLogger('solantis.graph')
 
 # expected normal run: ~8-15 tool calls (1 read_notebook +
 # 1-2 read_notebook_cell + 1 write_script + 3-6 write cells +
-# 0-2 edits + 1-3 validate). 20 gives headroom.
+# 0-2 edits + 1-2 validate). 20 gives headroom.
 MAX_ITERATIONS = 20
-MAX_VALIDATE_BUDGET = 3
+# validate runs per loop; each is a full notebook run of 30-75s
+MAX_VALIDATE_BUDGET = 2
+
+
+class EngineerLoopResult(NamedTuple):
+    """The outcome of one engineer agent loop."""
+
+    # a validate run passed and wrote the step's output
+    passed: bool
+    # why the loop ended without a pass, e.g. 'validate budget exhausted
+    # after 2 failed calls'; None when it passed
+    failure_reason: str | None
+    # the last validate run's error trace and failing cell index; None when
+    # no validate run failed
+    last_error: str | None
+    last_error_cell: int | None
+    # how many validate runs the loop made
+    validates: int
+
+
+# a line that states an error: an error name ending in Error or Exception,
+# optionally with its module path, then a colon, e.g. 'KeyError: isbn' or
+# 'polars.exceptions.ColumnNotFoundError: unable to find column "title"'
+ERROR_LINE_PATTERN = re.compile(r'^[\w.]*(Error|Exception)\b:')
+# the most characters of an error line shown in a log line
+MAX_ERROR_LINE_CHARS = 200
+
+
+def _find_error_line(error: str | None) -> str | None:
+    """Find the line of an error trace that states the error.
+
+    Args:
+        error: A validate run's error trace, or None.
+
+    Returns:
+        The last line that starts with an error name and a colon, else the
+        last non-empty line, at most MAX_ERROR_LINE_CHARS long; None when
+        there is no error. Example:
+            'ColumnNotFoundError: unable to find column "title"; ...'
+    """
+    if not error:
+        return None
+    lines = [line.strip() for line in error.splitlines() if line.strip()]
+    # search from the end: the error line comes after the trace's frames
+    for line in reversed(lines):
+        if ERROR_LINE_PATTERN.match(line):
+            return line[:MAX_ERROR_LINE_CHARS]
+    return lines[-1][:MAX_ERROR_LINE_CHARS] if lines else None
 
 
 def _run_engineer_agent_loop(
@@ -58,8 +107,9 @@ def _run_engineer_agent_loop(
     tools: list,
     notebook_uri: str,
     injected_args: dict,
+    loop_number: int,
     correction_context: dict | None = None,
-) -> tuple[bool, bool, str | None]:
+) -> EngineerLoopResult:
     """Run the manual tool-calling loop for the engineer agent.
 
     Args:
@@ -69,16 +119,19 @@ def _run_engineer_agent_loop(
         injected_args: Args merged into every tool call. Each tool
             only uses the args it defines via InjectedToolArg — extra
             args are ignored by LangChain's invoke.
+        loop_number: Which loop of the engineer node call this is, 1 or 2,
+            for the logs.
         correction_context: If set, use a fix prompt with
-            failed_cell_index and error_traceback from a previous
-            executor failure; with an operator, e.g. 'web_lookup', the
-            operator fix prompt, else the engineer step's fix prompt.
+            failed_cell_index and error_traceback from a failed run;
+            with an operator, e.g. 'web_lookup', the operator fix
+            prompt, else the engineer step's fix prompt.
 
     Returns:
-        (success, forced_submission, failure_reason):
-        - success=True when validate returned passed=True
-        - forced_submission=True when validate budget was exhausted
-        - failure_reason is a human-readable string on failure
+        Whether a validate run passed and, if not, why the loop ended and
+        the last validate run's error, e.g.
+            EngineerLoopResult(passed=False, failure_reason='validate
+            budget exhausted after 2 failed calls', last_error='...',
+            last_error_cell=14, validates=2)
     """
     system_version = settings.engineer_system_prompt_version
     system_key = f'v{system_version}_engineer_system'
@@ -126,6 +179,9 @@ def _run_engineer_agent_loop(
     # map tool names to tool functions for dispatch in the loop
     tool_map = {tool.name: tool for tool in tools}
     validate_calls = 0
+    # the last failed validate run's error trace and failing cell index
+    last_error: str | None = None
+    last_error_cell: int | None = None
 
     # run the agent tool loop for a maximum of MAX_ITERATIONS
     for iteration in range(MAX_ITERATIONS):
@@ -154,15 +210,21 @@ def _run_engineer_agent_loop(
         else:
             reasoning = response.content
         if reasoning:
-            log.warning('[engineer] reasoning: %s', reasoning)
+            log.warning('🛠️  [engineer] reasoning: %s', reasoning)
 
         # agent stopped calling tools before validate passed
         if not response.tool_calls:
-            return (False, False, 'agent stopped without calling validate')
+            return EngineerLoopResult(
+                passed=False,
+                failure_reason='agent stopped without calling validate',
+                last_error=last_error,
+                last_error_cell=last_error_cell,
+                validates=validate_calls,
+            )
 
         for tool_call in response.tool_calls:
             log.warning(
-                '[engineer] calling tool=%s args=%s',
+                '🛠️  [engineer] calling tool=%s args=%s',
                 tool_call['name'],
                 json.dumps(tool_call['args'], default=str),
             )
@@ -181,7 +243,7 @@ def _run_engineer_agent_loop(
             # log a preview of the tool result so the loop's trace is
             # readable without dumping the full JSON payload
             log.info(
-                '[engineer] tool=%s result=%s',
+                '🛠️  [engineer] tool=%s result=%s',
                 tool_call['name'],
                 result_str[:400] + ('…' if len(result_str) > 400 else ''),
             )
@@ -193,22 +255,46 @@ def _run_engineer_agent_loop(
                     result_dict = json.loads(result_str)
                 except (json.JSONDecodeError, TypeError):
                     result_dict = {}
+                passed = bool(result_dict.get('passed'))
+                # keep a failed run's error for the fix prompt and the step
+                if not passed:
+                    last_error = result_dict.get('error', result_str)
+                    last_error_cell = result_dict.get('cell_index')
+                # one line per validate run, to compare loops across runs
+                log.info(
+                    '🛠️  [engineer] %s step=%r loop=%d validate=%d/%d '
+                    'passed=%s cell=%s error=%s',
+                    '✅' if passed else '❌',
+                    injected_args['step_id'],
+                    loop_number,
+                    validate_calls,
+                    MAX_VALIDATE_BUDGET,
+                    passed,
+                    None if passed else last_error_cell,
+                    None if passed else _find_error_line(last_error),
+                )
 
                 # validate passed and wrote the output: the step is done
-                if result_dict.get('passed'):
-                    return (True, False, None)
+                if passed:
+                    return EngineerLoopResult(
+                        passed=True,
+                        failure_reason=None,
+                        last_error=None,
+                        last_error_cell=None,
+                        validates=validate_calls,
+                    )
 
                 # check if the validate budget is exhausted
-                elif validate_calls >= MAX_VALIDATE_BUDGET:
-                    log.warning(
-                        '[engineer] validate budget exhausted (%d calls)',
-                        validate_calls,
-                    )
-                    return (
-                        False,
-                        True,
-                        f'validate budget exhausted after '
-                        f'{validate_calls} failed calls',
+                if validate_calls >= MAX_VALIDATE_BUDGET:
+                    return EngineerLoopResult(
+                        passed=False,
+                        failure_reason=(
+                            f'validate budget exhausted after '
+                            f'{validate_calls} failed calls'
+                        ),
+                        last_error=last_error,
+                        last_error_cell=last_error_cell,
+                        validates=validate_calls,
                     )
 
             messages.append(
@@ -219,10 +305,15 @@ def _run_engineer_agent_loop(
             )
 
     # loop exhausted without validate passing
-    return (
-        False,
-        False,
-        f'agent exceeded iteration cap ({MAX_ITERATIONS}) without terminating',
+    return EngineerLoopResult(
+        passed=False,
+        failure_reason=(
+            f'agent exceeded iteration cap ({MAX_ITERATIONS}) without '
+            'terminating'
+        ),
+        last_error=last_error,
+        last_error_cell=last_error_cell,
+        validates=validate_calls,
     )
 
 
@@ -230,18 +321,20 @@ def _run_engineer_agent_loop(
 def engineer(worker_state: StepWorkerState) -> Command:
     """Write step code into the step notebook via an LLM agent.
 
-    Runs the agent on the notebook the scaffolder built. On re-entry
-    after executor failure, runs the agent with a correction prompt.
-    When validate passes, the output dataset is written and the step goes to
-    step_dispatcher as completed; otherwise it routes to the executor.
+    For an engineer step, runs the agent on the notebook the scaffolder
+    built, and when that loop does not pass, runs a second loop with a
+    fresh context and the fix prompt. For an operator step the executor
+    ran and saw fail, runs one loop with the operator fix prompt. When
+    validate passes, the output dataset is written and the step is
+    completed; otherwise the step is failed.
 
     Args:
         worker_state: StepWorkerState with notebook_uri set by the
             notebook scaffolder.
 
     Returns:
-        Command routing to step_dispatcher with the step completed when
-        validate passed, or to executor when it did not.
+        Command routing to step_dispatcher with the step completed when a
+        validate run passed, or failed with the last error when none did.
     """
     step = worker_state.step
     is_correction = len(worker_state.code_attempts) > 0
@@ -348,21 +441,61 @@ def engineer(worker_state: StepWorkerState) -> Command:
             'operator': operator,
         }
 
-    success, forced_submission, failure_reason = _run_engineer_agent_loop(
+    # loop 1: the engineer writes the step's code, or on a fix, fixes the
+    # notebook the executor ran
+    loop_result = _run_engineer_agent_loop(
         llm=llm_with_tools,
         tools=tools,
         notebook_uri=worker_state.notebook_uri,  # type: ignore[arg-type]
         injected_args=injected_args,
+        loop_number=1,
         correction_context=correction_context,
+    )
+    # how many loops ran and validate runs they made in total, for the
+    # outcome log line
+    loops_run = 1
+    validates = loop_result.validates
+
+    # loop 2, only for an engineer step whose loop 1 did not pass: a new
+    # call starts a fresh conversation, with the engineer step's fix prompt
+    # and loop 1's last error, or its reason in words when no validate failed
+    if not loop_result.passed and not is_correction:
+        fix_context = {
+            'failed_cell_index': (
+                loop_result.last_error_cell
+                if loop_result.last_error_cell is not None
+                else 'unknown'
+            ),
+            'error_traceback': (
+                loop_result.last_error or loop_result.failure_reason
+            ),
+            'operator': None,
+        }
+        loop_result = _run_engineer_agent_loop(
+            llm=llm_with_tools,
+            tools=tools,
+            notebook_uri=worker_state.notebook_uri,  # type: ignore[arg-type]
+            injected_args=injected_args,
+            loop_number=2,
+            correction_context=fix_context,
+        )
+        loops_run = 2
+        validates += loop_result.validates
+
+    # one line per step, to compare how steps end across runs
+    log.info(
+        '🛠️  [engineer] %s step=%r outcome=%s loop=%d validates=%d notebook=%s',
+        '✅' if loop_result.passed else '❌',
+        step.step_id,
+        'completed' if loop_result.passed else 'failed',
+        loops_run,
+        validates,
+        'operator' if operator is not None else 'engineer',
     )
 
     # validate passed and already wrote the output dataset: mark the step
     # completed
-    if success:
-        log.info(
-            '✅ [engineer] step=%r validation passed',
-            step.step_id,
-        )
+    if loop_result.passed:
         # the output file is written: a pass means every cell ran without
         # error, the last one writing df to output_path, which is this
         # output_dataset_uri; the assert narrows its optional type
@@ -392,26 +525,20 @@ def engineer(worker_state: StepWorkerState) -> Command:
             },
         )
 
-    if forced_submission:
-        log.warning(
-            '⚠️  [engineer] step=%r forced submission: %s',
-            step.step_id,
-            failure_reason,
-        )
-    else:
-        log.error(
-            '❌ [engineer] step=%r agent failure: %s',
-            step.step_id,
-            failure_reason,
-        )
-
-    # TODO: the executor runs the notebook again although its last validate
-    # failed, only to get an error we already have; wasteful, fix it
-    # no pass: route to executor — it runs the notebook, marks the step
-    # completed if it passes, or sends the error back to the engineer as a
-    # correction prompt
-    # the worker state goes on unchanged; notebook_uri is the notebook
-    # the agent edited
+    # no loop passed: the step fails with the last error trace, or the
+    # reason in words when no validate run failed
     return Command(
-        goto=Send('executor', worker_state),
+        goto='step_dispatcher',
+        update={
+            'step_statuses': [
+                StepStatus(
+                    step_id=step.step_id,
+                    status='failed',
+                    error_details=(
+                        loop_result.last_error or loop_result.failure_reason
+                    ),
+                    attempts=loops_run,
+                )
+            ],
+        },
     )
