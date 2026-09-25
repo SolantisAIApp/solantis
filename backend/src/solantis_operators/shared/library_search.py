@@ -8,6 +8,13 @@ from collections.abc import Callable
 
 import solantis_operators
 
+# modules with the library's own tooling, left out of the index so a
+# search only finds operator code
+TOOLING_MODULES = (
+    'solantis_operators.shared.library_search',
+    'solantis_operators.shared.local_fix',
+)
+
 
 # a lookup table like a book's index: the library is scanned once, on
 # first use, and cached, so every later search is an instant lookup
@@ -25,6 +32,8 @@ def _index_operator_functions() -> dict[str, list[Callable]]:
     for module_info in pkgutil.walk_packages(
         solantis_operators.__path__, 'solantis_operators.'
     ):
+        if module_info.name in TOOLING_MODULES:
+            continue
         module = importlib.import_module(module_info.name)
         # only the functions this module defines; the ones it imports are
         # indexed under the module that defines them

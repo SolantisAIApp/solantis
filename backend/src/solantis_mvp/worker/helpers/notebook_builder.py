@@ -202,10 +202,11 @@ def _imports_code(step: StepUnion) -> str:
     ]
     operator = find_operator(step)
     # an operator notebook: the shared functions every operator uses to
-    # write its values
+    # write its values, and use_local_fix for the engineer's local fixes
     if operator is not None:
         lines.append(
-            'from solantis_operators.shared import build_fill_mask, fill'
+            'from solantis_operators.shared import build_fill_mask, fill, '
+            'use_local_fix'
         )
     # a web lookup notebook: the web lookup functions that find the values
     if operator == 'web_lookup':
