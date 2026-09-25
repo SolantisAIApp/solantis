@@ -47,13 +47,14 @@ def fill(
     target: pl.DataFrame | pl.LazyFrame,
     fill_mask: pl.LazyFrame,
     target_columns: list[str],
-    provenance: str,
+    source_handle: str,
 ) -> pl.LazyFrame:
     """Fill the empty cells of the target columns with the found values.
 
     Only null cells are filled; existing values never change. Each
     filled cell gets an entry in the `source` column naming its column
-    and provenance; `source` is created when the target has none.
+    and, as its provenance, the source handle; `source` is created when
+    the target has none.
 
     Args:
         target: The dataset to fill, with a `solantis_idx` row id.
@@ -61,8 +62,9 @@ def fill(
             `solantis_idx` and, per target column, the found value or
             null, e.g. {'solantis_idx': 1, 'publisher': 'Bantam'}.
         target_columns: The columns to fill, e.g. ['publisher'].
-        provenance: Where the values came from, written into each
-            filled cell's source entry, e.g. 'web_lookup'.
+        source_handle: Where the values came from, written as the
+            provenance of each filled cell's source entry, e.g.
+            'web_lookup'.
 
     Returns:
         The target with the same rows, order and columns (plus `source`
@@ -113,7 +115,7 @@ def fill(
             pl.when(is_filled).then(
                 pl.struct(
                     pl.lit(column).alias('column'),
-                    pl.lit(provenance).alias('provenance'),
+                    pl.lit(source_handle).alias('provenance'),
                 )
             )
         )
