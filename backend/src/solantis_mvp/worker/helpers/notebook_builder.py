@@ -1,6 +1,5 @@
 """Build and execute the Jupyter notebook for each recovery step."""
 
-import inspect
 import logging
 import pprint
 from typing import Optional
@@ -9,12 +8,17 @@ import nbformat
 import polars as pl
 from nbclient import NotebookClient
 
+from solantis_mvp.worker.constants import WEB_LOOKUP_HANDLE
+from solantis_mvp.worker.helpers.operators import find_operator
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.recovery_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
-from solantis_operators.web_lookup import extract, fetch
 
 log = logging.getLogger('solantis.graph')
+
+# rows each preview in an operator notebook shows, e.g. the first 8
+# requests; Polars displays at most 8 rows of a frame by default
+PREVIEW_ROWS = 8
 
 # body of the validation cell, run after the step's code on `df_input`
 # (the step's input) and `df` (its output); TARGET_COLUMNS is set above it.
@@ -169,16 +173,44 @@ def _input_code() -> str:
     Reads the step's input dataset into `df_input` (read-only reference)
     and creates `df` as a working copy for the coding agent.
     Displays `df_input`. Reads from the `input_path` variable declared
-    in the parameters cell. The import line names the installed Polars
-    version, e.g. `import polars as pl  # polars 1.32.3; ...`.
+    in the parameters cell.
     """
     return (
-        f'import polars as pl  # polars {pl.__version__}; write code for '
-        'this version\n\n'
         'df_input = pl.read_parquet(input_path)\n'
         'df = df_input.clone()\n'
         'df_input'
     )
+
+
+def _imports_code(step: StepUnion) -> str:
+    """Returns source code for the imports cell.
+
+    Args:
+        step: The step the notebook is for.
+
+    Returns:
+        The imports of the step's notebook. Every notebook imports polars;
+        an operator notebook also imports its operator functions, e.g.
+            import polars as pl  # polars 1.32.3; write code for this version
+            from solantis_operators.shared import build_fill_mask, fill
+            from solantis_operators.web_lookup import extract, fetch
+    """
+    # every notebook: polars, with the installed version for the agent
+    lines = [
+        f'import polars as pl  # polars {pl.__version__}; write code for '
+        'this version'
+    ]
+    operator = find_operator(step)
+    # an operator notebook: the shared functions every operator uses to
+    # write its values
+    if operator is not None:
+        lines.append(
+            'from solantis_operators.shared import build_fill_mask, fill'
+        )
+    # a web lookup notebook: the web lookup functions that find the values
+    if operator == 'web_lookup':
+        lines.append('from solantis_operators.web_lookup import extract, fetch')
+    return '\n'.join(lines)
 
 
 def _profile_markdown() -> str:
@@ -328,14 +360,16 @@ def _output_code() -> str:
     return 'df.write_parquet(output_path)'
 
 
-def _context_md_cell(source: str) -> nbformat.NotebookNode:
-    """Returns a markdown cell with the given source and 'context' tag."""
+def _create_markdown_cell(
+    source: str, tag: str = 'context'
+) -> nbformat.NotebookNode:
+    """Returns a markdown cell with the given source and tag."""
     cell = nbformat.v4.new_markdown_cell(source=source)
-    cell.metadata['tags'] = ['context']
+    cell.metadata['tags'] = [tag]
     return cell
 
 
-def _code_cell(source: str, tag: str) -> nbformat.NotebookNode:
+def _create_code_cell(source: str, tag: str) -> nbformat.NotebookNode:
     """Returns a code cell with the given source and tag."""
     cell = nbformat.v4.new_code_cell(source=source)
     cell.metadata['tags'] = [tag]
@@ -430,13 +464,16 @@ def build_step_notebook(
     # convention), then input + context, then validation + output.
     # Source cells are conditional on strategy.
     cells = [
-        _code_cell(_parameters_code(step, dataset_profile), 'parameters'),
-        _context_md_cell(_input_markdown()),
-        _code_cell(_input_code(), 'input'),
-        _context_md_cell(_profile_markdown()),
-        _code_cell(_profile_code(), 'context'),
-        _context_md_cell(_null_report_markdown()),
-        _code_cell(_null_report_code(), 'context'),
+        _create_code_cell(
+            source=_parameters_code(step, dataset_profile), tag='parameters'
+        ),
+        _create_code_cell(source=_imports_code(step), tag='input'),
+        _create_markdown_cell(source=_input_markdown()),
+        _create_code_cell(source=_input_code(), tag='input'),
+        _create_markdown_cell(source=_profile_markdown()),
+        _create_code_cell(source=_profile_code(), tag='context'),
+        _create_markdown_cell(source=_null_report_markdown()),
+        _create_code_cell(source=_null_report_code(), tag='context'),
     ]
 
     # add source cells for source-based strategies
@@ -450,21 +487,25 @@ def build_step_notebook(
             )
         cells.extend(
             [
-                _context_md_cell(_source_markdown(source)),
-                _code_cell(_source_code(source.s3_uri), 'context'),
-                _context_md_cell(_source_metadata_markdown()),
-                _code_cell(_source_metadata_code(source), 'context'),
+                _create_markdown_cell(source=_source_markdown(source)),
+                _create_code_cell(
+                    source=_source_code(source.s3_uri), tag='context'
+                ),
+                _create_markdown_cell(source=_source_metadata_markdown()),
+                _create_code_cell(
+                    source=_source_metadata_code(source), tag='context'
+                ),
             ]
         )
 
     cells.extend(
         [
-            _code_cell(
-                _write_baseline_validation_code(step.target_columns),
-                'validation',
+            _create_code_cell(
+                source=_write_baseline_validation_code(step.target_columns),
+                tag='validation',
             ),
-            _context_md_cell(_output_markdown()),
-            _code_cell(_output_code(), 'output'),
+            _create_markdown_cell(source=_output_markdown()),
+            _create_code_cell(source=_output_code(), tag='output'),
         ]
     )
 
@@ -503,64 +544,204 @@ def _find_validation_cell_index(nb: nbformat.NotebookNode) -> int:
     raise ValueError('No validation code cell found in notebook')
 
 
-def _write_web_lookup_section(step: StepUnion) -> str:
-    """Write the task cell part that tells the engineer how to run a web
-    lookup step.
+# the operator function calls, each written once as a pair of (markdown
+# with heading and description, code that calls the function and shows a
+# preview); an operator lists the calls it runs, in order
+
+# web lookup: fetch the pages that may hold the missing values
+FETCH_WEB_PAGES = (
+    '## Fetch web pages\n'
+    '\n'
+    '- One request per distinct key value, built from REQUEST_TEMPLATE\n'
+    f'- The preview shows the first {PREVIEW_ROWS} requests only, each with '
+    'how many pages it returned',
+    'fetched = fetch(\n'
+    '    df, TARGET_COLUMNS, KEY_COLUMNS, SOURCE_TYPE, REQUEST_TEMPLATE\n'
+    ')\n'
+    "fetched.select('request', pl.col('pages').list.len().alias('pages'))"
+    f'.head({PREVIEW_ROWS}).collect()',
+)
+# web lookup: extract the missing values from the fetched pages
+EXTRACT_VALUES_FROM_WEB_PAGES = (
+    '## Extract missing values from web pages\n'
+    '\n'
+    "- An LLM reads each target column's value from the pages, following "
+    'EXTRACT_INSTRUCTIONS\n'
+    f'- The preview shows the first {PREVIEW_ROWS} key values only, each '
+    'with the value found and the page that states it',
+    'found = extract(fetched, EXTRACT_INSTRUCTIONS)\n'
+    f'found.head({PREVIEW_ROWS}).collect()',
+)
+# shared by every lookup-style operator: turn the values found per key
+# value into the fill mask, one row per target row
+MATCH_VALUES_TO_ROWS = (
+    '## Match found values to target rows\n'
+    '\n'
+    '- Each found value is assigned to every target row with the same key '
+    'value\n'
+    f'- The preview shows the first {PREVIEW_ROWS} target rows only, each '
+    'with the value it will be filled with',
+    'fill_mask = build_fill_mask(df, found, KEY_COLUMNS, TARGET_COLUMNS)\n'
+    f'fill_mask.head({PREVIEW_ROWS}).collect()',
+)
+# shared by every operator: write the fill mask into the empty cells
+FILL_EMPTY_CELLS = (
+    '## Fill empty target cells\n'
+    '\n'
+    '- Empty target cells are filled with the matched values; existing '
+    'values stay\n'
+    '- Each filled cell gets a source entry saying where its value came '
+    'from\n'
+    f'- The preview shows the first {PREVIEW_ROWS} filled rows only, with '
+    'their target columns and source',
+    'df = fill(df, fill_mask, TARGET_COLUMNS, SOURCE_HANDLE).collect()\n'
+    '# the filled rows: those whose row id is in the fill mask\n'
+    'filled_rows = df.lazy().join(\n'
+    "    fill_mask.select('solantis_idx'), on='solantis_idx', how='semi'\n"
+    ')\n'
+    "filled_rows.select('solantis_idx', *TARGET_COLUMNS, 'source')"
+    f'.head({PREVIEW_ROWS}).collect()',
+)
+
+
+def _find_operator_parameters(
+    operator: str, step: StepUnion
+) -> dict[str, object]:
+    """Find the values an operator's functions run with.
 
     Args:
-        step: The step the task cell is for.
+        operator: The operator the step runs, e.g. 'web_lookup'.
+        step: The operator step, holding the operator's spec.
 
     Returns:
-        For a web lookup step, its specification as ready-to-copy Python
-        values and the signature and docstring of `fetch` and `extract`,
-        read from the code. An empty string for any other step. Example:
-            ### Web lookup specification
-
-            ```python
-            TARGET_COLUMNS = ['city']
-            KEY_COLUMNS = ['museum_name']
-            SOURCE_TYPE = 'search'
-            REQUEST_TEMPLATE = '{museum_name} museum city'
-            EXTRACT_INSTRUCTIONS = {'city': 'City the museum is in'}
-            ```
-
-            ### Documentation of fetch and extract
-
-            ```
-            fetch(target, target_columns, key_columns, ...)
-
-            Fetch the web pages that hold the missing target column
-            values. ...
-            ```
+        The operator parameters by name, in notebook order, e.g.
+            {'TARGET_COLUMNS': ['publisher'], 'KEY_COLUMNS': ['isbn'],
+             ..., 'SOURCE_HANDLE': 'web_lookup'}
     """
-    web_lookup = step.web_lookup
-    if web_lookup is None:
-        return ''
+    if operator == 'web_lookup':
+        web_lookup = step.web_lookup
+        assert web_lookup is not None, f'step {step.step_id} has no spec'
+        return {
+            'TARGET_COLUMNS': step.target_columns,
+            'KEY_COLUMNS': web_lookup.key_columns,
+            'SOURCE_TYPE': web_lookup.source_type,
+            'REQUEST_TEMPLATE': web_lookup.request_template,
+            'EXTRACT_INSTRUCTIONS': web_lookup.extract_instructions,
+            'SOURCE_HANDLE': WEB_LOOKUP_HANDLE,
+        }
+    raise ValueError(f'unknown operator {operator!r}')
 
-    # the specification as Python values the engineer copies into its code
-    spec_lines = [
-        f'TARGET_COLUMNS = {step.target_columns!r}',
-        f'KEY_COLUMNS = {web_lookup.key_columns!r}',
-        f'SOURCE_TYPE = {web_lookup.source_type!r}',
-        f'REQUEST_TEMPLATE = {web_lookup.request_template!r}',
-        f'EXTRACT_INSTRUCTIONS = {web_lookup.extract_instructions!r}',
-    ]
-    # each function's signature and docstring, read from the code itself;
-    # polars types are shortened, e.g. polars.lazyframe.frame.LazyFrame
-    # becomes pl.LazyFrame
-    function_docs = [
-        f'{function.__name__}'
-        + str(inspect.signature(function))
-        .replace('polars.dataframe.frame.', 'pl.')
-        .replace('polars.lazyframe.frame.', 'pl.')
-        + f'\n\n{inspect.getdoc(function)}'
-        for function in (fetch, extract)
-    ]
-    return (
-        '\n\n### Web lookup specification\n\n'
-        '```python\n' + '\n'.join(spec_lines) + '\n```\n\n'
-        '### Documentation of fetch and extract\n\n'
-        '```\n' + '\n\n'.join(function_docs) + '\n```'
+
+def _write_operator_parameters_code(parameters: dict[str, object]) -> str:
+    """Write the Operator parameters cell's code.
+
+    Args:
+        parameters: The operator parameters by name, e.g.
+            {'KEY_COLUMNS': ['isbn'], 'SOURCE_TYPE': 'search'}.
+
+    Returns:
+        One assignment per parameter; a dict is spread over several lines
+        when long, e.g.
+            KEY_COLUMNS = ['isbn']
+            SOURCE_TYPE = 'search'
+    """
+    return '\n'.join(
+        f'{name} = {pprint.pformat(value, width=79, sort_dicts=False)}'
+        for name, value in parameters.items()
+    )
+
+
+def _write_operator_call_cells(operator: str) -> list[nbformat.NotebookNode]:
+    """Write the operator function calls: the steps that run the operator.
+
+    Args:
+        operator: The operator the step runs, e.g. 'web_lookup'.
+
+    Returns:
+        Per call, in order, a markdown cell with a heading and a short
+        description, then a code cell calling one operator function with
+        the operator parameters and showing a preview of its result, e.g.
+            [markdown]  ## Fetch web pages
+                        - One request per distinct key value, built from
+                          REQUEST_TEMPLATE
+            [code]      fetched = fetch(df, TARGET_COLUMNS, ...)
+    """
+    # the calls the operator runs, in order
+    if operator == 'web_lookup':
+        calls = [
+            FETCH_WEB_PAGES,
+            EXTRACT_VALUES_FROM_WEB_PAGES,
+            MATCH_VALUES_TO_ROWS,
+            FILL_EMPTY_CELLS,
+        ]
+    else:
+        raise ValueError(f'unknown operator {operator!r}')
+
+    cells = []
+    for markdown, code in calls:
+        # the tag 'operator_call' locks the cell against the engineer's edit
+        # tools and marks where the engineer's new cells go: above the calls
+        cells.append(
+            _create_markdown_cell(source=markdown, tag='operator_call')
+        )
+        cells.append(_create_code_cell(source=code, tag='operator_call'))
+    return cells
+
+
+def insert_operator_cells(notebook_path: str, step: StepUnion) -> None:
+    """Add the cells that run the step's operator to its notebook.
+
+    Inserts, before the validation cell, a short task cell, the Operator
+    parameters cell and the sections calling the operator functions.
+
+    Args:
+        notebook_path: Path to the .ipynb file.
+        step: The operator step.
+    """
+    operator = find_operator(step)
+    if operator is None:
+        raise ValueError(f'step {step.step_id} runs no operator')
+
+    # a short task cell, so a user sees what the step fills before the
+    # operator runs: its rule and target columns
+    target_columns = ', '.join(step.target_columns)
+    task_cell = _create_markdown_cell(
+        source=(
+            f'## Task\n\n{step.rule}\n\n### Target columns\n\n{target_columns}'
+        ),
+        tag='task',
+    )
+    parameters_heading = _create_markdown_cell(
+        source=(
+            '## Operator parameters\n'
+            '\n'
+            '- The values the operator functions below run with'
+        )
+    )
+    # create the code cell with the operator's parameters
+    parameters = _find_operator_parameters(operator, step)
+    parameters_cell = _create_code_cell(
+        source=_write_operator_parameters_code(parameters),
+        tag='operator_parameters',
+    )
+    # the operator cells in notebook order: the task cell, the Operator
+    # parameters heading and cell, then the operator function calls
+    operator_cells = [
+        task_cell,
+        parameters_heading,
+        parameters_cell,
+    ] + _write_operator_call_cells(operator)
+
+    # insert the operator cells, in order, right before the validation cell
+    nb = nbformat.read(notebook_path, as_version=4)
+    insert_idx = _find_validation_cell_index(nb)
+    nb.cells[insert_idx:insert_idx] = operator_cells
+    nbformat.write(nb, notebook_path)
+    log.info(
+        '📓 [notebook_builder] inserted %d operator cells at index %d in %r',
+        len(operator_cells),
+        insert_idx,
+        notebook_path,
     )
 
 
@@ -572,9 +753,7 @@ def insert_task_cell(
 
     Creates a markdown cell tagged "task" describing the step's
     objective, target columns, strategy, source context, and source
-    handle, plus for a web lookup step its web lookup specification and
-    the docs of `fetch` and `extract`. Inserts it before the validation
-    cell.
+    handle. Inserts it before the validation cell.
 
     Args:
         notebook_path: Path to the .ipynb file.
@@ -605,11 +784,8 @@ def insert_task_cell(
         '\n'
         f'`{step.source_handle}`'
     )
-    # web lookup steps also get their specification and the function docs
-    content += _write_web_lookup_section(step)
 
-    cell = nbformat.v4.new_markdown_cell(source=content)
-    cell.metadata['tags'] = ['task']
+    cell = _create_markdown_cell(source=content, tag='task')
 
     insert_idx = _find_validation_cell_index(nb)
 
@@ -645,8 +821,7 @@ def insert_seed_code_cell(notebook_path: str) -> None:
             'No task cell found — insert_task_cell must be called first'
         )
 
-    cell = nbformat.v4.new_code_cell(source='# your code goes here')
-    cell.metadata['tags'] = ['code']
+    cell = _create_code_cell(source='# your code goes here', tag='code')
 
     # insert the seed code cell after the task cell and above
     # the validation cell

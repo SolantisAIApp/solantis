@@ -7,28 +7,17 @@ from langgraph.types import Command, Send
 from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.notebook_builder import (
     build_step_notebook,
+    insert_operator_cells,
     insert_seed_code_cell,
     insert_task_cell,
 )
-from solantis_mvp.worker.schemas.recovery_plan import StepUnion
+from solantis_mvp.worker.helpers.operators import is_operator_step
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
     StepWorkerState,
 )
 
 log = logging.getLogger('solantis.graph')
-
-
-def is_operator_step(step: StepUnion) -> bool:
-    """Tell whether a step runs an operator.
-
-    Args:
-        step: The step to check.
-
-    Returns:
-        True when the step has an operator spec, False otherwise.
-    """
-    return step.web_lookup is not None
 
 
 @measure_node_runtime('notebook_scaffolder')
@@ -55,9 +44,9 @@ def notebook_scaffolder(worker_state: StepWorkerState) -> Command:
                 worker_state.sources_metadata,
                 run_setup_cells=False,
             )
-            # the task cell describes the step: rule, target columns,
-            # strategy and spec, for an engineer fixing a failed run
-            insert_task_cell(notebook_path, step)
+            # the operator cells: a short task cell, the Operator parameters
+            # and the locked calls of the operator functions
+            insert_operator_cells(notebook_path, step)
             target_node = 'executor'
         else:
             # engineer step: the setup cells run now, so the agent can
