@@ -84,6 +84,70 @@ def find_ready_steps(state: PipelineBuilderState) -> list[StepUnion]:
     return ready_steps
 
 
+def find_blocked_steps(state: PipelineBuilderState) -> list[StepStatus]:
+    """Find the pending steps a failed step keeps from running.
+
+    A step is blocked when a step it depends on failed, directly or
+    through other steps: with step_2 failed, step_3 depending on step_2
+    and step_4 depending on step_3, both step_3 and step_4 are blocked.
+
+    Args:
+        state: Current PipelineBuilderState with the approved plan and
+            step_statuses populated.
+
+    Returns:
+        A failed status with the reason per blocked step, e.g.
+            [StepStatus(step_id='step_3', status='failed',
+                        error_details='depends on step_2, which failed')]
+        Empty when no step failed or no pending step depends on one.
+    """
+    if state.plan is None:
+        return []
+    failed_ids = {
+        step_status.step_id
+        for step_status in state.step_statuses
+        if step_status.status == 'failed'
+    }
+    pending_ids = {
+        step_status.step_id
+        for step_status in state.step_statuses
+        if step_status.status == 'pending'
+    }
+    blocked: list[StepStatus] = []
+    # each pass blocks the pending steps that depend on a failed step; a
+    # step blocked in one pass blocks its own dependents in the next, and
+    # a pass that blocks nothing ends the search
+    while True:
+        newly_blocked = [
+            step
+            for step in state.plan.steps
+            if step.step_id in pending_ids
+            and any(
+                dependency_id in failed_ids for dependency_id in step.depends_on
+            )
+        ]
+        if not newly_blocked:
+            return blocked
+        for step in newly_blocked:
+            # the first failed step it depends on, named in the reason
+            failed_dependency = next(
+                dependency_id
+                for dependency_id in step.depends_on
+                if dependency_id in failed_ids
+            )
+            blocked.append(
+                StepStatus(
+                    step_id=step.step_id,
+                    status='failed',
+                    error_details=(
+                        f'depends on {failed_dependency}, which failed'
+                    ),
+                )
+            )
+            failed_ids.add(step.step_id)
+            pending_ids.remove(step.step_id)
+
+
 def _in_column_dtype(
     column: str,
     base_dtype: pl.DataType,
