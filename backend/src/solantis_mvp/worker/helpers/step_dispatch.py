@@ -317,11 +317,18 @@ def apply_step_fills(
     )
 
     # a cell listed as missing in the report that is not null was filled by
-    # an earlier step; one expression per target column, e.g.
-    # fillable['city'] & pl.col('city').is_not_null()
+    # an earlier step; stored as one __filled_earlier_{col} column per target
+    # column now, before the commit below fills the column and changes it
+    merged = merged.with_columns(
+        [
+            (fillable[col] & pl.col(col).is_not_null()).alias(
+                f'__filled_earlier_{col}'
+            )
+            for col in step.target_columns
+        ]
+    )
     filled_earlier = {
-        col: fillable[col] & pl.col(col).is_not_null()
-        for col in step.target_columns
+        col: pl.col(f'__filled_earlier_{col}') for col in step.target_columns
     }
     # returns an expression that evaluates to True for all values in a column
     # that should not have been filled; example expression:
@@ -452,6 +459,7 @@ def apply_step_fills(
     merged = merged.drop(
         [f'__step_{col}' for col in step.target_columns]
         + [f'__cast_{col}' for col in step.target_columns]
+        + [f'__filled_earlier_{col}' for col in step.target_columns]
     )
 
     # construct the UncommittedFills list used to communicate what was removed
