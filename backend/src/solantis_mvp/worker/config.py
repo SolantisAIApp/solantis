@@ -30,7 +30,10 @@ class WorkerSettings(BaseSettings):
     engineer_correction_user_prompt_version: str = Field(
         alias='ENGINEER_CORRECTION_USER_PROMPT_VERSION',
     )
-    # the fix prompt for an operator step's notebook
+    # the system prompt and fix prompt for an operator step's notebook
+    engineer_operator_system_prompt_version: str = Field(
+        alias='ENGINEER_OPERATOR_SYSTEM_PROMPT_VERSION',
+    )
     engineer_operator_fix_user_prompt_version: str = Field(
         alias='ENGINEER_OPERATOR_FIX_USER_PROMPT_VERSION',
     )

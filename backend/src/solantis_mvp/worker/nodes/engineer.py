@@ -103,14 +103,20 @@ def _run_engineer_agent_loop(
             budget exhausted after 2 failed calls', last_error='...',
             last_error_cell=14, validates=2)
     """
-    system_version = settings.engineer_system_prompt_version
-    system_key = f'v{system_version}_engineer_system'
-
     # the operator the notebook runs, e.g. 'web_lookup'; None on a first
     # run and for an engineer step
     operator = (
         correction_context.get('operator') if correction_context else None
     )
+    # select the system prompt of the notebook kind: an operator fix gets
+    # the operator notebook's, an engineer step's first run and fix get
+    # the engineer notebook's
+    if operator is not None:
+        system_version = settings.engineer_operator_system_prompt_version
+        system_key = f'v{system_version}_engineer_operator_system'
+    else:
+        system_version = settings.engineer_system_prompt_version
+        system_key = f'v{system_version}_engineer_system'
     # select the user prompt: an operator fix, an engineer step's fix, or
     # a first run
     if correction_context is not None and operator is not None:

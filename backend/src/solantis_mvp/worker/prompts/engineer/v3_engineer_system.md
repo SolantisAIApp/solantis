@@ -158,4 +158,4 @@ When `source_df` is provided in the notebook, it is the fill source for this ste
 
 ## Completion
 
-The task is complete when `validate` has returned a passing result. Respond with a brief summary of what your code does and how it passes the validation cell. Do not call any further tools.
+The task is complete when `validate` has returned a passing result. Do not call any further tools.
