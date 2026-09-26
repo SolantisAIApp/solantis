@@ -275,10 +275,10 @@ def apply_step_fills(
 ) -> tuple[pl.DataFrame, list[UncommittedFills]]:
     """Write the step's values into the columns it is responsible for.
 
-    A cell takes the step's value only if it was missing in the user's
-    data and no check refused that value. Values left out are counted
-    per column and reason and lose their source annotation, so nothing
-    claims a fill that did not happen.
+    A cell takes the step's value only if it is still missing, meaning
+    missing in the user's data and not filled by an earlier step, and no
+    check refused that value. Values left out lose their source
+    annotation, so nothing claims a fill that did not happen.
 
     Args:
         merged: Base dataset joined with the step's output, carrying a
@@ -316,6 +316,13 @@ def apply_step_fills(
         ]
     )
 
+    # a cell listed as missing in the report that is not null was filled by
+    # an earlier step; one expression per target column, e.g.
+    # fillable['city'] & pl.col('city').is_not_null()
+    filled_earlier = {
+        col: fillable[col] & pl.col(col).is_not_null()
+        for col in step.target_columns
+    }
     # returns an expression that evaluates to True for all values in a column
     # that should not have been filled; example expression:
     # ~fillable['price'] & pl.col('__cast_price').ne_missing(pl.col('price'))
@@ -334,6 +341,10 @@ def apply_step_fills(
     #   & pl.col('__cast_price').is_null()
     wrong_dtype = {
         col: fillable[col]
+        # cells an earlier step filled keep that value, so this step's
+        # value there is discarded even with a wrong dtype and never
+        # checked or counted
+        & ~filled_earlier[col]
         & pl.col(f'__step_{col}').is_not_null()
         & pl.col(f'__cast_{col}').is_null()
         for col in step.target_columns
@@ -344,6 +355,10 @@ def apply_step_fills(
     if step_has_source:
         unknown_source = {
             col: fillable[col]
+            # cells an earlier step filled keep that value, so this step's
+            # value there is discarded even with a wrong source and never
+            # checked or counted
+            & ~filled_earlier[col]
             & _unknown_source(col, known_handles)
             & ~wrong_dtype[col]
             for col in step.target_columns
@@ -358,7 +373,12 @@ def apply_step_fills(
     # merge the step's value into every fillable cell no check refused,
     # every other cell keeps the value the base already held
     commit = {
-        col: fillable[col] & ~wrong_dtype[col] & ~unknown_source[col]
+        col: fillable[col]
+        # the first fill wins: a cell an earlier step filled keeps its
+        # value, and is never overwritten with a different or empty one
+        & ~filled_earlier[col]
+        & ~wrong_dtype[col]
+        & ~unknown_source[col]
         for col in step.target_columns
     }
     merged = merged.with_columns(
@@ -412,11 +432,17 @@ def apply_step_fills(
     total_refused = (
         total_cell_not_missing + total_wrong_dtype + total_unknown_source
     )
-    if total_refused and step_has_source:
+    # cells an earlier step filled did not take this step's value either,
+    # so the earlier step's source entry stays
+    total_filled_earlier = sum(_count_matches(merged, filled_earlier).values())
+    if (total_refused or total_filled_earlier) and step_has_source:
         # a cell that kept the base value must not carry a claim that it
         # was filled, so remove any metadata indicating a fill was made
         to_revert = {
-            col: cell_not_missing[col] | wrong_dtype[col] | unknown_source[col]
+            col: cell_not_missing[col]
+            | wrong_dtype[col]
+            | unknown_source[col]
+            | filled_earlier[col]
             for col in step.target_columns
         }
         merged = merged.with_columns(
@@ -456,8 +482,9 @@ def merge_step_output(
     """Merge a step's target_columns into the running base dataset.
 
     Reads base + step output from S3 and takes the step's value only for
-    cells that were missing in the user's data; every other cell keeps
-    what the base already held. Writes the merged result to a fresh S3
+    cells that are still missing, meaning missing in the user's data and
+    not filled by an earlier step; every other cell keeps what the base
+    already held. Writes the merged result to a fresh S3
     key, returns the new URI.
 
     Args:
@@ -597,10 +624,9 @@ def merge_source_entries(
 
     Each list contains structs of shape
     {'column': str, 'provenance': str}. On column collision, the
-    entry from `step_list` overrides the one from `base_list` (later
-    step wins, supports refilling the same column). Otherwise
-    entries are concatenated. Returns None when both inputs are
-    None/empty.
+    entry from `step_list` overrides the one from `base_list`.
+    Otherwise entries are concatenated. Returns None when both inputs
+    are None/empty.
     """
     if not base_list and not step_list:
         return None
