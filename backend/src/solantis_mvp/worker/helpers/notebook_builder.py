@@ -766,7 +766,7 @@ def insert_task_cell(
     """Insert a task instruction markdown cell into the notebook.
 
     Creates a markdown cell tagged "task" describing the step's
-    objective, target columns, strategy, source context, and source
+    rule, target columns, strategy, retrieval procedure and source
     handle. Inserts it before the validation cell.
 
     Args:
