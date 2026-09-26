@@ -1,6 +1,7 @@
 """Read missing values out of fetched web pages."""
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional, cast
 
@@ -25,6 +26,15 @@ MAX_PAGE_READS = 12
 # characters of a search's top result read when its snippet lacked the
 # value; facts about one entity sit near the top of its page
 FALLBACK_PAGE_CHARS = 30_000
+# a page longer than this is read only around its key values: long pages
+# are lists (a row per key value) or padded by navigation, e.g. the S&P 500
+# list page (200,000); articles and product pages are shorter
+LARGE_PAGE_CHARS = 50_000
+# characters kept before and after each occurrence of a key value on a
+# large page; on a list page the value sits in the key value's row
+WINDOW_CHARS = 500
+# written between two windows of one page, e.g. "...ACME\n…\nBRK.B..."
+WINDOW_SEPARATOR = '\n…\n'
 
 SYSTEM_PROMPT = """\
 You find values on web pages.
@@ -168,17 +178,107 @@ def _create_extract_task(
     return '\n\n'.join(sections)
 
 
+def _find_windows(
+    text: str,
+    key_columns: list[str],
+    key_value: dict[str, Any],
+) -> list[tuple[int, int]]:
+    """Find where one key value occurs in a page's text.
+
+    Every part of the key value is searched for as a whole word, in its
+    exact case.
+
+    Args:
+        text: The page text.
+        key_columns: The key column names, e.g. ["ticker"].
+        key_value: The key value, e.g. {"ticker": "MSFT"}.
+
+    Returns:
+        One (start, end) character range per occurrence of each part,
+        from WINDOW_CHARS before it to WINDOW_CHARS after it, clipped to
+        the text; empty when a part does not occur. Example, for "MSFT"
+        at characters 30120 to 30124: [(28120, 32124)]
+    """
+    windows = []
+    # a key value has one part per key column, e.g. {"film_title": "Dune",
+    # "release_year": 1984}; each part is searched for on its own
+    for column in key_columns:
+        # a pattern that matches the part as a whole word in its exact case;
+        # the part may hold any characters, e.g. "ON" matches in "ON Semi
+        # (ON)" but not in "based on", "F" not in "Fund", "BRK.B" as is
+        pattern = re.compile(
+            rf'(?<!\w){re.escape(str(key_value[column]))}(?!\w)'
+        )
+        # every place the part occurs in the text
+        matches = list(pattern.finditer(text))
+        # a part that is not in the text: the key value is not on the page
+        if not matches:
+            return []
+        # one window per place, WINDOW_CHARS before and after it, clipped
+        # to the text, e.g. "MSFT" at 30120 to 30124 -> (28120, 32124)
+        windows += [
+            (
+                max(0, match.start() - WINDOW_CHARS),
+                min(len(text), match.end() + WINDOW_CHARS),
+            )
+            for match in matches
+        ]
+    return windows
+
+
+def _build_page_from_windows(
+    page: Page,
+    windows: list[tuple[int, int]],
+) -> Page:
+    """Build a page whose text holds only the windows of the page's text.
+
+    Args:
+        page: A page with full text.
+        windows: The (start, end) character ranges to keep, from
+            _find_windows, in any order and possibly overlapping.
+
+    Returns:
+        The page with its text built from the windows in page order:
+        windows that overlap joined into one, separate windows joined by
+        WINDOW_SEPARATOR. Example, for the text "Apple AAPL ... Microsoft
+        MSFT" and the windows around AAPL and MSFT:
+            {"url": "https://...", "text": "Apple AAPL\\n…\\nMicrosoft MSFT",
+             "has_page_text": True}
+    """
+    # join windows that overlap, going through them in page order, e.g.
+    # [(0, 50), (40, 90), (200, 250)] becomes [(0, 90), (200, 250)]
+    joined: list[tuple[int, int]] = []
+    for start, end in sorted(windows):
+        # joined[-1] is the last joined window so far; this window starts
+        # before it ends, so they overlap: the last one now ends where the
+        # later of the two ends, e.g. (0, 50) and (40, 90) -> (0, 90)
+        if joined and start <= joined[-1][1]:
+            joined[-1] = (joined[-1][0], max(joined[-1][1], end))
+        # no overlap, or the first window: it starts a new piece
+        else:
+            joined.append((start, end))
+    # the text of each joined window, one after the other, with the
+    # separator between two windows
+    text = WINDOW_SEPARATOR.join(
+        page['text'][start:end] for start, end in joined
+    )
+    return {**page, 'text': text}
+
+
 def _extract_values_from_pages(
     llm: ChatAnthropic,
     key_columns: list[str],
     key_values: list[dict[str, Any]],
     pages: list[Page],
     extract_instructions: dict[str, str],
+    use_windows: bool = True,
 ) -> list[dict[str, Any]]:
     """Call the extract LLM and map each key value to its found values.
 
     The task numbers the key values by their position in `key_values`
-    (1, 2, ...), and the LLM answers each key value by that number.
+    (1, 2, ...), and the LLM answers each key value by that number. A
+    page with full text longer than LARGE_PAGE_CHARS is read only around
+    its key values; key values not on it stay null.
 
     Args:
         llm: The extract LLM.
@@ -188,6 +288,8 @@ def _extract_values_from_pages(
         pages: The page texts to read, each with its URL.
         extract_instructions: What to find per target column, e.g.
             {"exchange": "Stock exchange the share is listed on"}.
+        use_windows: Whether to read a large page only around its key
+            values; the call this makes for them passes False.
 
     Returns:
         One row per key value, in order: its key columns and, per target
@@ -208,6 +310,56 @@ def _extract_values_from_pages(
         }
         for key_value in key_values
     ]
+
+    # to save cost, a large page is read only around its key values: the
+    # sections that mention a key value, WINDOW_CHARS each way, merged back
+    # into one page
+    is_large_page = (
+        len(pages) == 1
+        and pages[0]['has_page_text']
+        and len(pages[0]['text']) > LARGE_PAGE_CHARS
+    )
+    if use_windows and is_large_page:
+        page = pages[0]
+        # per key value, its windows on the page; empty when not on it
+        windows_per_key_value = [
+            _find_windows(page['text'], key_columns, key_value)
+            for key_value in key_values
+        ]
+        # the key values on the page; the others get no call and stay null
+        on_page = [
+            key_value
+            for key_value, windows in zip(key_values, windows_per_key_value)
+            if windows
+        ]
+        if not on_page:
+            return rows
+        # the page built from the windows of every key value on it
+        page_from_windows = _build_page_from_windows(
+            page,
+            [window for windows in windows_per_key_value for window in windows],
+        )
+        # ask the key values on the page with its windows; use_windows=False
+        # skips this block in that call
+        found_rows = _extract_values_from_pages(
+            llm,
+            key_columns,
+            on_page,
+            [page_from_windows],
+            extract_instructions,
+            use_windows=False,
+        )
+        # every key value's row in the order of key_values, which the search
+        # fallback relies on: its found row, or its null row when not on the
+        # page, e.g. {("MSFT",): {"ticker": "MSFT", "sector": ...}}
+        found_by_key = {
+            tuple(row[column] for column in key_columns): row
+            for row in found_rows
+        }
+        return [
+            found_by_key.get(tuple(row[column] for column in key_columns), row)
+            for row in rows
+        ]
 
     # write the task: the pages, the values to find, the key values
     task = _create_extract_task(
