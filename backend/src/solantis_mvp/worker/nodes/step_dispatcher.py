@@ -223,6 +223,20 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             len(statuses) - completed_count,
             final_local_path,
         )
+        # end the step loop with the merged dataset as the result and
+        # terminate the subgraph
+        return Command(
+            update={
+                'result_dataset_uri': final_local_path,
+                'merged_dataset_uri': current_merged_uri,
+                'merged_step_ids': new_merged_ids,
+                'uncommitted_fills': uncommitted_fills,
+                # save every step with its correct status as of the end of
+                # the run: steps blocked by a failed step as failed
+                'step_statuses': blocked_statuses,
+            },
+            goto=END,
+        )
 
     # ============================================================
     #  BRANCH 3 — dispatch every ready step to the notebook scaffolder
