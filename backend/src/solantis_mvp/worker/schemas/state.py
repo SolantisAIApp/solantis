@@ -136,7 +136,6 @@ class GraphError(BaseModel):
     source_node: str  # which node produced the error
     step_id: Optional[str] = None  # which step it relates to, if applicable
     reason: str  # human readable explanation
-    attempts_made: int  # how many retries happened before failure
 
 
 class PipelineBuilderState(BaseModel):

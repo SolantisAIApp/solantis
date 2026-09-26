@@ -142,7 +142,6 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                         source_node='step_dispatcher',
                         step_id=step.step_id,
                         reason=str(merge_error),
-                        attempts_made=0,
                     ),
                 },
                 goto=END,
@@ -206,7 +205,6 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                             first_failed.error_details
                             or 'no error details provided'
                         ),
-                        attempts_made=first_failed.attempts,
                     ),
                 },
                 goto=END,

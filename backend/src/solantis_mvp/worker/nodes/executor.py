@@ -135,7 +135,6 @@ def executor(worker_state: StepWorkerState) -> Command:
                         status='completed',
                         output_dataset_uri=step.output_dataset_uri,
                         notebook_uri=notebook_s3_uri,
-                        attempts=len(worker_state.code_attempts),
                     )
                 ],
             },
@@ -179,7 +178,6 @@ def executor(worker_state: StepWorkerState) -> Command:
                 StepStatus(
                     step_id=step.step_id,
                     status='failed',
-                    attempts=len(updated_attempts),
                     notebook_uri=worker_state.notebook_uri,
                     error_details=(
                         f'Execution failed in cell {cell_index}: '

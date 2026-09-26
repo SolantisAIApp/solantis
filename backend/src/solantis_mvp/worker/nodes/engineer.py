@@ -489,7 +489,6 @@ def engineer(worker_state: StepWorkerState) -> Command:
                         status='completed',
                         output_dataset_uri=step.output_dataset_uri,
                         notebook_uri=notebook_s3_uri,
-                        attempts=len(worker_state.code_attempts),
                     )
                 ],
             },
@@ -507,7 +506,6 @@ def engineer(worker_state: StepWorkerState) -> Command:
                     error_details=(
                         loop_result.last_error or loop_result.failure_reason
                     ),
-                    attempts=loops_run,
                 )
             ],
         },

@@ -50,7 +50,6 @@ def plan_reviewer(state: PipelineBuilderState) -> PlanReviewerOutput:
                 error_type='planning_failure',
                 source_node='plan_reviewer',
                 reason='pending_plan is not set on state',
-                attempts_made=0,
             )
         }
 

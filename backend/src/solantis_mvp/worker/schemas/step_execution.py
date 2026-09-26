@@ -15,7 +15,6 @@ class StepStatus(BaseModel):
     step_id: str
     status: Literal['pending', 'in_progress', 'completed', 'failed']
     output_dataset_uri: Optional[str] = None
-    attempts: int = 0
     error_details: Optional[str] = None
     notebook_uri: Optional[str] = None
 

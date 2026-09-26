@@ -353,7 +353,7 @@ def _run_planner_agent_loop(
     plan_class: type[PlanT],
     *,
     max_iterations: int = MAX_ITERATIONS,
-) -> tuple[PlanT | None, int]:
+) -> PlanT | None:
     """Run the planner's tool-calling loop.
 
     Binds `tools + [plan_class]` to the LLM so the LLM can either call
@@ -374,8 +374,8 @@ def _run_planner_agent_loop(
             back to a single forced `with_structured_output` call.
 
     Returns:
-        (plan, iteration_count). `plan` is None if the LLM stopped
-        without calling any tools before emitting a plan.
+        The plan, or None if the LLM stopped without calling any tools
+        before emitting a plan.
     """
     # the LLM emits the plan as a tool call with the schema's class
     # name — detect it by name to know when to break out of the loop
@@ -438,7 +438,7 @@ def _run_planner_agent_loop(
             # and return — loop is done. A plan that breaks a rule of the
             # plan model gets its errors as the tool call's reply instead
             try:
-                return plan_class(**plan_tool_call['args']), iteration
+                return plan_class(**plan_tool_call['args'])
             except ValidationError as validation_error:
                 plan_errors = _format_plan_errors(
                     validation_error, plan_tool_call['args']
@@ -451,7 +451,7 @@ def _run_planner_agent_loop(
                 '[planner] LLM returned no tool calls at iteration=%d',
                 iteration,
             )
-            return None, iteration
+            return None
 
         # execute each exploration tool call and feed results back
         for tool_call in response.tool_calls:
@@ -510,7 +510,7 @@ def _run_planner_agent_loop(
     forced_plan = forced_llm.invoke(
         messages + [HumanMessage(content='Submit your plan now.')]
     )
-    return cast(PlanT, forced_plan), iteration
+    return cast(PlanT, forced_plan)
 
 
 def _plan_sample(
@@ -535,7 +535,6 @@ def _plan_sample(
                 error_type='planning_failure',
                 source_node='planner',
                 reason='target_dataset_uri is not set on state',
-                attempts_made=0,
             )
         }
 
@@ -556,10 +555,9 @@ def _plan_sample(
         'sources_metadata': sources_metadata,
     }
 
-    iteration = 0
     try:
         # run the tool-calling loop until the LLM emits the plan
-        plan, iteration = _run_planner_agent_loop(
+        plan = _run_planner_agent_loop(
             llm=get_planner_llm(),
             # pass the full set of sample exploration tools,
             # including the SampleRecoveryPlan structured output schema
@@ -577,7 +575,6 @@ def _plan_sample(
                     reason=(
                         'LLM stopped without emitting a plan or calling tools'
                     ),
-                    attempts_made=iteration,
                 )
             }
 
@@ -599,7 +596,6 @@ def _plan_sample(
                 error_type='planning_failure',
                 source_node='planner',
                 reason=str(exc),
-                attempts_made=iteration,
             )
         }
 
@@ -622,7 +618,6 @@ def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
                 error_type='planning_failure',
                 source_node='planner',
                 reason='sample_plan is required for full-dataset planning',
-                attempts_made=0,
             )
         }
     if not state.target_dataset_uri:
@@ -631,7 +626,6 @@ def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
                 error_type='planning_failure',
                 source_node='planner',
                 reason='target_dataset_uri is not set on state',
-                attempts_made=0,
             )
         }
     if not state.target_s3_uri:
@@ -640,7 +634,6 @@ def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
                 error_type='planning_failure',
                 source_node='planner',
                 reason='target_s3_uri is not set on state',
-                attempts_made=0,
             )
         }
 
@@ -660,10 +653,9 @@ def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
         'sources_metadata': state.sources_metadata or [],
     }
 
-    iteration = 0
     try:
         # run the tool-calling loop until the LLM emits the plan
-        plan, iteration = _run_planner_agent_loop(
+        plan = _run_planner_agent_loop(
             llm=get_planner_llm(),
             # pass the full set of full dataset exploration tools,
             # including the FullDatasetRecoveryPlan structured output schema
@@ -681,7 +673,6 @@ def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
                     reason=(
                         'LLM stopped without emitting a plan or calling tools'
                     ),
-                    attempts_made=iteration,
                 )
             }
 
@@ -703,7 +694,6 @@ def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
                 error_type='planning_failure',
                 source_node='planner',
                 reason=str(exc),
-                attempts_made=iteration,
             )
         }
 
@@ -768,6 +758,5 @@ def planner(state: PipelineBuilderState) -> PlannerOutput:
                 f'graph_mode={state.graph_mode!r}, '
                 f'plan_review_feedback={state.plan_review_feedback!r}'
             ),
-            attempts_made=0,
         )
     }
