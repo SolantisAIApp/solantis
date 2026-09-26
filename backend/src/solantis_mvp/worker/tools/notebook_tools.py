@@ -569,7 +569,7 @@ def validate(
     """Execute the notebook and check if the validation cell passes.
 
     Use this to confirm a complete solution, not to probe — you have
-    a budget of 3 calls.
+    a budget of 2 calls.
 
     On pass: the task is complete.
     On fail: read the error, identify the failing cell, and fix it

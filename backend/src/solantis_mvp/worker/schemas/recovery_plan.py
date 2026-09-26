@@ -196,7 +196,7 @@ SourceHandle = Annotated[
             'Identifies the data source for this step. For source-based '
             'strategies: use the semantic handle of the source dataset. '
             'For target-internal strategies: "target_internal". '
-            'For web-based strategies: "web_lookup".'
+            'For web-based strategies: "public_web".'
         )
     ),
 ]
@@ -402,35 +402,6 @@ class SampleRecoveryStep(BaseModel):
             'observable signal. '
             'Be honest — inflated confidence misleads downstream evaluation.'
         ),
-    )
-
-    # --- Verification ---
-    validation_criteria: str = Field(
-        description=(
-            "Concrete validation checks for this step's output, written as "
-            'conditions that can be directly translated into assert statements '
-            'in Python. Each check must reference specific column names and '
-            'expected outcomes. '
-            'Use proportions in any quantitative check, never absolute counts '
-            "— e.g. '≥90% of nulls in X filled', not 'at least 45 rows of X "
-            "filled'. "
-            'Proportions are measured per target column, against the nulls in '
-            "that column on the step's input dataset. "
-            'Include at minimum: '
-            '(1) completeness — the proportion of the nulls in the target '
-            "column on the step's input dataset that should end up non-null, "
-            '(2) correctness — a structural property filled values must '
-            'satisfy (e.g. membership in a source column, a deterministic '
-            'relationship), '
-            "(3) safety — values non-null in the target column on the step's "
-            'input dataset remain unchanged, and column types are unchanged. '
-            'Do not cite sample values or restate the rule. '
-            'Example: for a step filling column X from source column Y, '
-            "'at least 90% of nulls in X on this step's input dataset are "
-            'filled; every filled value in X appears in source.Y; values '
-            "non-null in X on this step's input dataset remain unchanged; "
-            "column X dtype is unchanged'."
-        )
     )
 
     # --- Revision ---

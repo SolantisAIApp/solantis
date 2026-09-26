@@ -64,7 +64,7 @@ def fill(
         target_columns: The columns to fill, e.g. ['publisher'].
         source_handle: Where the values came from, written as the
             provenance of each filled cell's source entry, e.g.
-            'web_lookup'.
+            'public_web'.
 
     Returns:
         The target with the same rows, order and columns (plus `source`
@@ -72,7 +72,7 @@ def fill(
             solantis_idx | publisher | source
             0            | Ace       | null
             1            | Bantam    | [{'column': 'publisher',
-                                         'provenance': 'web_lookup'}]
+                                         'provenance': 'public_web'}]
             2            | null      | null
     """
     target_lf = target.lazy()

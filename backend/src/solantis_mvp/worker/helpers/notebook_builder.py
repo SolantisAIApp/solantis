@@ -8,7 +8,10 @@ import nbformat
 import polars as pl
 from nbclient import NotebookClient
 
-from solantis_mvp.worker.constants import WEB_LOOKUP_HANDLE
+from solantis_mvp.worker.constants import (
+    PUBLIC_WEB_HANDLE,
+    SOURCELESS_HANDLES,
+)
 from solantis_mvp.worker.helpers.operators import find_operator
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.recovery_plan import StepUnion
@@ -194,6 +197,10 @@ def _imports_code(step: StepUnion) -> str:
             import polars as pl  # polars 1.32.3; write code for this version
             from solantis_operators.shared import build_fill_mask, fill
             from solantis_operators.web_lookup import extract, fetch
+        and a novel notebook the shared functions that write found values
+        into the empty cells, e.g.
+            import polars as pl  # polars 1.32.3; write code for this version
+            from solantis_operators.shared import build_fill_mask, fill
     """
     # every notebook: polars, with the installed version for the agent
     lines = [
@@ -201,6 +208,12 @@ def _imports_code(step: StepUnion) -> str:
         'this version'
     ]
     operator = find_operator(step)
+    # a novel notebook: the shared functions that write found values into
+    # the empty cells, for the engineer to use where they fit
+    if operator is None:
+        lines.append(
+            'from solantis_operators.shared import build_fill_mask, fill'
+        )
     # an operator notebook: the shared functions every operator uses to
     # write its values, and use_local_fix for the engineer's local fixes
     if operator is not None:
@@ -313,10 +326,10 @@ def _find_source_for_step(
 ) -> SourceMetadata | None:
     """Match step.source_handle to a SourceMetadata entry.
 
-    Returns None for target_internal and web_lookup strategies, or if
+    Returns None for the target_internal and public_web handles, or if
     no matching source is found.
     """
-    if step.source_handle in ('target_internal', 'web_lookup'):
+    if step.source_handle in SOURCELESS_HANDLES:
         return None
     for src in sources_metadata:
         # match on either handle: semantic_handle is assigned by the
@@ -617,7 +630,7 @@ def _find_operator_parameters(
     Returns:
         The operator parameters by name, in notebook order, e.g.
             {'TARGET_COLUMNS': ['publisher'], 'KEY_COLUMNS': ['isbn'],
-             ..., 'SOURCE_HANDLE': 'web_lookup'}
+             ..., 'SOURCE_HANDLE': 'public_web'}
     """
     if operator == 'web_lookup':
         web_lookup = step.web_lookup
@@ -628,7 +641,7 @@ def _find_operator_parameters(
             'SOURCE_TYPE': web_lookup.source_type,
             'REQUEST_TEMPLATE': web_lookup.request_template,
             'EXTRACT_INSTRUCTIONS': web_lookup.extract_instructions,
-            'SOURCE_HANDLE': WEB_LOOKUP_HANDLE,
+            'SOURCE_HANDLE': PUBLIC_WEB_HANDLE,
         }
     raise ValueError(f'unknown operator {operator!r}')
 
