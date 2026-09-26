@@ -34,6 +34,19 @@ class WorkerSettings(BaseSettings):
     engineer_operator_fix_user_prompt_version: str = Field(
         alias='ENGINEER_OPERATOR_FIX_USER_PROMPT_VERSION',
     )
+    # the text summary's step list and its Dataset Understanding section
+    step_summary_system_prompt_version: str = Field(
+        alias='STEP_SUMMARY_SYSTEM_PROMPT_VERSION',
+    )
+    step_summary_user_prompt_version: str = Field(
+        alias='STEP_SUMMARY_USER_PROMPT_VERSION',
+    )
+    plan_summary_system_prompt_version: str = Field(
+        alias='PLAN_SUMMARY_SYSTEM_PROMPT_VERSION',
+    )
+    plan_summary_user_prompt_version: str = Field(
+        alias='PLAN_SUMMARY_USER_PROMPT_VERSION',
+    )
 
     # presigned download URL lifetime for the recovered dataset
     # links shared in FullRunResult — defaults to 24 hours

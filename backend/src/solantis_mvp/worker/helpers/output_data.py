@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 import polars as pl
 
+from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.constants import (
     MIN_RECOVERY_CONFIDENCE,
     TARGET_INTERNAL_HANDLE,
@@ -21,6 +22,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     cast_polars_scalar_to_float,
     json_safe_nested_primitives,
 )
+from solantis_mvp.worker.helpers.text_formatting import find_error_line
 from solantis_mvp.worker.schemas.recovery_plan import (
     FullDatasetRecoveryPlan,
     PlanUnion,
@@ -28,6 +30,7 @@ from solantis_mvp.worker.schemas.recovery_plan import (
 )
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import UncommittedFills
+from solantis_mvp.worker.schemas.step_execution import StepStatus
 
 log = logging.getLogger('solantis.graph')
 
@@ -482,45 +485,77 @@ def validate_recovery_output_quality(
 # Sequence (read-only) — these helpers iterate steps but never mutate
 # the list, so the covariant Sequence type accepts plan.steps directly
 # without a cast.
-def _format_step_rules(
+def _format_step_descriptions(
     steps: Sequence[StepUnion],
+    step_statuses: Sequence[StepStatus],
 ) -> str:
-    """Format plan steps as structured context for the summary LLM.
+    """Format plan steps with their status as context for the summary LLM.
 
-    Formats each step as a line with step_id, rule, strategy,
-    and target columns so the LLM can produce a concise bullet list.
+    Formats each step as a line with step_id, rule, step status, strategy
+    and target columns; a failed step also gets the line of its error that
+    states the problem.
 
     Args:
-        steps: List of RecoveryStep from the executed plan.
+        steps: Steps of the executed plan, in plan order.
+        step_statuses: Every step's status at the end of the run.
 
     Returns:
-        Formatted string with one step per line.
+        One line per step, e.g.
+            - Step step_1: Fill station_region from ... (step status:
+              completed, strategy: source_join, target columns:
+              station_region)
+            - Step step_2: Fill elevation_m from ... (step status: failed,
+              strategy: web_lookup, target columns: elevation_m, error:
+              ColumnNotFoundError: unable to find column "station_id")
     """
+    statuses = {status.step_id: status for status in step_statuses}
     step_lines = []
     for step in steps:
-        step_lines.append(
-            f'- Step {step.step_id}: {step.rule} '
-            f'(strategy: {step.strategy}, '
-            f'target columns: {", ".join(step.target_columns)})'
+        step_status = statuses[step.step_id]
+        details = (
+            f'step status: {step_status.status}, '
+            f'strategy: {step.strategy}, '
+            f'target columns: {", ".join(step.target_columns)}'
         )
+        # a failed step gets the one line of its error trace that states
+        # the problem, e.g. ', error: KeyError: station_id' or, for a step
+        # blocked by another, ', error: depends on step_2, which failed'
+        if step_status.status == 'failed':
+            error_line = find_error_line(step_status.error_details)
+            details += f', error: {error_line or "no error details"}'
+        step_lines.append(f'- Step {step.step_id}: {step.rule} ({details})')
     return '\n'.join(step_lines)
 
 
 def _build_step_summary_fallback(
     steps: Sequence[StepUnion],
+    step_statuses: Sequence[StepStatus],
 ) -> str:
     """Deterministic fallback for step summary when LLM fails.
 
-    Produces a bullet list using step rules trimmed to
-    a single line of at most 120 characters each.
+    Lists every step with its rule trimmed to a single line of at most
+    120 characters, and every failed step's error line in a Steps not
+    completed section.
 
     Args:
-        steps: List of RecoveryStep from the executed plan.
+        steps: Steps of the executed plan, in plan order.
+        step_statuses: Every step's status at the end of the run.
 
     Returns:
-        Markdown bullet list string.
+        The Fill Steps section, plus the Steps not completed section when
+        a step failed, e.g.
+            ## Fill Steps
+
+            - step_1: Fill station_region from stations_2024.csv
+            - step_2: Fill elevation_m from weather pages Failed.
+
+            ## Steps not completed
+
+            - step_2: ColumnNotFoundError: unable to find column ...
     """
-    lines = []
+    statuses = {status.step_id: status for status in step_statuses}
+    fill_lines = []
+    failed_lines = []
     for step in steps:
         rule = step.rule
         # trim to one line
@@ -528,8 +563,21 @@ def _build_step_summary_fallback(
             rule = rule.split('\n')[0]
         if len(rule) > 120:
             rule = rule[:117] + '...'
-        lines.append(f'- **{step.step_id}**: {rule}')
-    return '\n'.join(lines)
+        step_status = statuses[step.step_id]
+        if step_status.status == 'failed':
+            fill_lines.append(f'- {step.step_id}: {rule} Failed.')
+            # the one line of its error trace that states the problem, e.g.
+            # '- step_2: KeyError: station_id'
+            error_line = find_error_line(step_status.error_details)
+            failed_lines.append(
+                f'- {step.step_id}: {error_line or "no error details"}'
+            )
+        else:
+            fill_lines.append(f'- {step.step_id}: {rule}')
+    summary = '## Fill Steps\n\n' + '\n'.join(fill_lines)
+    if failed_lines:
+        summary += '\n\n## Steps not completed\n\n' + '\n'.join(failed_lines)
+    return summary
 
 
 def _generate_plan_summary(
@@ -550,13 +598,20 @@ def _generate_plan_summary(
     #   Missing Value Summary:\n<content>\n\n
     #   Sample Plan Diff:\n<content>
     blob = '\n\n'.join(f'{label}:\n{content}' for label, content in sections)
+    # prompt names from the version settings, e.g. 'v0_plan_summary_system'
+    system_prompt = (
+        f'v{settings.plan_summary_system_prompt_version}_plan_summary_system'
+    )
+    user_prompt = (
+        f'v{settings.plan_summary_user_prompt_version}_plan_summary_user'
+    )
     try:
         llm = get_summary_llm()
         messages = build_prompt_messages(
-            ['plan_summary_system', 'plan_summary_user'],
+            [system_prompt, user_prompt],
             {
-                'plan_summary_system': {'char_cap': char_cap},
-                'plan_summary_user': {
+                system_prompt: {'char_cap': char_cap},
+                user_prompt: {
                     'sections': blob,
                     'char_cap': char_cap,
                 },
@@ -620,15 +675,17 @@ def build_text_summary_md(
     plan: Optional[PlanUnion],
     run_stats: dict,
     uncommitted_fills: list[UncommittedFills],
+    step_statuses: Sequence[StepStatus],
     sources_metadata: Optional[list[SourceMetadata]] = None,
 ) -> str:
     """Build the user-facing text summary as markdown.
 
-    Assembles four sections:
+    Assembles these sections:
     1. Dataset understanding — LLM-summarized from plan fields,
        with raw data_understanding as fallback on failure
-    2. Recovery steps — LLM-generated bullet list, with
-       deterministic fallback on failure
+    2. Fill steps — every step in order, plus steps not completed when
+       a step failed; LLM-generated, with deterministic fallback on
+       failure
     3. Results — deterministic sentences from run_stats
     4. Left empty — the columns holding cells the run attempted to
        recover but refused, only when there are any
@@ -639,6 +696,7 @@ def build_text_summary_md(
         run_stats: Aggregate run statistics from build_run_stats.
         uncommitted_fills: Per column and reason counts of the values
             step_dispatcher and confidence_scorer refused.
+        step_statuses: Every step's status at the end of the run.
         sources_metadata: Source file metadata used to revert
             semantic handles in LLM output to original filenames.
 
@@ -681,13 +739,25 @@ def build_text_summary_md(
         step_summary = None
         try:
             llm = get_summary_llm()
-            step_rules = _format_step_rules(plan.steps)
+            step_descriptions = _format_step_descriptions(
+                plan.steps, step_statuses
+            )
+            # prompt names from the version settings, e.g.
+            # 'v1_step_summary_system'
+            system_prompt = (
+                f'v{settings.step_summary_system_prompt_version}'
+                '_step_summary_system'
+            )
+            user_prompt = (
+                f'v{settings.step_summary_user_prompt_version}'
+                '_step_summary_user'
+            )
             # use prompt templates registered in templates.py
             messages = build_prompt_messages(
-                ['step_summary_system', 'step_summary_user'],
+                [system_prompt, user_prompt],
                 {
-                    'step_summary_user': {
-                        'step_rules': step_rules,
+                    user_prompt: {
+                        'step_descriptions': step_descriptions,
                     }
                 },
             )
@@ -709,14 +779,27 @@ def build_text_summary_md(
             )
 
         if not step_summary:
-            step_summary = _build_step_summary_fallback(plan.steps)
+            step_summary = _build_step_summary_fallback(
+                plan.steps, step_statuses
+            )
+
+        # the Steps not completed section belongs only to runs with a
+        # failed step; when none failed, cut it and anything after it
+        any_failed = any(status.status == 'failed' for status in step_statuses)
+        if not any_failed:
+            # keep the text before the heading; the whole text when the
+            # heading is not there
+            before_heading = step_summary.split('## Steps not completed')[0]
+            step_summary = before_heading.rstrip()
 
         # swap internal semantic handles for the user's original
         # filenames so the step summary references uploaded files
         if sources_metadata:
             step_summary = _revert_handles(step_summary, sources_metadata)
 
-        sections.append(f'## Recovery Steps\n\n{step_summary}')
+        # the step summary holds its own Fill Steps and Steps not
+        # completed headings
+        sections.append(step_summary)
 
     # 3. deterministic results sentences from run_stats, reading as a
     # chain: how many missing cells the run tried to recover, how much

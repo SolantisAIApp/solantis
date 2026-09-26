@@ -285,12 +285,13 @@ def graph_output_handler(
         graph_mode=state.graph_mode,
     )
 
-    # Build text summary markdown for UI — three parts:
-    # dataset understanding, LLM step summary, run stats sentence
+    # Build text summary markdown for UI: dataset understanding, the fill
+    # steps with the steps not completed, run stats sentences
     text_summary_md = build_text_summary_md(
         plan=state.plan,
         run_stats=run_stats,
         uncommitted_fills=state.uncommitted_fills,
+        step_statuses=state.step_statuses,
         sources_metadata=sources_metadata,
     )
 
