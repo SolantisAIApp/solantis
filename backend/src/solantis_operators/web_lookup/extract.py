@@ -389,8 +389,8 @@ def _extract_values_from_pages(
         usage.get('input_tokens'),
         usage.get('output_tokens'),
     )
-    # TODO: remove after the #649 test run; printed so the tokens show in the
-    # step notebook's output, where logging is dropped
+    # printed, since logging in the notebook kernel is dropped; the sandbox
+    # task reads this line into the run's cost table
     print(
         f'💰 [extract] model={EXTRACT_MODEL} key_values={len(key_values)} '
         f'input_tokens={usage.get("input_tokens")} '
@@ -466,6 +466,9 @@ def _extract_values_from_top_page(
             }
             for key_value in key_values
         ]
+    # the page opened is one Tavily page request; printed, since logging in
+    # the notebook kernel is dropped, for the run's cost table
+    print('💰 [fetch] source_type=page requests=1')
     # keep only the top of the page, where facts about one entity sit
     top_of_page: Page = {
         **pages[0],

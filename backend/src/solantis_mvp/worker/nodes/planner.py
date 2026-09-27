@@ -6,6 +6,7 @@ structured SampleRecoveryPlan as a terminal tool call.
 
 import json
 import logging
+import time
 from typing import Literal, TypedDict, TypeVar, cast
 
 import polars as pl
@@ -394,19 +395,24 @@ def _run_planner_agent_loop(
     # open_url calls made so far in this run, capped at MAX_OPEN_URL_CALLS
     open_url_calls = 0
     while iteration < max_iterations:
-        # ask the LLM for the next move (tool call or terminal plan)
+        # ask the LLM for the next move (tool call or terminal plan), timed
+        # for the log, e.g. how long writing the plan takes
+        call_started = time.monotonic()
         response = llm_with_tools.invoke(messages)
+        call_seconds = time.monotonic() - call_started
         messages.append(response)
 
-        # log token usage and cost from the LLM provider for this iteration,
-        # and add the call to the run's cost table
+        # log token usage, cost and duration from the LLM provider for this
+        # iteration, and add the call to the run's cost table
         if hasattr(response, 'usage_metadata') and response.usage_metadata:
             model = response.response_metadata.get('model_name', '')
             cost = record_llm_call('planner', model, response.usage_metadata)
             log.info(
-                '💰 [planner] iteration=%d model=%s usage=%s cost=%s',
+                '💰 [planner] iteration=%d model=%s seconds=%.1f usage=%s '
+                'cost=%s',
                 iteration,
                 model,
+                call_seconds,
                 json.dumps(response.usage_metadata, default=str, indent=None),
                 format_cost(cost),
             )

@@ -9,6 +9,7 @@ import jupytext  # type: ignore[import-untyped]
 import nbformat
 from langchain_core.tools import InjectedToolArg, tool
 
+from solantis_mvp.worker.helpers.llm_cost import record_notebook_costs
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 
 log = logging.getLogger('solantis.graph')
@@ -591,4 +592,7 @@ def validate(
         graph_mode=graph_mode,
         parameters=parameters,
     )
+    # the notebook's LLM calls and web requests go to the run's cost table
+    # and are taken out of the result, so the engineer never reads them
+    record_notebook_costs('engineer', result.pop('notebook_costs', None))
     return json.dumps(result)

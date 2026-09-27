@@ -2,6 +2,7 @@
 
 import functools
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
@@ -25,6 +26,21 @@ except ImportError:
 # opening pages is 1 credit per 5 pages (docs.tavily.com api-credits page,
 # checked 2026-09-23; our calls use the default basic depth)
 TAVILY_USD_PER_CREDIT = 0.008
+# Tavily credits one notebook web request uses, by source type: a basic
+# search is 1 credit, an opened page 1/5 of one, an API call no Tavily
+TAVILY_CREDITS_PER_REQUEST = {'search': 1.0, 'page': 0.2, 'api': 0.0}
+
+# the line a notebook prints per extract LLM call, e.g. "💰 [extract]
+# model=claude-haiku-4-5-20251001 key_values=6 input_tokens=5187
+# output_tokens=810" -> ("claude-haiku-4-5-20251001", "5187", "810")
+EXTRACT_CALL_PATTERN = re.compile(
+    r'💰 \[extract\] model=(\S+) .*?input_tokens=(\d+) output_tokens=(\d+)'
+)
+# the line a notebook prints per batch of web requests, e.g. "💰 [fetch]
+# source_type=search requests=13" -> ("search", "13")
+FETCH_REQUESTS_PATTERN = re.compile(
+    r'💰 \[fetch\] source_type=(\w+) requests=(\d+)'
+)
 
 
 @dataclass
@@ -186,6 +202,63 @@ def record_unmeasured_call(node: str) -> None:
     node_costs = _get_node_costs(node)
     if node_costs is not None:
         node_costs.unmeasured_calls += 1
+
+
+def find_notebook_costs(output_text: str) -> dict[str, Any]:
+    """Find a notebook's LLM calls and web requests in its printed output.
+
+    Args:
+        output_text: Everything the notebook's cells printed, e.g. with
+            the line "💰 [extract] model=claude-haiku-4-5-20251001
+            key_values=6 input_tokens=5187 output_tokens=810".
+
+    Returns:
+        The notebook's extract LLM calls and its web requests per source
+        type. Example:
+            {"llm_calls": [{"model": "claude-haiku-4-5-20251001",
+              "input_tokens": 5187, "output_tokens": 810}],
+             "requests": {"search": 13, "page": 1}}
+    """
+    llm_calls = [
+        {
+            'model': model,
+            'input_tokens': int(input_tokens),
+            'output_tokens': int(output_tokens),
+        }
+        for model, input_tokens, output_tokens in EXTRACT_CALL_PATTERN.findall(
+            output_text
+        )
+    ]
+    requests: dict[str, int] = {}
+    for source_type, count in FETCH_REQUESTS_PATTERN.findall(output_text):
+        requests[source_type] = requests.get(source_type, 0) + int(count)
+    return {'llm_calls': llm_calls, 'requests': requests}
+
+
+def record_notebook_costs(
+    node: str, notebook_costs: Optional[Mapping[str, Any]]
+) -> None:
+    """Add a notebook run's LLM calls and web requests to the run's costs.
+
+    Args:
+        node: The node that ran the notebook, e.g. "executor".
+        notebook_costs: What find_notebook_costs found in the notebook's
+            output, or None when the sandbox task did not report any.
+
+    Returns:
+        None; the calls and Tavily credits show under the node in the
+        run's cost table.
+    """
+    if not notebook_costs:
+        return
+    for call in notebook_costs.get('llm_calls', []):
+        record_llm_call(node, call['model'], call)
+    # web requests turned into Tavily credits, e.g. 13 searches -> 13.0
+    credits = sum(
+        count * TAVILY_CREDITS_PER_REQUEST.get(source_type, 0.0)
+        for source_type, count in notebook_costs.get('requests', {}).items()
+    )
+    record_tavily_credits(node, credits)
 
 
 def format_cost(cost: Optional[float]) -> str:

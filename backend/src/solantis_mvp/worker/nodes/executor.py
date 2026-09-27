@@ -16,7 +16,10 @@ from solantis_mvp.helpers.file_storage import (
     s3_uri_to_key,
 )
 from solantis_mvp.worker.config import settings as app_settings
-from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
+from solantis_mvp.worker.helpers.llm_cost import (
+    measure_node_runtime,
+    record_notebook_costs,
+)
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 from solantis_mvp.worker.schemas.step_execution import (
     CodeAttempt,
@@ -104,6 +107,8 @@ def executor(worker_state: StepWorkerState) -> Command:
         graph_mode=worker_state.graph_mode,
         parameters=parameters,
     )
+    # the notebook's LLM calls and web requests go to the run's cost table
+    record_notebook_costs('executor', result.pop('notebook_costs', None))
     execution_passed = result.get('passed', False)
     execution_error = result.get('error', 'Unknown execution error')
     cell_index = result.get('cell_index', -1)

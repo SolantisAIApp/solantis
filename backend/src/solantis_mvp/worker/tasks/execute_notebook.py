@@ -24,6 +24,7 @@ from solantis_mvp.helpers.file_storage import (
     download_s3_to_tmp,
 )
 from solantis_mvp.worker.celery_app import app as celery_app
+from solantis_mvp.worker.helpers.llm_cost import find_notebook_costs
 
 log = logging.getLogger('solantis.notebook_executor')
 
@@ -60,6 +61,31 @@ def _format_error_trace(error: PapermillExecutionError) -> str:
     if len(trace) > MAX_ERROR_TRACE_CHARS:
         trace = '...[start of the trace cut]\n' + trace[-MAX_ERROR_TRACE_CHARS:]
     return trace
+
+
+def _read_notebook_costs(nb: nbformat.NotebookNode) -> dict:
+    """Read the LLM calls and web requests an executed notebook printed.
+
+    Args:
+        nb: The executed notebook, with its cells' outputs.
+
+    Returns:
+        The costs find_notebook_costs finds in the cells' printed output,
+        e.g. {"llm_calls": [{"model": "claude-haiku-4-5-20251001",
+        "input_tokens": 5187, "output_tokens": 810}], "requests":
+        {"page": 1}}
+    """
+    printed = []
+    for cell in nb.cells:
+        for output in cell.get('outputs', []):
+            if output.get('output_type') == 'stream':
+                # a stream's text is a string, or a list of lines in an
+                # older notebook format
+                text = output.get('text', '')
+                if isinstance(text, list):
+                    text = ''.join(text)
+                printed.append(text)
+    return find_notebook_costs('\n'.join(printed))
 
 
 def _syntax_check_cells(nb: nbformat.NotebookNode) -> dict | None:
@@ -111,8 +137,9 @@ def execute_notebook(
             input_path, output_path, dataset_profile.
 
     Returns:
-        {"passed": True} on success.
-        {"passed": False, "cell_index": int, "error": str} on failure.
+        {"passed": True, "notebook_costs": dict} on success.
+        {"passed": False, "cell_index": int, "error": str} on failure,
+        with "notebook_costs" when the notebook ran up to a failed cell.
     """
     bucket = _settings.aws_data_bucket
 
@@ -133,7 +160,7 @@ def execute_notebook(
         executed_s3_key = build_executed_notebook_key(notebook_s3_key)
         output_path = f's3://{bucket}/{executed_s3_key}'
 
-        pm.execute_notebook(
+        executed_nb = pm.execute_notebook(
             notebook_path,
             output_path,
             parameters=parameters or {},
@@ -141,14 +168,31 @@ def execute_notebook(
             start_timeout=120,
         )
 
-        return {'passed': True}
+        # the LLM calls and web requests the notebook made, for the run's
+        # cost table; the graph worker records them and never passes them on
+        return {
+            'passed': True,
+            'notebook_costs': _read_notebook_costs(executed_nb),
+        }
 
     except PapermillExecutionError as exc:
-        return {
+        failed_result = {
             'passed': False,
             'cell_index': exc.cell_index,
             'error': _format_error_trace(exc),
         }
+        # the calls made before the error cost too; Papermill has written
+        # the executed copy to S3, and without it the costs are left out
+        try:
+            executed_nb = pm.iorw.load_notebook_node(output_path)
+            failed_result['notebook_costs'] = _read_notebook_costs(executed_nb)
+        except Exception as read_error:
+            log.warning(
+                'could not read the costs of failed notebook %s: %s',
+                output_path,
+                read_error,
+            )
+        return failed_result
 
     except SoftTimeLimitExceeded:
         return {

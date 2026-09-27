@@ -368,6 +368,13 @@ def _fetch(
         len(distinct_requests),
         key_values.height,
     )
+    # printed, since logging in the notebook kernel is dropped; the sandbox
+    # task reads this line into the run's cost table, e.g.
+    # "💰 [fetch] source_type=search requests=13"
+    print(
+        f'💰 [fetch] source_type={source_type} '
+        f'requests={len(distinct_requests)}'
+    )
 
     # look up each key value's pages through its request, e.g.
     # {"LIS airport city": [{url, text, has_page_text}, ...]}; a skipped
