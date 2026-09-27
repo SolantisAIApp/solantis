@@ -823,9 +823,9 @@ def build_text_summary_md(
     filled_pct = round(filled / attempted * 100) if attempted else 0
     sections.append(
         f'## Results\n\n'
-        f'Recovery was attempted for {attempted} of your {missing_before} '
-        f'missing cells ({attempted_pct}%). {filled_pct}% of the attempted '
-        f'cells were filled, with an average confidence of {avg_confidence}.'
+        f'We tried to fill {attempted} of your {missing_before} missing '
+        f'cells ({attempted_pct}%). {filled_pct}% of them were filled, with '
+        f'an average confidence of {avg_confidence}.'
     )
 
     if left_empty:
@@ -840,10 +840,10 @@ def build_text_summary_md(
         )
         sections.append(
             f'## Left empty\n\n'
-            f'{round(left_empty / attempted * 100)}% of attempted cells '
-            f'could not be committed to, as we had no confidence in the '
-            f'recovered values. These cells are still empty in your output '
-            f'dataset. Columns affected: {columns}.'
+            f'{round(left_empty / attempted * 100)}% of the cells we tried '
+            f'to fill were left empty, as we had no confidence in the values '
+            f'found. These cells are still empty in your output dataset. '
+            f'Columns affected: {columns}.'
         )
 
     return '\n\n'.join(sections)
