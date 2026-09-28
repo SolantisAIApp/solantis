@@ -22,6 +22,10 @@ You can edit only the Operator parameters cell and your own cells. All other cel
 
 Every cell still shows its output from the failed run. Read the outputs of the call cells above the one that failed to see what each function returned, because earlier cells can cause an error that only shows up in a later cell.
 
+## Constraints
+
+- Your code must never modify `df_input`. `df_input` is the dataset as the user uploaded it, and a result built from a changed `df_input` hands the user data they never uploaded, as if it were their own.
+
 ## The validation cell
 
 The validation cell is the authoritative specification of what passes. It enforces the same rules for every step:

@@ -10,6 +10,7 @@ import nbformat
 from langchain_core.tools import InjectedToolArg, tool
 
 from solantis_mvp.worker.helpers.llm_cost import record_notebook_costs
+from solantis_mvp.worker.helpers.notebook_builder import INPUT_COPY_NAME
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 
 log = logging.getLogger('solantis.graph')
@@ -85,6 +86,20 @@ def _render_output(output: Any) -> dict:
     return {'output_type': output_type, 'text': text}
 
 
+def _is_hidden_cell(cell: nbformat.NotebookNode) -> bool:
+    """Check whether a cell is hidden from the engineer.
+
+    Args:
+        cell: A notebook cell.
+
+    Returns:
+        True for a cell with Jupyter's collapsed flag, such as the hidden
+        copy of df_input, e.g. metadata {"jupyter": {"source_hidden":
+        true}}; False for every other cell.
+    """
+    return bool(cell.metadata.get('jupyter', {}).get('source_hidden'))
+
+
 def _find_cells_by_tag(
     notebook: nbformat.NotebookNode,
     tag: str,
@@ -98,12 +113,13 @@ def _find_cells_by_tag(
         output.
 
     Returns:
-        A list of notebook cells with the given tag.
+        A list of notebook cells with the given tag, without hidden cells.
     """
     return [
         cell
         for cell in notebook.cells
         if tag in (cell.metadata.get('tags') or [])
+        and not _is_hidden_cell(cell)
     ]
 
 
@@ -231,6 +247,12 @@ def read_notebook(
         The notebook as a Python script string.
     """
     nb = nbformat.read(notebook_uri, as_version=4)
+    # a hidden cell shows only as a comment, without its code and metadata,
+    # so the cells keep their count; the file itself is not changed
+    for cell in nb.cells:
+        if _is_hidden_cell(cell):
+            cell.source = '# hidden cell, cannot be edited'
+            cell.metadata = {}
     script = jupytext.writes(nb, fmt='py:percent')
     return script
 
@@ -421,6 +443,16 @@ def write_code_cell(
             {'error': f'Invalid Python syntax: {exc}. Fix and retry.'}
         )
 
+    # the hidden copy of df_input, which df_input is restored from before
+    # the validation cell, can never be used by the engineer's code
+    if INPUT_COPY_NAME in code:
+        return json.dumps(
+            {
+                'error': f'Your code uses {INPUT_COPY_NAME}, a variable of '
+                'a hidden cell that code cannot use. Work on df.'
+            }
+        )
+
     nb = nbformat.read(notebook_uri, as_version=4)
 
     # check if the seed cell (last "code"-tagged cell) is still
@@ -479,6 +511,16 @@ def edit_code_cell(
     except SyntaxError as exc:
         return json.dumps(
             {'error': f'Invalid Python syntax: {exc}. Fix and retry.'}
+        )
+
+    # the hidden copy of df_input, which df_input is restored from before
+    # the validation cell, can never be used by the engineer's code
+    if INPUT_COPY_NAME in code:
+        return json.dumps(
+            {
+                'error': f'Your code uses {INPUT_COPY_NAME}, a variable of '
+                'a hidden cell that code cannot use. Work on df.'
+            }
         )
 
     nb = nbformat.read(notebook_uri, as_version=4)

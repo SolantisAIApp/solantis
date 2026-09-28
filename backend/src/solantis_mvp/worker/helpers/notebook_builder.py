@@ -23,6 +23,11 @@ log = logging.getLogger('solantis.graph')
 # requests; Polars displays at most 8 rows of a frame by default
 PREVIEW_ROWS = 8
 
+# name of the hidden copy of df_input in a step notebook, which df_input
+# is restored from right before the validation cell; the engineer's code
+# can never contain it
+INPUT_COPY_NAME = '_df_input_copy'
+
 # body of the validation cell, run after the step's code on `df_input`
 # (the step's input) and `df` (its output); TARGET_COLUMNS is set above it.
 # Lazy: each check reads only the row id, target columns and source, and
@@ -390,6 +395,43 @@ def _create_code_cell(source: str, tag: str) -> nbformat.NotebookNode:
     return cell
 
 
+def _create_input_copy_cells() -> tuple[
+    nbformat.NotebookNode, nbformat.NotebookNode
+]:
+    """Returns the hidden cells that keep df_input as uploaded for the
+    validation cell.
+
+    The copy cell goes right below the input cell and the restore cell
+    right above the validation cell, so the checks compare df against
+    the input as uploaded, whatever the code in between did to df_input.
+    Both are hidden from the engineer and locked by their tags.
+
+    Returns:
+        The copy cell and the restore cell, e.g.
+            _df_input_copy = df_input.clone()
+            df_input = _df_input_copy
+    """
+    copy_cell = _create_code_cell(
+        source=(
+            '# a copy of df_input as uploaded, for the validation cell\n'
+            f'{INPUT_COPY_NAME} = df_input.clone()'
+        ),
+        tag='input',
+    )
+    restore_cell = _create_code_cell(
+        source=(
+            '# the validation cell checks df against df_input as uploaded\n'
+            f'df_input = {INPUT_COPY_NAME}'
+        ),
+        tag='validation',
+    )
+    # Jupyter's flag for a collapsed cell; the engineer's read tools show
+    # a cell with this flag only as a comment, e.g. "# hidden cell"
+    for cell in (copy_cell, restore_cell):
+        cell.metadata['jupyter'] = {'source_hidden': True}
+    return copy_cell, restore_cell
+
+
 def _execute_setup_cells(notebook: nbformat.NotebookNode) -> None:
     """Execute parameters/input/context cells via nbclient so their
     outputs are frozen into the notebook for the agent to read later.
@@ -474,6 +516,9 @@ def build_step_notebook(
     }
     notebook.metadata['language_info'] = {'name': 'python'}
 
+    # the hidden cells keeping df_input as uploaded for the validation cell
+    copy_cell, restore_cell = _create_input_copy_cells()
+
     # build cell list — parameters cell comes first (Papermill
     # convention), then input + context, then validation + output.
     # Source cells are conditional on strategy.
@@ -484,6 +529,7 @@ def build_step_notebook(
         _create_code_cell(source=_imports_code(step), tag='input'),
         _create_markdown_cell(source=_input_markdown()),
         _create_code_cell(source=_input_code(), tag='input'),
+        copy_cell,
         _create_markdown_cell(source=_profile_markdown()),
         _create_code_cell(source=_profile_code(), tag='context'),
         _create_markdown_cell(source=_null_report_markdown()),
@@ -514,6 +560,7 @@ def build_step_notebook(
 
     cells.extend(
         [
+            restore_cell,
             _create_code_cell(
                 source=_write_baseline_validation_code(step.target_columns),
                 tag='validation',
