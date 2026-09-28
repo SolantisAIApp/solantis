@@ -39,6 +39,7 @@ from solantis_mvp.worker.tools.notebook_tools import (
     edit_markdown_cell,
     read_notebook,
     read_notebook_cell,
+    stop_step,
     validate,
     write_code_cell,
     write_markdown_cell,
@@ -70,6 +71,9 @@ class EngineerLoopResult(NamedTuple):
     last_error_cell: int | None
     # how many validate runs the loop made
     validates: int
+    # the engineer called stop_step: the step cannot be fixed, or a fix
+    # would be too expensive, and failure_reason holds its reason
+    stopped: bool = False
 
 
 def _run_engineer_agent_loop(
@@ -224,6 +228,25 @@ def _run_engineer_agent_loop(
                 result_str[:400] + ('…' if len(result_str) > 400 else ''),
             )
 
+            # the engineer stopped the step: it cannot be fixed, or a fix
+            # would be too expensive; the loop ends with its reason and no
+            # error trace, so the reason becomes the step's error_details
+            if tool_call['name'] == 'stop_step' and tool_fn is not None:
+                reason = tool_call['args'].get('reason', '')
+                log.info(
+                    '🛠️  [engineer] ❌ step=%r stopped: %s',
+                    injected_args['step_id'],
+                    reason,
+                )
+                return EngineerLoopResult(
+                    passed=False,
+                    failure_reason=reason,
+                    last_error=None,
+                    last_error_cell=None,
+                    validates=validate_calls,
+                    stopped=True,
+                )
+
             # track validate calls and check for pass/budget
             if tool_call['name'] == 'validate':
                 validate_calls += 1
@@ -371,6 +394,7 @@ def engineer(worker_state: StepWorkerState) -> Command:
         edit_code_cell,
         edit_markdown_cell,
         validate,
+        stop_step,
     ]
     if is_operator_fix:
         tools.append(read_operator_source)
@@ -434,8 +458,9 @@ def engineer(worker_state: StepWorkerState) -> Command:
 
     # loop 2, only for an engineer step whose loop 1 did not pass: a new
     # call starts a fresh conversation, with the engineer step's fix prompt
-    # and loop 1's last error, or its reason in words when no validate failed
-    if not loop_result.passed and not is_correction:
+    # and loop 1's last error, or its reason in words when no validate failed.
+    # A step the engineer stopped gets no second attempt
+    if not loop_result.passed and not loop_result.stopped and not is_correction:
         fix_context = {
             'failed_cell_index': (
                 loop_result.last_error_cell
@@ -458,12 +483,20 @@ def engineer(worker_state: StepWorkerState) -> Command:
         loops_run = 2
         validates += loop_result.validates
 
-    # one line per step, to compare how steps end across runs
+    # one line per step, to compare how steps end across runs; a step the
+    # engineer stopped shows as stopped, other failures as failed
+    outcome = (
+        'completed'
+        if loop_result.passed
+        else 'stopped'
+        if loop_result.stopped
+        else 'failed'
+    )
     log.info(
         '🛠️  [engineer] %s step=%r outcome=%s loop=%d validates=%d notebook=%s',
         '✅' if loop_result.passed else '❌',
         step.step_id,
-        'completed' if loop_result.passed else 'failed',
+        outcome,
         loops_run,
         validates,
         'operator' if operator is not None else 'engineer',
