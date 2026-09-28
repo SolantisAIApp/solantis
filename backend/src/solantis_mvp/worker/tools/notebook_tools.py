@@ -368,17 +368,14 @@ def stop_step(
     reason: str,
     notebook_uri: Annotated[str, InjectedToolArg],
 ) -> str:
-    """Stop this step because it cannot be fixed, or because a fix would be
-    too expensive.
+    """Stop this step because it cannot be fixed.
 
     Args:
         reason: One plain sentence of at most about 25 words, without code
             or error names, saying what went wrong and why it cannot be
-            fixed, or what a fix would need and why that is too expensive.
-            For example "The weather service now requires a paid API key,
-            so this step cannot request the station elevations." or "The
-            museum list page no longer lists these museums, and a search
-            per museum would cost 80 requests instead of one page."
+            fixed. For example "The uploaded supplier file does not list
+            the product codes of the rows missing a price, so their prices
+            cannot be looked up by product code."
 
     Returns:
         JSON string ``{"stopped": true}``; the step ends as not completed

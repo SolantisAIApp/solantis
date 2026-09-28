@@ -71,8 +71,8 @@ class EngineerLoopResult(NamedTuple):
     last_error_cell: int | None
     # how many validate runs the loop made
     validates: int
-    # the engineer called stop_step: the step cannot be fixed, or a fix
-    # would be too expensive, and failure_reason holds its reason
+    # the engineer called stop_step: the step cannot be fixed, and
+    # failure_reason holds its reason
     stopped: bool = False
 
 
@@ -228,9 +228,9 @@ def _run_engineer_agent_loop(
                 result_str[:400] + ('…' if len(result_str) > 400 else ''),
             )
 
-            # the engineer stopped the step: it cannot be fixed, or a fix
-            # would be too expensive; the loop ends with its reason and no
-            # error trace, so the reason becomes the step's error_details
+            # the engineer stopped the step because it cannot be fixed; the
+            # loop ends with its reason and no error trace, so the reason
+            # becomes the step's error_details
             if tool_call['name'] == 'stop_step' and tool_fn is not None:
                 reason = tool_call['args'].get('reason', '')
                 log.info(
