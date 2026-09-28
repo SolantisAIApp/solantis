@@ -353,6 +353,7 @@ def _run_planner_agent_loop(
     injected_args: dict,
     plan_class: type[PlanT],
     *,
+    plan_context: dict | None = None,
     max_iterations: int = MAX_ITERATIONS,
 ) -> PlanT | None:
     """Run the planner's tool-calling loop.
@@ -371,6 +372,10 @@ def _run_planner_agent_loop(
             they don't declare via InjectedToolArg.
         plan_class: The plan schema bound as a terminal tool. Its
             class name is detected to end the loop.
+        plan_context: The dataset's columns and its columns with missing
+            values, which the submitted plan's steps are checked against,
+            e.g. {"dataset_columns": ["name", "city"],
+            "columns_with_missing_values": ["city"]}; None skips the check.
         max_iterations: Hard cap on LLM calls; on exhaustion, falls
             back to a single forced `with_structured_output` call.
 
@@ -444,7 +449,9 @@ def _run_planner_agent_loop(
             # and return — loop is done. A plan that breaks a rule of the
             # plan model gets its errors as the tool call's reply instead
             try:
-                return plan_class(**plan_tool_call['args'])
+                return plan_class.model_validate(
+                    plan_tool_call['args'], context=plan_context
+                )
             except ValidationError as validation_error:
                 plan_errors = _format_plan_errors(
                     validation_error, plan_tool_call['args']
@@ -561,6 +568,20 @@ def _plan_sample(
         'sources_metadata': sources_metadata,
     }
 
+    # construct the dataset context for the plan validators with the
+    # target's columns and the target columns with missing values from the
+    # missing value report, e.g. ["ticker", "city"]
+    plan_context = (
+        {
+            'dataset_columns': target_df.columns,
+            'columns_with_missing_values': [
+                column.name for column in state.missing_value_report.columns
+            ],
+        }
+        if state.missing_value_report
+        else None
+    )
+
     try:
         # run the tool-calling loop until the LLM emits the plan
         plan = _run_planner_agent_loop(
@@ -571,6 +592,7 @@ def _plan_sample(
             messages=messages,
             injected_args=injected_args,
             plan_class=SampleRecoveryPlan,
+            plan_context=plan_context,
         )
 
         if plan is None:

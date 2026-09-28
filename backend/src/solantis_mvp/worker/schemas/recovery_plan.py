@@ -13,7 +13,7 @@ the `step_type` and `plan_type` literals on each subclass.
 
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
 # ---------------------------------------------------------------------------
 # Web lookup
@@ -281,6 +281,59 @@ def _check_extract_instruction_columns(
         )
 
 
+def _check_step_columns(
+    target_columns: list[str],
+    web_lookup: Optional[WebLookupSpec],
+    plan_context: Optional[dict],
+) -> None:
+    """Check a step's columns against the dataset the plan is for.
+
+    Args:
+        target_columns: The step's target columns, e.g. ["city"].
+        web_lookup: The step's web lookup spec, or None for other steps.
+        plan_context: The dataset's columns and its columns with missing
+            values, e.g. {"dataset_columns": ["name", "city"],
+            "columns_with_missing_values": ["city"]}; None when the plan
+            is built without it, e.g. in code, and then nothing is checked.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: If a target column is not in the dataset or has no
+            missing values, or a key column is not in the dataset, e.g.
+            "target column 'founded_year' is not in the dataset. The
+            dataset has the columns ['name', 'city']."
+    """
+    if plan_context is None:
+        return
+    dataset_columns = plan_context['dataset_columns']
+    columns_with_missing_values = plan_context['columns_with_missing_values']
+    key_columns = web_lookup.key_columns if web_lookup else []
+
+    problems = []
+    for column in target_columns:
+        if column not in dataset_columns:
+            problems.append(
+                f'target column {column!r} is not in the dataset. The '
+                f'dataset has the columns {dataset_columns}.'
+            )
+        elif column not in columns_with_missing_values:
+            problems.append(
+                f'target column {column!r} has no missing values, so this '
+                'step has nothing to fill. The columns with missing values '
+                f'are {columns_with_missing_values}.'
+            )
+    for column in key_columns:
+        if column not in dataset_columns:
+            problems.append(
+                f'key column {column!r} is not in the dataset. The dataset '
+                f'has the columns {dataset_columns}.'
+            )
+    if problems:
+        raise ValueError(' '.join(problems))
+
+
 # ---------------------------------------------------------------------------
 # Sample variants
 # ---------------------------------------------------------------------------
@@ -419,6 +472,22 @@ class SampleRecoveryStep(BaseModel):
             The step, when the spec has one instruction per target column.
         """
         _check_extract_instruction_columns(self.target_columns, self.web_lookup)
+        return self
+
+    @model_validator(mode='after')
+    def _check_columns(self, info: ValidationInfo) -> 'SampleRecoveryStep':
+        """Check the step's columns against the dataset the plan is for.
+
+        Args:
+            info: Pydantic's validation info; its context is the dataset's
+                columns the planner passes to model_validate, or None.
+
+        Returns:
+            The step, when its target and key columns suit the dataset.
+        """
+        # check that each target column is in the dataset and has missing
+        # values, and that each web lookup key column is in the dataset
+        _check_step_columns(self.target_columns, self.web_lookup, info.context)
         return self
 
 
