@@ -6,6 +6,7 @@ from langgraph.graph import END, StateGraph
 from solantis_mvp.redis.checkpointer import get_checkpointer
 from solantis_mvp.redis.config import RedisSettings
 from solantis_mvp.worker.edges.pipeline_builder import (
+    route_null_profiler_result,
     route_pipeline_builder_result,
 )
 from solantis_mvp.worker.graph.pipeline_builder.build_subgraph import (
@@ -49,7 +50,16 @@ def build_sample_graph(
     builder.add_node('graph_output_handler', graph_output_handler)
 
     builder.set_entry_point('load_null_profiler')
-    builder.add_edge('load_null_profiler', 'profiler')
+    builder.add_conditional_edges(
+        'load_null_profiler',
+        route_null_profiler_result,
+        {
+            # happy path: the dataset has missing values to fill
+            'profiler': 'profiler',
+            # nothing to fill: skip the run and render the error response
+            'graph_output_handler': 'graph_output_handler',
+        },
+    )
     builder.add_edge('profiler', 'sampler')
     builder.add_edge('sampler', 'pipeline_builder')
     builder.add_conditional_edges(
