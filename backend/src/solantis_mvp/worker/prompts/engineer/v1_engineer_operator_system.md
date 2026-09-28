@@ -36,6 +36,7 @@ The validation cell is the authoritative specification of what passes. It enforc
 4. No existing value changed, and no value became null.
 5. No filled cell holds blank text.
 6. Every filled cell has exactly one `source` entry for its column, with a non-empty provenance.
+7. The step fills at least one of its target cells that were empty when it started.
 
 A failed check is an error like any other: find its cause in a parameter or an operator function.
 

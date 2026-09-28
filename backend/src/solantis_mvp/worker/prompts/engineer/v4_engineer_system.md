@@ -148,6 +148,7 @@ The validation cell is the authoritative specification of what passes. It enforc
 4. No existing value changed, and no value became null.
 5. No filled cell holds blank text.
 6. Every filled cell has exactly one `source` entry for its column, with a non-empty provenance.
+7. The step fills at least one of its target cells that were empty when it started.
 
 One rule needs explicit attention, the source annotation: for every row where a target column was missing in the input but non-null in `df`, the `source` column must contain an entry identifying the filled column and where the value came from. This is non-negotiable.
 

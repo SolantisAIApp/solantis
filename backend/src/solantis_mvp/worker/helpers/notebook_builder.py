@@ -81,6 +81,9 @@ count_exprs = []
 for column in TARGET_COLUMNS:
     before, after = pl.col(column), pl.col(f'{column}__out')
     filled = before.is_null() & after.is_not_null()
+    # the cells empty when the step started, and those it filled
+    count_exprs.append(before.is_null().sum().alias(f'{column} empty'))
+    count_exprs.append(filled.sum().alias(f'{column} filled'))
     # 3. an existing value changed, also to null
     count_exprs.append(
         (before.is_not_null() & after.ne_missing(before))
@@ -131,6 +134,15 @@ for column in TARGET_COLUMNS:
         'lack exactly one source entry with a provenance'
         + ('' if has_source else ', df has no source column')
     )
+
+# 6. the step filled at least one of the target cells that were empty when
+# it started; a step that started with no empty target cells passes
+empty_cells = sum(counts[f'{column} empty'] for column in TARGET_COLUMNS)
+filled_cells = sum(counts[f'{column} filled'] for column in TARGET_COLUMNS)
+assert empty_cells == 0 or filled_cells > 0, (
+    f'the step filled none of the {empty_cells} empty cells in its target '
+    f'columns {TARGET_COLUMNS}'
+)
 """
 
 
