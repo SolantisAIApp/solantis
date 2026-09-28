@@ -821,12 +821,19 @@ def build_text_summary_md(
         round(attempted / missing_before * 100) if missing_before else 0
     )
     filled_pct = round(filled / attempted * 100) if attempted else 0
-    sections.append(
-        f'## Results\n\n'
-        f'We tried to fill {attempted} of your {missing_before} missing '
-        f'cells ({attempted_pct}%). {filled_pct}% of them were filled, with '
-        f'an average confidence of {avg_confidence}.'
-    )
+    # when no cell was tried, e.g. with a plan of 0 steps, the Results say
+    # that none could be filled
+    if attempted == 0:
+        results = (
+            f'None of your {missing_before} missing cells could be filled.'
+        )
+    else:
+        results = (
+            f'We tried to fill {attempted} of your {missing_before} missing '
+            f'cells ({attempted_pct}%). {filled_pct}% of them were filled, '
+            f'with an average confidence of {avg_confidence}.'
+        )
+    sections.append(f'## Results\n\n{results}')
 
     if left_empty:
         columns = ', '.join(
