@@ -132,6 +132,7 @@ class GraphError(BaseModel):
         'timeout',
         'runtime_error',
         'dispatch_failure',
+        'no_missing_values',
     ]
     source_node: str  # which node produced the error
     step_id: Optional[str] = None  # which step it relates to, if applicable
