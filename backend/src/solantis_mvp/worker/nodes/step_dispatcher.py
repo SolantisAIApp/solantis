@@ -36,6 +36,7 @@ from solantis_mvp.worker.schemas.state import (
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
     StepWorkerState,
+    merge_step_statuses,
 )
 
 log = logging.getLogger('solantis.graph')
@@ -87,6 +88,8 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
         and step.step_id not in state.merged_step_ids
     ]
     new_merged_ids: set[str] = set()
+    # the steps whose merge failed, each saved as failed with the reason
+    merge_failed_statuses: list[StepStatus] = []
     # values the merges refused, reported to the user by the output handler
     uncommitted_fills: list[UncommittedFills] = []
     # the handles a step's fills may credit; a fill crediting anything
@@ -130,22 +133,35 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 current_merged_uri,
             )
         except Exception as merge_error:
-            # surfaces via graph_output_handler's error path
+            # the step fails and the run goes on without its values; the
+            # merged dataset stays as it was before this step
             log.exception(
                 '🔀 [step_dispatcher] ❌ merge failed for step %r',
                 step.step_id,
             )
-            return Command(
-                update={
-                    'error': GraphError(
-                        error_type='dispatch_failure',
-                        source_node='step_dispatcher',
-                        step_id=step.step_id,
-                        reason=str(merge_error),
-                    ),
-                },
-                goto=END,
+            merge_failed_statuses.append(
+                step_status.model_copy(
+                    update={
+                        'status': 'failed',
+                        'error_details': (
+                            'values could not be added to the dataset: '
+                            f'{merge_error}'
+                        ),
+                    }
+                )
             )
+
+    # the rest of this call reads the statuses from state: there, a step
+    # whose merge failed is failed, so its dependents are blocked and the
+    # finish check counts it as failed; the returns save these statuses
+    if merge_failed_statuses:
+        state = state.model_copy(
+            update={
+                'step_statuses': merge_step_statuses(
+                    state.step_statuses, merge_failed_statuses
+                )
+            }
+        )
 
     # ============================================================
     #  BLOCKED STEPS — steps that depend on a failed step fail too
@@ -232,8 +248,9 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 'merged_step_ids': new_merged_ids,
                 'uncommitted_fills': uncommitted_fills,
                 # save every step with its correct status as of the end of
-                # the run: steps blocked by a failed step as failed
-                'step_statuses': blocked_statuses,
+                # the run: steps whose merge failed and steps blocked by a
+                # failed step as failed
+                'step_statuses': merge_failed_statuses + blocked_statuses,
             },
             goto=END,
         )
@@ -275,9 +292,10 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                     'merged_dataset_uri': current_merged_uri,
                     'merged_step_ids': new_merged_ids,
                     'uncommitted_fills': uncommitted_fills,
-                    # save blocked steps as failed now, so the state is
-                    # correct while siblings run and each one is logged once
-                    'step_statuses': blocked_statuses,
+                    # save blocked steps and steps whose merge failed as
+                    # failed now, so the state is correct while siblings
+                    # run and each one is logged once
+                    'step_statuses': merge_failed_statuses + blocked_statuses,
                 },
                 goto=END,
             )
@@ -355,9 +373,12 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     # dispatch all ready steps + flip their statuses to in_progress
     return Command(
         update={
-            # this call's status changes in one update: blocked steps as
-            # failed, the steps being started as in_progress
-            'step_statuses': blocked_statuses + status_updates,
+            # this call's status changes in one update: steps whose merge
+            # failed and blocked steps as failed, the steps being started
+            # as in_progress
+            'step_statuses': merge_failed_statuses
+            + blocked_statuses
+            + status_updates,
             'merged_dataset_uri': current_merged_uri,
             'merged_step_ids': new_merged_ids,
             'uncommitted_fills': uncommitted_fills,
