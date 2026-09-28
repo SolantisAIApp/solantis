@@ -364,6 +364,35 @@ def write_markdown_cell(
 
 
 @tool
+def stop_step(
+    reason: str,
+    notebook_uri: Annotated[str, InjectedToolArg],
+) -> str:
+    """Stop this step because it cannot be fixed, or because a fix would be
+    too expensive.
+
+    Args:
+        reason: One plain sentence of at most about 25 words, without code
+            or error names, saying what went wrong and why it cannot be
+            fixed, or what a fix would need and why that is too expensive.
+            For example "The weather service now requires a paid API key,
+            so this step cannot request the station elevations." or "The
+            museum list page no longer lists these museums, and a search
+            per museum would cost 80 requests instead of one page."
+
+    Returns:
+        JSON string ``{"stopped": true}``; the step ends as not completed
+        with this reason.
+    """
+    # write the reason into the notebook with write_markdown_cell's own code:
+    # @tool made it a tool object, and .func is the plain function inside
+    write_markdown_cell.func(  # type: ignore[attr-defined]
+        markdown=f'This step cannot run: {reason}', notebook_uri=notebook_uri
+    )
+    return json.dumps({'stopped': True})
+
+
+@tool
 def write_code_cell(
     code: str,
     notebook_uri: Annotated[str, InjectedToolArg],
