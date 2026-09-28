@@ -13,6 +13,10 @@ RUN_ERROR_MESSAGES = {
     'dispatch_failure': (
         "We couldn't merge a recovery step's output into the final dataset."
     ),
+    'no_missing_values': (
+        'Your dataset has no empty cells to fill. Upload a dataset with '
+        'missing values.'
+    ),
     'sample_result_invalid': (
         'Sample run result was malformed. Please re-run the sample analysis.'
     ),

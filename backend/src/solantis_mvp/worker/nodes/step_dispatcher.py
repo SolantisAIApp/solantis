@@ -190,16 +190,20 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     # ============================================================
     #  BRANCH 1 — every step completed or failed: finish the run
     # ============================================================
-    all_finished = bool(statuses) and all(
+    # this branch is entered once every step is completed or failed; all()
+    # is also true for a plan with 0 steps, which has no status at all
+    all_finished = all(
         status in ('completed', 'failed') for status in statuses.values()
     )
     if all_finished:
         completed_count = sum(
             status == 'completed' for status in statuses.values()
         )
+        plan_has_steps = bool(statuses)
         # no step completed: there is nothing to hand back, so the run ends
-        # with the first failed step's reason
-        if completed_count == 0:
+        # with the first failed step's reason; a plan with 0 steps skips
+        # this and finishes with the data unchanged
+        if completed_count == 0 and plan_has_steps:
             first_failed = next(
                 step_status
                 for step_status in state.step_statuses
