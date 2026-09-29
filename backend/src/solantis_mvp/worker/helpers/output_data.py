@@ -801,9 +801,8 @@ def build_text_summary_md(
         # completed headings
         sections.append(step_summary)
 
-    # 3. deterministic results sentences from run_stats, reading as a
-    # chain: how many missing cells the run tried to recover, how much
-    # of that it filled, and how much it left empty
+    # 3. deterministic results sentences from run_stats, how many of the
+    # missing cells the run filled and how many it left empty
     recovery_stats = run_stats.get('recovery_stats', {})
     avg_confidence = recovery_stats.get('average_confidence', 0)
     missing_before = recovery_stats.get('missing_cells_before', 0)
@@ -816,22 +815,18 @@ def build_text_summary_md(
         for entry in uncommitted_fills
         if entry.reason != 'cell_not_missing'
     )
-    attempted = filled + left_empty
-    attempted_pct = (
-        round(attempted / missing_before * 100) if missing_before else 0
-    )
-    filled_pct = round(filled / attempted * 100) if attempted else 0
-    # when no cell was tried, e.g. with a plan of 0 steps, the Results say
+    filled_pct = round(filled / missing_before * 100) if missing_before else 0
+    # when no cell was filled, e.g. with a plan of 0 steps, the Results say
     # that none could be filled
-    if attempted == 0:
+    if filled == 0:
         results = (
             f'None of your {missing_before} missing cells could be filled.'
         )
     else:
         results = (
-            f'We tried to fill {attempted} of your {missing_before} missing '
-            f'cells ({attempted_pct}%). {filled_pct}% of them were filled, '
-            f'with an average confidence of {avg_confidence}.'
+            f'We filled {filled} of your {missing_before} missing cells '
+            f'({filled_pct}%), with an average confidence of '
+            f'{avg_confidence}.'
         )
     sections.append(f'## Results\n\n{results}')
 
@@ -847,8 +842,8 @@ def build_text_summary_md(
         )
         sections.append(
             f'## Left empty\n\n'
-            f'{round(left_empty / attempted * 100)}% of the cells we tried '
-            f'to fill were left empty, as we had no confidence in the values '
+            f'{round(left_empty / missing_before * 100)}% of your missing '
+            f'cells were left empty, as we had no confidence in the values '
             f'found. These cells are still empty in your output dataset. '
             f'Columns affected: {columns}.'
         )
