@@ -6,6 +6,7 @@ import string
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Literal, TypedDict
+from urllib.parse import quote
 
 import polars as pl
 import requests  # type: ignore[import-untyped]
@@ -333,10 +334,17 @@ def _fetch(
         .collect()
     )
 
-    # fill the template with each key value's values, e.g.
-    # {"arrival_airport_code": "LIS"} gives "LIS airport city"
+    # fill the template with each key value's values, e.g. "LIS airport
+    # city"; in a page or API URL each value is encoded, e.g. "Arthur J.
+    # Gallagher & Co." as "Arthur%20J.%20Gallagher%20%26%20Co."
+    is_url = source_type in ('page', 'api')
     requests_per_key_value = [
-        request_template.format(**key_value)
+        request_template.format(
+            **{
+                column: quote(str(value), safe='') if is_url else value
+                for column, value in key_value.items()
+            }
+        )
         for key_value in key_values.iter_rows(named=True)
     ]
     # dict.fromkeys drops repeated requests and keeps their order
