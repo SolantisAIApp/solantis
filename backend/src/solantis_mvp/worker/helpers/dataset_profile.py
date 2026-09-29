@@ -212,13 +212,13 @@ def create_dataset_profile(
     max_unique_ratio: float = 0.2,
     coverage: float = 0.95,
 ) -> DatasetProfile:
-    """Profile raw dataset characteristics before imputation.
+    """Profile raw dataset characteristics before recovery.
 
     Filters missing values from raw data, then infers column
     characteristics (dtypes, bounds, domains, max_lengths).
 
     Args:
-        lazy_frame: Raw dataset (pre-imputation, unsampled, full dataset),
+        lazy_frame: Raw dataset (pre-recovery, unsampled, full dataset),
         with blanks already normalized to typed null at ingest
         max_domain: Sets how many unique categories are allowed to classify
         as categorical.
@@ -326,7 +326,7 @@ def create_dataset_profile(
             else:
                 if looks_like_zip:
                     # postal codes are categorical (finite set, used for
-                    # grouping) - better for imputation than string type
+                    # grouping) - better for recovery than string type
                     kind = 'categorical'
                 else:
                     num_unique_str = int(cleaned.n_unique())

@@ -1,11 +1,11 @@
-"""Schemas for per-step execution state in the imputation core subgraph."""
+"""Schemas for per-step execution state in the pipeline builder subgraph."""
 
 from typing import Literal, Optional
 
 from pydantic import BaseModel
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.imputation_plan import StepUnion
+from solantis_mvp.worker.schemas.recovery_plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 
@@ -15,7 +15,6 @@ class StepStatus(BaseModel):
     step_id: str
     status: Literal['pending', 'in_progress', 'completed', 'failed']
     output_dataset_uri: Optional[str] = None
-    attempts: int = 0
     error_details: Optional[str] = None
     notebook_uri: Optional[str] = None
 
@@ -50,19 +49,12 @@ def merge_step_statuses(
     return list(merged.values())
 
 
-class TemplateAttempt(BaseModel):
-    """Feedback and resolution from a template attempt."""
-
-    feedback: str
-    resolution: str
-
-
 class CodeAttempt(BaseModel):
     """Error and fix applied from a code attempt."""
 
     error: str
     cell_index: int
-    # populated by coding_engineer on re-entry after executor failure —
+    # populated by engineer on re-entry after executor failure —
     # diff of cells changed during correction. Used by code_reviewer
     # node post-MVP to give targeted feedback. Not used in MVP.
     cell_diff: Optional[str] = None
@@ -79,8 +71,6 @@ class StepWorkerState(BaseModel):
     graph_mode: Literal['sample', 'full']
     dataset_profile: Optional[DatasetProfile] = None
     notebook_uri: Optional[str] = None
-    notebook_status: Literal['draft', 'ready', 'done'] = 'draft'
-    template_attempts: list[TemplateAttempt] = []
     code_attempts: list[CodeAttempt] = []
     sources_metadata: list[SourceMetadata] = []
     code_review_feedback: Optional[str] = None

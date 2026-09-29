@@ -27,11 +27,11 @@ export interface Preview {
   meta: PreviewMeta;
 }
 
-export interface ImputationStats {
+export interface RecoveryStats {
   missing_cells_before: number;
   missing_cells_after: number;
-  imputed_cells_count: number;
-  imputed_cells_pct: number;
+  recovered_cells_count: number;
+  recovered_cells_pct: number;
   average_confidence: number;
 }
 
@@ -52,7 +52,7 @@ export interface SourceStats {
 }
 
 export interface RunStats {
-  imputation_stats: ImputationStats;
+  recovery_stats: RecoveryStats;
   target_stats: TargetStats;
   source_stats: SourceStats[];
 }
@@ -73,8 +73,8 @@ export interface SampleResult extends FinalResultBase {
 }
 
 export interface FullResult extends FinalResultBase {
-  imputed_csv_url: string | null;
-  imputed_parquet_url: string | null;
+  result_csv_url: string | null;
+  result_parquet_url: string | null;
 }
 
 export type FinalResult = SampleResult | FullResult;

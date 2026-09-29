@@ -2,7 +2,7 @@
 
 On success, routes to step_dispatcher with status='completed'.
 On failure with code_attempts below the limit, routes back to
-coding_engineer for correction. Once the limit is reached, routes
+engineer for correction. Once the limit is reached, routes
 to step_dispatcher with status='failed'.
 """
 
@@ -16,6 +16,10 @@ from solantis_mvp.helpers.file_storage import (
     s3_uri_to_key,
 )
 from solantis_mvp.worker.config import settings as app_settings
+from solantis_mvp.worker.helpers.llm_cost import (
+    measure_node_runtime,
+    record_notebook_costs,
+)
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 from solantis_mvp.worker.schemas.step_execution import (
     CodeAttempt,
@@ -23,24 +27,24 @@ from solantis_mvp.worker.schemas.step_execution import (
     StepWorkerState,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
-# maximum number of code attempts before giving up — once this limit
-# is reached we route to step_dispatcher with status='failed' instead
-# of routing back to coding_engineer
-MAX_CODE_ATTEMPTS = 7
+# code attempts per step: the executor's run, then the engineer's fix; the
+# engineer never sends a step back here, so reaching the limit is only a
+# safety net that routes to step_dispatcher with status='failed'
+MAX_CODE_ATTEMPTS = 2
 
 
+@measure_node_runtime('executor')
 def executor(worker_state: StepWorkerState) -> Command:
     """Execute the notebook and route based on the result.
 
     Args:
-        worker_state: StepWorkerState with notebook_status='done'
-            and notebook_uri set.
+        worker_state: StepWorkerState with notebook_uri set.
 
     Returns:
         Command routing to step_dispatcher (success or final failure)
-        or coding_engineer (correctable failure).
+        or engineer (correctable failure).
     """
     step = worker_state.step
 
@@ -72,7 +76,7 @@ def executor(worker_state: StepWorkerState) -> Command:
     if worker_state.notebook_uri is None:
         raise ValueError(
             f'step {step.step_id}: notebook_uri is not set — '
-            'coding_engineer must set it before executor runs'
+            'engineer must set it before executor runs'
         )
 
     log.info(
@@ -101,9 +105,10 @@ def executor(worker_state: StepWorkerState) -> Command:
         user_id=worker_state.user_id,
         run_id=worker_state.run_id,
         graph_mode=worker_state.graph_mode,
-        stop_before_tag=None,
         parameters=parameters,
     )
+    # the notebook's LLM calls and web requests go to the run's cost table
+    record_notebook_costs('executor', result.pop('notebook_costs', None))
     execution_passed = result.get('passed', False)
     execution_error = result.get('error', 'Unknown execution error')
     cell_index = result.get('cell_index', -1)
@@ -135,7 +140,6 @@ def executor(worker_state: StepWorkerState) -> Command:
                         status='completed',
                         output_dataset_uri=step.output_dataset_uri,
                         notebook_uri=notebook_s3_uri,
-                        attempts=len(worker_state.code_attempts),
                     )
                 ],
             },
@@ -147,12 +151,12 @@ def executor(worker_state: StepWorkerState) -> Command:
     ]
 
     if len(updated_attempts) < MAX_CODE_ATTEMPTS:
-        # correctable failure — route back to coding_engineer with
+        # correctable failure — route back to engineer with
         # the error appended to code_attempts so it can compose
         # the correction prompt
         log.warning(
             '⚠️  [executor] step=%r failed (attempt %d/%d), '
-            'routing back to coding_engineer: %s',
+            'routing back to engineer: %s',
             step.step_id,
             len(updated_attempts),
             MAX_CODE_ATTEMPTS,
@@ -162,7 +166,7 @@ def executor(worker_state: StepWorkerState) -> Command:
             update={'code_attempts': updated_attempts}
         )
         return Command(
-            goto=Send('coding_engineer', updated_state),
+            goto=Send('engineer', updated_state),
         )
 
     # retry limit reached — give up and signal failure to step_dispatcher
@@ -179,7 +183,6 @@ def executor(worker_state: StepWorkerState) -> Command:
                 StepStatus(
                     step_id=step.step_id,
                     status='failed',
-                    attempts=len(updated_attempts),
                     notebook_uri=worker_state.notebook_uri,
                     error_details=(
                         f'Execution failed in cell {cell_index}: '

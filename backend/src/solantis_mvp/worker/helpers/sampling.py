@@ -18,7 +18,7 @@ from solantis_mvp.worker.schemas.null_reports import (
     MissingValueReport,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 SAMPLE_SIZE_RULES = {
     'text_heavy': (
@@ -444,7 +444,7 @@ def _select_edge_case_rows(
 
     - Rare categorical values: rows containing values that appear in the
       bottom 25% by frequency across categorical columns, exposing
-      infrequent categories that may need special imputation treatment.
+      infrequent categories that may need special recovery treatment.
 
     Returns:
         Positional row indices for the edge-case portion of the sample.
@@ -603,7 +603,7 @@ def _select_clean_rows(
     """Fill remaining budget with clean or near-clean rows.
 
     Provides baseline reference rows without any missing values so the LLM
-    can compare imputed values against the distribution of complete records.
+    can compare filled values against the distribution of complete records.
     Prefers rows with zero missing cells; falls back to least-missing rows
     if not enough clean rows exist. Spreads selection for spatial diversity
     across the dataset.

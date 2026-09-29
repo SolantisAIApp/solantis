@@ -1,25 +1,25 @@
 from langchain_core.runnables import Runnable
 from langgraph.graph import END, StateGraph
 
-from solantis_mvp.worker.edges.imputation_core_subgraph import (
+from solantis_mvp.worker.edges.pipeline_builder_subgraph import (
     route_planner_error_or_review,
 )
-from solantis_mvp.worker.nodes.coding_engineer import coding_engineer
+from solantis_mvp.worker.nodes.engineer import engineer
 from solantis_mvp.worker.nodes.executor import executor
+from solantis_mvp.worker.nodes.notebook_scaffolder import notebook_scaffolder
 from solantis_mvp.worker.nodes.plan_reviewer import plan_reviewer
 from solantis_mvp.worker.nodes.planner import planner
 from solantis_mvp.worker.nodes.step_dispatcher import step_dispatcher
-from solantis_mvp.worker.nodes.templating_engineer import templating_engineer
-from solantis_mvp.worker.schemas.state import ImputationCoreState
+from solantis_mvp.worker.schemas.state import PipelineBuilderState
 
 
-def build_imputation_core_subgraph() -> Runnable:
-    """Build the imputation core subgraph.
+def build_pipeline_builder() -> Runnable:
+    """Build the pipeline builder subgraph.
 
     Inputs and outputs share field names with SampleGraphState so state
     passes through automatically via the LangGraph shared-state pattern.
     """
-    builder = StateGraph(ImputationCoreState)
+    builder = StateGraph(PipelineBuilderState)
     builder.add_node('planner', planner)
     builder.add_node('plan_reviewer', plan_reviewer)
     # step_dispatcher returns a Command with routing baked in — declare
@@ -27,28 +27,31 @@ def build_imputation_core_subgraph() -> Runnable:
     builder.add_node(
         'step_dispatcher',
         step_dispatcher,
-        destinations=('templating_engineer', END),
+        destinations=('notebook_scaffolder', END),
     )
-    # templating_engineer, coding_engineer, and executor receive
-    # StepWorkerState via Send, not the parent ImputationCoreState,
+    # notebook_scaffolder, engineer, and executor receive
+    # StepWorkerState via Send, not the parent PipelineBuilderState,
     # so their signatures don't match what StateGraph.add_node expects.
+    # notebook_scaffolder sends operator steps to executor, engineer
+    # steps to engineer, and failed builds to step_dispatcher
     builder.add_node(
-        'templating_engineer',
-        templating_engineer,  # type: ignore[arg-type]
-        destinations=('coding_engineer', 'executor', 'step_dispatcher'),
+        'notebook_scaffolder',
+        notebook_scaffolder,  # type: ignore[arg-type]
+        destinations=('engineer', 'executor', 'step_dispatcher'),
     )
-    # coding_engineer always routes to executor via Command
+    # engineer routes to step_dispatcher with the step completed when
+    # validate passed, or failed when no loop passed, via Command
     builder.add_node(
-        'coding_engineer',
-        coding_engineer,  # type: ignore[arg-type]
-        destinations=('executor',),
+        'engineer',
+        engineer,  # type: ignore[arg-type]
+        destinations=('step_dispatcher',),
     )
     # executor routes to step_dispatcher on success or final failure,
-    # or back to coding_engineer for correction
+    # or back to engineer for correction
     builder.add_node(
         'executor',
         executor,  # type: ignore[arg-type]
-        destinations=('coding_engineer', 'step_dispatcher'),
+        destinations=('engineer', 'step_dispatcher'),
     )
 
     builder.set_entry_point('planner')

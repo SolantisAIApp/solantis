@@ -14,25 +14,25 @@ from solantis_mvp.worker.constants import (
 from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
-from solantis_mvp.worker.schemas.imputation_plan import StepUnion
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
+from solantis_mvp.worker.schemas.recovery_plan import StepUnion
 from solantis_mvp.worker.schemas.state import (
-    ImputationCoreState,
+    PipelineBuilderState,
     UncommittedFills,
 )
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def get_status(
-    state: ImputationCoreState,
+    state: PipelineBuilderState,
     step_id: str,
 ) -> StepStatus:
     """Return the status entry for the given step id.
 
     Args:
-        state: Current ImputationCoreState carrying the step_statuses
+        state: Current PipelineBuilderState carrying the step_statuses
             list.
         step_id: Identifier of the step whose status is being fetched.
 
@@ -48,14 +48,14 @@ def get_status(
     raise KeyError(f'no step status found for step_id={step_id!r}')
 
 
-def find_ready_steps(state: ImputationCoreState) -> list[StepUnion]:
+def find_ready_steps(state: PipelineBuilderState) -> list[StepUnion]:
     """Return all plan steps that are ready to run.
 
     A step is ready when its status is pending and every step it
     depends on has completed.
 
     Args:
-        state: Current ImputationCoreState with the approved plan and
+        state: Current PipelineBuilderState with the approved plan and
             step_statuses populated.
 
     Returns:
@@ -82,6 +82,70 @@ def find_ready_steps(state: ImputationCoreState) -> list[StepUnion]:
         if all(dep_id in completed_ids for dep_id in step.depends_on):
             ready_steps.append(step)
     return ready_steps
+
+
+def find_blocked_steps(state: PipelineBuilderState) -> list[StepStatus]:
+    """Find the pending steps a failed step keeps from running.
+
+    A step is blocked when a step it depends on failed, directly or
+    through other steps: with step_2 failed, step_3 depending on step_2
+    and step_4 depending on step_3, both step_3 and step_4 are blocked.
+
+    Args:
+        state: Current PipelineBuilderState with the approved plan and
+            step_statuses populated.
+
+    Returns:
+        A failed status with the reason per blocked step, e.g.
+            [StepStatus(step_id='step_3', status='failed',
+                        error_details='depends on step_2, which failed')]
+        Empty when no step failed or no pending step depends on one.
+    """
+    if state.plan is None:
+        return []
+    failed_ids = {
+        step_status.step_id
+        for step_status in state.step_statuses
+        if step_status.status == 'failed'
+    }
+    pending_ids = {
+        step_status.step_id
+        for step_status in state.step_statuses
+        if step_status.status == 'pending'
+    }
+    blocked: list[StepStatus] = []
+    # each pass blocks the pending steps that depend on a failed step; a
+    # step blocked in one pass blocks its own dependents in the next, and
+    # a pass that blocks nothing ends the search
+    while True:
+        newly_blocked = [
+            step
+            for step in state.plan.steps
+            if step.step_id in pending_ids
+            and any(
+                dependency_id in failed_ids for dependency_id in step.depends_on
+            )
+        ]
+        if not newly_blocked:
+            return blocked
+        for step in newly_blocked:
+            # the first failed step it depends on, named in the reason
+            failed_dependency = next(
+                dependency_id
+                for dependency_id in step.depends_on
+                if dependency_id in failed_ids
+            )
+            blocked.append(
+                StepStatus(
+                    step_id=step.step_id,
+                    status='failed',
+                    error_details=(
+                        f'depends on {failed_dependency}, which failed'
+                    ),
+                )
+            )
+            failed_ids.add(step.step_id)
+            pending_ids.remove(step.step_id)
 
 
 def _in_column_dtype(
@@ -211,10 +275,10 @@ def apply_step_fills(
 ) -> tuple[pl.DataFrame, list[UncommittedFills]]:
     """Write the step's values into the columns it is responsible for.
 
-    A cell takes the step's value only if it was missing in the user's
-    data and no check refused that value. Values left out are counted
-    per column and reason and lose their source annotation, so nothing
-    claims a fill that did not happen.
+    A cell takes the step's value only if it is still missing, meaning
+    missing in the user's data and not filled by an earlier step, and no
+    check refused that value. Values left out lose their source
+    annotation, so nothing claims a fill that did not happen.
 
     Args:
         merged: Base dataset joined with the step's output, carrying a
@@ -252,6 +316,20 @@ def apply_step_fills(
         ]
     )
 
+    # a cell listed as missing in the report that is not null was filled by
+    # an earlier step; stored as one __filled_earlier_{col} column per target
+    # column now, before the commit below fills the column and changes it
+    merged = merged.with_columns(
+        [
+            (fillable[col] & pl.col(col).is_not_null()).alias(
+                f'__filled_earlier_{col}'
+            )
+            for col in step.target_columns
+        ]
+    )
+    filled_earlier = {
+        col: pl.col(f'__filled_earlier_{col}') for col in step.target_columns
+    }
     # returns an expression that evaluates to True for all values in a column
     # that should not have been filled; example expression:
     # ~fillable['price'] & pl.col('__cast_price').ne_missing(pl.col('price'))
@@ -270,6 +348,10 @@ def apply_step_fills(
     #   & pl.col('__cast_price').is_null()
     wrong_dtype = {
         col: fillable[col]
+        # cells an earlier step filled keep that value, so this step's
+        # value there is discarded even with a wrong dtype and never
+        # checked or counted
+        & ~filled_earlier[col]
         & pl.col(f'__step_{col}').is_not_null()
         & pl.col(f'__cast_{col}').is_null()
         for col in step.target_columns
@@ -280,6 +362,10 @@ def apply_step_fills(
     if step_has_source:
         unknown_source = {
             col: fillable[col]
+            # cells an earlier step filled keep that value, so this step's
+            # value there is discarded even with a wrong source and never
+            # checked or counted
+            & ~filled_earlier[col]
             & _unknown_source(col, known_handles)
             & ~wrong_dtype[col]
             for col in step.target_columns
@@ -294,7 +380,12 @@ def apply_step_fills(
     # merge the step's value into every fillable cell no check refused,
     # every other cell keeps the value the base already held
     commit = {
-        col: fillable[col] & ~wrong_dtype[col] & ~unknown_source[col]
+        col: fillable[col]
+        # the first fill wins: a cell an earlier step filled keeps its
+        # value, and is never overwritten with a different or empty one
+        & ~filled_earlier[col]
+        & ~wrong_dtype[col]
+        & ~unknown_source[col]
         for col in step.target_columns
     }
     merged = merged.with_columns(
@@ -348,11 +439,17 @@ def apply_step_fills(
     total_refused = (
         total_cell_not_missing + total_wrong_dtype + total_unknown_source
     )
-    if total_refused and step_has_source:
+    # cells an earlier step filled did not take this step's value either,
+    # so the earlier step's source entry stays
+    total_filled_earlier = sum(_count_matches(merged, filled_earlier).values())
+    if (total_refused or total_filled_earlier) and step_has_source:
         # a cell that kept the base value must not carry a claim that it
         # was filled, so remove any metadata indicating a fill was made
         to_revert = {
-            col: cell_not_missing[col] | wrong_dtype[col] | unknown_source[col]
+            col: cell_not_missing[col]
+            | wrong_dtype[col]
+            | unknown_source[col]
+            | filled_earlier[col]
             for col in step.target_columns
         }
         merged = merged.with_columns(
@@ -362,6 +459,7 @@ def apply_step_fills(
     merged = merged.drop(
         [f'__step_{col}' for col in step.target_columns]
         + [f'__cast_{col}' for col in step.target_columns]
+        + [f'__filled_earlier_{col}' for col in step.target_columns]
     )
 
     # construct the UncommittedFills list used to communicate what was removed
@@ -392,8 +490,9 @@ def merge_step_output(
     """Merge a step's target_columns into the running base dataset.
 
     Reads base + step output from S3 and takes the step's value only for
-    cells that were missing in the user's data; every other cell keeps
-    what the base already held. Writes the merged result to a fresh S3
+    cells that are still missing, meaning missing in the user's data and
+    not filled by an earlier step; every other cell keeps what the base
+    already held. Writes the merged result to a fresh S3
     key, returns the new URI.
 
     Args:
@@ -533,10 +632,9 @@ def merge_source_entries(
 
     Each list contains structs of shape
     {'column': str, 'provenance': str}. On column collision, the
-    entry from `step_list` overrides the one from `base_list` (later
-    step wins, supports re-imputation of the same column). Otherwise
-    entries are concatenated. Returns None when both inputs are
-    None/empty.
+    entry from `step_list` overrides the one from `base_list`.
+    Otherwise entries are concatenated. Returns None when both inputs
+    are None/empty.
     """
     if not base_list and not step_list:
         return None

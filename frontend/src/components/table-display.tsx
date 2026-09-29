@@ -32,7 +32,7 @@ const TableDisplay = ({
   mode = 'sample_review',
 }: TableDisplayProps) => {
   const [page, setPage] = useState(0);
-  const [filter, setFilter] = useState<'all' | 'imputed'>('all');
+  const [filter, setFilter] = useState<'all' | 'filled'>('all');
   const [activeCell, setActiveCell] = useState<{
     row: number;
     col: number;
@@ -41,7 +41,7 @@ const TableDisplay = ({
 
   const { columns, rows } = preview.data;
 
-  // Sort rows by number of active imputed cells (most changes first)
+  // Sort rows by number of active filled cells (most changes first)
   const sortedRows = useMemo(() => {
     const indexed = rows.map((row, i) => ({
       row,
@@ -67,7 +67,7 @@ const TableDisplay = ({
     [cellMeta, threshold]
   );
 
-  // Apply row filter — "Imputed rows" only shows rows with active cells
+  // Apply row filter — "Filled rows" only shows rows with active cells
   const filteredRows = useMemo(() => {
     if (filter === 'all') return sortedRows;
     return sortedRows.filter(({ originalIndex }) =>
@@ -75,7 +75,7 @@ const TableDisplay = ({
     );
   }, [sortedRows, filter, hasActiveCell]);
 
-  const hasImputedRows = sortedRows.some(({ originalIndex }) =>
+  const hasFilledRows = sortedRows.some(({ originalIndex }) =>
     hasActiveCell(originalIndex)
   );
 
@@ -90,7 +90,7 @@ const TableDisplay = ({
 
   // Reset page when filter changes
   const handleFilterChange = (value: string) => {
-    setFilter(value as 'all' | 'imputed');
+    setFilter(value as 'all' | 'filled');
     setPage(0);
   };
 
@@ -116,7 +116,7 @@ const TableDisplay = ({
         <div className='flex items-center gap-4 text-xs text-muted-foreground'>
           <div className='flex items-center gap-1.5'>
             <div className='h-3 w-4 rounded border border-primary/25 bg-primary/10' />
-            <span>Imputed</span>
+            <span>Filled</span>
           </div>
           <div className='flex items-center gap-1.5'>
             <Badge
@@ -136,9 +136,9 @@ const TableDisplay = ({
           options={[
             { label: 'All rows', value: 'all' },
             {
-              label: 'Imputed rows',
-              value: 'imputed',
-              disabled: !hasImputedRows,
+              label: 'Filled rows',
+              value: 'filled',
+              disabled: !hasFilledRows,
             },
           ]}
           value={filter}
@@ -173,9 +173,9 @@ const TableDisplay = ({
                   {row.map((cell, colIdx) => {
                     const colName = columns[colIdx];
                     const meta = rowMeta?.[colName];
-                    const isImputed = !!meta;
+                    const isFilled = !!meta;
                     const isAboveThreshold =
-                      isImputed && meta.confidence_score >= threshold;
+                      isFilled && meta.confidence_score >= threshold;
                     const isPopoverOpen =
                       activeCell?.row === rowIdx && activeCell?.col === colIdx;
                     const isNull = cell === null || cell === undefined;
@@ -186,10 +186,10 @@ const TableDisplay = ({
                         className={`relative border-b border-border px-3.5 py-2 font-mono text-xs whitespace-nowrap ${
                           isAboveThreshold
                             ? 'cursor-pointer border-l-2 border-l-primary/25 bg-primary/10 text-primary'
-                            : isImputed && !isAboveThreshold
+                            : isFilled && !isAboveThreshold
                               ? 'border-l-2 border-l-transparent text-muted-foreground'
                               : 'border-l-2 border-l-transparent'
-                        } ${isNull && !isImputed ? 'italic text-muted-foreground/50' : ''}`}
+                        } ${isNull && !isFilled ? 'italic text-muted-foreground/50' : ''}`}
                         onClick={
                           isAboveThreshold
                             ? () =>
@@ -208,7 +208,7 @@ const TableDisplay = ({
                           ? isNull
                             ? 'null'
                             : String(cell)
-                          : isImputed
+                          : isFilled
                             ? 'null'
                             : isNull
                               ? 'null'
@@ -253,8 +253,8 @@ const TableDisplay = ({
       <div className='mt-2.5 flex items-center justify-between px-1'>
         <span className='font-mono text-xs text-muted-foreground'>
           {filteredRows.length}{' '}
-          {filter === 'imputed'
-            ? 'imputed'
+          {filter === 'filled'
+            ? 'filled'
             : mode === 'full_review'
               ? ''
               : 'sample'}{' '}

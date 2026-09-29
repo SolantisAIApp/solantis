@@ -5,11 +5,12 @@ from langgraph.graph import END, StateGraph
 
 from solantis_mvp.redis.checkpointer import get_checkpointer
 from solantis_mvp.redis.config import RedisSettings
-from solantis_mvp.worker.edges.imputation_core import (
-    route_imputation_core_result,
+from solantis_mvp.worker.edges.pipeline_builder import (
+    route_null_profiler_result,
+    route_pipeline_builder_result,
 )
-from solantis_mvp.worker.graph.imputation_core.build_subgraph import (
-    build_imputation_core_subgraph,
+from solantis_mvp.worker.graph.pipeline_builder.build_subgraph import (
+    build_pipeline_builder,
 )
 from solantis_mvp.worker.nodes.confidence_scorer import confidence_scorer
 from solantis_mvp.worker.nodes.graph_output_handler import (
@@ -29,7 +30,7 @@ def build_sample_graph(
     *,
     debug: bool = True,
 ) -> Runnable:
-    """Build the sample imputation graph."""
+    """Build the sample recovery graph."""
     global _graph
     if _graph is not None:
         return _graph
@@ -41,22 +42,31 @@ def build_sample_graph(
     builder.add_node('profiler', profiler)
     builder.add_node('sampler', sampler)
 
-    # core imputation — compiled subgraph as a single node
-    builder.add_node('imputation_core', build_imputation_core_subgraph())
+    # core recovery — compiled subgraph as a single node
+    builder.add_node('pipeline_builder', build_pipeline_builder())
 
     # postprocessing
     builder.add_node('confidence_scorer', confidence_scorer)
     builder.add_node('graph_output_handler', graph_output_handler)
 
     builder.set_entry_point('load_null_profiler')
-    builder.add_edge('load_null_profiler', 'profiler')
-    builder.add_edge('profiler', 'sampler')
-    builder.add_edge('sampler', 'imputation_core')
     builder.add_conditional_edges(
-        'imputation_core',
-        route_imputation_core_result,
+        'load_null_profiler',
+        route_null_profiler_result,
         {
-            # happy path: subgraph produced an imputed dataset, score it
+            # happy path: the dataset has missing values to fill
+            'profiler': 'profiler',
+            # nothing to fill: skip the run and render the error response
+            'graph_output_handler': 'graph_output_handler',
+        },
+    )
+    builder.add_edge('profiler', 'sampler')
+    builder.add_edge('sampler', 'pipeline_builder')
+    builder.add_conditional_edges(
+        'pipeline_builder',
+        route_pipeline_builder_result,
+        {
+            # happy path: subgraph produced a recovered dataset, score it
             'confidence_scorer': 'confidence_scorer',
             # nothing to score: skip scoring and render error response
             'graph_output_handler': 'graph_output_handler',

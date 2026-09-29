@@ -10,6 +10,7 @@ from solantis_mvp.helpers.file_storage import (
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.missing_value_report import (
     build_null_report,
 )
@@ -18,9 +19,10 @@ from solantis_mvp.worker.helpers.tmp_storage_utils import (
 )
 from solantis_mvp.worker.schemas.state import FullDatasetGraphState
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
+@measure_node_runtime('full_run_bootstrapper')
 def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
     """Preprocess the full-dataset target and produce subgraph metadata.
 
@@ -57,12 +59,12 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
 
     # cast each column to its inferred profile dtype. matches the
     # preprocessed contract the sample graph produces in the sampler
-    # node so the imputation core subgraph sees the same shape in both
+    # node so the pipeline builder subgraph sees the same shape in both
     # modes.
     df = align_dtypes_to_profile(df.lazy(), initial_profile).collect()
 
     # rebuild profile + null report on the aligned df so they reflect
-    # the final dtypes the imputation core subgraph will actually see.
+    # the final dtypes the pipeline builder subgraph will actually see.
     dataset_profile = create_dataset_profile(df.lazy())
     missing_value_report = build_null_report(df.lazy())
 
@@ -78,7 +80,7 @@ def full_run_bootstrapper(state: FullDatasetGraphState) -> dict:
 
     # upload the nullified target parquet to S3 so the notebook worker
     # (out-of-process, no access to this worker's /tmp) can read it via
-    # target_s3_uri when executing imputation step notebooks.
+    # target_s3_uri when executing step notebooks.
     aligned_s3_uri = upload_to_s3(
         local_path=aligned_path,
         bucket=app_settings.aws_data_bucket,

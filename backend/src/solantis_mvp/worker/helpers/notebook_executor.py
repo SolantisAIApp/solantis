@@ -1,7 +1,7 @@
 """Notebook execution via Celery task routing.
 
 Provides run_notebook() — the single entry point used by both the
-coding engineer's validate tool and the executor node. Uploads the
+engineer's validate tool and the executor node. Uploads the
 notebook to S3 and dispatches the execute_notebook Celery task on the
 'sandbox' queue. Data files (input/output datasets, sources) are read
 and written by the notebook directly from S3 via polars, so no data
@@ -9,18 +9,21 @@ upload/download is needed here.
 """
 
 import logging
+import shutil
 from typing import Literal
 
 from celery.result import allow_join_result
 
 from solantis_mvp.config import Settings
 from solantis_mvp.helpers.file_storage import (
+    build_executed_notebook_key,
     build_notebook_s3_key,
+    download_s3_to_tmp,
     upload_file_to_s3,
 )
 from solantis_mvp.worker.tasks.execute_notebook import execute_notebook
 
-log = logging.getLogger('horizon.notebook_executor')
+log = logging.getLogger('solantis.notebook_executor')
 
 _settings = Settings()  # type: ignore[call-arg]
 
@@ -30,7 +33,6 @@ def run_notebook(
     user_id: str,
     run_id: str,
     graph_mode: Literal['sample', 'full'],
-    stop_before_tag: str | None = None,
     parameters: dict | None = None,
 ) -> dict:
     """Execute a notebook in an isolated Celery worker.
@@ -44,8 +46,6 @@ def run_notebook(
         user_id: User identifier for S3 namespacing.
         run_id: Run identifier for S3 namespacing.
         graph_mode: 'sample' or 'full' — partitions S3 artifacts by graph.
-        stop_before_tag: Passed through to execute_notebook. The
-            validate tool passes "output"; the executor passes None.
         parameters: If set, passed to Papermill to override defaults
             declared in the notebook's parameters-tagged cell.
             Typical keys: input_path, output_path, dataset_profile.
@@ -63,9 +63,8 @@ def run_notebook(
     upload_file_to_s3(notebook_uri, notebook_s3_key, bucket)
 
     log.info(
-        '📤 [notebook_executor] dispatching notebook=%s stop_before=%s',
+        '📤 [run_notebook] sending notebook=%s to the sandbox worker',
         notebook_s3_key,
-        stop_before_tag,
     )
 
     # dispatch to the 'notebook' Celery queue and block until the
@@ -80,12 +79,57 @@ def run_notebook(
     with allow_join_result():
         result = execute_notebook.delay(
             notebook_s3_key,
-            stop_before_tag,
             parameters,
         ).get(timeout=300)
 
     log.info(
-        '📥 [notebook_executor] result passed=%s',
+        '📥 [run_notebook] sandbox worker finished notebook=%s passed=%s',
+        notebook_s3_key,
         result.get('passed'),
     )
     return result
+
+
+def load_executed_notebook(
+    notebook_uri: str,
+    user_id: str,
+    run_id: str,
+    graph_mode: Literal['sample', 'full'],
+) -> bool:
+    """Replace a local step notebook with its last run's executed copy
+    from S3.
+
+    The executed copy holds every cell's output up to the end of the run
+    or its error.
+
+    Args:
+        notebook_uri: Local filesystem path to the step notebook.
+        user_id: User identifier for S3 namespacing.
+        run_id: Run identifier for S3 namespacing.
+        graph_mode: 'sample' or 'full' — partitions S3 artifacts by graph.
+
+    Returns:
+        True when the local step notebook now holds the executed copy;
+        False when the copy could not be downloaded and the local step
+        notebook stays as it was.
+    """
+    notebook_s3_key = build_notebook_s3_key(
+        notebook_uri, user_id, run_id, graph_mode
+    )
+    # the S3 key the step notebook's last run saved its executed copy to,
+    # e.g. user_id/run_id/sample/intermediary/step_1_notebook_executed.ipynb
+    executed_s3_key = build_executed_notebook_key(notebook_s3_key)
+    try:
+        executed_path = download_s3_to_tmp(
+            executed_s3_key, _settings.aws_data_bucket
+        )
+        # overwrite the local step notebook with the executed copy
+        shutil.copyfile(executed_path, notebook_uri)
+    except Exception:
+        log.warning(
+            '🛠️  [engineer] could not load the executed notebook %s',
+            executed_s3_key,
+            exc_info=True,
+        )
+        return False
+    return True

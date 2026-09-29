@@ -20,6 +20,7 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.exceptions import DataWriteError
 from solantis_mvp.worker.helpers.dataset_profile import create_dataset_profile
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.missing_value_report import (
     build_null_report,
 )
@@ -39,7 +40,7 @@ from solantis_mvp.worker.schemas.state import (
     SampleGraphState,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:
@@ -69,6 +70,7 @@ def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:
     return (sum(avg_lengths) / len(avg_lengths)) > TEXT_HEAVY_AVG_STR_LENGTH
 
 
+@measure_node_runtime('sampler')
 def sampler(state: SampleGraphState) -> dict:
     """Prepare the target dataset for the planner prompt.
 
@@ -217,7 +219,7 @@ def sampler(state: SampleGraphState) -> dict:
         'target_s3_uri': aligned_s3_uri,
         # initial value of the running base dataset for step merging
         'merged_dataset_uri': aligned_s3_uri,
-        # propagated to ImputationCoreState so the step dispatcher can
+        # propagated to PipelineBuilderState so the step dispatcher can
         # construct deterministic per-step output uris and pass
         # user_id/run_id to step workers for S3 namespacing
         'run_id': state.input_state.run_id,

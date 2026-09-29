@@ -146,7 +146,7 @@ def _build_s3_key(
                     Controls whether the file goes into 'targets'
                     or 'sources'.
         original_filename (str): The original uploaded file name.
-        run_id (str): Unique ID for the imputation run.
+        run_id (str): Unique ID for the run.
         timestamp (str): UTC timestamp in ISO-like compact format.
         user_id (str): The user's ID.
 
@@ -392,6 +392,23 @@ def build_notebook_s3_key(
     """
     filename = Path(local_path).name
     return f'{user_id}/{run_id}/{graph_mode}/intermediary/{filename}'
+
+
+def build_executed_notebook_key(notebook_s3_key: str) -> str:
+    """Build the S3 key of a notebook's executed copy.
+
+    A notebook run saves its executed copy, with every cell's output,
+    next to the notebook it ran.
+
+    Args:
+        notebook_s3_key: S3 key of the notebook that runs, e.g.
+            user_id/run_id/sample/intermediary/step_1_notebook.ipynb.
+
+    Returns:
+        The S3 key of its executed copy, e.g.
+        user_id/run_id/sample/intermediary/step_1_notebook_executed.ipynb.
+    """
+    return notebook_s3_key[: -len('.ipynb')] + '_executed.ipynb'
 
 
 def upload_file_to_s3(local_path: str, s3_key: str, bucket: str) -> None:

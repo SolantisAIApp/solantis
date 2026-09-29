@@ -48,7 +48,7 @@ export function ProcessingView({ mode, threshold = 0 }: ProcessingViewProps) {
         <ProcessingSpinner variant='final' size='lg' />
         <div className='max-w-md text-center'>
           <p className='text-base font-semibold text-foreground'>
-            Imputing full dataset{dots}
+            Recovering missing values in full dataset{dots}
           </p>
           <p className='mt-2.5 font-mono text-xs text-muted-foreground/60'>
             {elapsedMinutes}m elapsed · typically takes 2-5 minutes
@@ -58,8 +58,7 @@ export function ProcessingView({ mode, threshold = 0 }: ProcessingViewProps) {
           <Lightbulb className='mt-0.5 h-4 w-4 shrink-0 text-primary' />
           <div>
             <p className='text-sm text-primary'>
-              Applying imputation strategies from the sample review across your
-              full dataset.
+              Applying the strategies used on the sample to your full dataset.
             </p>
             {threshold > 0 && (
               <p className='mt-1 text-xs leading-relaxed text-muted-foreground'>

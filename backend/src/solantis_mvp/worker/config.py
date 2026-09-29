@@ -21,29 +21,37 @@ class WorkerSettings(BaseSettings):
     planner_full_dataset_user_prompt_version: str = Field(
         alias='PLANNER_FULL_DATASET_USER_PROMPT_VERSION',
     )
-    templating_engineer_system_prompt_version: str = Field(
-        alias='TEMPLATING_ENGINEER_SYSTEM_PROMPT_VERSION',
+    engineer_system_prompt_version: str = Field(
+        alias='ENGINEER_SYSTEM_PROMPT_VERSION',
     )
-    templating_engineer_user_prompt_version: str = Field(
-        alias='TEMPLATING_ENGINEER_USER_PROMPT_VERSION',
+    engineer_user_prompt_version: str = Field(
+        alias='ENGINEER_USER_PROMPT_VERSION',
     )
-    templating_engineer_adapt_system_prompt_version: str = Field(
-        alias='TEMPLATING_ENGINEER_ADAPT_SYSTEM_PROMPT_VERSION',
+    engineer_correction_user_prompt_version: str = Field(
+        alias='ENGINEER_CORRECTION_USER_PROMPT_VERSION',
     )
-    templating_engineer_adapt_user_prompt_version: str = Field(
-        alias='TEMPLATING_ENGINEER_ADAPT_USER_PROMPT_VERSION',
+    # the system prompt and fix prompt for an operator step's notebook
+    engineer_operator_system_prompt_version: str = Field(
+        alias='ENGINEER_OPERATOR_SYSTEM_PROMPT_VERSION',
     )
-    coding_engineer_system_prompt_version: str = Field(
-        alias='CODING_ENGINEER_SYSTEM_PROMPT_VERSION',
+    engineer_operator_fix_user_prompt_version: str = Field(
+        alias='ENGINEER_OPERATOR_FIX_USER_PROMPT_VERSION',
     )
-    coding_engineer_user_prompt_version: str = Field(
-        alias='CODING_ENGINEER_USER_PROMPT_VERSION',
+    # the text summary's step list and its Dataset Understanding section
+    step_summary_system_prompt_version: str = Field(
+        alias='STEP_SUMMARY_SYSTEM_PROMPT_VERSION',
     )
-    coding_engineer_correction_user_prompt_version: str = Field(
-        alias='CODING_ENGINEER_CORRECTION_USER_PROMPT_VERSION',
+    step_summary_user_prompt_version: str = Field(
+        alias='STEP_SUMMARY_USER_PROMPT_VERSION',
+    )
+    plan_summary_system_prompt_version: str = Field(
+        alias='PLAN_SUMMARY_SYSTEM_PROMPT_VERSION',
+    )
+    plan_summary_user_prompt_version: str = Field(
+        alias='PLAN_SUMMARY_USER_PROMPT_VERSION',
     )
 
-    # presigned download URL lifetime for the imputed dataset
+    # presigned download URL lifetime for the recovered dataset
     # links shared in FullRunResult — defaults to 24 hours
     presigned_url_expiry_seconds: int = Field(
         default=86400,
@@ -58,7 +66,6 @@ class WorkerSettings(BaseSettings):
     openrouter_api_key: str | None = Field(
         default=None, alias='OPENROUTER_API_KEY'
     )
-    tavily_api_key: str | None = Field(default=None, alias='TAVILY_API_KEY')
 
 
 settings = WorkerSettings()  # type: ignore[call-arg]

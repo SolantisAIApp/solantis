@@ -12,7 +12,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 
 from solantis_mvp.worker.celery_app import app as celery_app
 
-log = logging.getLogger('horizon.run_sql_query')
+log = logging.getLogger('solantis.run_sql_query')
 
 SQL_ROW_CAP = 50
 SQL_HARD_TIMEOUT_S = 35

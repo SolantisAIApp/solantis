@@ -8,6 +8,7 @@ on:
       - 'backend/pyproject.toml'
       - 'backend/poetry.lock'
       - 'backend/src/solantis_mvp/**'
+      - 'backend/src/solantis_operators/**'
       - '!backend/src/solantis_mvp/api/**' # don't trigger on API changes
   workflow_dispatch:
 
@@ -15,7 +16,7 @@ env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: 'horizonapp-staging/worker'
   ECS_CLUSTER: horizonapp-staging
-  # Graph worker (main imputation graph, -Q celery)
+  # Graph worker (main recovery graph, -Q celery)
   ECS_TASK_DEFINITION: horizonapp-staging-worker
   ECS_SERVICE: horizonapp-staging-worker-service
   # Notebook executor (isolated notebook execution, -Q notebook)

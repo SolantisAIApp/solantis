@@ -1,5 +1,5 @@
 // Fetches an HTTPS GET into a Blob and triggers a browser download.
-// Used for the imputed dataset download via S3 presigned URLs.
+// Used for the recovered dataset download via S3 presigned URLs.
 // Requires the bucket to allow CORS GETs from the frontend origin.
 
 export async function downloadFile(

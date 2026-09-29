@@ -13,17 +13,18 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
     build_run_stats,
     build_text_summary_md,
     drop_horizon_cols,
     sample_to_preview,
-    validate_imputation_quality,
+    validate_recovery_output_quality,
 )
 from solantis_mvp.worker.helpers.run_errors import RUN_ERROR_MESSAGES
-from solantis_mvp.worker.schemas.imputation_plan import (
-    SampleImputationPlan,
+from solantis_mvp.worker.schemas.recovery_plan import (
+    SampleRecoveryPlan,
 )
 from solantis_mvp.worker.schemas.run_results import (
     FullRunResult,
@@ -34,9 +35,10 @@ from solantis_mvp.worker.schemas.state import (
     SampleGraphState,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
+@measure_node_runtime('graph_output_handler')
 def graph_output_handler(
     state: Union[SampleGraphState, FullDatasetGraphState],
 ) -> dict:
@@ -103,7 +105,7 @@ def graph_output_handler(
 
     # revert semantic handles → original filenames in the provenance
     # field so the user sees the names of the files they uploaded,
-    # not the LLM-generated internal names used during imputation.
+    # not the LLM-generated internal names used during recovery.
     # source is List(Struct({column, provenance})) — each row may
     # have multiple entries so we map over every struct in the list.
     handle_revert_map = {
@@ -154,10 +156,10 @@ def graph_output_handler(
         sources_metadata=sources_metadata,
     )
 
-    # Validate imputation quality
+    # Validate recovery output quality
     # TODO: use quality_issues to resolve fixable dataset issues
     # using the postprocess struct (dtype casts, incompatibilities)
-    quality_issues = validate_imputation_quality(
+    quality_issues = validate_recovery_output_quality(
         run_stats=run_stats,
         postprocess=state.scoring_result.postprocess,
     )
@@ -206,8 +208,8 @@ def graph_output_handler(
         clean_result_path,
         format='parquet',
     )
-    # upload the final imputed parquet dataset to S3
-    imputed_parquet_uri = upload_to_s3(
+    # upload the final result parquet dataset to S3
+    result_parquet_uri = upload_to_s3(
         local_path=clean_result_path,
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
@@ -227,8 +229,8 @@ def graph_output_handler(
     )
     write_dataframe_to_tmp(clean_df.lazy(), clean_csv_path, format='csv')
 
-    # upload the final imputed csv dataset to S3
-    imputed_csv_uri = upload_to_s3(
+    # upload the final result csv dataset to S3
+    result_csv_uri = upload_to_s3(
         local_path=clean_csv_path,
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
@@ -237,22 +239,22 @@ def graph_output_handler(
     )
 
     # generate presigned HTTPS download URLs from the s3:// URIs
-    # so consumers can fetch the imputed datasets without AWS
+    # so consumers can fetch the result datasets without AWS
     # credentials; uploads return None on failure
-    imputed_parquet_url = (
+    result_parquet_url = (
         generate_presigned_get_url(
-            imputed_parquet_uri,
+            result_parquet_uri,
             app_settings.presigned_url_expiry_seconds,
         )
-        if imputed_parquet_uri
+        if result_parquet_uri
         else None
     )
-    imputed_csv_url = (
+    result_csv_url = (
         generate_presigned_get_url(
-            imputed_csv_uri,
+            result_csv_uri,
             app_settings.presigned_url_expiry_seconds,
         )
-        if imputed_csv_uri
+        if result_csv_uri
         else None
     )
 
@@ -283,12 +285,13 @@ def graph_output_handler(
         graph_mode=state.graph_mode,
     )
 
-    # Build text summary markdown for UI — three parts:
-    # dataset understanding, LLM step summary, run stats sentence
+    # Build text summary markdown for UI: dataset understanding, the fill
+    # steps with the steps not completed, run stats sentences
     text_summary_md = build_text_summary_md(
         plan=state.plan,
         run_stats=run_stats,
         uncommitted_fills=state.uncommitted_fills,
+        step_statuses=state.step_statuses,
         sources_metadata=sources_metadata,
     )
 
@@ -351,11 +354,9 @@ def graph_output_handler(
             ]
         assert isinstance(state, SampleGraphState)
         assert state.raw_state is not None
-        # narrow PlanUnion → SampleImputationPlan; sample mode only
+        # narrow PlanUnion → SampleRecoveryPlan; sample mode only
         # ever produces sample plans
-        assert state.plan is None or isinstance(
-            state.plan, SampleImputationPlan
-        )
+        assert state.plan is None or isinstance(state.plan, SampleRecoveryPlan)
         return {
             'final_response': SampleRunResult(
                 preview=preview_dict,
@@ -377,7 +378,7 @@ def graph_output_handler(
             run_stats=run_stats,
             run_id=run_id,
             user_id=user_id,
-            imputed_parquet_url=imputed_parquet_url,
-            imputed_csv_url=imputed_csv_url,
+            result_parquet_url=result_parquet_url,
+            result_csv_url=result_csv_url,
         ),
     }

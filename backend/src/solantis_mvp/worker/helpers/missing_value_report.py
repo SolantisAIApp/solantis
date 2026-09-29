@@ -12,7 +12,7 @@ from solantis_mvp.worker.schemas.null_reports import (
     MissingValueReport,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 # ------------------------------------------------------------
 # Methods used by the load_null_profiler node:

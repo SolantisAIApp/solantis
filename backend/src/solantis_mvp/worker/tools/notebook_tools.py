@@ -1,8 +1,4 @@
-"""LLM-facing tools for notebook reading and editing.
-
-Used by both the templating engineer (read_notebook_cell,
-modify_notebook_cell) and the coding engineer (all other tools).
-"""
+"""LLM-facing tools the engineer uses to read and edit step notebooks."""
 
 import ast
 import json
@@ -13,16 +9,37 @@ import jupytext  # type: ignore[import-untyped]
 import nbformat
 from langchain_core.tools import InjectedToolArg, tool
 
+from solantis_mvp.worker.helpers.llm_cost import record_notebook_costs
+from solantis_mvp.worker.helpers.notebook_builder import INPUT_COPY_NAME
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 _MAX_OUTPUT_CHARS = 8000
 _TRUNCATION_SUFFIX = '\n...[truncated]'
 
-_VALID_TAGS_TEMPLATING = ('input', 'context', 'validation', 'output')
-_VALID_TAGS_CODING = _VALID_TAGS_TEMPLATING + ('task', 'code')
-_IMMUTABLE_TAGS = ('input', 'context', 'task', 'validation', 'output')
+# tags read_notebook_cell accepts: the cells the engineer can read,
+# including locked ones
+_READABLE_TAGS = (
+    'input',
+    'context',
+    'validation',
+    'output',
+    'task',
+    'code',
+    'operator_parameters',
+    'operator_call',
+)
+# cells the engineer's edit tools refuse to change; operator_call cells are
+# the locked calls of an operator notebook
+_IMMUTABLE_TAGS = (
+    'input',
+    'context',
+    'task',
+    'validation',
+    'output',
+    'operator_call',
+)
 
 
 def _render_output(output: Any) -> dict:
@@ -69,6 +86,20 @@ def _render_output(output: Any) -> dict:
     return {'output_type': output_type, 'text': text}
 
 
+def _is_hidden_cell(cell: nbformat.NotebookNode) -> bool:
+    """Check whether a cell is hidden from the engineer.
+
+    Args:
+        cell: A notebook cell.
+
+    Returns:
+        True for a cell with Jupyter's collapsed flag, such as the hidden
+        copy of df_input, e.g. metadata {"jupyter": {"source_hidden":
+        true}}; False for every other cell.
+    """
+    return bool(cell.metadata.get('jupyter', {}).get('source_hidden'))
+
+
 def _find_cells_by_tag(
     notebook: nbformat.NotebookNode,
     tag: str,
@@ -82,12 +113,13 @@ def _find_cells_by_tag(
         output.
 
     Returns:
-        A list of notebook cells with the given tag.
+        A list of notebook cells with the given tag, without hidden cells.
     """
     return [
         cell
         for cell in notebook.cells
         if tag in (cell.metadata.get('tags') or [])
+        and not _is_hidden_cell(cell)
     ]
 
 
@@ -96,7 +128,7 @@ def _read_notebook_cell_impl(
     notebook_uri: str,
     valid_tags: tuple[str, ...],
 ) -> str:
-    """Shared implementation for read_notebook_cell variants."""
+    """Read the cells with the given tag, with their outputs, as JSON."""
     notebook = nbformat.read(notebook_uri, as_version=4)
     cells = _find_cells_by_tag(notebook, tag)
     if not cells:
@@ -125,182 +157,42 @@ def _read_notebook_cell_impl(
 
 
 # ---------------------------------------------------------------------------
-# Templating engineer tools
-# ---------------------------------------------------------------------------
-
-
-@tool
-def read_notebook_cell(
-    tag: str,
-    notebook_uri: Annotated[str, InjectedToolArg],
-) -> str:
-    """Read all notebook cells with the given metadata tag.
-
-    Use this to inspect the input data, context cells (dataset profile,
-    null report, the validation markdown describing what to validate,
-    and source dataset and metadata if present), and the validation
-    cell itself. Read the context cells before writing the validation
-    cell so your assertions are grounded in the actual data shape and
-    values.
-
-    Args:
-        tag: cell metadata tag. One of: "input" (data load cell),
-            "context" (dataset profile, null report, validation
-            markdown, all markdown descriptions, and source dataset
-            and metadata if present), "validation" (the cell you'll
-            write to), "output" (write cell — for reference only).
-
-    Returns:
-        JSON string with one of two shapes:
-
-        Success — ``{"cells": [<cell>, ...]}`` where each cell has:
-            - ``tag`` (str): the requested tag
-            - ``cell_type`` (str): "code" or "markdown"
-            - ``source`` (str): cell source code or markdown text
-            - ``outputs`` (list[dict]): each with ``output_type``
-              (str) and ``text`` (str); empty list for unexecuted
-              cells
-
-        Example:
-            {"cells": [
-                {"tag": "input", "cell_type": "code",
-                 "source": "import polars as pl\\n...",
-                 "outputs": [
-                    {"output_type": "execute_result",
-                     "text": "shape: (500, 12)\\n..."}
-                 ]}
-            ]}
-
-        No match — ``{"error": "<message>"}``
-    """
-    return _read_notebook_cell_impl(tag, notebook_uri, _VALID_TAGS_TEMPLATING)
-
-
-@tool
-def modify_notebook_cell(
-    source: str,
-    notebook_uri: Annotated[str, InjectedToolArg],
-) -> str:
-    """Write Python code into the validation cell of the notebook. Use
-    assertion-based checks that raise on failure.
-
-    Args:
-        source: Python code to write into the validation cell.
-            Overwrites any existing code in the cell.
-
-    Returns:
-        JSON string with one of two shapes:
-
-        Success — ``{"status": str, "tag": str, "source_preview": str}``
-            - ``status``: "success"
-            - ``tag``: "validation"
-            - ``source_preview``: first 200 chars of the written source
-
-        Example:
-            {"status": "success", "tag": "validation",
-             "source_preview": "assert df['fuel_type'].null_count()..."}
-
-        Validation failure — ``{"error": "<message>"}``
-            Use the error message to correct and retry. Possible
-            errors: empty source, invalid Python syntax, or missing
-            ``assert`` statement.
-    """
-    if not source.strip():
-        return json.dumps(
-            {
-                'error': (
-                    'Source cannot be empty. Provide the validation code to '
-                    'write into the cell.'
-                )
-            }
-        )
-    try:
-        ast.parse(source)
-    except SyntaxError as exc:
-        return json.dumps(
-            {
-                'error': (
-                    f'Source is not valid Python: {exc}. Fix the syntax and '
-                    'try again.'
-                )
-            }
-        )
-    if 'assert' not in source:
-        return json.dumps(
-            {
-                'error': (
-                    'Validation cell must contain at least one assert '
-                    'statement. Rewrite with assertion-based checks.'
-                )
-            }
-        )
-
-    notebook = nbformat.read(notebook_uri, as_version=4)
-    validation_cells = _find_cells_by_tag(notebook, 'validation')
-    if not validation_cells:
-        return json.dumps(
-            {
-                'error': (
-                    'Validation cell not found in notebook — the notebook '
-                    'appears to be corrupted. Report this in your final '
-                    'message and stop.'
-                )
-            }
-        )
-    # overwrite validation cell with the new source code
-    validation_cells[0].source = source
-    # write the notebook to the file system path
-    nbformat.write(notebook, notebook_uri)
-
-    # log the successful write
-    log.info(
-        '✍️  [notebook_tools] wrote validation cell (%d chars) in %r',
-        len(source),  # length of the source code in validation cell
-        notebook_uri,
-    )
-
-    # return success message to the LLM with code written, so the LLM can
-    # inspect and decide whether to terminate the run or fix the code and retry
-    # based on the source preview
-    return json.dumps(
-        {
-            'status': 'success',
-            'tag': 'validation',
-            'source_preview': source[:200],
-        }
-    )
-
-
-# ---------------------------------------------------------------------------
-# Coding engineer tools
+# Engineer tools
 # ---------------------------------------------------------------------------
 
 
 def _find_validation_code_index(nb: nbformat.NotebookNode) -> int:
     """Find the index of the first code cell tagged "validation"."""
-    for i, cell in enumerate(nb.cells):
+    for index, cell in enumerate(nb.cells):
         if cell.cell_type == 'code' and 'validation' in (
             cell.metadata.get('tags') or []
         ):
-            return i
+            return index
     raise ValueError('No validation code cell found in notebook')
 
 
 def _find_insertion_index(nb: nbformat.NotebookNode) -> int:
     """Find where to insert new cells in the working space.
 
-    This is the index of the validation markdown cell — the markdown
-    cell immediately before the validation code cell. New cells are
-    inserted before it, pushing it and everything after it down.
+    New cells are inserted before the returned index, pushing the cell
+    there and everything after it down.
+
+    Args:
+        nb: The step notebook.
+
+    Returns:
+        In an operator notebook, the index of the first operator call
+        cell, so a local fix is defined above the calls that use it;
+        otherwise the index of the validation code cell.
     """
-    val_idx = _find_validation_code_index(nb)
-    if val_idx > 0 and nb.cells[val_idx - 1].cell_type == 'markdown':
-        return val_idx - 1
-    return val_idx
+    for index, cell in enumerate(nb.cells):
+        if 'operator_call' in (cell.metadata.get('tags') or []):
+            return index
+    return _find_validation_code_index(nb)
 
 
 @tool
-def read_notebook_cell_coding(
+def read_notebook_cell(
     tag: str,
     notebook_uri: Annotated[str, InjectedToolArg],
 ) -> str:
@@ -313,12 +205,16 @@ def read_notebook_cell_coding(
     code in the real data before writing.
 
     Args:
-        tag: cell metadata tag. One of: "input" (data load cell),
-            "context" (dataset profile, null report, all markdown
-            descriptions, and source dataset and metadata if
-            present), "task" (task instruction cell), "code"
-            (cells you created), "validation" (assertion-based
-            checks), "output" (write cell — for reference only).
+        tag: cell metadata tag. One of: "input" (imports and data load
+            cells), "context" (dataset profile, null report, all
+            markdown descriptions, and source dataset and metadata if
+            present), "task" (task instruction cell), "code" (cells
+            you created), "validation" (assertion-based checks),
+            "output" (write cell — for reference only), and in an
+            operator notebook "operator_parameters" (the values the
+            operator functions run with) and "operator_call" (the
+            locked calls of the operator functions with their
+            headings and outputs).
 
     Returns:
         JSON string with one of two shapes:
@@ -333,7 +229,7 @@ def read_notebook_cell_coding(
 
         No match — ``{"error": "<message>"}``
     """
-    return _read_notebook_cell_impl(tag, notebook_uri, _VALID_TAGS_CODING)
+    return _read_notebook_cell_impl(tag, notebook_uri, _READABLE_TAGS)
 
 
 @tool
@@ -351,6 +247,12 @@ def read_notebook(
         The notebook as a Python script string.
     """
     nb = nbformat.read(notebook_uri, as_version=4)
+    # a hidden cell shows only as a comment, without its code and metadata,
+    # so the cells keep their count; the file itself is not changed
+    for cell in nb.cells:
+        if _is_hidden_cell(cell):
+            cell.source = '# hidden cell, cannot be edited'
+            cell.metadata = {}
     script = jupytext.writes(nb, fmt='py:percent')
     return script
 
@@ -361,7 +263,7 @@ def write_script(
     notebook_uri: Annotated[str, InjectedToolArg],
     step_id: Annotated[str, InjectedToolArg],
 ) -> str:
-    """Draft the complete imputation solution as a single Python script.
+    """Draft the complete recovery solution as a single Python script.
 
     Use this to reason about the full transformation from input to
     output before structuring it into notebook cells. The draft is
@@ -369,7 +271,7 @@ def write_script(
     notebook.
 
     Args:
-        script: Your complete Python script for the imputation step.
+        script: Your complete Python script for the recovery step.
 
     Returns:
         The script with line numbers, plus the working space
@@ -389,14 +291,33 @@ def write_script(
     ]
     numbered_script = '\n'.join(numbered_lines)
 
-    # find the insertion boundaries for the instruction
+    # find the working space boundaries for the instruction: new cells go
+    # before the insertion index, which in an operator notebook is the first
+    # operator call and otherwise the validation cell
     nb = nbformat.read(notebook_uri, as_version=4)
-
-    task_idx = None
-    for i, cell in enumerate(nb.cells):
-        if 'task' in (cell.metadata.get('tags') or []):
-            task_idx = i
-    val_idx = _find_insertion_index(nb)
+    insert_idx = _find_insertion_index(nb)
+    is_operator_notebook = 'operator_call' in (
+        nb.cells[insert_idx].metadata.get('tags') or []
+    )
+    # the working space starts after the Operator parameters cell in an
+    # operator notebook and after the task cell otherwise
+    start_tag = 'operator_parameters' if is_operator_notebook else 'task'
+    start_idx = max(
+        index
+        for index, cell in enumerate(nb.cells)
+        if start_tag in (cell.metadata.get('tags') or [])
+    )
+    if is_operator_notebook:
+        boundaries = (
+            f'between the Operator parameters cell at index {start_idx} and '
+            f'the first operator call at index {insert_idx}. Cells you add '
+            'there run before every operator call.'
+        )
+    else:
+        boundaries = (
+            f'between the task cell at index {start_idx} and the '
+            f'validation cell at index {insert_idx}.'
+        )
 
     log.info(
         '📝 [notebook_tools] saved draft script (%d lines) to %r',
@@ -408,8 +329,7 @@ def write_script(
         f'{numbered_script}\n\n'
         f'Draft saved. Next: structure into cells using '
         f'`write_markdown_cell` and `write_code_cell` in your working '
-        f'space between the task cell at index {task_idx} and the '
-        f'validation cell at index {val_idx}.'
+        f'space {boundaries}'
     )
 
 
@@ -466,6 +386,32 @@ def write_markdown_cell(
 
 
 @tool
+def stop_step(
+    reason: str,
+    notebook_uri: Annotated[str, InjectedToolArg],
+) -> str:
+    """Stop this step because it cannot be fixed.
+
+    Args:
+        reason: One plain sentence of at most about 25 words, without code
+            or error names, saying what went wrong and why it cannot be
+            fixed. For example "The uploaded supplier file does not list
+            the product codes of the rows missing a price, so their prices
+            cannot be looked up by product code."
+
+    Returns:
+        JSON string ``{"stopped": true}``; the step ends as not completed
+        with this reason.
+    """
+    # write the reason into the notebook with write_markdown_cell's own code:
+    # @tool made it a tool object, and .func is the plain function inside
+    write_markdown_cell.func(  # type: ignore[attr-defined]
+        markdown=f'This step cannot run: {reason}', notebook_uri=notebook_uri
+    )
+    return json.dumps({'stopped': True})
+
+
+@tool
 def write_code_cell(
     code: str,
     notebook_uri: Annotated[str, InjectedToolArg],
@@ -495,6 +441,16 @@ def write_code_cell(
         # return a descriptive error message if the code is invalid
         return json.dumps(
             {'error': f'Invalid Python syntax: {exc}. Fix and retry.'}
+        )
+
+    # the hidden copy of df_input, which df_input is restored from before
+    # the validation cell, can never be used by the engineer's code
+    if INPUT_COPY_NAME in code:
+        return json.dumps(
+            {
+                'error': f'Your code uses {INPUT_COPY_NAME}, a variable of '
+                'a hidden cell that code cannot use. Work on df.'
+            }
         )
 
     nb = nbformat.read(notebook_uri, as_version=4)
@@ -555,6 +511,16 @@ def edit_code_cell(
     except SyntaxError as exc:
         return json.dumps(
             {'error': f'Invalid Python syntax: {exc}. Fix and retry.'}
+        )
+
+    # the hidden copy of df_input, which df_input is restored from before
+    # the validation cell, can never be used by the engineer's code
+    if INPUT_COPY_NAME in code:
+        return json.dumps(
+            {
+                'error': f'Your code uses {INPUT_COPY_NAME}, a variable of '
+                'a hidden cell that code cannot use. Work on df.'
+            }
         )
 
     nb = nbformat.read(notebook_uri, as_version=4)
@@ -672,9 +638,9 @@ def validate(
     """Execute the notebook and check if the validation cell passes.
 
     Use this to confirm a complete solution, not to probe — you have
-    a budget of 3 calls.
+    a budget of 2 calls.
 
-    On pass: the task is complete. Respond with your summary and stop.
+    On pass: the task is complete.
     On fail: read the error, identify the failing cell, and fix it
     using ``edit_code_cell`` and ``edit_markdown_cell``. If the fix
     affects other cells, update those too.
@@ -692,7 +658,9 @@ def validate(
         user_id=user_id,
         run_id=run_id,
         graph_mode=graph_mode,
-        stop_before_tag='output',
         parameters=parameters,
     )
+    # the notebook's LLM calls and web requests go to the run's cost table
+    # and are taken out of the result, so the engineer never reads them
+    record_notebook_costs('engineer', result.pop('notebook_costs', None))
     return json.dumps(result)

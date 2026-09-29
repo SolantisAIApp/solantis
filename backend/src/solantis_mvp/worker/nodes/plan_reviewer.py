@@ -1,4 +1,4 @@
-"""Plan reviewer node for the imputation core subgraph.
+"""Plan reviewer node for the pipeline builder subgraph.
 
 TODO: stub — this node currently auto-approves every plan the planner
 emits without any review logic. Replace with a real plan_reviewer node
@@ -10,11 +10,12 @@ plan + initial step_statuses on approval.
 import logging
 from typing import TypedDict
 
-from solantis_mvp.worker.schemas.imputation_plan import PlanUnion
-from solantis_mvp.worker.schemas.state import GraphError, ImputationCoreState
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
+from solantis_mvp.worker.schemas.recovery_plan import PlanUnion
+from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
 class PlanReviewerOutput(TypedDict, total=False):
@@ -25,14 +26,15 @@ class PlanReviewerOutput(TypedDict, total=False):
     error: GraphError
 
 
-def plan_reviewer(state: ImputationCoreState) -> PlanReviewerOutput:
+@measure_node_runtime('plan_reviewer')
+def plan_reviewer(state: PipelineBuilderState) -> PlanReviewerOutput:
     """Approve the pending plan and initialize per-step status tracking.
 
     Promotes pending_plan to plan and creates a pending StepStatus for
     every step in the plan so the step dispatcher can start dispatching.
 
     Args:
-        state: Current ImputationCoreState with a planner-emitted
+        state: Current PipelineBuilderState with a planner-emitted
             pending_plan.
 
     Returns:
@@ -48,7 +50,6 @@ def plan_reviewer(state: ImputationCoreState) -> PlanReviewerOutput:
                 error_type='planning_failure',
                 source_node='plan_reviewer',
                 reason='pending_plan is not set on state',
-                attempts_made=0,
             )
         }
 

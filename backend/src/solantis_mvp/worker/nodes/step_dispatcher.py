@@ -1,12 +1,14 @@
-"""Step dispatcher node for the imputation core subgraph.
+"""Step dispatcher node for the pipeline builder subgraph.
 
 Folds outputs of newly-completed steps into the running base dataset,
-then makes one of three routing decisions:
-1. Any step failed — terminate the subgraph with a structured error
-2. All steps completed — write the final dataset uri and terminate.
-3. Otherwise — resolve input and output dataset uris for every ready
+marks the steps a failed step blocks as failed, then makes one of three
+routing decisions:
+1. Every step completed or failed — write the final dataset uri and
+   terminate, or terminate with a structured error when none completed.
+2. Ready steps — resolve input and output dataset uris for every ready
    step, flip their status to in_progress, and dispatch them to the
-   templating engineer for execution.
+   notebook scaffolder.
+3. Otherwise — wait for the steps still in progress.
 """
 
 import logging
@@ -19,25 +21,29 @@ from solantis_mvp.helpers.file_storage import (
     s3_uri_to_key,
 )
 from solantis_mvp.worker.config import settings as app_settings
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.step_dispatch import (
+    find_blocked_steps,
     find_ready_steps,
     get_status,
     merge_step_output,
 )
 from solantis_mvp.worker.schemas.state import (
     GraphError,
-    ImputationCoreState,
+    PipelineBuilderState,
     UncommittedFills,
 )
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
     StepWorkerState,
+    merge_step_statuses,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 
-def step_dispatcher(state: ImputationCoreState) -> Command:
+@measure_node_runtime('step_dispatcher')
+def step_dispatcher(state: PipelineBuilderState) -> Command:
     """Decide what to do next for the current plan execution.
 
     Folds outputs of newly-completed steps into the running merged
@@ -46,13 +52,13 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
     in_progress.
 
     Args:
-        state: Current ImputationCoreState with plan, step_statuses,
+        state: Current PipelineBuilderState with plan, step_statuses,
             target_dataset_uri, and run_id populated.
 
     Returns:
         A LangGraph Command — either terminating the subgraph (with an
         error or the final dataset uri) or dispatching one or more
-        ready steps to the templating engineer via Send.
+        ready steps to the notebook scaffolder via Send.
     """
     # ============================================================
     #  MERGE PASS — fold completed step outputs into running base
@@ -82,6 +88,8 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         and step.step_id not in state.merged_step_ids
     ]
     new_merged_ids: set[str] = set()
+    # the steps whose merge failed, each saved as failed with the reason
+    merge_failed_statuses: list[StepStatus] = []
     # values the merges refused, reported to the user by the output handler
     uncommitted_fills: list[UncommittedFills] = []
     # the handles a step's fills may credit; a fill crediting anything
@@ -125,90 +133,141 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                 current_merged_uri,
             )
         except Exception as merge_error:
-            # surfaces via graph_output_handler's error path
-            log.exception('merge failed for step %r', step.step_id)
+            # the step fails and the run goes on without its values; the
+            # merged dataset stays as it was before this step
+            log.exception(
+                '🔀 [step_dispatcher] ❌ merge failed for step %r',
+                step.step_id,
+            )
+            merge_failed_statuses.append(
+                step_status.model_copy(
+                    update={
+                        'status': 'failed',
+                        'error_details': (
+                            'values could not be added to the dataset: '
+                            f'{merge_error}'
+                        ),
+                    }
+                )
+            )
+
+    # the rest of this call reads the statuses from state: there, a step
+    # whose merge failed is failed, so its dependents are blocked and the
+    # finish check counts it as failed; the returns save these statuses
+    if merge_failed_statuses:
+        state = state.model_copy(
+            update={
+                'step_statuses': merge_step_statuses(
+                    state.step_statuses, merge_failed_statuses
+                )
+            }
+        )
+
+    # ============================================================
+    #  BLOCKED STEPS — steps that depend on a failed step fail too
+    # ============================================================
+    blocked_statuses = find_blocked_steps(state)
+    for blocked_status in blocked_statuses:
+        log.warning(
+            '🔀 [step_dispatcher] ❌ step %r failed: %s',
+            blocked_status.step_id,
+            blocked_status.error_details,
+        )
+    # every step's status as stored in state, e.g.
+    # {'step_1': 'completed', 'step_2': 'failed', 'step_3': 'pending'}
+    statuses = {
+        step_status.step_id: step_status.status
+        for step_status in state.step_statuses
+    }
+    # mark steps that depend on steps that failed as failed too
+    statuses.update(
+        {
+            blocked_status.step_id: 'failed'
+            for blocked_status in blocked_statuses
+        }
+    )
+
+    # ============================================================
+    #  BRANCH 1 — every step completed or failed: finish the run
+    # ============================================================
+    # this branch is entered once every step is completed or failed; all()
+    # is also true for a plan with 0 steps, which has no status at all
+    all_finished = all(
+        status in ('completed', 'failed') for status in statuses.values()
+    )
+    if all_finished:
+        completed_count = sum(
+            status == 'completed' for status in statuses.values()
+        )
+        plan_has_steps = bool(statuses)
+        # no step completed: there is nothing to hand back, so the run ends
+        # with the first failed step's reason; a plan with 0 steps skips
+        # this and finishes with the data unchanged
+        if completed_count == 0 and plan_has_steps:
+            first_failed = next(
+                step_status
+                for step_status in state.step_statuses
+                if step_status.status == 'failed'
+            )
+            log.warning(
+                '🔀 [step_dispatcher] ❌ no step completed — terminating '
+                'subgraph'
+            )
+            # end the run with an error: the first failed step's reason
+            # becomes the run's error
             return Command(
                 update={
                     'error': GraphError(
-                        error_type='dispatch_failure',
+                        error_type='code_failure',
                         source_node='step_dispatcher',
-                        step_id=step.step_id,
-                        reason=str(merge_error),
-                        attempts_made=0,
+                        step_id=first_failed.step_id,
+                        reason=(
+                            first_failed.error_details
+                            or 'no error details provided'
+                        ),
                     ),
                 },
                 goto=END,
             )
-
-    # ============================================================
-    #  BRANCH 1 — any step failed: terminate with structured error
-    # ============================================================
-    # TODO: for MVP failed steps end the run; post-MVP (#390) they
-    # should route back to the planner for replanning.
-    failed_statuses = [
-        step_status
-        for step_status in state.step_statuses
-        if step_status.status == 'failed'
-    ]
-    if failed_statuses:
-        first_failed = failed_statuses[0]
-        log.warning(
-            '❌ [step_dispatcher] step %r failed — terminating subgraph',
-            first_failed.step_id,
-        )
-        return Command(
-            update={
-                'error': GraphError(
-                    error_type='code_failure',
-                    source_node='executor',
-                    step_id=first_failed.step_id,
-                    reason=(
-                        first_failed.error_details
-                        or 'no error details provided'
-                    ),
-                    attempts_made=first_failed.attempts,
-                ),
-            },
-            goto=END,
-        )
-
-    # ============================================================
-    #  BRANCH 2 — all steps completed: hand back the merged base
-    # ============================================================
-    # download to /tmp for confidence_scorer + graph_output_handler.
-    # TODO: post-MVP (#349) route to quality_controller instead of END.
-    all_completed = state.step_statuses and all(
-        step_status.status == 'completed' for step_status in state.step_statuses
-    )
-    if all_completed:
-        # confidence_scorer + graph_output_handler read /tmp locally
+        # at least one step completed: the merged dataset, holding every
+        # completed step's values, becomes the run's result; it is
+        # downloaded to /tmp for confidence_scorer + graph_output_handler
         final_local_path = download_s3_to_tmp(
             s3_uri_to_key(current_merged_uri),
             app_settings.aws_data_bucket,
         )
         log.info(
-            '🏁 [step_dispatcher] all steps completed — final uri: %s',
+            '🔀 [step_dispatcher] ✅ %d steps completed, %d failed — final '
+            'uri: %s',
+            completed_count,
+            len(statuses) - completed_count,
             final_local_path,
         )
+        # end the step loop with the merged dataset as the result and
+        # terminate the subgraph
         return Command(
             update={
-                'imputed_dataset_uri': final_local_path,
+                'result_dataset_uri': final_local_path,
                 'merged_dataset_uri': current_merged_uri,
                 'merged_step_ids': new_merged_ids,
                 'uncommitted_fills': uncommitted_fills,
+                # save every step with its correct status as of the end of
+                # the run: steps whose merge failed and steps blocked by a
+                # failed step as failed
+                'step_statuses': merge_failed_statuses + blocked_statuses,
             },
             goto=END,
         )
 
     # ============================================================
-    #  BRANCH 3 — dispatch every ready step to templating engineer
+    #  BRANCH 3 — dispatch every ready step to the notebook scaffolder
     # ============================================================
     if state.run_id is None or state.user_id is None:
         raise ValueError(
             'run_id and user_id must be set on state — cannot dispatch steps'
         )
 
-    # get ready list[ImputationStep]
+    # get ready list[RecoveryStep]
     ready_steps = find_ready_steps(state)
     if not ready_steps:
         # ============================================================
@@ -224,7 +283,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         ]
         if in_progress:
             log.info(
-                "⏳ [step_dispatcher] merged this branch's output; "
+                "🔀 [step_dispatcher] merged this branch's output; "
                 'ending — %d steps still in_progress, siblings will '
                 'finalize',
                 len(in_progress),
@@ -237,6 +296,10 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
                     'merged_dataset_uri': current_merged_uri,
                     'merged_step_ids': new_merged_ids,
                     'uncommitted_fills': uncommitted_fills,
+                    # save blocked steps and steps whose merge failed as
+                    # failed now, so the state is correct while siblings
+                    # run and each one is logged once
+                    'step_statuses': merge_failed_statuses + blocked_statuses,
                 },
                 goto=END,
             )
@@ -248,7 +311,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
 
     if state.dataset_profile is None:
         log.warning(
-            '⚠️  [step_dispatcher] dataset_profile is not set — '
+            '🔀 [step_dispatcher] ⚠️ dataset_profile is not set — '
             'workers will scaffold notebooks without a dataset profile cell'
         )
 
@@ -278,7 +341,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             else None
         )
 
-        # initialize worker state with ImputationStep definition and the
+        # initialize worker state with RecoveryStep definition and the
         # dataset profile propagated from parent state
         worker_state = StepWorkerState(
             step=dispatched_step,
@@ -291,12 +354,12 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
         )
 
         # full-mode reuse → executor populates the notebook with full
-        # dataset values and runs it; everything else → templating_engineer
+        # dataset values and runs it; everything else → notebook_scaffolder
         reuse_status = getattr(dispatched_step, 'reuse_status', None)
         target_node = (
             'executor'
             if state.graph_mode == 'full' and reuse_status == 'reuse'
-            else 'templating_engineer'
+            else 'notebook_scaffolder'
         )
         sends.append(Send(target_node, worker_state))
 
@@ -306,7 +369,7 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
             StepStatus(step_id=ready_step.step_id, status='in_progress')
         )
         log.info(
-            '🚀 [step_dispatcher] dispatching step %r: %s → %s',
+            '🔀 [step_dispatcher] dispatching step %r: %s → %s',
             ready_step.step_id,
             dispatched_step.input_dataset_uri,
             dispatched_step.output_dataset_uri,
@@ -314,7 +377,12 @@ def step_dispatcher(state: ImputationCoreState) -> Command:
     # dispatch all ready steps + flip their statuses to in_progress
     return Command(
         update={
-            'step_statuses': status_updates,
+            # this call's status changes in one update: steps whose merge
+            # failed and blocked steps as failed, the steps being started
+            # as in_progress
+            'step_statuses': merge_failed_statuses
+            + blocked_statuses
+            + status_updates,
             'merged_dataset_uri': current_merged_uri,
             'merged_step_ids': new_merged_ids,
             'uncommitted_fills': uncommitted_fills,

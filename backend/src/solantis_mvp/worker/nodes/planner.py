@@ -1,32 +1,40 @@
-"""Planner node for the imputation core subgraph.
+"""Planner node for the pipeline builder subgraph.
 
 Explores the target and source datasets via tools, then emits a
-structured SampleImputationPlan as a terminal tool call.
+structured SampleRecoveryPlan as a terminal tool call.
 """
 
 import json
 import logging
+import time
 from typing import Literal, TypedDict, TypeVar, cast
 
 import polars as pl
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolMessage
+from pydantic import ValidationError
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
+from solantis_mvp.worker.helpers.llm_cost import (
+    format_cost,
+    measure_node_runtime,
+    record_llm_call,
+    record_unmeasured_call,
+)
 from solantis_mvp.worker.helpers.prompt_builder import (
     build_confidence_floor_section,
     build_prompt_messages,
 )
-from solantis_mvp.worker.schemas.imputation_plan import (
-    BaseImputationPlan,
-    FullDatasetImputationPlan,
+from solantis_mvp.worker.schemas.recovery_plan import (
+    BaseRecoveryPlan,
+    FullDatasetRecoveryPlan,
     PlanUnion,
-    SampleImputationPlan,
+    SampleRecoveryPlan,
 )
 from solantis_mvp.worker.schemas.state import (
     GraphError,
-    ImputationCoreState,
+    PipelineBuilderState,
     SourceMetadata,
 )
 from solantis_mvp.worker.tools.exploration_tools import (
@@ -35,18 +43,19 @@ from solantis_mvp.worker.tools.exploration_tools import (
     explore_target_column,
     explore_target_rows,
     explore_target_schema,
+    find_web_sources,
     inspect_target_rows,
     list_sources,
+    open_url,
     query_target_dataset,
-    web_search,
     web_source_spot_check,
 )
 
-log = logging.getLogger('horizon.graph')
+log = logging.getLogger('solantis.graph')
 
 # generic over plan subtypes so helpers can accept either
-# SampleImputationPlan or FullDatasetImputationPlan
-PlanT = TypeVar('PlanT', bound=BaseImputationPlan)
+# SampleRecoveryPlan or FullDatasetRecoveryPlan
+PlanT = TypeVar('PlanT', bound=BaseRecoveryPlan)
 
 
 class PlannerOutput(TypedDict, total=False):
@@ -58,6 +67,12 @@ class PlannerOutput(TypedDict, total=False):
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
+# most open_url calls per planner run; each puts up to 10,000 characters of
+# a page into the planner's context, resent on every later turn. The
+# open_url tool description states this number too
+# NOTE: might need to be raised if there is evidence the planner must open more
+# to get the information it needs
+MAX_OPEN_URL_CALLS = 2
 
 # tools available when planning from a sample
 SAMPLE_EXPLORATION_TOOLS = [
@@ -67,7 +82,9 @@ SAMPLE_EXPLORATION_TOOLS = [
     list_sources,
     explore_source_rows,
     explore_source_column,
-    web_search,
+    find_web_sources,
+    open_url,
+    web_source_spot_check,
 ]
 
 # tools available when adapting a sample plan for the full dataset
@@ -75,6 +92,7 @@ FULL_EXPLORATION_TOOLS = [
     inspect_target_rows,
     query_target_dataset,
     web_source_spot_check,
+    open_url,
     list_sources,
     explore_source_rows,
     explore_source_column,
@@ -113,7 +131,7 @@ def _build_sources_summary(sources_metadata: list[SourceMetadata]) -> str:
 
 def _build_sample_messages(
     mode: Literal['initial', 'fix'],
-    state: ImputationCoreState,
+    state: PipelineBuilderState,
     sources_summary: str,
 ) -> list:
     """Load and format sample-mode planner prompts.
@@ -121,7 +139,7 @@ def _build_sample_messages(
     Args:
         mode: Sample planning mode — 'initial' for first-time planning,
             'fix' for revising after reviewer feedback.
-        state: Current ImputationCoreState with dataset context.
+        state: Current PipelineBuilderState with dataset context.
         sources_summary: Pre-built text summary of available sources.
 
     Returns:
@@ -187,11 +205,11 @@ def _build_sample_messages(
     return build_prompt_messages(prompt_ids, values_by_prompt)
 
 
-def _build_full_dataset_messages(state: ImputationCoreState) -> list:
+def _build_full_dataset_messages(state: PipelineBuilderState) -> list:
     """Load and format the full-dataset planner prompts.
 
     Args:
-        state: Current ImputationCoreState. Requires `sample_plan`,
+        state: Current PipelineBuilderState. Requires `sample_plan`,
             `dataset_profile`, and `missing_value_report` to be set.
 
     Returns:
@@ -232,7 +250,7 @@ def _build_full_dataset_messages(state: ImputationCoreState) -> list:
 
 
 def _strip_uri_fields(
-    plan: SampleImputationPlan | FullDatasetImputationPlan,
+    plan: SampleRecoveryPlan | FullDatasetRecoveryPlan,
 ) -> None:
     """Reset URI tracking fields on each step to None in-place.
 
@@ -242,11 +260,88 @@ def _strip_uri_fields(
     code sees the canonical None sentinel.
 
     Args:
-        plan: Any imputation plan (sample or full-dataset).
+        plan: Any recovery plan (sample or full-dataset).
     """
     for step in plan.steps:
         step.input_dataset_uri = None
         step.output_dataset_uri = None
+
+
+def _name_error_location(
+    location: tuple[int | str, ...], plan_args: dict
+) -> str:
+    """Name where in the plan a validation error is, by step id.
+
+    Args:
+        location: The path to the invalid value, field names and list
+            positions from the top of the plan, e.g. ("steps", 2,
+            "web_lookup").
+        plan_args: The plan the planner submitted, as tool-call args.
+
+    Returns:
+        The path joined with dots, with a step's position replaced by
+        its step_id, e.g. "step_3.web_lookup". A plan-level path stays as
+        it is, e.g. "missing_value_summary".
+    """
+    location_parts = [str(part) for part in location]
+
+    # an error inside a step starts with "steps" and the step's position,
+    # e.g. ("steps", 2, "web_lookup"); any other error is a plan field
+    step_position = location[1] if len(location) >= 2 else None
+    if location[0] != 'steps' or not isinstance(step_position, int):
+        return '.'.join(location_parts)
+
+    # the step at that position in the plan the planner submitted
+    submitted_steps = plan_args.get('steps') or []
+    if step_position >= len(submitted_steps):
+        return '.'.join(location_parts)
+    step = submitted_steps[step_position]
+    step_id = step.get('step_id') if isinstance(step, dict) else None
+
+    # replace "steps.2" with the step's id, e.g. "step_3.web_lookup"
+    if step_id:
+        location_parts = [str(step_id), *location_parts[2:]]
+    return '.'.join(location_parts)
+
+
+def _format_plan_errors(
+    validation_error: ValidationError, plan_args: dict
+) -> str:
+    """Write a rejected plan's validation errors as a reply to the planner.
+
+    Args:
+        validation_error: The error raised when building the plan from
+            the planner's plan tool call.
+        plan_args: The plan the planner submitted, as tool-call args.
+
+    Returns:
+        One line per error with where it is and what is wrong, then what
+        to do next. Example:
+            Your plan was not accepted because it breaks these rules:
+            - step_3: web_lookup.extract_instructions holds one
+              instruction per target column, ...
+
+            Fix only what these errors name and keep the rest of the plan
+            unchanged. If a fix changes a web_lookup spec, check the spec
+            again with web_source_spot_check. After the fixes, check that
+            every other step still works with them, especially steps that
+            depend on a fixed step. Then submit the whole plan again.
+    """
+    error_lines = []
+    for error in validation_error.errors():
+        location = _name_error_location(error['loc'], plan_args)
+        # drop the label pydantic puts before errors our validators raise
+        message = error['msg'].removeprefix('Value error, ')
+        error_lines.append(f'- {location}: {message}')
+    return (
+        'Your plan was not accepted because it breaks these rules:\n'
+        + '\n'.join(error_lines)
+        + '\n\nFix only what these errors name and keep the rest of the '
+        'plan unchanged. If a fix changes a web_lookup spec, check the '
+        'spec again with web_source_spot_check. After the fixes, check '
+        'that every other step still works with them, especially steps '
+        'that depend on a fixed step. Then submit the whole plan again.'
+    )
 
 
 # define loop that runs the sample and full dataset planner agent loops
@@ -258,8 +353,9 @@ def _run_planner_agent_loop(
     injected_args: dict,
     plan_class: type[PlanT],
     *,
+    plan_context: dict | None = None,
     max_iterations: int = MAX_ITERATIONS,
-) -> tuple[PlanT | None, int]:
+) -> PlanT | None:
     """Run the planner's tool-calling loop.
 
     Binds `tools + [plan_class]` to the LLM so the LLM can either call
@@ -276,12 +372,16 @@ def _run_planner_agent_loop(
             they don't declare via InjectedToolArg.
         plan_class: The plan schema bound as a terminal tool. Its
             class name is detected to end the loop.
+        plan_context: The dataset's columns and its columns with missing
+            values, which the submitted plan's steps are checked against,
+            e.g. {"dataset_columns": ["name", "city"],
+            "columns_with_missing_values": ["city"]}; None skips the check.
         max_iterations: Hard cap on LLM calls; on exhaustion, falls
             back to a single forced `with_structured_output` call.
 
     Returns:
-        (plan, iteration_count). `plan` is None if the LLM stopped
-        without calling any tools before emitting a plan.
+        The plan, or None if the LLM stopped without calling any tools
+        before emitting a plan.
     """
     # the LLM emits the plan as a tool call with the schema's class
     # name — detect it by name to know when to break out of the loop
@@ -297,17 +397,29 @@ def _run_planner_agent_loop(
     )
 
     iteration = 0
+    # open_url calls made so far in this run, capped at MAX_OPEN_URL_CALLS
+    open_url_calls = 0
     while iteration < max_iterations:
-        # ask the LLM for the next move (tool call or terminal plan)
+        # ask the LLM for the next move (tool call or terminal plan), timed
+        # for the log, e.g. how long writing the plan takes
+        call_started = time.monotonic()
         response = llm_with_tools.invoke(messages)
+        call_seconds = time.monotonic() - call_started
         messages.append(response)
 
-        # log token usage from the LLM provider for this iteration
+        # log token usage, cost and duration from the LLM provider for this
+        # iteration, and add the call to the run's cost table
         if hasattr(response, 'usage_metadata') and response.usage_metadata:
+            model = response.response_metadata.get('model_name', '')
+            cost = record_llm_call('planner', model, response.usage_metadata)
             log.info(
-                '[planner] iteration=%d usage=%s',
+                '💰 [planner] iteration=%d model=%s seconds=%.1f usage=%s '
+                'cost=%s',
                 iteration,
+                model,
+                call_seconds,
                 json.dumps(response.usage_metadata, default=str, indent=None),
+                format_cost(cost),
             )
 
         # log the LLM's reasoning text (content blocks before tool calls)
@@ -331,10 +443,20 @@ def _run_planner_agent_loop(
             ),
             None,
         )
+        plan_errors = ''
         if plan_tool_call:
             # construct the plan instance from the LLM's tool-call args
-            # and return — loop is done
-            return plan_class(**plan_tool_call['args']), iteration
+            # and return — loop is done. A plan that breaks a rule of the
+            # plan model gets its errors as the tool call's reply instead
+            try:
+                return plan_class.model_validate(
+                    plan_tool_call['args'], context=plan_context
+                )
+            except ValidationError as validation_error:
+                plan_errors = _format_plan_errors(
+                    validation_error, plan_tool_call['args']
+                )
+                log.warning('[planner] plan rejected: %s', plan_errors)
 
         # LLM stopped without calling any tools — cannot continue
         if not response.tool_calls:
@@ -342,7 +464,7 @@ def _run_planner_agent_loop(
                 '[planner] LLM returned no tool calls at iteration=%d',
                 iteration,
             )
-            return None, iteration
+            return None
 
         # execute each exploration tool call and feed results back
         for tool_call in response.tool_calls:
@@ -352,11 +474,31 @@ def _run_planner_agent_loop(
                 json.dumps(tool_call['args'], default=str),
             )
             tool_fn = tool_map.get(tool_call['name'])
-            if tool_fn is None:
+            if tool_call['name'] == plan_tool_name:
+                # the rejected plan submission gets its validation errors
+                result = plan_errors
+            elif tool_fn is None:
                 result = json.dumps(
                     {'error': f'Unknown tool: {tool_call["name"]}'}
                 )
+            elif (
+                tool_call['name'] == 'open_url'
+                and open_url_calls >= MAX_OPEN_URL_CALLS
+            ):
+                # over the limit: the page is not opened
+                result = json.dumps(
+                    {
+                        'error': (
+                            'open_url has reached its limit of '
+                            f'{MAX_OPEN_URL_CALLS} calls for this plan. '
+                            'Check a candidate source with '
+                            'web_source_spot_check.'
+                        )
+                    }
+                )
             else:
+                if tool_call['name'] == 'open_url':
+                    open_url_calls += 1
                 # merge LLM-supplied args with node-injected args (target_uri
                 # etc). tools silently ignore args they don't declare, so a
                 # single shared injected_args dict works for all of them.
@@ -374,26 +516,29 @@ def _run_planner_agent_loop(
         '[planner] hit max_iterations=%d, forcing plan emission',
         max_iterations,
     )
+    # TODO: measure structured output calls too; their cost is not in the
+    # run's cost table yet, only counted as unmeasured
+    record_unmeasured_call('planner')
     forced_llm = llm.with_structured_output(plan_class)
     forced_plan = forced_llm.invoke(
         messages + [HumanMessage(content='Submit your plan now.')]
     )
-    return cast(PlanT, forced_plan), iteration
+    return cast(PlanT, forced_plan)
 
 
 def _plan_sample(
-    state: ImputationCoreState,
+    state: PipelineBuilderState,
     mode: Literal['initial', 'fix'],
 ) -> PlannerOutput:
     """Plan against the sample dataset (initial or revision-after-feedback).
 
     Args:
-        state: Current ImputationCoreState. Requires `target_dataset_uri`.
+        state: Current PipelineBuilderState. Requires `target_dataset_uri`.
         mode: 'initial' for first-time planning, 'fix' for revising
             after plan_reviewer feedback.
 
     Returns:
-        {'pending_plan': SampleImputationPlan} on success,
+        {'pending_plan': SampleRecoveryPlan} on success,
         {'error': GraphError} on failure.
     """
     # validate required state
@@ -403,7 +548,6 @@ def _plan_sample(
                 error_type='planning_failure',
                 source_node='planner',
                 reason='target_dataset_uri is not set on state',
-                attempts_made=0,
             )
         }
 
@@ -419,20 +563,36 @@ def _plan_sample(
     # merged into every tool call; tools ignore args they don't declare
     injected_args = {
         'target_df': target_df,
+        # the target's path, for tools that read it lazily (spot check)
+        'target_uri': state.target_dataset_uri,
         'sources_metadata': sources_metadata,
     }
 
-    iteration = 0
+    # construct the dataset context for the plan validators with the
+    # target's columns and the target columns with missing values from the
+    # missing value report, e.g. ["ticker", "city"]
+    plan_context = (
+        {
+            'dataset_columns': target_df.columns,
+            'columns_with_missing_values': [
+                column.name for column in state.missing_value_report.columns
+            ],
+        }
+        if state.missing_value_report
+        else None
+    )
+
     try:
         # run the tool-calling loop until the LLM emits the plan
-        plan, iteration = _run_planner_agent_loop(
+        plan = _run_planner_agent_loop(
             llm=get_planner_llm(),
             # pass the full set of sample exploration tools,
-            # including the SampleImputationPlan structured output schema
+            # including the SampleRecoveryPlan structured output schema
             tools=SAMPLE_EXPLORATION_TOOLS,
             messages=messages,
             injected_args=injected_args,
-            plan_class=SampleImputationPlan,
+            plan_class=SampleRecoveryPlan,
+            plan_context=plan_context,
         )
 
         if plan is None:
@@ -443,7 +603,6 @@ def _plan_sample(
                     reason=(
                         'LLM stopped without emitting a plan or calling tools'
                     ),
-                    attempts_made=iteration,
                 )
             }
 
@@ -465,20 +624,19 @@ def _plan_sample(
                 error_type='planning_failure',
                 source_node='planner',
                 reason=str(exc),
-                attempts_made=iteration,
             )
         }
 
 
-def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
-    """Adapt the approved sample plan into a FullDatasetImputationPlan.
+def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
+    """Adapt the approved sample plan into a FullDatasetRecoveryPlan.
 
     Args:
-        state: Current ImputationCoreState. Requires `sample_plan`,
+        state: Current PipelineBuilderState. Requires `sample_plan`,
             `target_dataset_uri`, and `target_s3_uri` to be set.
 
     Returns:
-        {'pending_plan': FullDatasetImputationPlan} on success,
+        {'pending_plan': FullDatasetRecoveryPlan} on success,
         {'error': GraphError} on failure.
     """
     # validate required state
@@ -488,7 +646,6 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
                 error_type='planning_failure',
                 source_node='planner',
                 reason='sample_plan is required for full-dataset planning',
-                attempts_made=0,
             )
         }
     if not state.target_dataset_uri:
@@ -497,7 +654,6 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
                 error_type='planning_failure',
                 source_node='planner',
                 reason='target_dataset_uri is not set on state',
-                attempts_made=0,
             )
         }
     if not state.target_s3_uri:
@@ -506,7 +662,6 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
                 error_type='planning_failure',
                 source_node='planner',
                 reason='target_s3_uri is not set on state',
-                attempts_made=0,
             )
         }
 
@@ -526,17 +681,16 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
         'sources_metadata': state.sources_metadata or [],
     }
 
-    iteration = 0
     try:
         # run the tool-calling loop until the LLM emits the plan
-        plan, iteration = _run_planner_agent_loop(
+        plan = _run_planner_agent_loop(
             llm=get_planner_llm(),
             # pass the full set of full dataset exploration tools,
-            # including the FullDatasetImputationPlan structured output schema
+            # including the FullDatasetRecoveryPlan structured output schema
             tools=FULL_EXPLORATION_TOOLS,
             messages=messages,
             injected_args=injected_args,
-            plan_class=FullDatasetImputationPlan,
+            plan_class=FullDatasetRecoveryPlan,
         )
 
         if plan is None:
@@ -547,7 +701,6 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
                     reason=(
                         'LLM stopped without emitting a plan or calling tools'
                     ),
-                    attempts_made=iteration,
                 )
             }
 
@@ -569,19 +722,19 @@ def _plan_full_dataset(state: ImputationCoreState) -> PlannerOutput:
                 error_type='planning_failure',
                 source_node='planner',
                 reason=str(exc),
-                attempts_made=iteration,
             )
         }
 
 
-def planner(state: ImputationCoreState) -> PlannerOutput:
+@measure_node_runtime('planner')
+def planner(state: PipelineBuilderState) -> PlannerOutput:
     """Planner node: dispatch to the right planning branch based on state.
 
     Routing rules:
     - graph_mode == 'sample' (no review feedback): first-time
       sample-dataset planning via `_plan_sample(mode='initial')`.
     - graph_mode == 'full': adapt the approved sample plan into a
-      FullDatasetImputationPlan via `_plan_full_dataset`.
+      FullDatasetRecoveryPlan via `_plan_full_dataset`.
     - graph_mode == 'sample' with `plan_review_feedback` set: revise
       the prior plan based on reviewer feedback via
       `_plan_sample(mode='fix')`.
@@ -592,7 +745,7 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
     node does not yet run in full-dataset mode.
 
     Args:
-        state: Current ImputationCoreState.
+        state: Current PipelineBuilderState.
 
     Returns:
         {'pending_plan': PlanUnion} on success,
@@ -604,14 +757,14 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
         state.plan_review_feedback is not None,
     )
 
-    # full-dataset mode: adapt sample plan into a FullDatasetImputationPlan
+    # full-dataset mode: adapt sample plan into a FullDatasetRecoveryPlan
     # graph_mode == 'full' if the planner node is running in the full dataset
-    # imputation graph
+    # recovery graph
     if state.graph_mode == 'full':
         return _plan_full_dataset(state)
 
     # sample mode with reviewer feedback: revise the prior plan, this is set
-    # if planner is running in the sample imputation graph and the plan_reviewer
+    # if planner is running in the sample recovery graph and the plan_reviewer
     # node has set plan_review_feedback
     # NOTE: plan_reviewer node is not yet implemented, but planner should be
     # able to handle it when it is
@@ -619,7 +772,7 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
         return _plan_sample(state, mode='fix')
 
     # sample mode, first-time planning, set when planner is running in the
-    # sample imputation graph
+    # sample recovery graph
     if state.graph_mode == 'sample':
         return _plan_sample(state, mode='initial')
 
@@ -633,6 +786,5 @@ def planner(state: ImputationCoreState) -> PlannerOutput:
                 f'graph_mode={state.graph_mode!r}, '
                 f'plan_review_feedback={state.plan_review_feedback!r}'
             ),
-            attempts_made=0,
         )
     }

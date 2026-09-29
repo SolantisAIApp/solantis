@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -11,16 +12,21 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.helpers.sanitize import generate_handle
 from solantis_mvp.worker.exceptions import DataWriteError
+from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.missing_value_report import (
     build_null_report,
 )
 from solantis_mvp.worker.schemas.state import (
+    GraphError,
     RawState,
     SampleGraphState,
     SourceMetadata,
 )
 
+log = logging.getLogger('solantis.graph')
 
+
+@measure_node_runtime('load_null_profiler')
 def load_null_profiler(state: SampleGraphState) -> dict:
     """LangGraph node:
     Downloads target and sources to /tmp, profiles nulls in target,
@@ -97,7 +103,7 @@ def load_null_profiler(state: SampleGraphState) -> dict:
             ) from e
 
     # Add target dataset itself as a source with handle "target_internal"
-    # This allows the LLM to reference values imputed from the target dataset
+    # This allows the LLM to reference values filled from the target dataset
     target_ext = Path(urlparse(target_uri).path).suffix.lower()
     sources_metadata.append(
         SourceMetadata(
@@ -123,6 +129,25 @@ def load_null_profiler(state: SampleGraphState) -> dict:
         )
     except ValidationError as e:
         raise DataWriteError(f'Invalid RawState: {e}') from e
+
+    # a dataset with no missing values has nothing to fill, so the run
+    # goes straight to graph_output_handler with the error for the user
+    if report.null_count == 0:
+        log.warning(
+            '🕳️ [load_null_profiler] ❌ the dataset has no missing values'
+        )
+        return {
+            'raw_state': new_raw_state,
+            'local_raw_dataset_uri': str(tmp_path),
+            # graph_output_handler builds the result with the run's ids
+            'run_id': run_id,
+            'user_id': user_id,
+            'error': GraphError(
+                error_type='no_missing_values',
+                source_node='load_null_profiler',
+                reason='no missing values',
+            ),
+        }
 
     return {
         'raw_state': new_raw_state,

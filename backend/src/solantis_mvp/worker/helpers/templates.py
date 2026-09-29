@@ -79,64 +79,6 @@ PROFILER_SOURCE_NAMING_USER = ChatPromptTemplate.from_messages(
 )
 
 
-# step summary prompt for graph_output_handler — the LLM
-# receives a structured list of plan steps and produces a
-# concise bullet list for data engineers
-STEP_SUMMARY_SYSTEM = ChatPromptTemplate.from_messages(
-    [
-        (
-            'system',
-            'You summarize data imputation steps into a concise '
-            'bullet list for data engineers. Return only the '
-            'bullet list in markdown, no headers, no introduction.',
-        )
-    ]
-)
-
-STEP_SUMMARY_USER = ChatPromptTemplate.from_messages(
-    [
-        (
-            'user',
-            'Summarize what these imputation steps do '
-            'in a bullet list:\n\n{step_rules}',
-        )
-    ]
-)
-
-
-# plan summary prompt for graph_output_handler — the LLM
-# receives an ordered list of labeled plan sections and produces a
-# concise narrative for end users, capped at {char_cap} characters
-PLAN_SUMMARY_SYSTEM = ChatPromptTemplate.from_messages(
-    [
-        (
-            'system',
-            'You summarize sections of a data imputation plan '
-            'into a clear narrative for end users. Preserve the '
-            'input section order. Write each section as a short '
-            'paragraph with no headers, labels, or introduction. '
-            'Every input section must be covered with at least '
-            'one sentence — if a section is trivial or empty '
-            '(e.g. "No changes"), include a brief sentence '
-            'acknowledging that rather than omitting the section. '
-            'Total output must not exceed {char_cap} characters — '
-            'this is a hard limit, count and stay under.',
-        )
-    ]
-)
-
-PLAN_SUMMARY_USER = ChatPromptTemplate.from_messages(
-    [
-        (
-            'user',
-            'Summarize the following sections in order. Total '
-            'output must not exceed {char_cap} characters — this '
-            'is a hard limit, do not exceed it:\n\n{sections}',
-        )
-    ]
-)
-
-
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # planner
     'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
@@ -146,6 +88,9 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v4_planner_system': _load_prompt('planner', 'v4_planner_system'),
     'v5_planner_system': _load_prompt('planner', 'v5_planner_system'),
     'v6_planner_system': _load_prompt('planner', 'v6_planner_system'),
+    'v7_planner_system': _load_prompt('planner', 'v7_planner_system'),
+    'v8_planner_system': _load_prompt('planner', 'v8_planner_system'),
+    'v9_planner_system': _load_prompt('planner', 'v9_planner_system'),
     'v0_planner_sample_initial_user': _load_prompt(
         'planner', 'v0_planner_sample_initial_user'
     ),
@@ -158,46 +103,44 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v1_planner_full_dataset_system': _load_prompt(
         'planner', 'v1_planner_full_dataset_system'
     ),
+    'v2_planner_full_dataset_system': _load_prompt(
+        'planner', 'v2_planner_full_dataset_system'
+    ),
     'v0_planner_full_dataset_user': _load_prompt(
         'planner', 'v0_planner_full_dataset_user'
     ),
-    # templating engineer
-    'v0_templating_engineer_system': _load_prompt(
-        'templating_engineer', 'v0_templating_engineer_system'
+    # engineer
+    'v0_engineer_system': _load_prompt('engineer', 'v0_engineer_system'),
+    'v1_engineer_system': _load_prompt('engineer', 'v1_engineer_system'),
+    'v2_engineer_system': _load_prompt('engineer', 'v2_engineer_system'),
+    'v3_engineer_system': _load_prompt('engineer', 'v3_engineer_system'),
+    'v4_engineer_system': _load_prompt('engineer', 'v4_engineer_system'),
+    'v0_engineer_user': _load_prompt('engineer', 'v0_engineer_user'),
+    'v0_engineer_operator_system': _load_prompt(
+        'engineer', 'v0_engineer_operator_system'
     ),
-    'v1_templating_engineer_system': _load_prompt(
-        'templating_engineer', 'v1_templating_engineer_system'
+    'v1_engineer_operator_system': _load_prompt(
+        'engineer', 'v1_engineer_operator_system'
     ),
-    'v0_templating_engineer_user': _load_prompt(
-        'templating_engineer', 'v0_templating_engineer_user'
+    'v0_engineer_operator_fix_user': _load_prompt(
+        'engineer', 'v0_engineer_operator_fix_user'
     ),
-    'v0_templating_engineer_adapt_system': _load_prompt(
-        'templating_engineer', 'v0_templating_engineer_adapt_system'
-    ),
-    'v0_templating_engineer_adapt_user': _load_prompt(
-        'templating_engineer', 'v0_templating_engineer_adapt_user'
-    ),
-    # coding engineer
-    'v0_coding_engineer_system': _load_prompt(
-        'coding_engineer', 'v0_coding_engineer_system'
-    ),
-    'v1_coding_engineer_system': _load_prompt(
-        'coding_engineer', 'v1_coding_engineer_system'
-    ),
-    'v0_coding_engineer_user': _load_prompt(
-        'coding_engineer', 'v0_coding_engineer_user'
-    ),
-    'v0_coding_engineer_correction_user': _load_prompt(
-        'coding_engineer', 'v0_coding_engineer_correction_user'
+    'v0_engineer_correction_user': _load_prompt(
+        'engineer', 'v0_engineer_correction_user'
     ),
     # profiler / source naming — inline
     # TODO: adapt as new versions are added
     'profiler_source_naming_system': PROFILER_SOURCE_NAMING_SYSTEM,
     'profiler_source_naming_user': PROFILER_SOURCE_NAMING_USER,
-    # graph output handler / step summary — inline
-    'step_summary_system': STEP_SUMMARY_SYSTEM,
-    'step_summary_user': STEP_SUMMARY_USER,
-    # graph output handler / plan summary — inline
-    'plan_summary_system': PLAN_SUMMARY_SYSTEM,
-    'plan_summary_user': PLAN_SUMMARY_USER,
+    # graph output handler / step summary: a bullet list of the plan's
+    # steps for the text summary
+    'v0_step_summary_system': _load_prompt('summary', 'v0_step_summary_system'),
+    'v1_step_summary_system': _load_prompt('summary', 'v1_step_summary_system'),
+    'v0_step_summary_user': _load_prompt('summary', 'v0_step_summary_user'),
+    'v1_step_summary_user': _load_prompt('summary', 'v1_step_summary_user'),
+    # graph output handler / plan summary: the Dataset Understanding
+    # section of the text summary
+    'v0_plan_summary_system': _load_prompt('summary', 'v0_plan_summary_system'),
+    'v1_plan_summary_system': _load_prompt('summary', 'v1_plan_summary_system'),
+    'v0_plan_summary_user': _load_prompt('summary', 'v0_plan_summary_user'),
 }

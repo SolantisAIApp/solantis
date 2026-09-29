@@ -8,8 +8,8 @@ the notebook_executor helper.
 
 import ast
 import logging
+import re
 import traceback
-from pathlib import Path
 
 import nbformat
 import papermill as pm  # type: ignore[import-untyped]
@@ -19,12 +19,73 @@ from papermill.exceptions import (  # type: ignore[import-untyped]
 )
 
 from solantis_mvp.config import Settings
-from solantis_mvp.helpers.file_storage import download_s3_to_tmp
+from solantis_mvp.helpers.file_storage import (
+    build_executed_notebook_key,
+    download_s3_to_tmp,
+)
 from solantis_mvp.worker.celery_app import app as celery_app
+from solantis_mvp.worker.helpers.llm_cost import find_notebook_costs
 
-log = logging.getLogger('horizon.notebook_executor')
+log = logging.getLogger('solantis.notebook_executor')
 
 _settings = Settings()  # type: ignore[call-arg]
+
+# the most characters of an error trace returned to the agents; a longer
+# trace keeps its end, which holds the failing lines and the error
+MAX_ERROR_TRACE_CHARS = 8000
+# terminal color codes in Papermill's trace: ESC, '[', digits and ';',
+# then 'm', e.g. '\x1b[0;31mKeyError\x1b[0m' → 'KeyError' once removed
+ANSI_COLOR_PATTERN = re.compile(r'\x1b\[[0-9;]*m')
+
+
+def _format_error_trace(error: PapermillExecutionError) -> str:
+    """Turn a failed cell's error into a trace an agent can read.
+
+    Args:
+        error: Papermill's error for the failed cell.
+
+    Returns:
+        The error trace without color codes, ending with the error line,
+        at most MAX_ERROR_TRACE_CHARS long. Example:
+            Cell In[14], line 1
+            ----> 1 fill_mask = build_fill_mask(df, found, ...)
+            File .../solantis_operators/shared/fill_mask.py:58, in ...
+            ColumnNotFoundError: isbn
+    """
+    trace = ANSI_COLOR_PATTERN.sub('', '\n'.join(error.traceback))
+    # the error line itself, e.g. 'KeyError: isbn', in case the trace
+    # lacks it
+    error_line = f'{error.ename}: {error.evalue}'
+    if error_line not in trace:
+        trace = f'{trace}\n{error_line}'
+    if len(trace) > MAX_ERROR_TRACE_CHARS:
+        trace = '...[start of the trace cut]\n' + trace[-MAX_ERROR_TRACE_CHARS:]
+    return trace
+
+
+def _read_notebook_costs(nb: nbformat.NotebookNode) -> dict:
+    """Read the LLM calls and web requests an executed notebook printed.
+
+    Args:
+        nb: The executed notebook, with its cells' outputs.
+
+    Returns:
+        The costs find_notebook_costs finds in the cells' printed output,
+        e.g. {"llm_calls": [{"model": "claude-haiku-4-5-20251001",
+        "input_tokens": 5187, "output_tokens": 810}], "requests":
+        {"page": 1}}
+    """
+    printed = []
+    for cell in nb.cells:
+        for output in cell.get('outputs', []):
+            if output.get('output_type') == 'stream':
+                # a stream's text is a string, or a list of lines in an
+                # older notebook format
+                text = output.get('text', '')
+                if isinstance(text, list):
+                    text = ''.join(text)
+                printed.append(text)
+    return find_notebook_costs('\n'.join(printed))
 
 
 def _syntax_check_cells(nb: nbformat.NotebookNode) -> dict | None:
@@ -47,24 +108,6 @@ def _syntax_check_cells(nb: nbformat.NotebookNode) -> dict | None:
     return None
 
 
-def _find_stop_index(
-    nb: nbformat.NotebookNode,
-    stop_before_tag: str | None,
-) -> int | None:
-    """Find the first cell index with the given tag.
-
-    Returns None if stop_before_tag is None or no cell has that tag,
-    meaning all cells should be executed.
-    """
-    if stop_before_tag is None:
-        return None
-    for idx, cell in enumerate(nb.cells):
-        tags = cell.metadata.get('tags') or []
-        if stop_before_tag in tags:
-            return idx
-    return None
-
-
 # soft_time_limit=240: raises SoftTimeLimitExceeded after 4 min, allowing
 # a structured error response before the hard kill.
 # time_limit=300: hard kill after 5 min — last resort for hung kernels.
@@ -78,29 +121,25 @@ def _find_stop_index(
 )
 def execute_notebook(
     notebook_s3_key: str,
-    stop_before_tag: str | None = None,
     parameters: dict | None = None,
 ) -> dict:
     """Execute a notebook via Papermill in an isolated kernel.
 
-    Downloads the notebook from S3 for syntax check and (if needed)
-    cell pre-filtering, then runs it through Papermill which injects
-    the given parameters at the parameters-tagged cell. Data files
-    are read and written by the notebook directly from S3 via polars.
+    Downloads the notebook from S3 for a syntax check, then runs every
+    cell through Papermill, which injects the given parameters at the
+    parameters-tagged cell. Data files are read and written by the
+    notebook directly from S3 via polars.
 
     Args:
         notebook_s3_key: S3 key for the notebook file.
-        stop_before_tag: If set, pre-filter cells so Papermill executes
-            only cells before the first cell carrying this tag. The
-            validate tool passes "output" to skip the output cell; the
-            executor passes None to run all cells.
         parameters: If set, passed to Papermill to override defaults
             declared in the parameters-tagged cell. Typical keys:
             input_path, output_path, dataset_profile.
 
     Returns:
-        {"passed": True} on success.
-        {"passed": False, "cell_index": int, "error": str} on failure.
+        {"passed": True, "notebook_costs": dict} on success.
+        {"passed": False, "cell_index": int, "error": str} on failure,
+        with "notebook_costs" when the notebook ran up to a failed cell.
     """
     bucket = _settings.aws_data_bucket
 
@@ -113,48 +152,47 @@ def execute_notebook(
         if syntax_error is not None:
             return syntax_error
 
-        # Slice cells with nbformat and hand the filtered notebook
-        # to Papermill.
-        stop_idx = _find_stop_index(nb, stop_before_tag)
-        if stop_idx is not None:
-            nb.cells = nb.cells[:stop_idx]
-            # Write the filtered notebook to a temp path so Papermill
-            # has a file on disk to read.
-            # e.g. /tmp/step_1_notebook-filtered.ipynb
-            input_path = f'/tmp/{Path(notebook_s3_key).stem}-filtered.ipynb'
-            nbformat.write(nb, input_path)
-            # Validate path: throwaway output, only return dict matters.
-            # e.g. /tmp/step_1_notebook-executed.ipynb
-            output_path = f'/tmp/{Path(notebook_s3_key).stem}-executed.ipynb'
-        else:
-            input_path = notebook_path
-            # Write the executed notebook to a separate S3 key so the
-            # input notebook stays a clean, parameter-injectable
-            # template for reuse in later runs. The executed copy is
-            # kept for traceability only — not read back by the
-            # pipeline or reused in future runs.
-            # e.g. user_id/run_id/intermediary/step_1_notebook_executed.ipynb
-            executed_s3_key = notebook_s3_key[: -len('.ipynb')] + (
-                '_executed.ipynb'
-            )
-            output_path = f's3://{bucket}/{executed_s3_key}'
+        # Write the executed notebook to a separate S3 key so the
+        # input notebook stays a clean, parameter-injectable
+        # template for reuse in later runs. The engineer reads the
+        # executed copy back to fix an operator step's failed run.
+        # e.g. user_id/run_id/intermediary/step_1_notebook_executed.ipynb
+        executed_s3_key = build_executed_notebook_key(notebook_s3_key)
+        output_path = f's3://{bucket}/{executed_s3_key}'
 
-        pm.execute_notebook(
-            input_path,
+        executed_nb = pm.execute_notebook(
+            notebook_path,
             output_path,
             parameters=parameters or {},
             kernel_name='python3',
             start_timeout=120,
         )
 
-        return {'passed': True}
+        # the LLM calls and web requests the notebook made, for the run's
+        # cost table; the graph worker records them and never passes them on
+        return {
+            'passed': True,
+            'notebook_costs': _read_notebook_costs(executed_nb),
+        }
 
     except PapermillExecutionError as exc:
-        return {
+        failed_result = {
             'passed': False,
             'cell_index': exc.cell_index,
-            'error': f'{exc.ename}: {exc.evalue}',
+            'error': _format_error_trace(exc),
         }
+        # the calls made before the error cost too; Papermill has written
+        # the executed copy to S3, and without it the costs are left out
+        try:
+            executed_nb = pm.iorw.load_notebook_node(output_path)
+            failed_result['notebook_costs'] = _read_notebook_costs(executed_nb)
+        except Exception as read_error:
+            log.warning(
+                'could not read the costs of failed notebook %s: %s',
+                output_path,
+                read_error,
+            )
+        return failed_result
 
     except SoftTimeLimitExceeded:
         return {
