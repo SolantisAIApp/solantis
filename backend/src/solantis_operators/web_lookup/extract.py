@@ -479,20 +479,9 @@ def _extract_values_from_top_page(
         **pages[0],
         'text': pages[0]['text'][:FALLBACK_PAGE_CHARS],
     }
-    rows = _extract_values_from_pages(
+    return _extract_values_from_pages(
         llm, key_columns, key_values, [top_of_page], extract_instructions
     )
-    # TODO: remove before merging to main; shows the fallback's value in
-    # tests (printed, since logging in the notebook kernel is dropped)
-    filled_rows = sum(
-        any(row[name] is not None for name in extract_instructions)
-        for row in rows
-    )
-    print(
-        f'🔎 FALLBACK {url}: attempted {len(rows)} rows, '
-        f'filled {filled_rows} rows'
-    )
-    return rows
 
 
 def _fill_empty_values_from_top_pages(
