@@ -9,7 +9,11 @@ import polars as pl
 from langchain_anthropic import ChatAnthropic
 from pydantic import BaseModel, Field
 
-from solantis_operators.web_lookup.fetch import Page, open_page
+from solantis_operators.web_lookup.fetch import (
+    SEARCH_RESULTS,
+    Page,
+    open_page,
+)
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +27,7 @@ KEY_VALUES_PER_CALL = 50
 # most calls one step makes on full page text. A call costs at most about
 # $0.06 (a 200k-character page plus 50 answers), so 12 is about $0.72
 MAX_PAGE_READS = 12
-# characters of a search's top result read when its snippet lacked the
+# characters of a search result's page read when the snippets lacked the
 # value; facts about one entity sit near the top of its page
 FALLBACK_PAGE_CHARS = 30_000
 # a page longer than this is read only around its key values: long pages
@@ -429,7 +433,8 @@ def _extract_values_from_top_page(
     url: str,
     extract_instructions: dict[str, str],
 ) -> list[dict[str, Any]]:
-    """Open a search's top result and find the values its snippet lacked.
+    """Open one of a search's top results and find the values its
+    snippets lacked.
 
     Reads only the first FALLBACK_PAGE_CHARS characters of the page.
 
@@ -438,7 +443,7 @@ def _extract_values_from_top_page(
         key_columns: The key column names, e.g. ["museum_name"].
         key_values: The key values still missing a value after the
             snippets were read, e.g. [{"museum_name": "Rijksmuseum"}].
-        url: The URL of the search's top result, e.g.
+        url: The URL of one of the search's top results, e.g.
             "https://en.wikipedia.org/wiki/Rijksmuseum".
         extract_instructions: What to find per target column, e.g.
             {"city": "City the museum is in"}.
@@ -450,7 +455,7 @@ def _extract_values_from_top_page(
             [{"museum_name": "Rijksmuseum", "city": "Amsterdam",
               "city_url": "https://en.wikipedia.org/wiki/Rijksmuseum"}]
     """
-    # the top result's page text; no pages when it cannot be opened
+    # the result's page text; no pages when it cannot be opened
     try:
         pages: list[Page] = open_page(url)
     except Exception as exc:
@@ -497,13 +502,14 @@ def _fill_empty_values_from_top_pages(
     call_pages: list[list[Page]],
     extract_instructions: dict[str, str],
     page_reads_left: int,
-) -> None:
+) -> list[list[dict[str, Any]]]:
     """Fill the empty values the search snippets did not hold.
 
     For each search call with an empty value left, reads the top of its
-    top result's page and asks again for the rows with an empty value.
-    Fills only the empty values, in `rows_per_call` itself; values the
-    snippets found are kept. Makes at most `page_reads_left` page reads.
+    top results' pages in order and asks again for the rows with an empty
+    value; the next result's page is read only when the pages before it
+    left a value empty. Fills only the empty values; values already found
+    are kept. Makes at most `page_reads_left` page reads.
 
     Args:
         llm: The extract LLM.
@@ -511,72 +517,82 @@ def _fill_empty_values_from_top_pages(
         rows_per_call: The results table from the first round, one list
             of rows per call, e.g. [[{"museum_name": "Rijksmuseum",
             "city": None, "city_url": None}]].
-        call_pages: The pages each call read, in the same order.
+        call_pages: A list of lists of page objects. A search call's list
+            holds up to 3 pages, one per search result, with the result's
+            snippet as text. A page or API call's list holds 1 page with
+            its full text.
         extract_instructions: What to find per target column, e.g.
             {"city": "City the museum is in"}.
         page_reads_left: The page reads the step may still make.
 
     Returns:
-        None; the found values are written into `rows_per_call`.
+        The rows of `rows_per_call` with the values the pages held filled
+        in, e.g. [[{"museum_name": "Rijksmuseum", "city": "Amsterdam",
+        "city_url": "https://en.wikipedia.org/wiki/Rijksmuseum"}]].
     """
     value_names = list(extract_instructions)
 
-    # per search call with an empty value left: its rows with an empty
-    # value and its top result's URL, e.g. [{"museum_name": "Rijksmuseum",
-    # "city": None, ...}] and "https://en.wikipedia.org/wiki/Rijksmuseum"
-    missing_rows_per_search: list[list[dict[str, Any]]] = []
-    top_urls: list[str] = []
-    for rows, pages in zip(rows_per_call, call_pages):
-        missing_rows = [
-            row
-            for row in rows
-            if any(row[name] is None for name in value_names)
-        ]
-        if missing_rows and not pages[0]['has_page_text']:
-            missing_rows_per_search.append(missing_rows)
-            top_urls.append(pages[0]['url'])
-    if not top_urls:
-        return
+    for page_index in range(SEARCH_RESULTS):
+        page_reads = []
+        # go through each call's rows and pages, and add every search with
+        # rows still missing a value to this round's page reads, e.g. in the
+        # first round each such search's first page
+        for rows, pages in zip(rows_per_call, call_pages):
+            empty_rows = [
+                row
+                for row in rows
+                if any(row[name] is None for name in value_names)
+            ]
+            is_search = not pages[0]['has_page_text']
+            if is_search and empty_rows and page_index < len(pages):
+                page_reads.append((empty_rows, pages[page_index]['url']))
 
-    # each fallback is a page read: keep only as many as are left; the
-    # rest keep their empty values
-    if len(top_urls) > page_reads_left:
-        log.warning(
-            'web lookup skips %d fallbacks over the page read cap',
-            len(top_urls) - page_reads_left,
-        )
-        missing_rows_per_search = missing_rows_per_search[:page_reads_left]
-        top_urls = top_urls[:page_reads_left]
-
-    # ask again for the rows with an empty value, MAX_WORKERS at a time;
-    # the key values are the rows' key columns, e.g.
-    # [{"museum_name": "Rijksmuseum"}]
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        pending_fallbacks = [
-            pool.submit(
-                _extract_values_from_top_page,
-                llm,
-                key_columns,
-                [
-                    {column: row[column] for column in key_columns}
-                    for row in missing_rows
-                ],
-                url,
-                extract_instructions,
+        if len(page_reads) > page_reads_left:
+            log.warning(
+                'web lookup skips %d fallbacks over the page read cap',
+                len(page_reads) - page_reads_left,
             )
-            for missing_rows, url in zip(missing_rows_per_search, top_urls)
-        ]
-        found_rows_per_search = [call.result() for call in pending_fallbacks]
+        # cut the list to the page reads left
+        page_reads = page_reads[:page_reads_left]
+        # subtract this round's page reads from the reads left, e.g. 12 - 2
+        page_reads_left -= len(page_reads)
+        if not page_reads:
+            return rows_per_call
 
-    # write each found value into its empty cell, with its URL
-    for missing_rows, found_rows in zip(
-        missing_rows_per_search, found_rows_per_search
-    ):
-        for row, found_row in zip(missing_rows, found_rows):
-            for name in value_names:
-                if row[name] is None and found_row[name] is not None:
-                    row[name] = found_row[name]
-                    row[f'{name}_url'] = found_row[f'{name}_url']
+        # open this round's pages at once and ask the extract LLM for the
+        # values of each page's empty rows, e.g. each search's first page in
+        # the first round
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            pending_reads = [
+                pool.submit(
+                    _extract_values_from_top_page,
+                    llm,
+                    key_columns,
+                    [
+                        {column: row[column] for column in key_columns}
+                        for row in empty_rows
+                    ],
+                    url,
+                    extract_instructions,
+                )
+                for empty_rows, url in page_reads
+            ]
+            found_rows_per_read = [call.result() for call in pending_reads]
+
+        # pair each page read's empty rows with the rows the LLM found for
+        # them, and fill each empty value with the found value and its URL
+        for (empty_rows, _url), found_rows in zip(
+            page_reads, found_rows_per_read
+        ):
+            # the rows are the same objects as in rows_per_call, so this sets
+            # each still empty value there to the found value and the URL of
+            # the page that held it, e.g. "ticker" None to "WHR"
+            for row, found_row in zip(empty_rows, found_rows):
+                for name in value_names:
+                    if row[name] is None and found_row[name] is not None:
+                        row[name] = found_row[name]
+                        row[f'{name}_url'] = found_row[f'{name}_url']
+    return rows_per_call
 
 
 def extract(
@@ -589,7 +605,8 @@ def extract(
     that shares the request's pages, in groups of at most
     KEY_VALUES_PER_CALL. Key values whose request returned no pages stay
     null. A search's key values still null after its snippets are asked
-    again on the top of its top result's page. At most MAX_PAGE_READS
+    again on the top of its top results' pages, one result after the
+    other until the values are found. At most MAX_PAGE_READS
     calls read full page text; the key values of the rest stay null.
 
     Args:
@@ -695,9 +712,10 @@ def extract(
         # wait for each call and collect its rows, in call order
         rows_per_call = [call.result() for call in pending_calls]
 
-    # fill the empty values the snippets did not hold from the top of each
-    # search's top result, within the page reads left
-    _fill_empty_values_from_top_pages(
+    # fill the empty values the snippets did not hold by reading 1 to 3 of a
+    # search's result pages in order, stopping at the first page that holds
+    # them, within the page reads left
+    rows_per_call = _fill_empty_values_from_top_pages(
         llm,
         key_columns,
         rows_per_call,
