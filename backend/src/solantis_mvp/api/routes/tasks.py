@@ -149,7 +149,7 @@ def enqueue_task(
 
     try:
         r = celery_app.send_task(
-            'run_sample_graph',
+            'run_fill_graph',
             # build the input state to pass to the graph
             kwargs={
                 'input_state': {
