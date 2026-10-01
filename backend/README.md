@@ -111,18 +111,8 @@ curl http://127.0.0.1:8000/tasks/result/<task_id>
 ```
 
 Replace `<task_id>` with the ID from the POST request. This returns the
-sample run: a plan and a preview built from a sample of the dataset.
-
-10. Approve the sample to run the full dataset
-
-```bash
-curl -X POST http://127.0.0.1:8000/tasks/approve-sample \
-  -H 'Content-Type: application/json' \
-  -d '{"task_id":"<task_id>"}'
-```
-
-This returns a new task_id for the full run, polled at the same
-`/tasks/result/{task_id}` endpoint.
+run's result: a preview of the filled dataset, a summary and download
+links.
 
 ### Health check
 
@@ -171,11 +161,7 @@ backend/
 
 ### Graph Nodes
 
-A run has two stages. The sample graph plans and executes against a sample of
-the dataset; approving that result runs the full-dataset graph, which reuses
-the plan and the step notebooks.
-
-Sample graph:
+Fill graph:
 
 - **load_null_profiler**: Downloads target and sources, builds the missing
   value report that defines which cells may be filled
@@ -184,9 +170,6 @@ Sample graph:
 - **pipeline_builder**: The subgraph below
 - **confidence_scorer**: Scores each filled value and adds provenance
 - **graph_output_handler**: Builds the user-facing result and output files
-
-Full-dataset graph: **full_run_bootstrapper** replaces the first three nodes,
-preparing the full dataset; the rest is identical.
 
 Pipeline builder subgraph:
 
