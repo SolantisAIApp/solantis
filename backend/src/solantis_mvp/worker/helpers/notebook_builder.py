@@ -906,26 +906,3 @@ def insert_seed_code_cell(notebook_path: str) -> None:
         task_idx + 1,
         notebook_path,
     )
-
-
-def replace_task_cell(notebook_uri: str, step: StepUnion) -> None:
-    """Remove the existing 'task' cell and insert a fresh one for `step`.
-
-    Used by engineer on first reuse-failure entry, where the
-    sample-run notebook's task cell still reflects the sample step.
-
-    Args:
-        notebook_uri: Path to the .ipynb file.
-        step: The full-mode recovery step whose details are rendered
-            into the new task cell.
-    """
-    # strip the existing task cell, then reuse insert_task_cell to add
-    # a fresh one positioned correctly relative to the validation cell
-    nb = nbformat.read(notebook_uri, as_version=4)
-    nb.cells = [
-        cell
-        for cell in nb.cells
-        if 'task' not in (cell.metadata.get('tags') or [])
-    ]
-    nbformat.write(nb, notebook_uri)
-    insert_task_cell(notebook_uri, step)

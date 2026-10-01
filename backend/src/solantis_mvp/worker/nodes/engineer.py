@@ -21,7 +21,6 @@ from solantis_mvp.worker.helpers.llm_cost import (
     measure_node_runtime,
     record_llm_call,
 )
-from solantis_mvp.worker.helpers.notebook_builder import replace_task_cell
 from solantis_mvp.worker.helpers.notebook_executor import load_executed_notebook
 from solantis_mvp.worker.helpers.operators import (
     find_operator,
@@ -343,24 +342,6 @@ def engineer(worker_state: StepWorkerState) -> Command:
         step.step_id,
         is_correction,
     )
-
-    # first failure for a reuse_status='reuse' step in the full
-    # dataset graph: replace the task cell so it reflects the
-    # full-mode step fields rather than the sample-mode ones written
-    # by the sample run's engineer
-    is_first_reuse_failure = (
-        is_correction
-        and len(worker_state.code_attempts) == 1
-        and getattr(step, 'reuse_status', None) == 'reuse'
-    )
-    if is_first_reuse_failure:
-        log.info(
-            '🛠️  [engineer] step=%r first reuse failure, '
-            'replacing task cell with full-mode step',
-            step.step_id,
-        )
-        assert worker_state.notebook_uri is not None
-        replace_task_cell(worker_state.notebook_uri, step)
 
     # an operator step back from the executor with an error: the engineer
     # fixes the failed run's notebook, which shows every output up to the
