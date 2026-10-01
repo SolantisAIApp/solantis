@@ -1,7 +1,7 @@
 import logging
 import uuid
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from celery.result import AsyncResult
 from fastapi import (
@@ -14,7 +14,7 @@ from fastapi import (
     UploadFile,
 )
 from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 
 from solantis_mvp.api.config import settings as app_settings
 from solantis_mvp.api.constants import (
@@ -55,16 +55,6 @@ class ResultResponse(BaseModel):
 class CancelResponse(BaseModel):
     task_id: str
     message: str
-
-
-# request body for /tasks/approve-sample
-class FullDatasetApprovalRequest(BaseModel):
-    # fail fast on typo'd field names rather than ignoring them
-    model_config = ConfigDict(extra='forbid')
-    # task id of the sample run being approved
-    task_id: str
-    # optional user-set floor; ge/le bounds yield 422 on out-of-range
-    confidence_threshold: Optional[float] = Field(None, ge=0, le=1)
 
 
 @router.post(
@@ -187,99 +177,6 @@ def enqueue_task(
     except OperationalError:
         raise HTTPException(status_code=503, detail='Broker unavailable')
     # for everything else, raise 500
-    except Exception:
-        raise HTTPException(status_code=500, detail='Internal server error')
-
-
-@router.post('/approve-sample', status_code=202)
-def approve_sample(
-    response: Response,
-    body: FullDatasetApprovalRequest,
-) -> EnqueueResponse:
-    """Approve a completed sample run and enqueue the full-dataset run.
-
-    Args:
-        body: sample task_id and optional confidence_threshold.
-
-    Returns:
-        EnqueueResponse with the new full-dataset task_id, pollable
-        via GET /tasks/result/{task_id}.
-
-    Raises:
-        404 if the sample task_id is unknown or its result has expired.
-        400 if the sample run failed or is not yet complete.
-        422 if confidence_threshold is outside [0, 1] or unknown fields
-            are present in the body.
-        503 if the result backend or broker is unreachable.
-    """
-    # check sample run state before enqueueing
-    try:
-        sample_state = AsyncResult(body.task_id, app=celery_app).state
-    except OperationalError:
-        raise HTTPException(
-            status_code=503,
-            detail='Result backend unavailable. Please try again shortly.',
-        )
-
-    # PENDING means Celery has no record of the task — either the
-    # task_id was never issued or the result has expired (24h TTL)
-    if sample_state == 'PENDING':
-        raise HTTPException(
-            status_code=404,
-            detail=(
-                'Sample run not found or expired. Please re-run the '
-                'sample analysis.'
-            ),
-        )
-    if sample_state == 'FAILURE':
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                'Sample run failed. Please re-run the sample analysis '
-                'before approving.'
-            ),
-        )
-    if sample_state != 'SUCCESS':
-        # STARTED, RETRY, REVOKED, etc. — sample isn't ready
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f'Sample run is not complete (state: {sample_state}). '
-                'Please wait for it to finish.'
-            ),
-        )
-
-    # scale up ECS workers if at 0 — the user may have reviewed the
-    # sample for >15 min, in which case the idle scale-down ticker
-    # could have brought workers to zero
-    try:
-        # only scales up if running in prod, otherwise does nothing
-        ensure_workers_running()
-    except Exception:
-        logger.warning('ECS scale-up failed', exc_info=True)
-
-    try:
-        # let Celery mint a fresh task_id for the full run; the
-        # logical run_id is reused inside the task from the sample's
-        # SampleRunResult.run_id
-        async_result = celery_app.send_task(
-            'run_full_dataset_graph',
-            kwargs={
-                'task_id': body.task_id,
-                'confidence_threshold': body.confidence_threshold,
-            },
-        )
-        # prevent intermediaries from caching a response carrying a
-        # fresh task_id
-        response.headers['Cache-Control'] = (
-            'no-cache, no-store, must-revalidate'
-        )
-        response.headers['Pragma'] = 'no-cache'
-        response.headers['Expires'] = '0'
-
-        return EnqueueResponse(task_id=async_result.task_id)
-    except OperationalError:
-        raise HTTPException(status_code=503, detail='Broker unavailable')
     except Exception:
         raise HTTPException(status_code=500, detail='Internal server error')
 
