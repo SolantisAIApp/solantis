@@ -23,7 +23,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.helpers.text_formatting import find_error_line
-from solantis_mvp.worker.schemas.recovery_plan import (
+from solantis_mvp.worker.schemas.plan import (
     FullDatasetRecoveryPlan,
     PlanUnion,
     StepUnion,

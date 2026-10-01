@@ -26,7 +26,7 @@ from solantis_mvp.worker.helpers.prompt_builder import (
     build_confidence_floor_section,
     build_prompt_messages,
 )
-from solantis_mvp.worker.schemas.recovery_plan import (
+from solantis_mvp.worker.schemas.plan import (
     BaseRecoveryPlan,
     FullDatasetRecoveryPlan,
     PlanUnion,

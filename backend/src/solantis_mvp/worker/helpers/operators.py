@@ -3,7 +3,7 @@
 import inspect
 from collections.abc import Callable
 
-from solantis_mvp.worker.schemas.recovery_plan import StepUnion
+from solantis_mvp.worker.schemas.plan import StepUnion
 from solantis_operators.shared import build_fill_mask, fill
 from solantis_operators.web_lookup import extract, fetch
 

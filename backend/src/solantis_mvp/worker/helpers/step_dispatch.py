@@ -15,7 +15,7 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.recovery_plan import StepUnion
+from solantis_mvp.worker.schemas.plan import StepUnion
 from solantis_mvp.worker.schemas.state import (
     PipelineBuilderState,
     UncommittedFills,

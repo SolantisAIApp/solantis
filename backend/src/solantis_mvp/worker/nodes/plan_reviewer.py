@@ -11,7 +11,7 @@ import logging
 from typing import TypedDict
 
 from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
-from solantis_mvp.worker.schemas.recovery_plan import PlanUnion
+from solantis_mvp.worker.schemas.plan import PlanUnion
 from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 

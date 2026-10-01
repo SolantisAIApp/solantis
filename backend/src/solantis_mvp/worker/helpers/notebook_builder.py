@@ -14,7 +14,7 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.helpers.operators import find_operator
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.recovery_plan import StepUnion
+from solantis_mvp.worker.schemas.plan import StepUnion
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('solantis.graph')
