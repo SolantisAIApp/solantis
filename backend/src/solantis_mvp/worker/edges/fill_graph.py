@@ -1,16 +1,11 @@
-from typing import Union
-
-from solantis_mvp.worker.schemas.state import (
-    FullDatasetGraphState,
-    SampleGraphState,
-)
+from solantis_mvp.worker.schemas.state import FillGraphState
 
 
-def route_null_profiler_result(state: SampleGraphState) -> str:
+def route_null_profiler_result(state: FillGraphState) -> str:
     """Route after load_null_profiler based on its outputs.
 
     Args:
-        state: The sample graph state after null profiling.
+        state: The fill graph state after null profiling.
 
     Returns:
         The next node's name, "graph_output_handler" when null profiling
@@ -26,9 +21,7 @@ def route_null_profiler_result(state: SampleGraphState) -> str:
     return 'profiler'
 
 
-def route_pipeline_builder_result(
-    state: Union[SampleGraphState, FullDatasetGraphState],
-) -> str:
+def route_pipeline_builder_result(state: FillGraphState) -> str:
     """Route after the pipeline builder subgraph based on its outputs.
 
     - error set         → graph_output_handler

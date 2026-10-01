@@ -5,7 +5,7 @@ from langgraph.graph import END, StateGraph
 
 from solantis_mvp.redis.checkpointer import get_checkpointer
 from solantis_mvp.redis.config import RedisSettings
-from solantis_mvp.worker.edges.pipeline_builder import (
+from solantis_mvp.worker.edges.fill_graph import (
     route_null_profiler_result,
     route_pipeline_builder_result,
 )
