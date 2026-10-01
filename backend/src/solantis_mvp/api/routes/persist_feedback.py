@@ -28,15 +28,13 @@ class FeedbackPayload(BaseModel):
 
     # discriminator for future feedback types (e.g. 'accept' later)
     type: Literal['reject']
-    # run id, shared across the sample and full graphs of one upload
+    # run id of the upload the feedback is about
     run_id: str
-    # task id, distinct between the sample task and the full task
+    # id of the Celery task whose result the user reviewed
     task_id: str
-    # which review phase the user was on when they submitted
-    mode: Literal['sample', 'full']
     # the user can select any subset of the predefined option list
-    # shown in the modal; both sample and full lists have 4 options,
-    # so 4 is the max we'd ever expect from a non-tampered client
+    # shown in the modal; the list has 4 options, so 4 is the max we'd
+    # ever expect from a non-tampered client
     selected: list[str] = Field(default_factory=list, max_length=4)
     # free-text feedback; max_length matches the frontend Textarea cap
     text: str = Field(default='', max_length=2000)
@@ -101,11 +99,10 @@ def persist_feedback(
             line=line,
         )
     except StorageError:
-        # log run_id + mode for triage, never the line content
+        # log run_id for triage, never the line content
         logger.warning(
-            'Feedback persistence failed for run_id=%s mode=%s',
+            'Feedback persistence failed for run_id=%s',
             body.run_id,
-            body.mode,
         )
         raise HTTPException(status_code=503, detail='Storage unavailable')
 
