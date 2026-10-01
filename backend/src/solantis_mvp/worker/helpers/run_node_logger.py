@@ -17,30 +17,19 @@ def _extract_load_null_profiler(outputs: dict[str, Any]) -> dict[str, Any]:
     Input: values stream output - updated state dictionary
     Output: dictionary with relevant fields for logging
     """
-    raw_state = outputs.get('raw_state')
-    if raw_state is None:
+    report = outputs.get('missing_value_report')
+    if report is None:
         return {}
-
-    # Convert Pydantic model to dict if needed
-    if hasattr(raw_state, 'model_dump'):
-        raw_state = raw_state.model_dump()
-
-    report = raw_state.get('missing_value_report') or {}
 
     # Convert report to dict if it's a Pydantic model
     if hasattr(report, 'model_dump'):
         report = report.model_dump()
 
-    typed = report.get('typed_null_report') or {}
-    marker = report.get('marker_null_report') or {}
-
     return {
         'n_rows': report.get('n_rows'),
         'n_cols': report.get('n_cols'),
-        'typed_null_count': typed.get('null_count'),
-        'typed_null_pct': typed.get('null_pct'),
-        'marker_null_count': marker.get('null_count'),
-        'marker_null_pct': marker.get('null_pct'),
+        'null_count': report.get('null_count'),
+        'null_pct': report.get('null_pct'),
     }
 
 
