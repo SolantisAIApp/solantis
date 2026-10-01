@@ -37,7 +37,7 @@ from solantis_mvp.worker.schemas.null_reports import (
 )
 from solantis_mvp.worker.schemas.state import (
     DatasetProfile,
-    SampleGraphState,
+    FillGraphState,
 )
 
 log = logging.getLogger('solantis.graph')
@@ -71,7 +71,7 @@ def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:
 
 
 @measure_node_runtime('sampler')
-def sampler(state: SampleGraphState) -> dict:
+def sampler(state: FillGraphState) -> dict:
     """Prepare the target dataset for the planner prompt.
 
     Reads the local target file, adds a stable row identifier,
@@ -79,16 +79,19 @@ def sampler(state: SampleGraphState) -> dict:
     dtypes to the profile, and writes the result as parquet for
     downstream nodes.
     """
-    if state.raw_state is None:
-        raise ValueError('raw_state required for sampler')
-    raw_state = state.raw_state
+    # NOTE: adding solantis_idx, aligning dtypes and writing the target
+    # is preparation, not sampling; it might move to its own node
+    if state.local_raw_dataset_uri is None:
+        raise ValueError('local_raw_dataset_uri required for sampler')
+    if state.missing_value_report is None:
+        raise ValueError('missing_value_report required for sampler')
 
-    if raw_state.dataset_profile is None:
+    if state.dataset_profile is None:
         raise ValueError('dataset_profile required for sampler')
-    raw_dataset_profile = raw_state.dataset_profile
+    raw_dataset_profile = state.dataset_profile
 
     # load local target
-    df = pl.read_parquet(raw_state.local_target_uri)
+    df = pl.read_parquet(state.local_raw_dataset_uri)
 
     # add solantis_idx as stable row identifier for the pipeline
     if 'solantis_idx' not in df.columns:
@@ -129,7 +132,7 @@ def sampler(state: SampleGraphState) -> dict:
     if needs_sampling:
         aligned_df = create_representative_sample(
             aligned_df,
-            raw_state.missing_value_report,
+            state.missing_value_report,
             raw_dataset_profile,
             is_wide=is_wide,
             text_heavy=text_heavy,
@@ -226,12 +229,6 @@ def sampler(state: SampleGraphState) -> dict:
         'user_id': state.input_state.user_id,
         # compact JSON rows for planner prompt context
         'sample_json': json_sample,
-        # null summary of the sample, for planner prompt context
-        'sample_missing_value_report': sample_missing_value_report,
-        # null summary of the full dataset; the mask of what may be filled
-        'missing_value_report': raw_state.missing_value_report,
         # dataset profile for planner prompt context
         'dataset_profile': dataset_profile,
-        # enriched source metadata for planner source exploration tools
-        'sources_metadata': raw_state.sources_metadata,
     }
