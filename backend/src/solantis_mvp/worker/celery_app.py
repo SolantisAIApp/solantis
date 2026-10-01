@@ -18,7 +18,7 @@ app = Celery(
     broker=settings.broker_url,
     backend=settings.result_backend_url,
     include=[
-        'solantis_mvp.worker.tasks.run_sample_graph',
+        'solantis_mvp.worker.tasks.run_fill_graph',
         'solantis_mvp.worker.tasks.execute_notebook',
         'solantis_mvp.worker.tasks.run_sql_query',
     ],
