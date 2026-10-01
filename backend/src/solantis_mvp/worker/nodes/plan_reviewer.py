@@ -11,7 +11,7 @@ import logging
 from typing import TypedDict
 
 from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
-from solantis_mvp.worker.schemas.plan import PlanUnion
+from solantis_mvp.worker.schemas.plan import Plan
 from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
@@ -21,7 +21,7 @@ log = logging.getLogger('solantis.graph')
 class PlanReviewerOutput(TypedDict, total=False):
     """Partial state update returned by the plan reviewer node."""
 
-    plan: PlanUnion
+    plan: Plan
     step_statuses: list[StepStatus]
     error: GraphError
 

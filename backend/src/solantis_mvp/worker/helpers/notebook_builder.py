@@ -14,7 +14,7 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.helpers.operators import find_operator
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.plan import StepUnion
+from solantis_mvp.worker.schemas.plan import Step
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('solantis.graph')
@@ -147,7 +147,7 @@ assert empty_cells == 0 or filled_cells > 0, (
 
 
 def _parameters_code(
-    step: StepUnion,
+    step: Step,
     dataset_profile: Optional[DatasetProfile],
 ) -> str:
     """Returns source code for the parameters cell.
@@ -202,7 +202,7 @@ def _input_code() -> str:
     )
 
 
-def _imports_code(step: StepUnion) -> str:
+def _imports_code(step: Step) -> str:
     """Returns source code for the imports cell.
 
     Args:
@@ -338,7 +338,7 @@ def _source_metadata_code(source: SourceMetadata) -> str:
 
 
 def _find_source_for_step(
-    step: StepUnion,
+    step: Step,
     sources_metadata: list[SourceMetadata],
 ) -> SourceMetadata | None:
     """Match step.source_handle to a SourceMetadata entry.
@@ -471,7 +471,7 @@ def _execute_setup_cells(notebook: nbformat.NotebookNode) -> None:
 
 
 def build_step_notebook(
-    step: StepUnion,
+    step: Step,
     dataset_profile: Optional[DatasetProfile],
     sources_metadata: Optional[list[SourceMetadata]] = None,
     run_setup_cells: bool = True,
@@ -677,9 +677,7 @@ FILL_EMPTY_CELLS = (
 )
 
 
-def _find_operator_parameters(
-    operator: str, step: StepUnion
-) -> dict[str, object]:
+def _find_operator_parameters(operator: str, step: Step) -> dict[str, object]:
     """Find the values an operator's functions run with.
 
     Args:
@@ -761,7 +759,7 @@ def _write_operator_call_cells(operator: str) -> list[nbformat.NotebookNode]:
     return cells
 
 
-def insert_operator_cells(notebook_path: str, step: StepUnion) -> None:
+def insert_operator_cells(notebook_path: str, step: Step) -> None:
     """Add the cells that run the step's operator to its notebook.
 
     Inserts, before the validation cell, a short task cell, the Operator
@@ -820,7 +818,7 @@ def insert_operator_cells(notebook_path: str, step: StepUnion) -> None:
 
 def insert_task_cell(
     notebook_path: str,
-    step: StepUnion,
+    step: Step,
 ) -> None:
     """Insert a task instruction markdown cell into the notebook.
 

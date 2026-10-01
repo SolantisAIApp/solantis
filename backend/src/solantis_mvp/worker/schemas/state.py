@@ -9,7 +9,7 @@ from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.plan import PlanUnion
+from solantis_mvp.worker.schemas.plan import Plan
 from solantis_mvp.worker.schemas.run_results import RunResult
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.step_execution import (
@@ -124,13 +124,13 @@ class PipelineBuilderState(BaseModel):
     user_context: Optional[str] = None
 
     # planner writes here, plan reviewer reads from here
-    pending_plan: Optional[PlanUnion] = None
+    pending_plan: Optional[Plan] = None
 
     # plan reviewer rejection — planner reads from here
     plan_review_feedback: Optional[list[str]] = None
 
     # plan reviewer writes here on approval — this is the official plan
-    plan: Optional[PlanUnion] = None
+    plan: Optional[Plan] = None
 
     # per-step execution tracker — dispatcher and workers write here
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
@@ -183,7 +183,7 @@ class FillGraphState(BaseModel):
     sample_json: Optional[str] = None
 
     # subgraph outputs (key-match writeback from PipelineBuilderState)
-    plan: Optional[PlanUnion] = None
+    plan: Optional[Plan] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
     result_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
