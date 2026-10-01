@@ -1,17 +1,6 @@
-"""Recovery plan and step schemas, one class per planning mode,
-joined in Pydantic discriminated unions.
+"""The fill plan the planner emits and the steps it consists of."""
 
-- BaseRecoveryPlan: shared base of the two plans.
-- SampleRecoveryStep / SampleRecoveryPlan: emitted by the sample
-  planner.
-- FullDatasetRecoveryStep / FullDatasetRecoveryPlan: emitted by
-  the full-dataset planner after adapting a SampleRecoveryPlan.
-
-StepUnion / PlanUnion are Annotated discriminated unions keyed by
-the `step_type` and `plan_type` literals on each subclass.
-"""
-
-from typing import Annotated, Literal, Optional, Union
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
@@ -107,17 +96,6 @@ class WebLookupSpec(BaseModel):
             'instructions to extract the missing values from the response.'
         )
     )
-
-
-# ---------------------------------------------------------------------------
-# Plan base
-# ---------------------------------------------------------------------------
-
-
-class BaseRecoveryPlan(BaseModel):
-    """Shared base for recovery plan variants."""
-
-    pass
 
 
 # ---------------------------------------------------------------------------
@@ -335,11 +313,11 @@ def _check_step_columns(
 
 
 # ---------------------------------------------------------------------------
-# Sample variants
+# Plan and steps
 # ---------------------------------------------------------------------------
 
 
-class SampleRecoveryStep(BaseModel):
+class Step(BaseModel):
     """Recovery step produced by the sample planner.
 
     Describes a single recovery task — one strategy applied to one
@@ -352,8 +330,6 @@ class SampleRecoveryStep(BaseModel):
 
     # --- Dependency (DAG) ---
     depends_on: DependsOn
-
-    step_type: Literal['sample'] = 'sample'
 
     # --- Scope ---
     target_columns: TargetColumns
@@ -465,7 +441,7 @@ class SampleRecoveryStep(BaseModel):
     output_dataset_uri: OutputDatasetUri = None
 
     @model_validator(mode='after')
-    def _check_web_lookup(self) -> 'SampleRecoveryStep':
+    def _check_web_lookup(self) -> 'Step':
         """Check the web lookup spec against the step's target columns.
 
         Returns:
@@ -475,7 +451,7 @@ class SampleRecoveryStep(BaseModel):
         return self
 
     @model_validator(mode='after')
-    def _check_columns(self, info: ValidationInfo) -> 'SampleRecoveryStep':
+    def _check_columns(self, info: ValidationInfo) -> 'Step':
         """Check the step's columns against the dataset the plan is for.
 
         Args:
@@ -491,13 +467,11 @@ class SampleRecoveryStep(BaseModel):
         return self
 
 
-class SampleRecoveryPlan(BaseRecoveryPlan):
+class Plan(BaseModel):
     """Call this tool ONLY after you have finished exploring all target
     and source datasets. Every field must reflect your actual
     exploration findings.
     """
-
-    plan_type: Literal['sample'] = 'sample'
 
     data_understanding: str = Field(
         description=(
@@ -524,7 +498,7 @@ class SampleRecoveryPlan(BaseRecoveryPlan):
             'data — recovery strategies belong in the steps.'
         )
     )
-    steps: list[SampleRecoveryStep] = Field(
+    steps: list[Step] = Field(
         description=(
             'Ordered list of recovery steps. Each step targets one or more '
             'columns with one strategy. Steps are ordered by recovery '
@@ -540,266 +514,3 @@ class SampleRecoveryPlan(BaseRecoveryPlan):
             'acknowledged in the plan.'
         )
     )
-
-
-# ---------------------------------------------------------------------------
-# Full dataset variants
-# ---------------------------------------------------------------------------
-
-
-class FullDatasetRecoveryStep(BaseModel):
-    """Recovery step in a full dataset plan.
-
-    One recovery step applied to the full target dataset, adapted
-    from a step in the sample plan. Rewrite rule, strategy,
-    retrieval_procedure, validation_criteria, and expected_confidence
-    only when the full dataset exploration results invalidate the step
-    as written, or when the sample version contains values, IDs, or
-    counts that do not generalize. Otherwise leave them as they are.
-    Every step must declare a reuse_status and a revision_note
-    explaining the reuse decision.
-    """
-
-    # --- Identification ---
-    step_id: StepId
-
-    # --- Revision (required on this variant) ---
-    reuse_status: Literal['reuse', 'adapt', 'new'] = Field(
-        description=(
-            'Whether this step is kept from the sample plan, adapted from '
-            'a sample-plan step, or newly added. '
-            '"reuse": the sample step applies as-is to the full dataset; '
-            'no content fields were changed. '
-            '"adapt": one or more content fields were rewritten because '
-            'full dataset evidence required it, or to strip sample '
-            'specifics from the text. '
-            '"new": no sample step addresses the null pattern this step '
-            'fills, so a step had to be added to cover it. '
-            'Keep the step_id from the sample plan for "reuse" and "adapt"; '
-            'assign a fresh step_id for "new". '
-            'Prefer "adapt" over "new" when both are viable — adding a new '
-            'step is more expensive than adapting one.'
-        )
-    )
-    revision_note: str = Field(
-        description=(
-            'Required for every step. A short explanation of the reuse '
-            'decision for this step. '
-            'For reuse_status="reuse": one sentence stating why the step '
-            'can be reused on the full dataset, referencing the full '
-            'dataset evidence that confirmed the step. '
-            'For reuse_status="adapt": one or two sentences stating what '
-            'changed in this step and why, referencing the full dataset '
-            'evidence that triggered the change. '
-            'For reuse_status="new": one or two sentences stating why the '
-            'step was added, what null pattern it addresses, and why no '
-            'existing step could be adapted to cover it.'
-        )
-    )
-
-    # --- Dependency (DAG) ---
-    depends_on: DependsOn
-
-    step_type: Literal['full_dataset'] = 'full_dataset'
-
-    # --- Scope ---
-    target_columns: TargetColumns
-
-    # --- Observation ---
-    sample_observations: SampleObservations
-    source_observations: SourceObservations
-
-    # --- Generalization ---
-    rule: str = Field(
-        description=(
-            'A rule names the target column with missing values, where the '
-            'correct values can be found, and what connects the two '
-            '(shared key, matching value, formula, identifier). It states '
-            'the general relationship and does not include specific facts. '
-            "Rewrite the step's rule only when full dataset "
-            'exploration shows the rule no longer holds on the '
-            'full dataset, or when the rule text contains row IDs, counts, '
-            'or specific values from the sample; otherwise keep it as is.'
-        )
-    )
-
-    # --- Sources ---
-    source_handle: SourceHandle
-    source_columns: SourceColumns = Field(default_factory=list)
-
-    # --- Mechanics ---
-    strategy: str = Field(
-        description=(
-            'A strategy names the deterministic value recovery method for '
-            'this step (never statistical estimation). Name it specifically '
-            'enough that a data engineer would know how to implement it. '
-            "Rewrite the step's strategy only when full dataset exploration "
-            'shows the original strategy no longer fits, or when the '
-            'strategy text contains row IDs, counts, or specific values '
-            'from the sample; otherwise keep it as is.'
-        )
-    )
-    retrieval_procedure: str = Field(
-        description=(
-            'How to retrieve the fill values from the source and apply '
-            'them to the target. For source-based retrieval: the join '
-            'type, keys, and fill columns. For target-internal retrieval: '
-            'the match column and the column copied (or the formula). For '
-            'web-based retrieval: one high-level sentence that names the '
-            'source, what is looked up there and by which key. For '
-            'example, "Query the REST Countries API for each country\'s '
-            'capital by its country code.", "Open each species\' Wikipedia '
-            'page for its conservation status by its scientific name." or '
-            '"Search the web for the city each airport serves by its '
-            'airport code." Give only this one sentence here. The '
-            'web_lookup field holds the details of how the lookup is '
-            'performed and is required for every web-based step. '
-            'Do not restate the rule. '
-            "Rewrite the step's retrieval_procedure only when full dataset "
-            'exploration shows the procedure no longer works as written, '
-            'or when the procedure text contains row IDs, counts, or '
-            'specific values from the sample; otherwise keep it as is.'
-        )
-    )
-
-    # --- Web lookup ---
-    web_lookup: WebLookup = None
-
-    # --- Judgment ---
-    expected_confidence: float = Field(
-        ge=0.0,
-        le=1.0,
-        description=(
-            'Probability the recovered values will be correct, on a 0.0–1.0 '
-            'scale. Assess two factors and take the lower of the two: '
-            'determinism — how unambiguous is the mapping from source '
-            'information to recovered value? Is there exactly one correct '
-            'answer, or does it require interpretation? '
-            'and coverage — does the method produce correct results '
-            'consistently across all observable cases in the data, or are '
-            'there known gaps or exceptions? '
-            'Anchor your value to the rubric: '
-            '0.95+ when one correct answer is derivable with certainty and '
-            'the method is verified across all observable cases; '
-            '0.80–0.95 when sound but with some ambiguity, assumptions, or '
-            'incomplete coverage; '
-            '0.60–0.80 when relying on inference or patterns with known '
-            'exceptions; '
-            '0.40–0.60 when largely speculative but still grounded in some '
-            'observable signal. '
-            'Be honest — inflated confidence misleads downstream evaluation. '
-            "Rewrite the step's expected_confidence only when full dataset "
-            'exploration shifts determinism or coverage into a different '
-            'rubric band; otherwise keep it as is.'
-        ),
-    )
-
-    # --- Verification ---
-    validation_criteria: str = Field(
-        description=(
-            "Concrete checks for this step's output, written as conditions "
-            'that translate directly to Python asserts. Use proportions '
-            'never absolute counts — measured per target column against '
-            'the nulls remaining in that column when this step starts, '
-            'after earlier dependent steps have run. Include at minimum: '
-            'completeness (proportion filled), correctness (a structural '
-            'property filled values must satisfy), and safety (non-null '
-            'values and column types unchanged). '
-            "Rewrite the step's validation_criteria only when the checks "
-            "no longer match this step's rule, strategy, "
-            'retrieval_procedure, or expected_confidence, when the '
-            'criteria text contains specific values from the sample, for '
-            'example row IDs or counts, or when the proportion of nulls '
-            'this step can fill at full scale differs from the sample '
-            'plan; otherwise keep it as is.'
-        )
-    )
-
-    # --- System-populated URIs (do not populate) ---
-    input_dataset_uri: InputDatasetUri = None
-    output_dataset_uri: OutputDatasetUri = None
-
-    @model_validator(mode='after')
-    def _check_web_lookup(self) -> 'FullDatasetRecoveryStep':
-        """Check the web lookup spec against the step's target columns.
-
-        Returns:
-            The step, when the spec has one instruction per target column.
-        """
-        _check_extract_instruction_columns(self.target_columns, self.web_lookup)
-        return self
-
-
-class FullDatasetRecoveryPlan(BaseRecoveryPlan):
-    """Call this tool ONLY after you have finished exploring the full
-    dataset and reviewing each field of the sample plan against what
-    exploration showed. Every field must reflect your actual findings
-    and decisions.
-    """
-
-    plan_type: Literal['full_dataset'] = 'full_dataset'
-
-    data_understanding: str = Field(
-        description=(
-            "Adapt the sample plan's data_understanding rather than "
-            'rewriting it from scratch. Keep what the sample plan got '
-            'right. Where the full dataset shows something different, '
-            'rewrite what is wrong, extend what is incomplete, and add '
-            'what the sample plan did not surface. Remove specific values '
-            'from the sample that do not generalize to the full dataset, '
-            'for example row IDs or counts.'
-        )
-    )
-    missing_value_summary: str = Field(
-        description=(
-            "Adapt the sample plan's missing_value_summary rather than "
-            'rewriting it from scratch. Keep what the sample plan got '
-            'right. Where the full dataset shows different null patterns, '
-            'rewrite what is wrong, extend what is incomplete, and add '
-            'what the sample plan did not surface. Remove specific values '
-            'from the sample that do not generalize to the full dataset, '
-            'for example row IDs or counts.'
-        )
-    )
-    steps: list[FullDatasetRecoveryStep] = Field(
-        description=(
-            'List of recovery steps, each applying one strategy to one or '
-            'more columns. Every sample step must appear in the list, either '
-            'reused or adapted. If the full dataset shows a null pattern that '
-            'no sample step covers, add a new step for it.'
-        )
-    )
-    reasoning: str = Field(
-        description=(
-            "Adapt the sample plan's reasoning to justify the plan you "
-            'have written. Keep what still holds; revise where the plan '
-            'changed; add justification for any new steps. Remove '
-            'sample-specific details, for example row IDs or counts.'
-        )
-    )
-    sample_plan_diff: str = Field(
-        description=(
-            'Summary of how this plan differs from the sample plan. '
-            'First list substantive changes to data_understanding, '
-            'missing_value_summary, or reasoning, then list all step '
-            'changes (adapted and new). If nothing changed substantively, '
-            'write "No changes" followed by a short justification of why '
-            'the sample plan applied to the full dataset unchanged.'
-        )
-    )
-
-
-# ---------------------------------------------------------------------------
-# Discriminated unions
-# ---------------------------------------------------------------------------
-
-
-StepUnion = Annotated[
-    Union[SampleRecoveryStep, FullDatasetRecoveryStep],
-    Field(discriminator='step_type'),
-]
-
-PlanUnion = Annotated[
-    Union[SampleRecoveryPlan, FullDatasetRecoveryPlan],
-    Field(discriminator='plan_type'),
-]
