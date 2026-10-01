@@ -52,7 +52,7 @@ class WorkerSettings(BaseSettings):
     )
 
     # presigned download URL lifetime for the recovered dataset
-    # links shared in FullRunResult — defaults to 24 hours
+    # links shared in RunResult — defaults to 24 hours
     presigned_url_expiry_seconds: int = Field(
         default=86400,
         alias='PRESIGNED_URL_EXPIRY_SECONDS',
