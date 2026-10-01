@@ -10,11 +10,7 @@ import logging
 
 from langgraph.types import Command, Send
 
-from solantis_mvp.helpers.file_storage import (
-    build_notebook_s3_key,
-    download_s3_to_tmp,
-    s3_uri_to_key,
-)
+from solantis_mvp.helpers.file_storage import build_notebook_s3_key
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.llm_cost import (
     measure_node_runtime,
@@ -47,31 +43,6 @@ def executor(worker_state: StepWorkerState) -> Command:
         or engineer (correctable failure).
     """
     step = worker_state.step
-
-    # full-mode reuse path: dispatcher routes reuse_status='reuse'
-    # steps directly here without a local notebook. download the
-    # sample notebook to /tmp to match the local-path convention the
-    # rest of the executor (and run_notebook) expects.
-    if worker_state.notebook_uri is None and worker_state.graph_mode == 'full':
-        assert worker_state.sample_notebook_uri is not None, (
-            f'step {step.step_id}: full-mode executor entry without '
-            'notebook_uri requires sample_notebook_uri (reuse path)'
-        )
-        bucket = app_settings.aws_data_bucket
-        s3_key = s3_uri_to_key(worker_state.sample_notebook_uri)
-        local_path = download_s3_to_tmp(s3_key, bucket)
-        # populate notebook_uri for the first time — upstream nodes
-        # set it in the new/adapt paths, but reuse steps reach the
-        # executor with it unset, so the executor populates it from
-        # the downloaded local copy
-        worker_state = worker_state.model_copy(
-            update={'notebook_uri': local_path}
-        )
-        log.info(
-            '📥 [executor] step=%r downloaded reuse notebook from %s',
-            step.step_id,
-            worker_state.sample_notebook_uri,
-        )
 
     if worker_state.notebook_uri is None:
         raise ValueError(
