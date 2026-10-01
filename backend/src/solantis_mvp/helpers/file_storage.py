@@ -256,26 +256,21 @@ def upload_to_s3(
     bucket: str,
     region: str,
     folder: str,
-    graph_mode: Literal['sample', 'full'],
     max_retries: int = 3,
 ) -> str | None:
     """Upload tmp file to S3 in specified folder with retry logic.
 
     Supports multiple upload destinations: 'intermediary', 'outputs'.
-    Graph-written keys are namespaced by graph_mode so sample and full
-    runs sharing a run_id don't overwrite each other.
 
     Path structure:
     - Tmp: /tmp/solantis_mvp/{user_id}/{run_id}/{file_type}/{filename}
-    - S3:  s3://{bucket}/{user_id}/{run_id}/{graph_mode}/{folder}/{filename}
+    - S3:  s3://{bucket}/{user_id}/{run_id}/{folder}/{filename}
 
     Args:
         local_path: Path to local tmp file
         bucket: S3 data bucket
         region: AWS region for bucket creation if needed
         folder: S3 folder ('intermediary' or 'outputs').
-        graph_mode: 'sample' or 'full' — partitions artifacts by the
-            graph that produced them.
         max_retries: Maximum number of upload attempts (default: 3)
 
     Returns:
@@ -296,8 +291,8 @@ def upload_to_s3(
         # parts[5] is file_type - skipped for S3 key
         filename = parts[6]
 
-        # Build S3 key with graph_mode + specified folder
-        key = f'{user_id}/{run_id}/{graph_mode}/{folder}/{filename}'
+        # Build S3 key with the specified folder
+        key = f'{user_id}/{run_id}/{folder}/{filename}'
 
         # Ensure bucket exists
         _ensure_bucket_exists(bucket, region)
@@ -372,26 +367,22 @@ def build_notebook_s3_key(
     local_path: str,
     user_id: str,
     run_id: str,
-    graph_mode: Literal['sample', 'full'],
 ) -> str:
     """Build a namespaced S3 key for a notebook or data file.
 
-    Places the file under
-    {user_id}/{run_id}/{graph_mode}/intermediary/{filename} so
-    notebooks and their data files are grouped with other run artifacts
-    and partitioned by the graph that produced them.
+    Places the file under {user_id}/{run_id}/intermediary/{filename} so
+    notebooks and their data files are grouped with other run artifacts.
 
     Args:
         local_path: Local filesystem path to extract the filename from.
         user_id: User identifier for S3 namespacing.
         run_id: Run identifier for S3 namespacing.
-        graph_mode: 'sample' or 'full' — partitions artifacts by graph.
 
     Returns:
         S3 key string.
     """
     filename = Path(local_path).name
-    return f'{user_id}/{run_id}/{graph_mode}/intermediary/{filename}'
+    return f'{user_id}/{run_id}/intermediary/{filename}'
 
 
 def build_executed_notebook_key(notebook_s3_key: str) -> str:
@@ -402,11 +393,11 @@ def build_executed_notebook_key(notebook_s3_key: str) -> str:
 
     Args:
         notebook_s3_key: S3 key of the notebook that runs, e.g.
-            user_id/run_id/sample/intermediary/step_1_notebook.ipynb.
+            user_id/run_id/intermediary/step_1_notebook.ipynb.
 
     Returns:
         The S3 key of its executed copy, e.g.
-        user_id/run_id/sample/intermediary/step_1_notebook_executed.ipynb.
+        user_id/run_id/intermediary/step_1_notebook_executed.ipynb.
     """
     return notebook_s3_key[: -len('.ipynb')] + '_executed.ipynb'
 
