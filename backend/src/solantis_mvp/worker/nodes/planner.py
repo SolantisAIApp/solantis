@@ -1,13 +1,13 @@
 """Planner node for the pipeline builder subgraph.
 
-Explores the target and source datasets via tools, then emits a
-structured SampleRecoveryPlan as a terminal tool call.
+Explores the target and source datasets via tools, then emits the plan
+as a terminal tool call.
 """
 
 import json
 import logging
 import time
-from typing import Literal, TypedDict, TypeVar, cast
+from typing import Literal, TypedDict, cast
 
 import polars as pl
 from langchain_core.language_models import BaseChatModel
@@ -22,16 +22,8 @@ from solantis_mvp.worker.helpers.llm_cost import (
     record_llm_call,
     record_unmeasured_call,
 )
-from solantis_mvp.worker.helpers.prompt_builder import (
-    build_confidence_floor_section,
-    build_prompt_messages,
-)
-from solantis_mvp.worker.schemas.plan import (
-    BaseRecoveryPlan,
-    FullDatasetRecoveryPlan,
-    PlanUnion,
-    SampleRecoveryPlan,
-)
+from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
+from solantis_mvp.worker.schemas.plan import Plan
 from solantis_mvp.worker.schemas.state import (
     GraphError,
     PipelineBuilderState,
@@ -44,24 +36,18 @@ from solantis_mvp.worker.tools.exploration_tools import (
     explore_target_rows,
     explore_target_schema,
     find_web_sources,
-    inspect_target_rows,
     list_sources,
     open_url,
-    query_target_dataset,
     web_source_spot_check,
 )
 
 log = logging.getLogger('solantis.graph')
 
-# generic over plan subtypes so helpers can accept either
-# SampleRecoveryPlan or FullDatasetRecoveryPlan
-PlanT = TypeVar('PlanT', bound=BaseRecoveryPlan)
-
 
 class PlannerOutput(TypedDict, total=False):
     """Partial state update returned by the planner node."""
 
-    pending_plan: PlanUnion
+    pending_plan: Plan
     error: GraphError
 
 
@@ -85,17 +71,6 @@ SAMPLE_EXPLORATION_TOOLS = [
     find_web_sources,
     open_url,
     web_source_spot_check,
-]
-
-# tools available when adapting a sample plan for the full dataset
-FULL_EXPLORATION_TOOLS = [
-    inspect_target_rows,
-    query_target_dataset,
-    web_source_spot_check,
-    open_url,
-    list_sources,
-    explore_source_rows,
-    explore_source_column,
 ]
 
 
@@ -205,53 +180,7 @@ def _build_sample_messages(
     return build_prompt_messages(prompt_ids, values_by_prompt)
 
 
-def _build_full_dataset_messages(state: PipelineBuilderState) -> list:
-    """Load and format the full-dataset planner prompts.
-
-    Args:
-        state: Current PipelineBuilderState. Requires `sample_plan`,
-            `dataset_profile`, and `missing_value_report` to be set.
-
-    Returns:
-        List of LangChain BaseMessage objects (system + user) with all
-        placeholders substituted, ready for LLM invocation.
-    """
-    # resolve prompt versions to template registry keys
-    sys_version = settings.planner_full_dataset_system_prompt_version
-    user_version = settings.planner_full_dataset_user_prompt_version
-    system_key = f'v{sys_version}_planner_full_dataset_system'
-    user_key = f'v{user_version}_planner_full_dataset_user'
-
-    # serialize state into the user-prompt placeholder values
-    values_by_prompt = {
-        user_key: {
-            'sample_plan_json': (
-                state.sample_plan.model_dump_json(indent=2)
-                if state.sample_plan
-                else ''
-            ),
-            'dataset_profile': (
-                state.dataset_profile.model_dump_json(indent=2)
-                if state.dataset_profile
-                else ''
-            ),
-            'missing_value_report': (
-                state.missing_value_report.model_dump_json(indent=2)
-                if state.missing_value_report
-                else ''
-            ),
-            'confidence_floor_section': (
-                build_confidence_floor_section(state.confidence_threshold)
-            ),
-        },
-    }
-    # render the templates into BaseMessages with the placeholder values
-    return build_prompt_messages([system_key, user_key], values_by_prompt)
-
-
-def _strip_uri_fields(
-    plan: SampleRecoveryPlan | FullDatasetRecoveryPlan,
-) -> None:
+def _strip_uri_fields(plan: Plan) -> None:
     """Reset URI tracking fields on each step to None in-place.
 
     The LLM may populate `input_dataset_uri` / `output_dataset_uri`
@@ -260,7 +189,7 @@ def _strip_uri_fields(
     code sees the canonical None sentinel.
 
     Args:
-        plan: Any recovery plan (sample or full-dataset).
+        plan: The planner's plan.
     """
     for step in plan.steps:
         step.input_dataset_uri = None
@@ -344,18 +273,18 @@ def _format_plan_errors(
     )
 
 
-# define loop that runs the sample and full dataset planner agent loops
-# driven by parameters passed and returning the relevant plan type
+# define loop that runs the planner agent, driven by the parameters passed
+# and returning the plan
 def _run_planner_agent_loop(
     llm: BaseChatModel,
     tools: list,
     messages: list,
     injected_args: dict,
-    plan_class: type[PlanT],
+    plan_class: type[Plan],
     *,
     plan_context: dict | None = None,
     max_iterations: int = MAX_ITERATIONS,
-) -> PlanT | None:
+) -> Plan | None:
     """Run the planner's tool-calling loop.
 
     Binds `tools + [plan_class]` to the LLM so the LLM can either call
@@ -523,7 +452,7 @@ def _run_planner_agent_loop(
     forced_plan = forced_llm.invoke(
         messages + [HumanMessage(content='Submit your plan now.')]
     )
-    return cast(PlanT, forced_plan)
+    return cast(Plan, forced_plan)
 
 
 def _plan_sample(
@@ -538,7 +467,7 @@ def _plan_sample(
             after plan_reviewer feedback.
 
     Returns:
-        {'pending_plan': SampleRecoveryPlan} on success,
+        {'pending_plan': Plan} on success,
         {'error': GraphError} on failure.
     """
     # validate required state
@@ -587,11 +516,11 @@ def _plan_sample(
         plan = _run_planner_agent_loop(
             llm=get_planner_llm(),
             # pass the full set of sample exploration tools,
-            # including the SampleRecoveryPlan structured output schema
+            # including the Plan structured output schema
             tools=SAMPLE_EXPLORATION_TOOLS,
             messages=messages,
             injected_args=injected_args,
-            plan_class=SampleRecoveryPlan,
+            plan_class=Plan,
             plan_context=plan_context,
         )
 
@@ -628,163 +557,35 @@ def _plan_sample(
         }
 
 
-def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
-    """Adapt the approved sample plan into a FullDatasetRecoveryPlan.
-
-    Args:
-        state: Current PipelineBuilderState. Requires `sample_plan`,
-            `target_dataset_uri`, and `target_s3_uri` to be set.
-
-    Returns:
-        {'pending_plan': FullDatasetRecoveryPlan} on success,
-        {'error': GraphError} on failure.
-    """
-    # validate required state
-    if state.sample_plan is None:
-        return {
-            'error': GraphError(
-                error_type='planning_failure',
-                source_node='planner',
-                reason='sample_plan is required for full-dataset planning',
-            )
-        }
-    if not state.target_dataset_uri:
-        return {
-            'error': GraphError(
-                error_type='planning_failure',
-                source_node='planner',
-                reason='target_dataset_uri is not set on state',
-            )
-        }
-    if not state.target_s3_uri:
-        return {
-            'error': GraphError(
-                error_type='planning_failure',
-                source_node='planner',
-                reason='target_s3_uri is not set on state',
-            )
-        }
-
-    # build prompt messages, builds system prompt and user prompt, returns
-    # full list of initial messages for the LLM
-    messages = _build_full_dataset_messages(state)
-
-    # merged into every tool call; tools ignore args they don't declare
-    # tools use target dataset uri and sources uris
-    injected_args = {
-        # used for target exploration tools running in main graph worker
-        'target_uri': state.target_dataset_uri,
-        # used for query tool, since its running in another worker, file share
-        # through S3
-        'target_s3_uri': state.target_s3_uri,
-        # used in structured source tools
-        'sources_metadata': state.sources_metadata or [],
-    }
-
-    try:
-        # run the tool-calling loop until the LLM emits the plan
-        plan = _run_planner_agent_loop(
-            llm=get_planner_llm(),
-            # pass the full set of full dataset exploration tools,
-            # including the FullDatasetRecoveryPlan structured output schema
-            tools=FULL_EXPLORATION_TOOLS,
-            messages=messages,
-            injected_args=injected_args,
-            plan_class=FullDatasetRecoveryPlan,
-        )
-
-        if plan is None:
-            return {
-                'error': GraphError(
-                    error_type='planning_failure',
-                    source_node='planner',
-                    reason=(
-                        'LLM stopped without emitting a plan or calling tools'
-                    ),
-                )
-            }
-
-        # strip URI fields the LLM may have populated; the step dispatcher
-        # fills them deterministically, filling them here would cause errors
-        # downstream
-        _strip_uri_fields(plan)
-
-        log.info(
-            '🧠 [planner] full-dataset plan emitted: %d steps',
-            len(plan.steps),
-        )
-        return {'pending_plan': plan}
-
-    except Exception as exc:
-        log.exception('[planner] full-dataset planning failed')
-        return {
-            'error': GraphError(
-                error_type='planning_failure',
-                source_node='planner',
-                reason=str(exc),
-            )
-        }
-
-
 @measure_node_runtime('planner')
 def planner(state: PipelineBuilderState) -> PlannerOutput:
-    """Planner node: dispatch to the right planning branch based on state.
+    """Planner node: plan for the first time, or revise the plan after
+    review feedback.
 
     Routing rules:
-    - graph_mode == 'sample' (no review feedback): first-time
-      sample-dataset planning via `_plan_sample(mode='initial')`.
-    - graph_mode == 'full': adapt the approved sample plan into a
-      FullDatasetRecoveryPlan via `_plan_full_dataset`.
-    - graph_mode == 'sample' with `plan_review_feedback` set: revise
-      the prior plan based on reviewer feedback via
-      `_plan_sample(mode='fix')`.
-    - Anything else: planning_failure error (should be unreachable).
-
-    TODO: a fix mode for full-dataset planning is not yet implemented;
-    full mode currently ignores `plan_review_feedback`. The plan_reviewer
-    node does not yet run in full-dataset mode.
+    - no review feedback: first-time planning via
+      `_plan_sample(mode='initial')`.
+    - `plan_review_feedback` set: revise the prior plan based on reviewer
+      feedback via `_plan_sample(mode='fix')`.
 
     Args:
         state: Current PipelineBuilderState.
 
     Returns:
-        {'pending_plan': PlanUnion} on success,
+        {'pending_plan': Plan} on success,
         {'error': GraphError} on failure.
     """
     log.info(
-        '🧠 [planner] start mode=%s has_review_feedback=%s',
-        state.graph_mode,
+        '🧠 [planner] start has_review_feedback=%s',
         state.plan_review_feedback is not None,
     )
 
-    # full-dataset mode: adapt sample plan into a FullDatasetRecoveryPlan
-    # graph_mode == 'full' if the planner node is running in the full dataset
-    # recovery graph
-    if state.graph_mode == 'full':
-        return _plan_full_dataset(state)
-
-    # sample mode with reviewer feedback: revise the prior plan, this is set
-    # if planner is running in the sample recovery graph and the plan_reviewer
+    # reviewer feedback: revise the prior plan, set when the plan_reviewer
     # node has set plan_review_feedback
     # NOTE: plan_reviewer node is not yet implemented, but planner should be
     # able to handle it when it is
     if state.plan_review_feedback is not None:
         return _plan_sample(state, mode='fix')
 
-    # sample mode, first-time planning, set when planner is running in the
-    # sample recovery graph
-    if state.graph_mode == 'sample':
-        return _plan_sample(state, mode='initial')
-
-    # unreachable: graph_mode is constrained to 'sample' | 'full' on state
-    return {
-        'error': GraphError(
-            error_type='planning_failure',
-            source_node='planner',
-            reason=(
-                f'unreachable mode combination: '
-                f'graph_mode={state.graph_mode!r}, '
-                f'plan_review_feedback={state.plan_review_feedback!r}'
-            ),
-        )
-    }
+    # first-time planning
+    return _plan_sample(state, mode='initial')
