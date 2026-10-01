@@ -186,7 +186,6 @@ def sampler(state: FillGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
-        graph_mode=state.graph_mode,
         max_retries=1,  # No retry - intermediary is non-critical
     )
     if aligned_s3_uri is None:
@@ -210,7 +209,6 @@ def sampler(state: FillGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
-        graph_mode=state.graph_mode,
         max_retries=1,
     )
 

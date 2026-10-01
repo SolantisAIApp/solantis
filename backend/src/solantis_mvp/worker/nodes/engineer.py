@@ -375,7 +375,6 @@ def engineer(worker_state: StepWorkerState) -> Command:
             worker_state.notebook_uri,
             worker_state.user_id,
             worker_state.run_id,
-            worker_state.graph_mode,
         )
         log.info(
             "🛠️  [engineer] step=%r operator fix, failed run's notebook "
@@ -424,7 +423,6 @@ def engineer(worker_state: StepWorkerState) -> Command:
         'parameters': parameters,
         'user_id': worker_state.user_id,
         'run_id': worker_state.run_id,
-        'graph_mode': worker_state.graph_mode,
     }
 
     # on re-entry after executor failure, build correction context
@@ -516,7 +514,6 @@ def engineer(worker_state: StepWorkerState) -> Command:
                 worker_state.notebook_uri,  # type: ignore[arg-type]
                 worker_state.user_id,
                 worker_state.run_id,
-                worker_state.graph_mode,
             )
         )
         return Command(

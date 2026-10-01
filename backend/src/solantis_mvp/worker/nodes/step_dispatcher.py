@@ -116,7 +116,6 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 # S3 path construction for the new merged base
                 run_id=state.run_id or '',
                 user_id=state.user_id or '',
-                graph_mode=state.graph_mode,
                 bucket=app_settings.aws_data_bucket,
                 # defines which cells this step is allowed to fill
                 report=state.missing_value_report,
@@ -325,8 +324,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 'input_dataset_uri': current_merged_uri,
                 'output_dataset_uri': (
                     f's3://{app_settings.aws_data_bucket}/'
-                    f'{state.user_id}/{state.run_id}/{state.graph_mode}/'
-                    f'intermediary/'
+                    f'{state.user_id}/{state.run_id}/intermediary/'
                     f'{ready_step.step_id}_{state.run_id}.parquet'
                 ),
             }

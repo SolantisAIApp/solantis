@@ -3,7 +3,7 @@
 import ast
 import json
 import logging
-from typing import Annotated, Any, List, Literal
+from typing import Annotated, Any, List
 
 import jupytext  # type: ignore[import-untyped]
 import nbformat
@@ -633,7 +633,6 @@ def validate(
     parameters: Annotated[dict, InjectedToolArg],
     user_id: Annotated[str, InjectedToolArg],
     run_id: Annotated[str, InjectedToolArg],
-    graph_mode: Annotated[Literal['sample', 'full'], InjectedToolArg],
 ) -> str:
     """Execute the notebook and check if the validation cell passes.
 
@@ -657,7 +656,6 @@ def validate(
         notebook_uri=notebook_uri,
         user_id=user_id,
         run_id=run_id,
-        graph_mode=graph_mode,
         parameters=parameters,
     )
     # the notebook's LLM calls and web requests go to the run's cost table

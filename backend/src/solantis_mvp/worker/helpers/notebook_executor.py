@@ -10,7 +10,6 @@ upload/download is needed here.
 
 import logging
 import shutil
-from typing import Literal
 
 from celery.result import allow_join_result
 
@@ -32,7 +31,6 @@ def run_notebook(
     notebook_uri: str,
     user_id: str,
     run_id: str,
-    graph_mode: Literal['sample', 'full'],
     parameters: dict | None = None,
 ) -> dict:
     """Execute a notebook in an isolated Celery worker.
@@ -45,7 +43,6 @@ def run_notebook(
         notebook_uri: Local filesystem path to the .ipynb file.
         user_id: User identifier for S3 namespacing.
         run_id: Run identifier for S3 namespacing.
-        graph_mode: 'sample' or 'full' — partitions S3 artifacts by graph.
         parameters: If set, passed to Papermill to override defaults
             declared in the notebook's parameters-tagged cell.
             Typical keys: input_path, output_path, dataset_profile.
@@ -57,9 +54,7 @@ def run_notebook(
     bucket = _settings.aws_data_bucket
 
     # upload notebook to S3
-    notebook_s3_key = build_notebook_s3_key(
-        notebook_uri, user_id, run_id, graph_mode
-    )
+    notebook_s3_key = build_notebook_s3_key(notebook_uri, user_id, run_id)
     upload_file_to_s3(notebook_uri, notebook_s3_key, bucket)
 
     log.info(
@@ -94,7 +89,6 @@ def load_executed_notebook(
     notebook_uri: str,
     user_id: str,
     run_id: str,
-    graph_mode: Literal['sample', 'full'],
 ) -> bool:
     """Replace a local step notebook with its last run's executed copy
     from S3.
@@ -106,18 +100,15 @@ def load_executed_notebook(
         notebook_uri: Local filesystem path to the step notebook.
         user_id: User identifier for S3 namespacing.
         run_id: Run identifier for S3 namespacing.
-        graph_mode: 'sample' or 'full' — partitions S3 artifacts by graph.
 
     Returns:
         True when the local step notebook now holds the executed copy;
         False when the copy could not be downloaded and the local step
         notebook stays as it was.
     """
-    notebook_s3_key = build_notebook_s3_key(
-        notebook_uri, user_id, run_id, graph_mode
-    )
+    notebook_s3_key = build_notebook_s3_key(notebook_uri, user_id, run_id)
     # the S3 key the step notebook's last run saved its executed copy to,
-    # e.g. user_id/run_id/sample/intermediary/step_1_notebook_executed.ipynb
+    # e.g. user_id/run_id/intermediary/step_1_notebook_executed.ipynb
     executed_s3_key = build_executed_notebook_key(notebook_s3_key)
     try:
         executed_path = download_s3_to_tmp(

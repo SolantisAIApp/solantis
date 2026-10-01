@@ -1,7 +1,6 @@
 """Helpers for the step dispatcher node."""
 
 import logging
-from typing import Literal
 
 import polars as pl
 
@@ -482,7 +481,6 @@ def merge_step_output(
     step_output_s3_uri: str,
     run_id: str,
     user_id: str,
-    graph_mode: Literal['sample', 'full'],
     bucket: str,
     report: MissingValueReport,
     known_handles: set[str],
@@ -499,7 +497,7 @@ def merge_step_output(
         base_s3_uri: Current running base dataset URI.
         step: The completed step whose output is being merged.
         step_output_s3_uri: URI of the step's output dataset.
-        run_id, user_id, graph_mode, bucket: S3 namespacing.
+        run_id, user_id, bucket: S3 namespacing.
         report: Missing value report defining which cells may be filled,
             built on the same frame the base dataset came from.
         known_handles: Semantic handles of the run's uploaded sources.
@@ -614,9 +612,9 @@ def merge_step_output(
         output_cols.append('source')
     merged = merged.select(output_cols)
 
-    # fresh S3 key per step, partitioned by run_id and graph_mode
+    # fresh S3 key per step, partitioned by run_id
     new_s3_uri = (
-        f's3://{bucket}/{user_id}/{run_id}/{graph_mode}/'
+        f's3://{bucket}/{user_id}/{run_id}/'
         f'intermediary/merged_{step.step_id}.parquet'
     )
     # --- Write ---

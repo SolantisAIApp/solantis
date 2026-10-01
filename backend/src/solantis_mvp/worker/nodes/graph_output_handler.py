@@ -182,7 +182,6 @@ def graph_output_handler(state: FillGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
-        graph_mode=state.graph_mode,
     )
 
     # write the cleaned result dataset to tmp as CSV,
@@ -203,7 +202,6 @@ def graph_output_handler(state: FillGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
-        graph_mode=state.graph_mode,
     )
 
     # generate presigned HTTPS download URLs from the s3:// URIs
@@ -250,7 +248,6 @@ def graph_output_handler(state: FillGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
-        graph_mode=state.graph_mode,
     )
 
     # Build text summary markdown for UI: dataset understanding, the fill
@@ -283,7 +280,6 @@ def graph_output_handler(state: FillGraphState) -> dict:
             bucket=app_settings.aws_data_bucket,
             region=app_settings.aws_region,
             folder='outputs',
-            graph_mode=state.graph_mode,
         )
 
     # Persist run stats to S3 for analysis and debugging
@@ -302,7 +298,6 @@ def graph_output_handler(state: FillGraphState) -> dict:
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='outputs',
-        graph_mode=state.graph_mode,
     )
 
     return {

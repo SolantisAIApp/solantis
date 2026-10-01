@@ -104,7 +104,6 @@ def executor(worker_state: StepWorkerState) -> Command:
         notebook_uri=worker_state.notebook_uri,
         user_id=worker_state.user_id,
         run_id=worker_state.run_id,
-        graph_mode=worker_state.graph_mode,
         parameters=parameters,
     )
     # the notebook's LLM calls and web requests go to the run's cost table
@@ -123,7 +122,6 @@ def executor(worker_state: StepWorkerState) -> Command:
                 worker_state.notebook_uri,
                 worker_state.user_id,
                 worker_state.run_id,
-                worker_state.graph_mode,
             )
         )
         log.info(
