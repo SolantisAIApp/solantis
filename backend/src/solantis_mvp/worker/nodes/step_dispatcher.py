@@ -63,12 +63,12 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     # ============================================================
     #  MERGE PASS — fold completed step outputs into running base
     # ============================================================
-    # sampler / full_run_bootstrapper initialize merged_dataset_uri to
-    # target_s3_uri so it is always set by the time the dispatcher runs
+    # the sampler initializes merged_dataset_uri to target_s3_uri so it
+    # is always set by the time the dispatcher runs
     if state.merged_dataset_uri is None:
         raise ValueError(
-            'merged_dataset_uri is unset on state — sampler / '
-            'full_run_bootstrapper must initialize it'
+            'merged_dataset_uri is unset on state — the sampler must '
+            'initialize it'
         )
     current_merged_uri: str = state.merged_dataset_uri
 
@@ -76,8 +76,8 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     # step output would be taken wholesale
     if state.missing_value_report is None:
         raise ValueError(
-            'missing_value_report is unset on state — sampler / '
-            'full_run_bootstrapper must initialize it'
+            'missing_value_report is unset on state — load_null_profiler '
+            'must initialize it'
         )
 
     # completed steps whose outputs haven't been folded in yet
@@ -330,36 +330,16 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             }
         )
 
-        # full mode reuse/adapt: look up the prior sample-run notebook
-        # by step_id; new steps and sample mode get None
-        sample_notebook_uri = (
-            state.sample_notebooks.get(ready_step.step_id)
-            if state.sample_notebooks
-            and getattr(ready_step, 'reuse_status', None) in ('reuse', 'adapt')
-            else None
-        )
-
         # initialize worker state with RecoveryStep definition and the
         # dataset profile propagated from parent state
         worker_state = StepWorkerState(
             step=dispatched_step,
             run_id=state.run_id,
             user_id=state.user_id,
-            graph_mode=state.graph_mode,
             dataset_profile=state.dataset_profile,
             sources_metadata=state.sources_metadata or [],
-            sample_notebook_uri=sample_notebook_uri,
         )
-
-        # full-mode reuse → executor populates the notebook with full
-        # dataset values and runs it; everything else → notebook_scaffolder
-        reuse_status = getattr(dispatched_step, 'reuse_status', None)
-        target_node = (
-            'executor'
-            if state.graph_mode == 'full' and reuse_status == 'reuse'
-            else 'notebook_scaffolder'
-        )
-        sends.append(Send(target_node, worker_state))
+        sends.append(Send('notebook_scaffolder', worker_state))
 
         # flip this step's status to in_progress in step_statuses
         # so a subsequent dispatcher invocation does not re-dispatch it
