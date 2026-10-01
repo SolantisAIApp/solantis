@@ -74,20 +74,6 @@ class Settings(BaseSettings):
         return f'horizonapp-{env}-data-{self.aws_account_id}'
 
     @property
-    def aws_logs_bucket(self) -> str:
-        """Build logs bucket name from environment and AWS account ID.
-
-        Format: horizonapp-{env}-logs-{account_id}
-        Example: horizonapp-dev-logs-879753557329
-
-        Note: 'local' env uses 'dev' bucket naming because S3 buckets
-        are cloud resources (not local), even when accessed by local
-        FastAPI/Celery instances during development.
-        """
-        env = 'dev' if self.app_env == Env.local else self.app_env.value
-        return f'horizonapp-{env}-logs-{self.aws_account_id}'
-
-    @property
     def aws_feedback_bucket(self) -> str:
         """Build feedback bucket name from environment and AWS account ID.
 
