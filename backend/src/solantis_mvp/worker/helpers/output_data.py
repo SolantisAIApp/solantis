@@ -23,11 +23,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.helpers.text_formatting import find_error_line
-from solantis_mvp.worker.schemas.plan import (
-    FullDatasetRecoveryPlan,
-    PlanUnion,
-    StepUnion,
-)
+from solantis_mvp.worker.schemas.plan import Plan, Step
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import UncommittedFills
 from solantis_mvp.worker.schemas.step_execution import StepStatus
@@ -486,7 +482,7 @@ def validate_recovery_output_quality(
 # the list, so the covariant Sequence type accepts plan.steps directly
 # without a cast.
 def _format_step_descriptions(
-    steps: Sequence[StepUnion],
+    steps: Sequence[Step],
     step_statuses: Sequence[StepStatus],
 ) -> str:
     """Format plan steps with their status as context for the summary LLM.
@@ -528,7 +524,7 @@ def _format_step_descriptions(
 
 
 def _build_step_summary_fallback(
-    steps: Sequence[StepUnion],
+    steps: Sequence[Step],
     step_statuses: Sequence[StepStatus],
 ) -> str:
     """Deterministic fallback for step summary when LLM fails.
@@ -595,8 +591,7 @@ def _generate_plan_summary(
     """
     # blob shape passed into the LLM, e.g.:
     #   Data Understanding:\n<content>\n\n
-    #   Missing Value Summary:\n<content>\n\n
-    #   Sample Plan Diff:\n<content>
+    #   Missing Value Summary:\n<content>
     blob = '\n\n'.join(f'{label}:\n{content}' for label, content in sections)
     # prompt names from the version settings, e.g. 'v0_plan_summary_system'
     system_prompt = (
@@ -672,7 +667,7 @@ def _revert_handles(
 
 
 def build_text_summary_md(
-    plan: Optional[PlanUnion],
+    plan: Optional[Plan],
     run_stats: dict,
     uncommitted_fills: list[UncommittedFills],
     step_statuses: Sequence[StepStatus],
@@ -709,18 +704,11 @@ def build_text_summary_md(
     # from plan exploration fields, with raw data_understanding
     # as fallback if the LLM call fails
     if plan and plan.data_understanding:
-        # base sections shared by sample and full-dataset modes
+        # the plan sections the summary LLM reads
         plan_sections = [
             ('Data Understanding', plan.data_understanding),
             ('Missing Value Summary', plan.missing_value_summary),
         ]
-        # full-dataset plans add Sample Plan Diff describing how
-        # the full plan was adapted from the sample plan; this
-        # field does not exist on sample plans
-        if isinstance(plan, FullDatasetRecoveryPlan):
-            plan_sections.append(
-                ('Sample Plan Diff', plan.sample_plan_diff),
-            )
 
         # call summary LLM; on failure body stays user-relevant
         # by falling back to raw data_understanding
