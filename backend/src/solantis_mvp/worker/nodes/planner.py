@@ -60,8 +60,8 @@ MAX_ITERATIONS = 25
 # to get the information it needs
 MAX_OPEN_URL_CALLS = 2
 
-# tools available when planning from a sample
-SAMPLE_EXPLORATION_TOOLS = [
+# tools the planner explores the data with
+EXPLORATION_TOOLS = [
     explore_target_schema,
     explore_target_rows,
     explore_target_column,
@@ -104,12 +104,12 @@ def _build_sources_summary(sources_metadata: list[SourceMetadata]) -> str:
     return '\n'.join(entries) if entries else 'No source datasets available.'
 
 
-def _build_sample_messages(
+def _build_messages(
     mode: Literal['initial', 'fix'],
     state: PipelineBuilderState,
     sources_summary: str,
 ) -> list:
-    """Load and format sample-mode planner prompts.
+    """Load and format the planner prompts.
 
     Args:
         mode: Sample planning mode — 'initial' for first-time planning,
@@ -155,7 +155,7 @@ def _build_sample_messages(
             },
         }
     else:
-        # mode == 'initial': first-time sample planning
+        # mode == 'initial': first-time planning
         initial_prompt_version = settings.planner_initial_user_prompt_version
         user_key = f'v{initial_prompt_version}_planner_sample_initial_user'
         prompt_ids = [system_key, user_key]
@@ -455,11 +455,11 @@ def _run_planner_agent_loop(
     return cast(Plan, forced_plan)
 
 
-def _plan_sample(
+def _plan(
     state: PipelineBuilderState,
     mode: Literal['initial', 'fix'],
 ) -> PlannerOutput:
-    """Plan against the sample dataset (initial or revision-after-feedback).
+    """Plan against the target dataset (initial or revision-after-feedback).
 
     Args:
         state: Current PipelineBuilderState. Requires `target_dataset_uri`.
@@ -483,7 +483,7 @@ def _plan_sample(
     # build the conversation
     sources_metadata = state.sources_metadata or []
     sources_summary = _build_sources_summary(sources_metadata)
-    messages = _build_sample_messages(mode, state, sources_summary)
+    messages = _build_messages(mode, state, sources_summary)
 
     # load the target parquet for tool injection (sample tools take a
     # DataFrame in-memory, not a URI)
@@ -515,9 +515,9 @@ def _plan_sample(
         # run the tool-calling loop until the LLM emits the plan
         plan = _run_planner_agent_loop(
             llm=get_planner_llm(),
-            # pass the full set of sample exploration tools,
+            # pass the full set of exploration tools,
             # including the Plan structured output schema
-            tools=SAMPLE_EXPLORATION_TOOLS,
+            tools=EXPLORATION_TOOLS,
             messages=messages,
             injected_args=injected_args,
             plan_class=Plan,
@@ -540,14 +540,14 @@ def _plan_sample(
         _strip_uri_fields(plan)
 
         log.info(
-            '🧠 [planner] sample plan emitted: %d steps, mode=%s',
+            '🧠 [planner] plan emitted: %d steps, mode=%s',
             len(plan.steps),
             mode,
         )
         return {'pending_plan': plan}
 
     except Exception as exc:
-        log.exception('[planner] sample planning failed')
+        log.exception('[planner] planning failed')
         return {
             'error': GraphError(
                 error_type='planning_failure',
@@ -564,9 +564,9 @@ def planner(state: PipelineBuilderState) -> PlannerOutput:
 
     Routing rules:
     - no review feedback: first-time planning via
-      `_plan_sample(mode='initial')`.
+      `_plan(mode='initial')`.
     - `plan_review_feedback` set: revise the prior plan based on reviewer
-      feedback via `_plan_sample(mode='fix')`.
+      feedback via `_plan(mode='fix')`.
 
     Args:
         state: Current PipelineBuilderState.
@@ -585,7 +585,7 @@ def planner(state: PipelineBuilderState) -> PlannerOutput:
     # NOTE: plan_reviewer node is not yet implemented, but planner should be
     # able to handle it when it is
     if state.plan_review_feedback is not None:
-        return _plan_sample(state, mode='fix')
+        return _plan(state, mode='fix')
 
     # first-time planning
-    return _plan_sample(state, mode='initial')
+    return _plan(state, mode='initial')
