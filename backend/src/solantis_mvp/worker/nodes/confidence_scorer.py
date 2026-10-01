@@ -1,5 +1,4 @@
 import logging
-from typing import Union
 
 from solantis_mvp.helpers.file_storage import (
     generate_tmp_path,
@@ -19,8 +18,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.schemas.state import (
-    FullDatasetGraphState,
-    SampleGraphState,
+    FillGraphState,
     ScoringResult,
     UncommittedFills,
 )
@@ -29,9 +27,7 @@ log = logging.getLogger('solantis.graph')
 
 
 @measure_node_runtime('confidence_scorer')
-def confidence_scorer(
-    state: Union[SampleGraphState, FullDatasetGraphState],
-) -> dict:
+def confidence_scorer(state: FillGraphState) -> dict:
     # raise if required fields are missing
     if state.dataset_profile is None:
         raise ValueError('dataset_profile required for confidence_scorer')
@@ -42,15 +38,14 @@ def confidence_scorer(
         )
     if state.target_dataset_uri is None:
         raise ValueError(
-            'target_dataset_uri required for confidence_scorer '
-            '(set by sampler or full_run_bootstrapper)'
+            'target_dataset_uri required for confidence_scorer (set by sampler)'
         )
     if state.user_id is None or state.run_id is None:
         raise ValueError('user_id and run_id required for confidence_scorer')
     if state.missing_value_report is None:
         raise ValueError(
             'missing_value_report required for confidence_scorer '
-            '(set by sampler or full_run_bootstrapper)'
+            '(set by load_null_profiler)'
         )
 
     result_dataset_uri = state.result_dataset_uri
