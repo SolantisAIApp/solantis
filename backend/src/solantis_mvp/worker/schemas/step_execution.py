@@ -68,12 +68,8 @@ class StepWorkerState(BaseModel):
     step: StepUnion
     run_id: str
     user_id: str
-    graph_mode: Literal['sample', 'full']
     dataset_profile: Optional[DatasetProfile] = None
     notebook_uri: Optional[str] = None
     code_attempts: list[CodeAttempt] = []
     sources_metadata: list[SourceMetadata] = []
     code_review_feedback: Optional[str] = None
-    # S3 URI of the prior sample-run notebook for reuse/adapt steps;
-    # set by the dispatcher in full mode, None otherwise
-    sample_notebook_uri: Optional[str] = None
