@@ -1,6 +1,6 @@
 import logging
 import time
-from typing import Any, cast
+from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 
@@ -48,16 +48,13 @@ def stream_sample_graph(
     )
     graph = build_sample_graph(redis_settings)
 
-    cfg = cast(
-        RunnableConfig,
-        {
-            # the checkpointer keys the run's state by thread_id
-            'configurable': {'thread_id': graph_state.input_state.run_id},
-            # bumped to 200 to accommodate the pipeline builder subgraph's
-            # internal loops
-            'recursion_limit': 200,
-        },
-    )
+    cfg: RunnableConfig = {
+        # the checkpointer keys the run's state by thread_id
+        'configurable': {'thread_id': graph_state.input_state.run_id},
+        # bumped to 200 to accommodate the pipeline builder subgraph's
+        # internal loops
+        'recursion_limit': 200,
+    }
     logger = RunLogger(
         run_id=graph_state.input_state.run_id,
         logs_bucket=app_settings.aws_logs_bucket,

@@ -1,7 +1,6 @@
 import json
 import logging
 from pathlib import Path
-from typing import Union
 
 import polars as pl
 
@@ -23,36 +22,22 @@ from solantis_mvp.worker.helpers.output_data import (
     validate_recovery_output_quality,
 )
 from solantis_mvp.worker.helpers.run_errors import RUN_ERROR_MESSAGES
-from solantis_mvp.worker.schemas.recovery_plan import (
-    SampleRecoveryPlan,
-)
-from solantis_mvp.worker.schemas.run_results import (
-    FullRunResult,
-    SampleRunResult,
-)
-from solantis_mvp.worker.schemas.state import (
-    FullDatasetGraphState,
-    SampleGraphState,
-)
+from solantis_mvp.worker.schemas.run_results import RunResult
+from solantis_mvp.worker.schemas.state import FillGraphState
 
 log = logging.getLogger('solantis.graph')
 
 
 @measure_node_runtime('graph_output_handler')
-def graph_output_handler(
-    state: Union[SampleGraphState, FullDatasetGraphState],
-) -> dict:
+def graph_output_handler(state: FillGraphState) -> dict:
     """Build the final graph response for the API.
 
     Args:
-        state: Shared parent state (SampleGraphState or
-            FullDatasetGraphState).
+        state: The fill graph's state.
 
     Returns:
-        {'final_response': SampleRunResult | FullRunResult}
+        {'final_response': RunResult}
     """
-    is_sample = isinstance(state, SampleGraphState)
-
     # error path — check before any assertions since
     # scoring_result won't be set on error
     if state.error is not None:
@@ -61,23 +46,7 @@ def graph_output_handler(
             'An unexpected error occurred.',
         )
         error_detail = f'{user_message} (error: {state.error.reason})'
-        errors = [{'message': error_detail}]
-        # the sample and full graphs return different run-result types,
-        # so construct the one matching the graph this node runs in
-        final_response: SampleRunResult | FullRunResult
-        if is_sample:
-            final_response = SampleRunResult(
-                errors=errors,
-                run_id=state.run_id,
-                user_id=state.user_id,
-            )
-        else:
-            final_response = FullRunResult(
-                errors=errors,
-                run_id=state.run_id,
-                user_id=state.user_id,
-            )
-        return {'final_response': final_response}
+        return {'final_response': RunResult(errors=[{'message': error_detail}])}
 
     # success path — type guards
     if state.scoring_result is None:
@@ -90,8 +59,7 @@ def graph_output_handler(
     if state.local_raw_dataset_uri is None:
         raise ValueError(
             'local_raw_dataset_uri required for graph_output_handler '
-            '(set by load_null_profiler in sample graph, by the Celery '
-            'task in the full-dataset graph)'
+            '(set by load_null_profiler)'
         )
 
     user_id = state.user_id
@@ -337,47 +305,11 @@ def graph_output_handler(
         graph_mode=state.graph_mode,
     )
 
-    # sample-specific: collect step notebook URIs + map local source
-    # URIs to s3:// for portable handoff to the full-dataset graph
-    if is_sample:
-        step_notebooks = {
-            status.step_id: status.notebook_uri
-            for status in state.step_statuses
-            if status.status == 'completed' and status.notebook_uri
-        }
-        sources_with_s3_uris = None
-        if sources_metadata:
-            sources_with_s3_uris = [
-                src.model_copy(update={'uri': src.s3_uri})
-                for src in sources_metadata
-                if src.s3_uri is not None
-            ]
-        assert isinstance(state, SampleGraphState)
-        assert state.raw_state is not None
-        # narrow PlanUnion → SampleRecoveryPlan; sample mode only
-        # ever produces sample plans
-        assert state.plan is None or isinstance(state.plan, SampleRecoveryPlan)
-        return {
-            'final_response': SampleRunResult(
-                preview=preview_dict,
-                text_summary_md=text_summary_md,
-                run_stats=run_stats,
-                run_id=run_id,
-                user_id=user_id,
-                plan=state.plan,
-                step_notebooks=step_notebooks,
-                full_dataset_uri=state.input_state.target_uri,
-                sources_metadata=sources_with_s3_uris,
-            ),
-        }
-
     return {
-        'final_response': FullRunResult(
+        'final_response': RunResult(
             preview=preview_dict,
             text_summary_md=text_summary_md,
             run_stats=run_stats,
-            run_id=run_id,
-            user_id=user_id,
             result_parquet_url=result_parquet_url,
             result_csv_url=result_csv_url,
         ),
