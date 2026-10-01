@@ -17,9 +17,8 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     build_null_report,
 )
 from solantis_mvp.worker.schemas.state import (
+    FillGraphState,
     GraphError,
-    RawState,
-    SampleGraphState,
     SourceMetadata,
 )
 
@@ -27,7 +26,7 @@ log = logging.getLogger('solantis.graph')
 
 
 @measure_node_runtime('load_null_profiler')
-def load_null_profiler(state: SampleGraphState) -> dict:
+def load_null_profiler(state: FillGraphState) -> dict:
     """LangGraph node:
     Downloads target and sources to /tmp, profiles nulls in target,
     returns metadata for all datasets.
@@ -120,16 +119,6 @@ def load_null_profiler(state: SampleGraphState) -> dict:
     except ValidationError as e:
         raise DataWriteError(f'Error creating missing value report: {e}') from e
 
-    # build RawState and validate
-    try:
-        new_raw_state = RawState(
-            local_target_uri=str(tmp_path),  # write data uri to state
-            missing_value_report=report,  # write report to state
-            sources_metadata=sources_metadata,  # write sources metadata to state # noqa: E501
-        )
-    except ValidationError as e:
-        raise DataWriteError(f'Invalid RawState: {e}') from e
-
     # a dataset with no missing values has nothing to fill, so the run
     # goes straight to graph_output_handler with the error for the user
     if report.null_count == 0:
@@ -137,8 +126,9 @@ def load_null_profiler(state: SampleGraphState) -> dict:
             '🕳️ [load_null_profiler] ❌ the dataset has no missing values'
         )
         return {
-            'raw_state': new_raw_state,
             'local_raw_dataset_uri': str(tmp_path),
+            'missing_value_report': report,
+            'sources_metadata': sources_metadata,
             # graph_output_handler builds the result with the run's ids
             'run_id': run_id,
             'user_id': user_id,
@@ -150,6 +140,7 @@ def load_null_profiler(state: SampleGraphState) -> dict:
         }
 
     return {
-        'raw_state': new_raw_state,
         'local_raw_dataset_uri': str(tmp_path),
+        'missing_value_report': report,
+        'sources_metadata': sources_metadata,
     }
