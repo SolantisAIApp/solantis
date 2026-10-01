@@ -1,6 +1,6 @@
 import logging
 import time
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
 
@@ -17,15 +17,12 @@ from solantis_mvp.worker.helpers.llm_cost import (
 from solantis_mvp.worker.helpers.run_node_logger import RunLogger
 from solantis_mvp.worker.schemas.state import (
     InputState,
-    RunCfg,
     SampleGraphState,
 )
 
 
 def stream_sample_graph(
     input_state: InputState,
-    *,
-    run_cfg: Optional[RunCfg] = None,
 ) -> dict[str, Any]:
     """Build SampleGraphState, run the compiled graph once, return result.
 
@@ -51,17 +48,11 @@ def stream_sample_graph(
     )
     graph = build_sample_graph(redis_settings)
 
-    if run_cfg is None:
-        # namespace the thread_id so sample and full runs with the same
-        # logical run_id don't collide in the checkpointer (different
-        # state schemas would otherwise clash)
-        run_cfg = RunCfg(
-            thread_id=f'sample:{graph_state.input_state.run_id}',
-        )
     cfg = cast(
         RunnableConfig,
         {
-            'configurable': run_cfg.model_dump(),
+            # the checkpointer keys the run's state by thread_id
+            'configurable': {'thread_id': graph_state.input_state.run_id},
             # bumped to 200 to accommodate the pipeline builder subgraph's
             # internal loops
             'recursion_limit': 200,
