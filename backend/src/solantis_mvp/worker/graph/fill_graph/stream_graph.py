@@ -7,8 +7,8 @@ from langchain_core.runnables import RunnableConfig
 from solantis_mvp.redis.config import RedisSettings
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import TTL_SECONDS
-from solantis_mvp.worker.graph.sample_graph.build_graph import (
-    build_sample_graph,
+from solantis_mvp.worker.graph.fill_graph.build_graph import (
+    build_fill_graph,
 )
 from solantis_mvp.worker.helpers.llm_cost import (
     log_run_costs,
@@ -16,22 +16,22 @@ from solantis_mvp.worker.helpers.llm_cost import (
 )
 from solantis_mvp.worker.helpers.run_node_logger import RunLogger
 from solantis_mvp.worker.schemas.state import (
+    FillGraphState,
     InputState,
-    SampleGraphState,
 )
 
 
-def stream_sample_graph(
+def stream_fill_graph(
     input_state: InputState,
 ) -> dict[str, Any]:
-    """Build SampleGraphState, run the compiled graph once, return result.
+    """Build FillGraphState, run the compiled graph once, return result.
 
     Possible outcomes:
     1. Happy path — graph_output_handler populated `final_response` from a
        successful recovery. Returned dict has the serialized
-       SampleRunResult and the run_id.
+       RunResult and the run_id.
     2. Subgraph error — graph_output_handler builds an error
-       SampleRunResult from `state.error` with user-facing message.
+       RunResult from `state.error` with user-facing message.
        Same return shape as (1).
     3. No final_response on state — should not happen in practice because
        graph_output_handler always writes one. Returns just run_id as a
@@ -39,14 +39,14 @@ def stream_sample_graph(
     5. Exception during graph.stream — logs are uploaded, exception is
        re-raised as RuntimeError. FastAPI catches it and returns 500.
     """
-    graph_state = SampleGraphState(input_state=input_state)
+    graph_state = FillGraphState(input_state=input_state)
     state = graph_state.model_dump()
 
     redis_settings = RedisSettings(
         redis_url=app_settings.redis_checkpoint_url,
         ttl_seconds=TTL_SECONDS,
     )
-    graph = build_sample_graph(redis_settings)
+    graph = build_fill_graph(redis_settings)
 
     cfg: RunnableConfig = {
         # the checkpointer keys the run's state by thread_id
