@@ -111,16 +111,16 @@ When multiple strategies could fill the same missing values, prefer the one high
 
 For each step, work through four layers, from concrete to general:
 
-1. **Observe** — record what you saw in the sample that motivates
+1. **Observe** — record what you saw in the data that motivates
    this step. Row IDs, counts, specific values, spot-checks. Put
-   observations in `sample_observations` and/or `source_observations`
+   observations in `target_observations` and/or `source_observations`
    — use either or both depending on what's relevant.
 
 2. **Generalize** — write in `rule` the general relationship your
    observations reveal. State it in terms of columns, keys, and
    conditions — no row IDs, no counts, no specific values. The rule
-   must hold on the full dataset the sample was drawn from, not only
-   on the sample.
+   must hold on the whole target dataset, not only on the rows you
+   observed.
 
 3. **Apply** — specify in `retrieval_procedure` how to retrieve the
    fill values and write them into the target: match keys, lookup
@@ -132,7 +132,7 @@ For each step, work through four layers, from concrete to general:
    existing value for rows that already have it, or the formula reproduces
    the existing values. For a web lookup step, this check is
    `web_source_spot_check`. Record what you checked and what it showed in
-   `sample_observations`.
+   `target_observations`.
 
 ### Step dependencies and parallelism
 
