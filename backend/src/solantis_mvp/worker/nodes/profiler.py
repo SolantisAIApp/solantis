@@ -37,12 +37,12 @@ def profiler(state: FillGraphState) -> dict:
         raise ValueError('local_raw_dataset_uri required for profiler')
     sources_metadata = state.sources_metadata or []
 
-    lazy_target = pl.scan_parquet(state.local_raw_dataset_uri)
+    target_lf = pl.scan_parquet(state.local_raw_dataset_uri)
 
     # --- dataset profile ---
 
     # returns a DatasetProfile Pydantic model instance
-    dataset_profile = create_dataset_profile(lazy_target)
+    dataset_profile = create_dataset_profile(target_lf)
 
     # --- semantic source handle generation ---
     # batch all non-target sources into one LLM call to generate descriptive
@@ -100,9 +100,9 @@ def profiler(state: FillGraphState) -> dict:
 
     # attach row count, column count, column names and dtypes to every
     # source; the target's come from the scan already open here
-    target_schema = lazy_target.collect_schema()
+    target_schema = target_lf.collect_schema()
     target_schema_info = {
-        'n_rows': lazy_target.select(pl.len()).collect().item(),
+        'n_rows': target_lf.select(pl.len()).collect().item(),
         'n_cols': len(target_schema),
         'column_names': target_schema.names(),
         'column_dtypes': {
