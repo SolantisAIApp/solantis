@@ -567,10 +567,10 @@ def open_url(
     whether a page can likely be used as a source, to read an API's
     documentation, or to see an API's response before writing a
     web_lookup spec. Open only pages that likely hold the missing
-    values. It can be called at most 2 times per plan, and each call
-    shows 10,000 characters. The result gives the page's total length.
-    Only call it again with `start` set to the returned `end` when the part you
-    need is likely beyond what was shown.
+    values. Each call shows 10,000 characters. The result gives the
+    page's total length. Only call it again with `start` set to the
+    returned `end` when the part you need is likely beyond what was
+    shown.
 
     Args:
         url: The full URL of the page or API request.
