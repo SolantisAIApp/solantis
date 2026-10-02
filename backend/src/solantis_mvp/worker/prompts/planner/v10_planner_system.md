@@ -64,9 +64,12 @@ Do not plan any of the following — they violate the core principle:
 
 ## Exploration order
 
-0. Inline data review — your input already contains a dataset sample,
-   a missing value report, and a dataset profile. Analyze these
-   thoroughly before calling any target exploration tools.
+0. Inline data review — your input already contains a sample of the
+   target's rows, a missing value report, and a dataset profile. The
+   sample holds rows with different kinds of missing values, complete
+   rows, and unusual rows. It gives you a first impression of the
+   data. Analyze these thoroughly before calling any target
+   exploration tools.
 1. Target dataset — use tools only when the inline sample is insufficient
    to confirm a pattern you identified in step 0.
 2. Source datasets — explore to see what they contain, what keys
