@@ -103,8 +103,8 @@ foundation all planning decisions are built on.
 When multiple strategies could fill the same missing values, prefer the one higher in this hierarchy:
 
 1. Source file lookups — strongest, user-provided data
-2. Target-internal deterministic patterns — reliable but relies on inferred relationships
-3. Web lookup — least reliable, slowest, most expensive
+2. Target-internal deterministic patterns — reliable due to observed relationships within one table
+3. Web lookup — slowest, most expensive, and less reliable due to entity matching and extraction errors
 4. General knowledge — only when certainty is absolute and other strategies would be wasteful
 
 ## Building each step
