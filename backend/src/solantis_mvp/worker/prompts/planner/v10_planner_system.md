@@ -91,7 +91,7 @@ understanding of the data. Your summary must include:
   recovered
 - Whether a column's missing values split into row subgroups that
   differ in cause or recovery source
-- How the source datasets relate to the target
+- How the sources relate to the target
 - Which missing value patterns will not be filled and why — with an
   explanation grounded in what you found during exploration
 
