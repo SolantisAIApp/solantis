@@ -1,6 +1,6 @@
 """The fill plan the planner emits and the steps it consists of."""
 
-from typing import Annotated, Literal, Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
@@ -96,115 +96,6 @@ class WebLookupSpec(BaseModel):
             'instructions to extract the missing values from the response.'
         )
     )
-
-
-# ---------------------------------------------------------------------------
-# Shared step fields
-# ---------------------------------------------------------------------------
-
-# --- Identification ---
-StepId = Annotated[
-    str,
-    Field(
-        description=(
-            "Unique identifier for this step, e.g. 'step_1', 'step_2'. "
-            'Must be referenced in depends_on by downstream steps.'
-        )
-    ),
-]
-
-# --- Dependency (DAG) ---
-DependsOn = Annotated[
-    list[str],
-    Field(
-        description=(
-            'List of step_ids that must complete before this step can run. '
-            'Root steps (no prerequisites) have an empty list, and a step '
-            'with prerequisites lists exactly one step_id. Steps whose '
-            'dependency lists do not overlap run in parallel. '
-            'When two steps do not need to run in sequence, do not chain '
-            'them: either give them the same predecessor so they run in '
-            'parallel after it, or leave both with no predecessor so they '
-            'run in parallel from the start.'
-        )
-    ),
-]
-
-# --- Scope ---
-TargetColumns = Annotated[
-    list[str],
-    Field(
-        description=(
-            'Exact column names in the target dataset that this step will '
-            'fill. A column may appear in multiple steps if different subsets '
-            'of its missing values require different strategies — later steps '
-            'handle what earlier steps could not fill. If two columns require '
-            'different strategies, they belong in separate steps.'
-        )
-    ),
-]
-
-# --- Observation ---
-SourceObservations = Annotated[
-    str,
-    Field(
-        description=(
-            'Evidence from exploration that the source can supply the '
-            'values this step needs — the concrete facts that justify '
-            'your choice of source and method. Record facts, not rules.'
-        )
-    ),
-]
-
-# --- Sources ---
-SourceHandle = Annotated[
-    str,
-    Field(
-        description=(
-            'Identifies the data source for this step. For source-based '
-            'strategies: use the semantic handle of the source dataset. '
-            'For target-internal strategies: "target_internal". '
-            'For web-based strategies: "public_web".'
-        )
-    ),
-]
-SourceColumns = Annotated[
-    list[str],
-    Field(
-        description=(
-            'Where the recovered values come from. For a join with a '
-            'source table, name the columns of that table holding the '
-            'values to recover. For a fill from within the target itself, '
-            'name the target columns the values are copied from. Do not '
-            'list the columns used to match rows, those belong in '
-            'retrieval_procedure. Leave empty only for web lookup.'
-        ),
-    ),
-]
-
-# --- Web lookup ---
-WebLookup = Annotated[
-    Optional[WebLookupSpec],
-    Field(
-        description=(
-            'How this step retrieves its values from the web. Set it only '
-            'when the strategy is web_lookup. One web lookup step fills all '
-            'its target columns from the same lookup, meaning the same key '
-            'columns, source and request. The target columns differ only '
-            'in what is read from the response, and extract_instructions '
-            'says that for each column. Put target columns that need a '
-            'different key, source or request in separate steps.'
-        )
-    ),
-]
-
-# --- System-populated URIs (do not populate) ---
-InputDatasetUri = Annotated[
-    Optional[str], Field(description='Do not populate.')
-]
-OutputDatasetUri = Annotated[
-    Optional[str], Field(description='Do not populate.')
-]
 
 
 def _check_extract_instruction_columns(
@@ -303,13 +194,37 @@ class Step(BaseModel):
     """
 
     # --- Identification ---
-    step_id: StepId
+    step_id: str = Field(
+        description=(
+            "Unique identifier for this step, e.g. 'step_1', 'step_2'. "
+            'Must be referenced in depends_on by downstream steps.'
+        )
+    )
 
     # --- Dependency (DAG) ---
-    depends_on: DependsOn
+    depends_on: list[str] = Field(
+        description=(
+            'List of step_ids that must complete before this step can run. '
+            'Root steps (no prerequisites) have an empty list, and a step '
+            'with prerequisites lists exactly one step_id. Steps whose '
+            'dependency lists do not overlap run in parallel. '
+            'When two steps do not need to run in sequence, do not chain '
+            'them: either give them the same predecessor so they run in '
+            'parallel after it, or leave both with no predecessor so they '
+            'run in parallel from the start.'
+        )
+    )
 
     # --- Scope ---
-    target_columns: TargetColumns
+    target_columns: list[str] = Field(
+        description=(
+            'Exact column names in the target dataset that this step will '
+            'fill. A column may appear in multiple steps if different subsets '
+            'of its missing values require different strategies — later steps '
+            'handle what earlier steps could not fill. If two columns require '
+            'different strategies, they belong in separate steps.'
+        )
+    )
 
     # --- Observation ---
     target_observations: str = Field(
@@ -319,7 +234,13 @@ class Step(BaseModel):
             'counts and patterns you noticed. Record facts, not rules.'
         )
     )
-    source_observations: SourceObservations
+    source_observations: str = Field(
+        description=(
+            'Evidence from exploration that the source can supply the '
+            'values this step needs — the concrete facts that justify '
+            'your choice of source and method. Record facts, not rules.'
+        )
+    )
 
     # --- Generalization ---
     rule: str = Field(
@@ -346,8 +267,25 @@ class Step(BaseModel):
     )
 
     # --- Sources ---
-    source_handle: SourceHandle
-    source_columns: SourceColumns = Field(default_factory=list)
+    source_handle: str = Field(
+        description=(
+            'Identifies the data source for this step. For source-based '
+            'strategies: use the semantic handle of the source dataset. '
+            'For target-internal strategies: "target_internal". '
+            'For web-based strategies: "public_web".'
+        )
+    )
+    source_columns: list[str] = Field(
+        default_factory=list,
+        description=(
+            'Where the recovered values come from. For a join with a '
+            'source table, name the columns of that table holding the '
+            'values to recover. For a fill from within the target itself, '
+            'name the target columns the values are copied from. Do not '
+            'list the columns used to match rows, those belong in '
+            'retrieval_procedure. Leave empty only for web lookup.'
+        ),
+    )
 
     # --- Mechanics ---
     strategy: str = Field(
@@ -389,7 +327,18 @@ class Step(BaseModel):
     )
 
     # --- Web lookup ---
-    web_lookup: WebLookup = None
+    web_lookup: Optional[WebLookupSpec] = Field(
+        default=None,
+        description=(
+            'How this step retrieves its values from the web. Set it only '
+            'when the strategy is web_lookup. One web lookup step fills all '
+            'its target columns from the same lookup, meaning the same key '
+            'columns, source and request. The target columns differ only '
+            'in what is read from the response, and extract_instructions '
+            'says that for each column. Put target columns that need a '
+            'different key, source or request in separate steps.'
+        ),
+    )
 
     # --- Judgment ---
     expected_confidence: float = Field(
@@ -429,8 +378,12 @@ class Step(BaseModel):
     )
 
     # --- System-populated URIs (do not populate) ---
-    input_dataset_uri: InputDatasetUri = None
-    output_dataset_uri: OutputDatasetUri = None
+    input_dataset_uri: Optional[str] = Field(
+        default=None, description='Do not populate.'
+    )
+    output_dataset_uri: Optional[str] = Field(
+        default=None, description='Do not populate.'
+    )
 
     @model_validator(mode='after')
     def _check_web_lookup(self) -> 'Step':
