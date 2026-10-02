@@ -38,6 +38,7 @@ from solantis_mvp.worker.tools.exploration_tools import (
     find_web_sources,
     list_sources,
     open_url,
+    query_target_dataset,
     web_source_spot_check,
 )
 
@@ -65,6 +66,7 @@ EXPLORATION_TOOLS = [
     explore_target_schema,
     explore_target_rows,
     explore_target_column,
+    query_target_dataset,
     list_sources,
     explore_source_rows,
     explore_source_column,
