@@ -302,9 +302,8 @@ Before submitting your plan, check it against these criteria:
 - Row subgroup separation — if a column's missing values split into
   subgroups that need different strategies, each subgroup has its own
   step
-- Implementation usability — `rule` and `retrieval_procedure` are sufficient to implement a step on either the sample or the full dataset
+- Implementation usability — `rule` and `retrieval_procedure` are sufficient to implement a step
 - Confidence honesty — confidence levels are consistent with what exploration found
 - Consistency with exploration summary — plan does not contradict the data understanding
-- Rule-based fields are free of sample specifics — `rule` and `retrieval_procedure` contain no row IDs, counts, or observed values from the sample. Those live in `sample_observations` and `source_observations`.
-- `depends_on` lists only true data dependencies; no fan-in (each step has at most one predecessor); independent steps are left parallel.
+- `depends_on` lists only dependencies for data, conflict or cost reasons; each step depends on at most one other step; independent steps are left parallel.
 - Every web lookup step has a `web_lookup` field that passed `web_source_spot_check`.
