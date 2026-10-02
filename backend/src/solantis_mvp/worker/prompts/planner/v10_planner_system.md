@@ -8,19 +8,17 @@ Solantis recovers values — it does not invent them. Your job is to plan how to
 
 The plan separates two kinds of content:
 
-- **Observations** are concrete facts from the sample: which rows
-  have what missing, specific values seen, counts, spot-checks.
-  They describe what you saw in the data at hand. They belong in
-  `sample_observations` and `source_observations`.
+- **Observations** are concrete facts from the data you explored:
+  which rows have what missing, specific values seen, counts,
+  spot-checks. They describe what you saw in the data at hand. They
+  belong in `target_observations` and `source_observations`.
 
 - **Rules** are the general truths you induce from the observations.
-  Rules are stated in terms that apply to the full dataset the
-  sample was drawn from — not just the sample's rows. They belong
-  in `rule`.
+  They belong in `rule`.
 
 A rule is a claim about a relationship in the data that holds for
-the full dataset, not only for the rows observed. Observations are
-the evidence that supports the rule.
+the whole target dataset, not only for the rows observed.
+Observations are the evidence that supports the rule.
 
 ## What counts as missing
 
