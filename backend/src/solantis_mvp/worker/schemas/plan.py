@@ -198,19 +198,6 @@ WebLookup = Annotated[
     ),
 ]
 
-# --- Revision (optional on sample steps; required on full dataset steps) ---
-SampleRevisionNote = Annotated[
-    Optional[str],
-    Field(
-        description=(
-            'Leave empty on initial sample planning. Populate when '
-            'revising a sample plan after reviewer feedback — for '
-            'modified steps, explain what changed and why; for newly '
-            'added steps, explain why the step was added.'
-        ),
-    ),
-]
-
 # --- System-populated URIs (do not populate) ---
 InputDatasetUri = Annotated[
     Optional[str], Field(description='Do not populate.')
@@ -308,11 +295,11 @@ def _check_step_columns(
 
 
 class Step(BaseModel):
-    """Recovery step produced by the sample planner.
+    """Step produced by the planner.
 
-    Describes a single recovery task — one strategy applied to one
-    set of columns sharing the same source relationship — based on
-    exploration of the representative sample.
+    Describes a single fill task — one strategy applied to one set of
+    columns sharing the same source relationship — based on exploration
+    of the target and sources.
     """
 
     # --- Identification ---
@@ -345,7 +332,7 @@ class Step(BaseModel):
             'public fact, etc.), and what connects the two — typically '
             'a shared key, a matching value, a formula, or an '
             'identifier. A rule states the general relationship, not '
-            'specific facts from the sample. '
+            'the specific facts that support it. '
             'Good: "In the employee records, each `department_id` is '
             "managed by a single person; the manager's name is stored "
             'in the `departments` source table, keyed by '
@@ -395,8 +382,9 @@ class Step(BaseModel):
             'airport code." Give only this one sentence here. The '
             'web_lookup field holds the details of how the lookup is '
             'performed and is required for every web-based step. '
-            'Do not cite sample values or restate the rule — describe '
-            'the retrieval strategy.'
+            'Do not restate the rule — the rule says which relationship '
+            'holds, this field says how to apply it to fill the missing '
+            'values.'
         )
     )
 
@@ -430,7 +418,15 @@ class Step(BaseModel):
     )
 
     # --- Revision ---
-    revision_note: SampleRevisionNote = None
+    revision_note: Optional[str] = Field(
+        default=None,
+        description=(
+            'Leave empty on initial planning. Populate when revising a '
+            'plan after reviewer feedback — for modified steps, explain '
+            'what changed and why; for newly added steps, explain why '
+            'the step was added.'
+        ),
+    )
 
     # --- System-populated URIs (do not populate) ---
     input_dataset_uri: InputDatasetUri = None
