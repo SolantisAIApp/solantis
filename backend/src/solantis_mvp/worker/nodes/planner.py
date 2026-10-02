@@ -485,15 +485,17 @@ def _plan(
     sources_summary = _build_sources_summary(sources_metadata)
     messages = _build_messages(mode, state, sources_summary)
 
-    # load the target parquet for tool injection (sample tools take a
-    # DataFrame in-memory, not a URI)
-    target_df = pl.read_parquet(state.target_dataset_uri)
+    # open the target lazily once; each tool call reads only what it needs
+    target_lf = pl.scan_parquet(state.target_dataset_uri)
 
     # merged into every tool call; tools ignore args they don't declare
     injected_args = {
-        'target_df': target_df,
+        'target_lf': target_lf,
         # the target's path, for tools that read it lazily (spot check)
         'target_uri': state.target_dataset_uri,
+        # the target on S3, for the SQL tool that runs on the sandbox
+        # worker, which can't read this worker's /tmp
+        'target_s3_uri': state.target_s3_uri,
         'sources_metadata': sources_metadata,
     }
 
@@ -502,7 +504,7 @@ def _plan(
     # missing value report, e.g. ["ticker", "city"]
     plan_context = (
         {
-            'dataset_columns': target_df.columns,
+            'dataset_columns': target_lf.collect_schema().names(),
             'columns_with_missing_values': [
                 column.name for column in state.missing_value_report.columns
             ],
