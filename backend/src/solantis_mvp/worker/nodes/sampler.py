@@ -72,12 +72,13 @@ def _is_text_heavy(dataset_profile: DatasetProfile, n_cols: int) -> bool:
 
 @measure_node_runtime('sampler')
 def sampler(state: FillGraphState) -> dict:
-    """Prepare the target dataset for the planner prompt.
+    """Prepare the target dataset and the JSON sample for the planner prompt.
 
-    Reads the local target file, adds a stable row identifier,
-    applies sampling if the dataset exceeds size thresholds, aligns
-    dtypes to the profile, and writes the result as parquet for
-    downstream nodes.
+    Reads the local target file, adds a stable row identifier, aligns
+    dtypes to the profile, and writes the full result as parquet for
+    downstream nodes. Picks a representative sample when the dataset
+    exceeds size thresholds, and builds the JSON rows for the planner
+    prompt from it.
     """
     # NOTE: adding solantis_idx, aligning dtypes and writing the target
     # is preparation, not sampling; it might move to its own node
@@ -129,8 +130,11 @@ def sampler(state: FillGraphState) -> dict:
     if needs_sampling:
         needs_sampling = dataset_needs_sampling(n_rows, is_wide, text_heavy)
 
+    # the rows the JSON sample for the planner prompt is picked from; the
+    # full aligned target stays the dataset every later node reads
+    sample_df = aligned_df
     if needs_sampling:
-        aligned_df = create_representative_sample(
+        sample_df = create_representative_sample(
             aligned_df,
             state.missing_value_report,
             raw_dataset_profile,
@@ -138,7 +142,7 @@ def sampler(state: FillGraphState) -> dict:
             text_heavy=text_heavy,
         )
         log.info(
-            f'Sampled {aligned_df.height} rows from {n_rows} '
+            f'Sampled {sample_df.height} rows from {n_rows} '
             f'({n_rows}x{n_cols}={total_cells} cells)'
         )
     else:
@@ -155,17 +159,17 @@ def sampler(state: FillGraphState) -> dict:
         'text_heavy' if text_heavy else 'wide' if is_wide else 'narrow_medium'
     )
 
-    # build null report and dataset profile for the pre-processed target
-    # dataset, these reports are in a LLM friendly format. the report is
-    # sample-scoped: its spans index the sampled frame, not the full one
+    # the sample's null report picks the JSON rows; it is sample-scoped:
+    # its spans index the sampled frame, not the full one
     sample_missing_value_report = SampleMissingValueReport(
-        **build_null_report(aligned_df.lazy()).model_dump()
+        **build_null_report(sample_df.lazy()).model_dump()
     )
+    # the profile describes the full aligned target every later node reads
     dataset_profile = create_dataset_profile(aligned_df.lazy())
 
     # build compact json sample from the (possibly sampled) aligned dataframe
     json_sample = create_json_sample(
-        aligned_df,
+        sample_df,
         sample_missing_value_report,
         dataset_profile,
         category=category,
@@ -190,7 +194,7 @@ def sampler(state: FillGraphState) -> dict:
     )
     if aligned_s3_uri is None:
         raise DataWriteError(
-            f'Failed to upload aligned sample parquet to S3: {aligned_path}'
+            f'Failed to upload aligned target parquet to S3: {aligned_path}'
         )
 
     # write and upload json sample alongside the parquet for inspection
@@ -216,7 +220,7 @@ def sampler(state: FillGraphState) -> dict:
     return {
         # local parquet path for planner tools to read
         'target_dataset_uri': aligned,
-        # s3:// URI of the same aligned sample, for the notebook worker
+        # s3:// URI of the same aligned target, for the notebook worker
         'target_s3_uri': aligned_s3_uri,
         # initial value of the running base dataset for step merging
         'merged_dataset_uri': aligned_s3_uri,
