@@ -145,16 +145,6 @@ TargetColumns = Annotated[
 ]
 
 # --- Observation ---
-SampleObservations = Annotated[
-    str,
-    Field(
-        description=(
-            'What you observed in the sample about the missing values '
-            'this step will fill: which rows, IDs, specific values, '
-            'counts, patterns you noticed. Record facts, not rules.'
-        )
-    ),
-]
 SourceObservations = Annotated[
     str,
     Field(
@@ -335,7 +325,13 @@ class Step(BaseModel):
     target_columns: TargetColumns
 
     # --- Observation ---
-    sample_observations: SampleObservations
+    target_observations: str = Field(
+        description=(
+            'What you observed in the target data about the missing values '
+            'this step will fill, such as which rows, IDs, specific values, '
+            'counts and patterns you noticed. Record facts, not rules.'
+        )
+    )
     source_observations: SourceObservations
 
     # --- Generalization ---
