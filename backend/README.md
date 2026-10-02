@@ -1,6 +1,6 @@
-# Horizon Backend ⚡️
+# Solantis Backend ⚡️
 
-Backend service for Horizon - Python/FastAPI + Celery + LangGraph
+Backend service for Solantis - Python/FastAPI + Celery + LangGraph
 
 ## Architecture
 
@@ -177,7 +177,7 @@ Pipeline builder subgraph:
 - **plan_reviewer**: Approves the plan or returns feedback
 - **step_dispatcher**: Dispatches ready steps and folds their output back
   into the running dataset
-- **templating_engineer**: Scaffolds a notebook for a step
+- **notebook_scaffolder**: Scaffolds a notebook for a step
 - **engineer**: Writes and corrects the step's code
 - **executor**: Runs the notebook on the sandbox worker
 

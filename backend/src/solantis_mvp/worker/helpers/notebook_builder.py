@@ -493,7 +493,7 @@ def build_step_notebook(
         step: the dispatched recovery step, providing input/output
             dataset URIs, description, target columns, strategy,
             validation criteria, source context, and expected confidence.
-        dataset_profile: sample dataset profile propagated from parent
+        dataset_profile: dataset profile propagated from parent
             state. If None, the profile cell renders a placeholder.
         sources_metadata: source dataset metadata from parent state.
             Used to find and load the source dataset for source-based

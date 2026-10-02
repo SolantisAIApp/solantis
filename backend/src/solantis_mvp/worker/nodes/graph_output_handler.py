@@ -17,7 +17,7 @@ from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
     build_run_stats,
     build_text_summary_md,
-    drop_horizon_cols,
+    drop_solantis_cols,
     sample_to_preview,
     validate_recovery_output_quality,
 )
@@ -146,10 +146,10 @@ def graph_output_handler(state: FillGraphState) -> dict:
     else:
         log.info('Quality validation passed — no issues')
 
-    # Remove horizon metadata columns from output dataset
-    clean_df = drop_horizon_cols(full_df)
+    # Remove Solantis metadata columns from output dataset
+    clean_df = drop_solantis_cols(full_df)
 
-    # after dropping horizon cols, the output must have exactly the
+    # after dropping Solantis cols, the output must have exactly the
     # same columns as the raw upload — if not throw and error
     raw_cols = set(raw_schema.keys())
     output_cols = set(clean_df.columns)

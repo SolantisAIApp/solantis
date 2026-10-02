@@ -26,7 +26,7 @@ app = Celery(
 
 # set custom keys for Redis broker and result backend for easy querying and
 # to eliminate (unlikely) namespace collisions.
-# will look like: horizon:local:celery:broker: and horizon:local:celery:result:
+# will look like: local:celery:broker: and local:celery:result:
 prefix_base = f'{settings.app_env.value}:celery:'
 
 app.conf.broker_transport_options = {

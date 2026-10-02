@@ -266,7 +266,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             'run_id and user_id must be set on state — cannot dispatch steps'
         )
 
-    # get ready list[RecoveryStep]
+    # get ready list[Step]
     ready_steps = find_ready_steps(state)
     if not ready_steps:
         # ============================================================
@@ -330,7 +330,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             }
         )
 
-        # initialize worker state with RecoveryStep definition and the
+        # initialize worker state with Step definition and the
         # dataset profile propagated from parent state
         worker_state = StepWorkerState(
             step=dispatched_step,

@@ -156,11 +156,11 @@ def build_preview_data(
         # concat the first 10 rows, the filled rows in descending order
         # by number of fills, and the random rows
         sample = pl.concat([first_n, filled_rows, random_rows])
-    # drop all Horizon metadata columns
+    # drop all Solantis metadata columns
     # TODO: Before the dropping create the metadata JSON used by frontend
     drop = SOLANTIS_COLS | {'_n_fills'}
     # compute clean column list and build all preview metadata BEFORE
-    # dropping horizon cols (confidence_evidence + source are needed)
+    # dropping Solantis cols (confidence_evidence + source are needed)
     data_columns = [c for c in sample.columns if c not in drop]
     cell_meta = _build_cell_meta(sample, data_columns)
     clean_sample = sample.drop(
@@ -238,8 +238,8 @@ def sample_to_preview(
     )
 
 
-def drop_horizon_cols(df: pl.DataFrame) -> pl.DataFrame:
-    """Drop horizon metadata columns from full dataset."""
+def drop_solantis_cols(df: pl.DataFrame) -> pl.DataFrame:
+    """Drop Solantis metadata columns from the filled dataset."""
     return df.drop(
         [col for col in SOLANTIS_COLS if col in df.columns],
     )
@@ -284,7 +284,7 @@ def build_run_stats(
     """Compute deterministic run statistics from graph state.
 
     Args:
-        full_df: Recovered dataset with horizon metadata columns
+        full_df: Filled dataset with Solantis metadata columns
             (confidence_evidence, source, solantis_idx, planner_confidence).
         sources_metadata: List of source file metadata from load_null_profiler,
             each with a local /tmp URI, source handle name, and file_type.
@@ -307,7 +307,7 @@ def build_run_stats(
         pl.col('confidence_evidence').list.len().sum()
     ).item()
 
-    # count remaining nulls in data columns only (exclude horizon metadata).
+    # count remaining nulls in data columns only (exclude Solantis metadata).
     # null_count() produces a 1×N DF where each column holds its null count,
     # sum_horizontal() adds them into one Series, .item() extracts the int
     missing_cells_after = (
@@ -686,7 +686,7 @@ def build_text_summary_md(
        recover but refused, only when there are any
 
     Args:
-        plan: The executed RecoveryPlan, or None if no plan
+        plan: The executed Plan, or None if no plan
             was produced.
         run_stats: Aggregate run statistics from build_run_stats.
         uncommitted_fills: Per column and reason counts of the values

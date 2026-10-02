@@ -52,8 +52,7 @@ def build_fill_metadata_dfs(
         target_recovered_path: Path to recovered dataset (CSV or Parquet)
         target_baseline_uri: Pre-recovery target parquet (same rows/order
             as subgraph input; includes ``solantis_idx``). Written by the
-            sampler in the sample graph or the full_run_bootstrapper in
-            the full-dataset graph.
+            sampler.
         target_profile: Dataset profile with column characteristics
         report: Missing value report defining which cells were allowed to
             be filled. Changed cells outside it are restored to their
@@ -139,7 +138,7 @@ def build_fill_metadata_dfs(
         }
     )
 
-    # get columns that exist in both sample baseline and recovered datasets
+    # get columns that exist in both baseline and recovered datasets
     common_cols = [
         col
         for col in df_baseline.columns
