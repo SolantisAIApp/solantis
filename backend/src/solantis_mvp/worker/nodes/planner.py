@@ -11,7 +11,7 @@ from typing import Literal, TypedDict, cast
 
 import polars as pl
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage, ToolCall, ToolMessage
 from pydantic import ValidationError
 
 from solantis_mvp.worker.config import settings
@@ -54,12 +54,62 @@ class PlannerOutput(TypedDict, total=False):
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
-# most open_url calls per planner run; each puts up to 10,000 characters of
-# a page into the planner's context, resent on every later turn. The
-# open_url tool description states this number too
-# NOTE: might need to be raised if there is evidence the planner must open more
-# to get the information it needs
-MAX_OPEN_URL_CALLS = 2
+# the most calls of each limited tool per planner run, counted per the
+# values of its counted_per arguments, e.g. explore_target_column once per
+# column; each call costs a planner turn, so a limit gives enough to decide.
+# The planner system prompt states these limits as "at most" counts
+TOOL_CALL_LIMITS: dict[str, dict] = {
+    'explore_target_schema': {
+        'limit': 1,
+        'counted_per': (),
+        'message': 'You already have the result of explore_target_schema.',
+    },
+    'list_sources': {
+        'limit': 1,
+        'counted_per': (),
+        'message': 'You already have the result of list_sources.',
+    },
+    'explore_target_column': {
+        'limit': 1,
+        'counted_per': ('column',),
+        'message': 'You already have the statistics of column {column}.',
+    },
+    'explore_source_column': {
+        'limit': 1,
+        'counted_per': ('source_handle', 'column'),
+        'message': (
+            'You already have the statistics of column {column} of '
+            '{source_handle}.'
+        ),
+    },
+    'explore_target_rows': {
+        'limit': 1,
+        'counted_per': (),
+        'message': (
+            'You have seen enough rows of the target. To see specific rows, '
+            'use query_target_dataset.'
+        ),
+    },
+    # NOTE: once the SQL tool covers sources, point this message at it like
+    # the explore_target_rows one
+    'explore_source_rows': {
+        'limit': 2,
+        'counted_per': ('source_handle',),
+        'message': 'You have seen enough rows of {source_handle}.',
+    },
+    # each call puts up to 10,000 characters of a page into the planner's
+    # context, resent on every later turn
+    # NOTE: might need to be raised if there is evidence the planner must
+    # open more to get the information it needs
+    'open_url': {
+        'limit': 2,
+        'counted_per': (),
+        'message': (
+            'You have opened enough pages. To test a candidate source, use '
+            'web_source_spot_check.'
+        ),
+    },
+}
 
 # tools the planner explores the data with
 EXPLORATION_TOOLS = [
@@ -275,6 +325,51 @@ def _format_plan_errors(
     )
 
 
+def _check_call_limit(
+    tool_call: ToolCall, call_counts: dict[tuple, int]
+) -> str | None:
+    """Count a call of a limited tool, or stop it when over the limit.
+
+    Args:
+        tool_call: The planner's tool call, with its `name` and `args`,
+            e.g. {"name": "explore_target_column", "args": {"column":
+            "city"}, "id": "call_3"}.
+        call_counts: How often each limited tool ran so far this run, one
+            counter per tool and counted_per argument values, e.g.
+            {("explore_target_column", ("city",)): 1}; the call is counted
+            here when it may run.
+
+    Returns:
+        The message the planner gets instead of the tool's result when
+        the call is over its tool's limit, e.g. "You already have the
+        statistics of column city."; None when the call may run because
+        its tool has no limit or is within it.
+    """
+    call_limit = TOOL_CALL_LIMITS.get(tool_call['name'])
+    if call_limit is None:
+        return None
+
+    if not call_limit['counted_per']:
+        # a tool counted per run: one counter for all its calls
+        count_key: tuple[str, tuple] = (tool_call['name'], ())
+    else:
+        # a tool counted per arguments: one counter for each distinct
+        # combination of their values, e.g. ("companies", "country") for
+        # column country of source companies
+        counted_args = tuple(
+            tool_call['args'].get(argument)
+            for argument in call_limit['counted_per']
+        )
+        count_key = (tool_call['name'], counted_args)
+
+    if call_counts.get(count_key, 0) >= call_limit['limit']:
+        # fill the message's placeholders from the call's arguments
+        return call_limit['message'].format(**tool_call['args'])
+    # the call may run: add it to its counter, starting at 0
+    call_counts[count_key] = call_counts.get(count_key, 0) + 1
+    return None
+
+
 # define loop that runs the planner agent, driven by the parameters passed
 # and returning the plan
 def _run_planner_agent_loop(
@@ -328,8 +423,10 @@ def _run_planner_agent_loop(
     )
 
     iteration = 0
-    # open_url calls made so far in this run, capped at MAX_OPEN_URL_CALLS
-    open_url_calls = 0
+    # calls of limited tools so far this run, one counter per tool and
+    # counted_per argument values, e.g. {('open_url', ()): 2,
+    # ('explore_target_column', ('city',)): 1}
+    call_counts: dict[tuple, int] = {}
     while iteration < max_iterations:
         # ask the LLM for the next move (tool call or terminal plan), timed
         # for the log, e.g. how long writing the plan takes
@@ -405,6 +502,9 @@ def _run_planner_agent_loop(
                 json.dumps(tool_call['args'], default=str),
             )
             tool_fn = tool_map.get(tool_call['name'])
+            # the message replacing the result of a call over its tool's
+            # limit; None for a call that may run
+            limit_message = _check_call_limit(tool_call, call_counts)
             if tool_call['name'] == plan_tool_name:
                 # the rejected plan submission gets its validation errors
                 result = plan_errors
@@ -412,24 +512,10 @@ def _run_planner_agent_loop(
                 result = json.dumps(
                     {'error': f'Unknown tool: {tool_call["name"]}'}
                 )
-            elif (
-                tool_call['name'] == 'open_url'
-                and open_url_calls >= MAX_OPEN_URL_CALLS
-            ):
-                # over the limit: the page is not opened
-                result = json.dumps(
-                    {
-                        'error': (
-                            'open_url has reached its limit of '
-                            f'{MAX_OPEN_URL_CALLS} calls for this plan. '
-                            'Check a candidate source with '
-                            'web_source_spot_check.'
-                        )
-                    }
-                )
+            elif limit_message is not None:
+                # the call is over its tool's limit: the tool does not run
+                result = limit_message
             else:
-                if tool_call['name'] == 'open_url':
-                    open_url_calls += 1
                 # merge LLM-supplied args with node-injected args (target_uri
                 # etc). tools silently ignore args they don't declare, so a
                 # single shared injected_args dict works for all of them.
