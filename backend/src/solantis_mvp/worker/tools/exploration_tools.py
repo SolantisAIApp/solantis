@@ -1,11 +1,13 @@
 """Read-only exploration tools for the planner agent.
 
-Target tools operate on the sampled parquet at target_dataset_uri.
-Source tools operate on local files referenced by sources_metadata.
+Target tools read the target dataset lazily, from its local parquet or,
+for SQL queries on the sandbox worker, from S3. Source tools read the
+local files referenced by sources_metadata lazily.
 """
 
 import json
 import logging
+import random
 import time
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -20,6 +22,7 @@ from celery.exceptions import (
 )
 from langchain_core.tools import InjectedToolArg, tool
 
+from solantis_mvp.worker.constants import NUMERIC_TYPES
 from solantis_mvp.worker.helpers.llm_cost import (
     format_cost,
     record_tavily_credits,
@@ -33,6 +36,11 @@ log = logging.getLogger('solantis.graph')
 
 MAX_SAMPLE_ROWS = 50
 MAX_VALUE_COUNTS = 20
+# above this uniqueness ratio a column is nearly all distinct values: a
+# candidate key, shown with example values instead of value counts
+NEAR_UNIQUE_RATIO = 0.9
+# example values shown for a near-unique column, enough to see its format
+EXAMPLE_VALUE_COUNT = 5
 # search results shown to the planner per find_web_sources call
 WEB_SEARCH_RESULTS = 5
 SQL_TOOL_TIMEOUT_S = 30  # tool-side wait; Celery task hard-kills at 35s
@@ -43,16 +51,23 @@ SQL_TOOL_TIMEOUT_S = 30  # tool-side wait; Celery task hard-kills at 35s
 # ---------------------------------------------------------------------------
 
 
-def _read_source_file(uri: str) -> pl.DataFrame:
-    """Read a local source file as a Polars DataFrame.
+def _scan_source_file(uri: str) -> pl.LazyFrame:
+    """Open a local source file lazily.
 
-    Supports CSV and Parquet based on file extension.
+    Args:
+        uri: Local path of a CSV or Parquet source file.
+
+    Returns:
+        A LazyFrame over the file; nothing is read until a query runs.
+
+    Raises:
+        ValueError: For a file type other than CSV or Parquet.
     """
     ext = Path(uri).suffix.lower()
     if ext == '.parquet':
-        return pl.read_parquet(uri)
+        return pl.scan_parquet(uri)
     if ext == '.csv':
-        return pl.read_csv(uri, infer_schema_length=10_000)
+        return pl.scan_csv(uri, infer_schema_length=10_000)
     raise ValueError(f'Unsupported source file type: {ext}')
 
 
@@ -76,55 +91,230 @@ def _resolve_source(
     )
 
 
-def _uniqueness_ratio(series: pl.Series) -> float:
-    """Fraction of non-null values that are unique."""
-    non_null = series.drop_nulls()
-    if len(non_null) == 0:
-        return 0.0
-    return round(non_null.n_unique() / len(non_null), 4)
+def _build_uniqueness_ratio(column: str) -> pl.Expr:
+    """Build the fraction of a column's non-null values that are unique.
+
+    Args:
+        column: The column's name.
+
+    Returns:
+        An expression giving the ratio rounded to 4 decimals, 0.0 for a
+        column with no non-null values, e.g. 0.0333 for 3 distinct
+        cities in 90 filled rows.
+    """
+    non_null_count = pl.col(column).count()
+    return (
+        pl.when(non_null_count == 0)
+        .then(0.0)
+        .otherwise(pl.col(column).drop_nulls().n_unique() / non_null_count)
+        .round(4)
+    )
 
 
-def _compact_value_counts(series: pl.Series, top_n: int) -> list[dict]:
-    """Return top_n most frequent values with counts."""
-    counts = series.drop_nulls().value_counts(sort=True).head(top_n)
-    col_name = series.name
+def _get_top_values_per_col(
+    frame_lf: pl.LazyFrame, column: str, top_n: int
+) -> list[dict]:
+    """Count a column's most frequent non-null values.
+
+    Args:
+        frame_lf: The dataset to read.
+        column: The column's name.
+        top_n: How many values to return.
+
+    Returns:
+        The values as strings with their counts, most frequent first,
+        e.g. [{"value": "Paris", "count": 30}, {"value": "Rome",
+        "count": 30}].
+    """
+    counts_df = (
+        # read only this column and leave out its missing values
+        frame_lf.select(column)
+        .drop_nulls()
+        # one row per distinct value with how often it occurs
+        .group_by(column)
+        .len(name='count')
+        # keep the top_n most frequent ones
+        .sort('count', descending=True)
+        .head(top_n)
+        .collect()
+    )
     return [
-        {'value': str(row[col_name]), 'count': row['count']}
-        for row in counts.to_dicts()
+        {'value': str(row[column]), 'count': row['count']}
+        for row in counts_df.to_dicts()
     ]
 
 
+def _get_example_values_per_col(
+    frame_lf: pl.LazyFrame, column: str, n_values: int
+) -> list[str]:
+    """Pick a few of a column's distinct non-null values to show its format.
+
+    Args:
+        frame_lf: The dataset to read.
+        column: The column's name.
+        n_values: How many values to return.
+
+    Returns:
+        The first distinct values in file order, as strings, e.g.
+        ["ABC-0012", "ABC-0013", "ABC-0020"].
+    """
+    examples_df = (
+        # read only this column, leave out its missing values and keep the
+        # first n_values distinct ones
+        frame_lf.select(column)
+        .drop_nulls()
+        .unique(maintain_order=True)
+        .head(n_values)
+        .collect()
+    )
+    return [str(value) for value in examples_df[column].to_list()]
+
+
+def _describe_column(frame_lf: pl.LazyFrame, column: str) -> dict:
+    """Compute one column's statistics in a single query.
+
+    Args:
+        frame_lf: The dataset to read.
+        column: The column's name.
+
+    Returns:
+        The column's dtype, row and null counts, unique count (a null
+        counts as one value), uniqueness ratio, then top values, or
+        example values for a near-unique column, plus min, max and mean
+        for numeric dtypes, e.g. {"column": "score", "dtype": "Float64",
+        "total_rows": 120, "null_count": 12, "unique_count": 109,
+        "uniqueness_ratio": 1.0, "example_values": ["1.5", ...],
+        "min": 1.5, "max": 178.5, "mean": 90.0}.
+    """
+    dtype = frame_lf.collect_schema()[column]
+    stat_exprs = [
+        pl.len().alias('total_rows'),
+        pl.col(column).null_count().alias('null_count'),
+        pl.col(column).n_unique().alias('unique_count'),
+        _build_uniqueness_ratio(column).alias('uniqueness_ratio'),
+    ]
+    is_numeric = dtype.base_type() in NUMERIC_TYPES
+    if is_numeric:
+        stat_exprs += [
+            pl.col(column).min().cast(pl.Float64).alias('min'),
+            pl.col(column).max().cast(pl.Float64).alias('max'),
+            pl.col(column).mean().round(4).alias('mean'),
+        ]
+    # every statistic comes from the same single pass over the column
+    stats = frame_lf.select(stat_exprs).collect().row(0, named=True)
+
+    description = {
+        'column': column,
+        'dtype': str(dtype),
+        'total_rows': stats['total_rows'],
+        'null_count': stats['null_count'],
+        'unique_count': stats['unique_count'],
+        'uniqueness_ratio': stats['uniqueness_ratio'],
+    }
+    # a near-unique column has no meaningful most frequent values, since
+    # nearly every value occurs once, so a few examples show its format
+    if stats['uniqueness_ratio'] > NEAR_UNIQUE_RATIO:
+        description['example_values'] = _get_example_values_per_col(
+            frame_lf, column, EXAMPLE_VALUE_COUNT
+        )
+    else:
+        description['top_values'] = _get_top_values_per_col(
+            frame_lf, column, MAX_VALUE_COUNTS
+        )
+    if is_numeric:
+        description.update(
+            {
+                stat_name: stats[stat_name]
+                for stat_name in ('min', 'max', 'mean')
+            }
+        )
+    return description
+
+
+def _pick_random_rows(
+    frame_lf: pl.LazyFrame,
+    n_rows: int,
+    columns: Optional[list[str]] = None,
+) -> list[dict]:
+    """Pick rows at random positions, different ones on each call.
+
+    Args:
+        frame_lf: The dataset to read.
+        n_rows: How many rows to pick; fewer when the dataset is smaller.
+        columns: The columns to return, or None for all of them.
+
+    Returns:
+        The picked rows in file order, e.g.
+        [{"solantis_idx": 7, "name": "n7", "city": "Oslo"}, ...].
+    """
+    # count the rows without reading any values
+    row_count = frame_lf.select(pl.len()).collect().item()
+    # draw distinct random row positions, e.g. [3, 41, 97]
+    random_row_positions = random.sample(
+        range(row_count), min(n_rows, row_count)
+    )
+    random_rows_lf = (
+        # number every row by its position in the file, keep the drawn
+        # positions, then drop the numbering again
+        frame_lf.with_row_index('row_position')
+        .filter(pl.col('row_position').is_in(random_row_positions))
+        .drop('row_position')
+    )
+    if columns:
+        random_rows_lf = random_rows_lf.select(columns)
+    return random_rows_lf.collect().to_dicts()
+
+
 # ---------------------------------------------------------------------------
-# Target tools (sample mode)
+# Target tools
 # ---------------------------------------------------------------------------
 
 
 @tool
 def explore_target_schema(
-    target_df: Annotated[pl.DataFrame, InjectedToolArg],
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
 ) -> str:
     """Returns column names, data types, null counts, and uniqueness
     ratios (unique non-null values / total non-null values) for the
     target dataset. Use this first to understand the structure of the
     target before exploring specific columns. No arguments needed."""
-    schema = []
-    for col_name in target_df.columns:
-        if col_name == 'solantis_idx':
-            continue
-        series = target_df[col_name]
-        schema.append(
-            {
-                'column': col_name,
-                'dtype': str(series.dtype),
-                'null_count': int(series.null_count()),
-                'uniqueness_ratio': _uniqueness_ratio(series),
-            }
+    # the columns and their dtypes, read from the file's metadata
+    target_schema = target_lf.collect_schema()
+    column_names = [
+        column for column in target_schema.names() if column != 'solantis_idx'
+    ]
+
+    # the statistics to compute, all in one query below
+    stat_exprs = [pl.len().alias('n_rows')]  # the dataset's row count
+    for column in column_names:
+        # the column's missing values, named e.g. 'city__null_count'
+        stat_exprs.append(
+            pl.col(column).null_count().alias(f'{column}__null_count')
         )
+        # its share of distinct values, e.g. 'city__uniqueness_ratio'
+        stat_exprs.append(
+            _build_uniqueness_ratio(column).alias(f'{column}__uniqueness_ratio')
+        )
+    # every expression reduces to one value, so the result is one row with
+    # one column per column x statistic
+    stats = target_lf.select(stat_exprs).collect().row(0, named=True)
+
+    # one entry per column, e.g. {'column': 'city', 'dtype': 'String',
+    # 'null_count': 30, 'uniqueness_ratio': 0.0333}
+    column_stats = [
+        {
+            'column': column,
+            'dtype': str(target_schema[column]),
+            'null_count': stats[f'{column}__null_count'],
+            'uniqueness_ratio': stats[f'{column}__uniqueness_ratio'],
+        }
+        for column in column_names
+    ]
     return json.dumps(
         {
-            'n_rows': target_df.height,
-            'n_cols': len(schema),
-            'columns': schema,
+            'n_rows': stats['n_rows'],
+            'n_cols': len(column_stats),
+            'columns': column_stats,
         }
     )
 
@@ -132,90 +322,42 @@ def explore_target_schema(
 @tool
 def explore_target_rows(
     n_rows: int,
-    target_df: Annotated[pl.DataFrame, InjectedToolArg],
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
     columns: Optional[list[str]] = None,
 ) -> str:
-    """Returns sample rows from the target dataset. Use this to see
-    actual values and patterns in the data.
+    """Returns rows picked at random from the target dataset, different
+    ones on each call. Use this to see actual values and patterns in the
+    data.
 
     Args:
         n_rows: Number of rows to return (capped at 50).
         columns: Column names to include. Returns all columns if not set.
     """
-    n_rows = min(n_rows, MAX_SAMPLE_ROWS)
-    df = target_df
-    if columns:
-        df = df.select(columns)
-    sample = df.sample(min(n_rows, df.height), seed=42)
-    return json.dumps(
-        {'sample_rows': sample.to_dicts()},
-        default=str,
+    random_rows = _pick_random_rows(
+        target_lf, min(n_rows, MAX_SAMPLE_ROWS), columns
     )
+    return json.dumps({'sample_rows': random_rows}, default=str)
 
 
 @tool
 def explore_target_column(
     column: str,
-    target_df: Annotated[pl.DataFrame, InjectedToolArg],
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
 ) -> str:
     """Returns detailed statistics for a single column in the target
     dataset: null count, unique count, uniqueness ratio, top 20 most
-    frequent values, and basic numeric statistics if applicable. Use
-    this after explore_target_schema to drill into specific columns.
+    frequent values, and basic numeric statistics if applicable. For a
+    column where nearly every value is distinct, it shows 5 example
+    values instead of the most frequent ones. Use this after
+    explore_target_schema to drill into specific columns.
 
     Args:
         column: Exact column name from the target dataset.
     """
-    series = target_df[column]
-    non_null = series.drop_nulls()
-
-    stats = {
-        'column': column,
-        'dtype': str(series.dtype),
-        'total_rows': target_df.height,
-        'null_count': int(series.null_count()),
-        'unique_count': int(series.n_unique()),
-        'uniqueness_ratio': _uniqueness_ratio(series),
-        'top_values': _compact_value_counts(series, MAX_VALUE_COUNTS),
-    }
-
-    if non_null.dtype in (pl.Float64, pl.Float32, pl.Int64, pl.Int32):
-        stats['min'] = float(non_null.min())  # type: ignore[arg-type]
-        stats['max'] = float(non_null.max())  # type: ignore[arg-type]
-        stats['mean'] = round(float(non_null.mean()), 4)  # type: ignore[arg-type]
-
-    return json.dumps(stats, default=str)
-
-
-# ---------------------------------------------------------------------------
-# Target tools (full dataset)
-# ---------------------------------------------------------------------------
-
-
-@tool
-def inspect_target_rows(
-    n_rows: int,
-    target_uri: Annotated[str, InjectedToolArg],
-) -> str:
-    """Returns a random sample of rows from the full target dataset.
-    Different rows are returned on each call. Use this to spot-check
-    whether general patterns from the sample plan still look plausible
-    on the full dataset. For precise counts, rates, or specific
-    filtered views, use `query_target_dataset`.
-
-    Args:
-        n_rows: Number of rows to return (capped at 50).
-
-    Returns:
-        JSON object with `random_full_target_rows` — a list of row dicts.
-    """
-    n_rows = min(n_rows, MAX_SAMPLE_ROWS)
-    df = pl.read_parquet(target_uri)
-    sample = df.sample(min(n_rows, df.height))
-    return json.dumps(
-        {'random_full_target_rows': sample.to_dicts()},
-        default=str,
-    )
+    # e.g. {"column": "score", "dtype": "Float64", "total_rows": 120,
+    # "null_count": 12, "unique_count": 109, "uniqueness_ratio": 1.0,
+    # "top_values": [{"value": "1.5", "count": 1}, ...], "min": 1.5, ...}
+    return json.dumps(_describe_column(target_lf, column), default=str)
 
 
 @tool
@@ -225,7 +367,7 @@ def query_target_dataset(
 ) -> str:
     """Run a SELECT against the full target dataset, registered as
     table `target`. Use this for aggregate results, filtered row sets,
-    and anything else that `inspect_target_rows` can't answer. Results
+    and anything else that `explore_target_rows` can't answer. Results
     are capped at 50 rows; truncation is noted.
 
     SQL syntax rules:
@@ -297,12 +439,24 @@ def list_sources(
             info['columns'] = source.schema_info.get('column_names', [])
             # identify candidate keys: columns with >0.9 uniqueness
             try:
-                uri = source.uri
-                df = _read_source_file(uri)
+                source_lf = _scan_source_file(source.uri)
+                column_names = source_lf.collect_schema().names()
+                # one row with one column per source column, holding its
+                # uniqueness ratio, e.g. {'company': 1.0, 'country': 0.05}
+                uniqueness_ratios = (
+                    source_lf.select(
+                        [
+                            _build_uniqueness_ratio(column).alias(column)
+                            for column in column_names
+                        ]
+                    )
+                    .collect()
+                    .row(0, named=True)
+                )
                 candidate_keys = [
-                    col
-                    for col in df.columns
-                    if _uniqueness_ratio(df[col]) > 0.9
+                    column
+                    for column, uniqueness_ratio in uniqueness_ratios.items()
+                    if uniqueness_ratio > NEAR_UNIQUE_RATIO
                 ]
                 info['candidate_key_columns'] = candidate_keys
             except Exception:
@@ -317,18 +471,19 @@ def explore_source_rows(
     n_rows: int,
     sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
 ) -> str:
-    """Returns sample rows from a specific source dataset.
+    """Returns rows picked at random from a specific source dataset,
+    different ones on each call.
 
     Args:
         source_handle: Handle returned by list_sources.
         n_rows: Number of rows to return (capped at 50).
     """
-    n_rows = min(n_rows, MAX_SAMPLE_ROWS)
     source = _resolve_source(source_handle, sources_metadata)
-    df = _read_source_file(source.uri)
-    sample = df.sample(min(n_rows, df.height), seed=42)
+    random_rows = _pick_random_rows(
+        _scan_source_file(source.uri), min(n_rows, MAX_SAMPLE_ROWS)
+    )
     return json.dumps(
-        {'source': source_handle, 'sample_rows': sample.to_dicts()},
+        {'source': source_handle, 'sample_rows': random_rows},
         default=str,
     )
 
@@ -341,33 +496,25 @@ def explore_source_column(
 ) -> str:
     """Returns value counts (top 20) and basic statistics for a
     specific column in a specific source dataset. Includes numeric
-    statistics (min, max, mean) when applicable.
+    statistics (min, max, mean) when applicable. For a column where
+    nearly every value is distinct, it shows 5 example values instead
+    of value counts.
 
     Args:
         source_handle: Handle returned by list_sources.
         column: Exact column name from the source dataset.
     """
     source = _resolve_source(source_handle, sources_metadata)
-    df = _read_source_file(source.uri)
-    series = df[column]
-    non_null = series.drop_nulls()
-    stats = {
+    # e.g. {"source": "companies", "column": "country", "dtype": "String",
+    # "total_rows": 60, "null_count": 0, "unique_count": 3, ...,
+    # "top_values": [{"value": "FR", "count": 20}, ...]}
+    column_stats = {
         'source': source_handle,
-        'column': column,
-        'dtype': str(series.dtype),
-        'total_rows': df.height,
-        'null_count': int(series.null_count()),
-        'unique_count': int(series.n_unique()),
-        'uniqueness_ratio': _uniqueness_ratio(series),
-        'top_values': _compact_value_counts(series, MAX_VALUE_COUNTS),
+        # ** copies every key and value of the column's statistics into
+        # this dict, after the source handle
+        **_describe_column(_scan_source_file(source.uri), column),
     }
-
-    if non_null.dtype in (pl.Float64, pl.Float32, pl.Int64, pl.Int32):
-        stats['min'] = float(non_null.min())  # type: ignore[arg-type]
-        stats['max'] = float(non_null.max())  # type: ignore[arg-type]
-        stats['mean'] = round(float(non_null.mean()), 4)  # type: ignore[arg-type]
-
-    return json.dumps(stats, default=str)
+    return json.dumps(column_stats, default=str)
 
 
 # ---------------------------------------------------------------------------
