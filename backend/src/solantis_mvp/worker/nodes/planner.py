@@ -665,17 +665,11 @@ def planner(state: PipelineBuilderState) -> PlannerOutput:
         {'pending_plan': Plan} on success,
         {'error': GraphError} on failure.
     """
-    log.info(
-        '🧠 [planner] start has_review_feedback=%s',
-        state.plan_review_feedback is not None,
+    # reviewer feedback revises the prior plan; otherwise plan from scratch
+    # NOTE: nothing sets plan_review_feedback yet. It will be used once the
+    # user can review the plan (#339) (plan_reviewer node will be removed)
+    mode: Literal['initial', 'fix'] = (
+        'fix' if state.plan_review_feedback is not None else 'initial'
     )
-
-    # reviewer feedback: revise the prior plan, set when the plan_reviewer
-    # node has set plan_review_feedback
-    # NOTE: plan_reviewer node is not yet implemented, but planner should be
-    # able to handle it when it is
-    if state.plan_review_feedback is not None:
-        return _plan(state, mode='fix')
-
-    # first-time planning
-    return _plan(state, mode='initial')
+    log.info('🧠 [planner] start mode=%s', mode)
+    return _plan(state, mode=mode)

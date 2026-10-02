@@ -1,10 +1,8 @@
 """Plan reviewer node for the pipeline builder subgraph.
 
-TODO: stub — this node currently auto-approves every plan the planner
-emits without any review logic. Replace with a real plan_reviewer node
-that inspects pending_plan, optionally rejects with
-plan_review_feedback (routing back to the planner), and only writes
-plan + initial step_statuses on approval.
+TODO: remove this node. It auto-approves every plan the planner emits
+without any review logic. The user's plan review (#339) replaces it,
+and the user's feedback then routes back to the planner's fix mode.
 """
 
 import logging
