@@ -164,7 +164,7 @@ def _build_messages(
     """Load and format the planner prompts.
 
     Args:
-        mode: Sample planning mode — 'initial' for first-time planning,
+        mode: Planning mode — 'initial' for first-time planning,
             'fix' for revising after reviewer feedback.
         state: Current PipelineBuilderState with dataset context.
         sources_summary: Pre-built text summary of available sources.
@@ -178,7 +178,7 @@ def _build_messages(
 
     if mode == 'fix':
         fix_prompt_version = settings.planner_initial_fix_user_prompt_version
-        user_key = f'v{fix_prompt_version}_planner_sample_initial_fix_user'
+        user_key = f'v{fix_prompt_version}_planner_initial_fix_user'
         prompt_ids = [system_key, user_key]
         # pass values from state to insert into the prompt
         values_by_prompt = {
@@ -209,7 +209,7 @@ def _build_messages(
     else:
         # mode == 'initial': first-time planning
         initial_prompt_version = settings.planner_initial_user_prompt_version
-        user_key = f'v{initial_prompt_version}_planner_sample_initial_user'
+        user_key = f'v{initial_prompt_version}_planner_initial_user'
         prompt_ids = [system_key, user_key]
         values_by_prompt = {
             user_key: {
