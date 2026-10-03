@@ -7,8 +7,6 @@ interface ConfidenceThresholdProps {
   onChange: (value: number) => void;
   filledCount: number;
   activeCount: number;
-  /** Minimum allowed value (0-1), locks the slider floor. Default 0. */
-  min?: number;
 }
 
 const ConfidenceThreshold = ({
@@ -16,10 +14,8 @@ const ConfidenceThreshold = ({
   onChange,
   filledCount,
   activeCount,
-  min = 0,
 }: ConfidenceThresholdProps) => {
   const pct = Math.round(value * 100);
-  const minPct = Math.round(min * 100);
 
   // describes the slider's actual UI behavior: cells below the
   // threshold are dimmed in the preview table, cells at or above
@@ -40,13 +36,13 @@ const ConfidenceThreshold = ({
       <Slider
         value={[pct]}
         onValueChange={([v]) => onChange(v / 100)}
-        min={minPct}
+        min={0}
         max={100}
         step={1}
       />
 
       <div className='mt-1.5 flex justify-between text-xs text-muted-foreground'>
-        <span>{minPct}%</span>
+        <span>0%</span>
         <span>
           <span className='font-bold text-primary'>{activeCount}</span> of{' '}
           {filledCount} cells active
