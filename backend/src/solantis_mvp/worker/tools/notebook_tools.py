@@ -3,6 +3,7 @@
 import ast
 import json
 import logging
+from pathlib import Path
 from typing import Annotated, Any, List
 
 import jupytext  # type: ignore[import-untyped]
@@ -280,8 +281,9 @@ def write_script(
     if not script.strip():
         return json.dumps({'error': 'Script cannot be empty.'})
 
-    # save script to a temp file for debugging
-    draft_path = f'/tmp/{step_id}_draft.py'
+    # save script to a temp file for debugging, next to the step notebook
+    # in the run folder, e.g. steps/step_1_draft.py
+    draft_path = str(Path(notebook_uri).with_name(f'{step_id}_draft.py'))
     with open(draft_path, 'w') as f:
         f.write(script)
 

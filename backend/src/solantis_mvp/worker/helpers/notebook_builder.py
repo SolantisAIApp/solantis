@@ -8,6 +8,7 @@ import nbformat
 import polars as pl
 from nbclient import NotebookClient
 
+from solantis_mvp.helpers.file_storage import generate_run_tmp_path
 from solantis_mvp.worker.constants import (
     PUBLIC_WEB_HANDLE,
     SOURCELESS_HANDLES,
@@ -475,6 +476,9 @@ def build_step_notebook(
     dataset_profile: Optional[DatasetProfile],
     sources_metadata: Optional[list[SourceMetadata]] = None,
     run_setup_cells: bool = True,
+    *,
+    user_id: str,
+    run_id: str,
 ) -> str:
     """Create, execute, and persist a per-step Jupyter notebook.
 
@@ -500,9 +504,12 @@ def build_step_notebook(
             strategies.
         run_setup_cells: Whether to execute the setup cells now, so an
             agent can read their outputs. Operator notebooks skip it.
+        user_id: The user the run belongs to, for the run's folder.
+        run_id: The run's id, for the run's folder.
 
     Returns:
-        Absolute filesystem path to the written notebook.
+        Absolute filesystem path to the written notebook, e.g.
+        '/tmp/solantis_mvp/{user_id}/{run_id}/steps/step_1_notebook.ipynb'.
     """
     if step.input_dataset_uri is None:
         raise ValueError(
@@ -515,8 +522,13 @@ def build_step_notebook(
             'step_dispatcher must resolve it before notebook scaffolding'
         )
 
-    # e.g. step_id "step_1" -> /tmp/step_1_notebook.ipynb
-    notebook_path = f'/tmp/{step.step_id}_notebook.ipynb'
+    # e.g. step_id "step_1" -> <run folder>/steps/step_1_notebook.ipynb
+    notebook_path = generate_run_tmp_path(
+        user_id=user_id,
+        run_id=run_id,
+        folder='steps',
+        file_name=f'{step.step_id}_notebook.ipynb',
+    )
 
     # create a new notebook object
     notebook = nbformat.v4.new_notebook()

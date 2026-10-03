@@ -114,8 +114,10 @@ class PipelineBuilderState(BaseModel):
     # s3:// URI of the same dataset as target_dataset_uri, for the
     # notebook worker to read (it can't see the graph worker's /tmp)
     target_s3_uri: Optional[str] = None
-    run_id: Optional[str] = None
-    user_id: Optional[str] = None
+    # required: the sampler sets both before the subgraph starts, and every
+    # node in it builds S3 keys or local paths from them
+    run_id: str
+    user_id: str
     sample_json: Optional[str] = None
     # null report for the full target dataset
     missing_value_report: Optional[MissingValueReport] = None

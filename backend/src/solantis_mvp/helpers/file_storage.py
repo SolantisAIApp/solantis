@@ -24,7 +24,7 @@ RUN_TMP_ROOT = Path('/tmp/solantis_mvp')
 def generate_run_tmp_path(
     user_id: str,
     run_id: str,
-    folder: Literal['source', 'target', 'steps', 'outputs', 'sandbox'],
+    folder: Literal['source', 'target', 'steps', 'outputs', 'sandbox/steps'],
     file_name: str,
 ) -> str:
     """Build the path of a file a run keeps in /tmp and create its folder.
@@ -37,12 +37,13 @@ def generate_run_tmp_path(
         run_id: The run's id.
         folder: The run's subfolder for this kind of file, e.g. 'target'
             for the target dataset at each stage, 'steps' for the step
-            notebooks.
+            notebooks, 'sandbox/steps' for the sandbox worker's notebook
+            copies when it shares /tmp with the graph worker (locally).
         file_name: The file's name, e.g. 'prepared_target.parquet'.
 
     Returns:
         The absolute path, e.g.
-        '/tmp/solantis_mvp/u1/r1/target/prepared_target.parquet'.
+        '/tmp/solantis_mvp/{user_id}/{run_id}/target/prepared_target.parquet'.
     """
     path = RUN_TMP_ROOT / user_id / run_id / folder / file_name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -251,7 +252,7 @@ def upload_to_s3(
     Supports multiple upload destinations: 'intermediary', 'outputs'.
 
     Path structure:
-    - Tmp: /tmp/solantis_mvp/{user_id}/{run_id}/{file_type}/{filename}
+    - Tmp: /tmp/solantis_mvp/{user_id}/{run_id}/{local_folder}/{filename}
     - S3:  s3://{bucket}/{user_id}/{run_id}/{folder}/{filename}
 
     Args:
@@ -313,21 +314,19 @@ def upload_to_s3(
         return None
 
 
-def download_s3_to_tmp(s3_key: str, bucket: str) -> str:
-    """Download an S3 object to /tmp/ and return the local path.
-
-    Uses the S3 key's filename component as the local filename so that
-    paths hardcoded in notebooks (e.g. /tmp/step_1_input.parquet)
-    resolve correctly.
+def download_s3_to_tmp(s3_key: str, bucket: str, local_path: str) -> str:
+    """Download an S3 object to a local path and return the path.
 
     Args:
         s3_key: Full S3 object key.
         bucket: S3 bucket name.
+        local_path: Where to write the file, a path in the run's folder
+            built with generate_run_tmp_path, e.g.
+            '/tmp/solantis_mvp/{user_id}/{run_id}/target/merged_step_2.parquet'.
 
     Returns:
         Local filesystem path where the file was written.
     """
-    local_path = f'/tmp/{Path(s3_key).name}'
     s3.download_file(bucket, s3_key, local_path)
     logger.info('⬇️  Downloaded s3://%s/%s → %s', bucket, s3_key, local_path)
     return local_path
@@ -392,10 +391,6 @@ def build_executed_notebook_key(notebook_s3_key: str) -> str:
 
 def upload_file_to_s3(local_path: str, s3_key: str, bucket: str) -> None:
     """Upload a local file to S3 at the given key.
-
-    Unlike upload_to_s3() which derives the S3 key from the local path
-    structure, this function takes an explicit key — suitable for files
-    outside the /tmp/solantis_mvp/ convention.
 
     Args:
         local_path: Path to the local file.
@@ -575,7 +570,7 @@ def download_target_dataset_to_tmp_parquet(
 
     Returns:
         Absolute local path to the downloaded parquet file, e.g.
-        '/tmp/solantis_mvp/u1/r1/target/raw_target.parquet'.
+        '/tmp/solantis_mvp/{user_id}/{run_id}/target/raw_target.parquet'.
 
     Raises:
         DataWriteError: If download or CSV → parquet conversion fails.
