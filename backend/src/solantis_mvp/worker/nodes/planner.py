@@ -496,15 +496,16 @@ def _run_planner_agent_loop(
 
         # execute each exploration tool call and feed results back
         for tool_call in response.tool_calls:
-            log.warning(
-                '[planner] calling tool=%s args=%s',
-                tool_call['name'],
-                json.dumps(tool_call['args'], default=str),
-            )
             tool_fn = tool_map.get(tool_call['name'])
             # the message replacing the result of a call over its tool's
             # limit; None for a call that may run
             limit_message = _check_call_limit(tool_call, call_counts)
+            log.warning(
+                '[planner] calling tool=%s over_limit=%s args=%s',
+                tool_call['name'],
+                limit_message is not None,
+                json.dumps(tool_call['args'], default=str),
+            )
             if tool_call['name'] == plan_tool_name:
                 # the rejected plan submission gets its validation errors
                 result = plan_errors
