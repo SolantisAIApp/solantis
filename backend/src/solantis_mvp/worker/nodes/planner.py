@@ -54,6 +54,17 @@ class PlannerOutput(TypedDict, total=False):
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
+# the planner's last turns, in which only a spot check or the plan runs;
+# the planner reads a turn's tool results in the next turn, so 3 leave it
+# two turns to submit a valid plan
+FINAL_TURNS = 3
+FINAL_TURN_TOOLS = ('web_source_spot_check',)
+FINAL_TURNS_MESSAGE = (
+    'You have explored enough. Build the plan from what you have learned '
+    'and submit it now.'
+)
+# how many turns before the cap the planner is told how many are left
+HEADS_UP_TURNS_LEFT = 5
 # the most calls of each limited tool per planner run, counted per the
 # values of its counted_per arguments, e.g. explore_target_column once per
 # column; each call costs a planner turn, so a limit gives enough to decide.
@@ -505,8 +516,15 @@ def _run_planner_agent_loop(
         for tool_call in response.tool_calls:
             tool_fn = tool_map.get(tool_call['name'])
             # the message replacing the result of a call over its tool's
-            # limit; None for a call that may run
-            limit_message = _check_call_limit(tool_call, call_counts)
+            # limit, or of any call but a spot check in the last turns;
+            # None for a call that may run
+            if (
+                iteration >= max_iterations - FINAL_TURNS
+                and tool_call['name'] not in FINAL_TURN_TOOLS
+            ):
+                limit_message: str | None = FINAL_TURNS_MESSAGE
+            else:
+                limit_message = _check_call_limit(tool_call, call_counts)
             log.warning(
                 '[planner] calling tool=%s over_limit=%s args=%s',
                 tool_call['name'],
@@ -531,6 +549,13 @@ def _run_planner_agent_loop(
                 result = tool_fn.invoke(merged_args)
             messages.append(
                 ToolMessage(content=result, tool_call_id=tool_call['id'])
+            )
+
+        # tell the planner when only a few turns are left; the message joins
+        # this turn's tool results as a text block of the same user turn
+        if max_iterations - iteration - 1 == HEADS_UP_TURNS_LEFT:
+            messages.append(
+                HumanMessage(content=f'{HEADS_UP_TURNS_LEFT} turns left.')
             )
 
         iteration += 1

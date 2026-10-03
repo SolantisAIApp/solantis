@@ -276,19 +276,21 @@ If no authoritative source exists for a set of missing values, do not plan a ste
   and `web_source_spot_check` pick different rows at random on each
   call, within the call limits below.
 - During target exploration: use target tools to understand what is missing and what patterns exist before looking elsewhere
+  - Combine several questions into one `query_target_dataset` query when you can, rather than one query per question, for example the null counts of several columns in one query.
 - During source exploration: start with `list_sources` to see what is available, then drill into specific sources that look promising based on column overlap or key matches
 - During web consideration:
   - `find_web_sources` finds sources that likely hold the missing values. Search for sources that cover many missing values at once. Do not use it to confirm that a source actually holds the values.
   - `open_url` shows a candidate page, or an API's documentation or response, 10,000 characters per call and at most 2 calls per plan. Use it when a result's title and snippet are not enough to write the web_lookup field.
   - `web_source_spot_check` tests a web_lookup field on a sample of rows and shows whether its source actually holds the values. Run it for every web lookup step before the step goes in the plan.
-- When composing the plan: do not explore further — use what was learned during exploration to make planning decisions
-- `explore_target_schema`, `list_sources` and `explore_target_rows` can
-  be called at most once, `explore_target_column` at most once per
-  column, `explore_source_column` at most once per column of a source,
-  `explore_source_rows` at most twice per source, `open_url` at most
-  twice, and `web_source_spot_check` at most twice per web lookup step.
+- `explore_target_schema` and `list_sources` can be called at most once,
+  `explore_target_column` at most once per column,
+  `explore_source_column` at most once per column of a source,
+  `explore_target_rows` and `explore_source_rows` at most twice for the
+  same columns of a dataset, `open_url` at most twice, and
+  `web_source_spot_check` at most twice per web lookup step.
   Once you are fairly certain what you have seen is enough for a
   decision, move on instead of exploring further to confirm it.
+- When composing the plan: do not explore further — use what was learned during exploration to make planning decisions
 
 ## Self-validation
 
