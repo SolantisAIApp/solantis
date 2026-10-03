@@ -94,7 +94,7 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
     # the explore_target_rows one
     'explore_source_rows': {
         'limit': 2,
-        'counted_per': ('source_handle',),
+        'counted_per': ('source_handle', 'columns'),
         'message': 'You have seen enough rows of {source_handle}.',
     },
     # each call puts up to 10,000 characters of a page into the planner's

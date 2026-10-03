@@ -470,6 +470,7 @@ def explore_source_rows(
     source_handle: str,
     n_rows: int,
     sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
+    columns: Optional[list[str]] = None,
 ) -> str:
     """Returns rows picked at random from a specific source dataset,
     different ones on each call.
@@ -477,10 +478,11 @@ def explore_source_rows(
     Args:
         source_handle: Handle returned by list_sources.
         n_rows: Number of rows to return (capped at 50).
+        columns: Column names to include. Returns all columns if not set.
     """
     source = _resolve_source(source_handle, sources_metadata)
     random_rows = _pick_random_rows(
-        _scan_source_file(source.uri), min(n_rows, MAX_SAMPLE_ROWS)
+        _scan_source_file(source.uri), min(n_rows, MAX_SAMPLE_ROWS), columns
     )
     return json.dumps(
         {'source': source_handle, 'sample_rows': random_rows},
