@@ -1,4 +1,6 @@
+import contextlib
 import logging
+import shutil
 import time
 from pathlib import Path
 from typing import Literal
@@ -48,6 +50,21 @@ def generate_run_tmp_path(
     path = RUN_TMP_ROOT / user_id / run_id / folder / file_name
     path.parent.mkdir(parents=True, exist_ok=True)
     return str(path)
+
+
+def delete_run_tmp_folder(user_id: str, run_id: str) -> None:
+    """Delete a run's folder in /tmp, and its user's folder once empty.
+
+    Args:
+        user_id: The user the run belongs to.
+        run_id: The run's id.
+    """
+    # a folder that was never created, e.g. after an early failure, is fine
+    shutil.rmtree(RUN_TMP_ROOT / user_id / run_id, ignore_errors=True)
+    # rmdir removes only an empty folder, so the user's folder stays while
+    # another of their runs still has files in it
+    with contextlib.suppress(OSError):
+        (RUN_TMP_ROOT / user_id).rmdir()
 
 
 def write_dataframe_to_tmp(

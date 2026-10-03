@@ -4,6 +4,8 @@ from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 
+from solantis_mvp.config import Settings
+from solantis_mvp.helpers.file_storage import delete_run_tmp_folder
 from solantis_mvp.redis.config import RedisSettings
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import TTL_SECONDS
@@ -18,6 +20,10 @@ from solantis_mvp.worker.schemas.state import (
     FillGraphState,
     InputState,
 )
+
+log = logging.getLogger('solantis.graph')
+# the shared settings, for APP_VERSION
+settings = Settings()  # type: ignore[call-arg]
 
 
 def stream_fill_graph(
@@ -55,6 +61,11 @@ def stream_fill_graph(
         'recursion_limit': 200,
     }
     outputs = None
+    log.info(
+        '🚀 [run] start run_id=%s app_version=%s',
+        graph_state.input_state.run_id,
+        settings.app_version,
+    )
     # record the run's LLM and web costs for the cost table logged at the end
     start_cost_recording()
     started = time.monotonic()
@@ -94,3 +105,12 @@ def stream_fill_graph(
             )
         except Exception as cost_err:
             logging.exception(f'Failed to log run costs: {cost_err}')
+        # delete the run's local files, also for a failed run; everything
+        # the user gets is in S3 by now
+        try:
+            delete_run_tmp_folder(
+                user_id=graph_state.input_state.user_id,
+                run_id=graph_state.input_state.run_id,
+            )
+        except Exception as delete_err:
+            logging.exception(f'Failed to delete run folder: {delete_err}')
