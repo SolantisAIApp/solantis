@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from solantis_mvp.helpers.file_storage import (
     download_target_dataset_to_tmp_parquet,
-    generate_tmp_path,
+    generate_run_tmp_path,
 )
 from solantis_mvp.helpers.sanitize import generate_handle
 from solantis_mvp.worker.exceptions import DataWriteError
@@ -41,8 +41,6 @@ def load_null_profiler(state: FillGraphState) -> dict:
         user_id=user_id,
         run_id=run_id,
         s3_uri=target_uri,
-        node_name='load_null_profiler',
-        step_name='download_raw',
     )
 
     # S3 client for source downloads
@@ -60,29 +58,27 @@ def load_null_profiler(state: FillGraphState) -> dict:
         src_key = parsed.path.lstrip('/')  # second part is the key
         src_ext = Path(src_key).suffix.lower()  # third part is the extension
 
-        # generate standardized tmp path for source file
-        src_tmp_path = generate_tmp_path(
+        # generate source_handle from original S3 key for LLM context
+        file_stem = generate_handle(src_key)
+        # generate_handle drops the extension, so files sharing a stem
+        # collide. append the extension to keep the handles distinct
+        source_handle = file_stem
+        if source_handle in taken_handles:
+            source_handle = f'{file_stem}_{src_ext.lstrip(".")}'
+        taken_handles.add(source_handle)
+
+        # the source's file in the run folder, named by its handle, which is
+        # unique within the run, e.g. source/companies.csv
+        src_tmp_path = generate_run_tmp_path(
             user_id=user_id,
             run_id=run_id,
-            file_type='source',
-            node_name='load_null_profiler',
-            step_name='download_source',
-            ext=src_ext.lstrip('.'),
+            folder='source',
+            file_name=f'{source_handle}{src_ext}',
         )
-        Path(src_tmp_path).parent.mkdir(parents=True, exist_ok=True)
 
         try:
             # download source file from S3 to tmp path
             s3.download_file(src_bucket, src_key, str(src_tmp_path))
-
-            # generate source_handle from original S3 key for LLM context
-            file_stem = generate_handle(src_key)
-            # generate_handle drops the extension, so files sharing a stem
-            # collide. append the extension to keep the handles distinct
-            source_handle = file_stem
-            if source_handle in taken_handles:
-                source_handle = f'{file_stem}_{src_ext.lstrip(".")}'
-            taken_handles.add(source_handle)
 
             # add source to sources_metadata with uri and source_handle
             sources_metadata.append(

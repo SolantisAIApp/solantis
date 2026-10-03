@@ -4,7 +4,7 @@ from pathlib import Path
 import polars as pl
 
 from solantis_mvp.helpers.file_storage import (
-    generate_tmp_path,
+    generate_run_tmp_path,
     upload_to_s3,
     write_dataframe_to_tmp,
 )
@@ -175,13 +175,11 @@ def sampler(state: FillGraphState) -> dict:
         category=category,
     )
 
-    aligned_path = generate_tmp_path(
+    aligned_path = generate_run_tmp_path(
         user_id=state.input_state.user_id,
         run_id=state.input_state.run_id,
-        file_type='target',
-        node_name='sampler',
-        step_name='prepare_planner_input',
-        ext='parquet',
+        folder='target',
+        file_name='prepared_target.parquet',
     )
     write_dataframe_to_tmp(aligned_df.lazy(), aligned_path, format='parquet')
 
@@ -198,15 +196,12 @@ def sampler(state: FillGraphState) -> dict:
         )
 
     # write and upload json sample alongside the parquet for inspection
-    json_sample_path = generate_tmp_path(
+    json_sample_path = generate_run_tmp_path(
         user_id=state.input_state.user_id,
         run_id=state.input_state.run_id,
-        file_type='target',
-        node_name='sampler',
-        step_name='json_sample',
-        ext='json',
+        folder='target',
+        file_name='json_sample.json',
     )
-    Path(json_sample_path).parent.mkdir(parents=True, exist_ok=True)
     Path(json_sample_path).write_text(json_sample)
     upload_to_s3(
         local_path=json_sample_path,

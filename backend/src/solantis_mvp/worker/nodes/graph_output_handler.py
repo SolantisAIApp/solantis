@@ -6,7 +6,7 @@ import polars as pl
 
 from solantis_mvp.helpers.file_storage import (
     generate_presigned_get_url,
-    generate_tmp_path,
+    generate_run_tmp_path,
     upload_to_s3,
     write_dataframe_to_tmp,
 )
@@ -163,13 +163,11 @@ def graph_output_handler(state: FillGraphState) -> dict:
 
     # write the cleaned result dataset to tmp as Parquet,
     # then upload to S3
-    clean_result_path = generate_tmp_path(
+    clean_result_path = generate_run_tmp_path(
         user_id=user_id,
         run_id=run_id,
-        file_type='target',
-        node_name='graph_output_handler',
-        step_name='result_dataset',
-        ext='parquet',
+        folder='outputs',
+        file_name='result_dataset.parquet',
     )
     write_dataframe_to_tmp(
         clean_df.lazy(),
@@ -186,13 +184,11 @@ def graph_output_handler(state: FillGraphState) -> dict:
 
     # write the cleaned result dataset to tmp as CSV,
     # then upload to S3
-    clean_csv_path = generate_tmp_path(
+    clean_csv_path = generate_run_tmp_path(
         user_id=user_id,
         run_id=run_id,
-        file_type='target',
-        node_name='graph_output_handler',
-        step_name='result_dataset',
-        ext='csv',
+        folder='outputs',
+        file_name='result_dataset.csv',
     )
     write_dataframe_to_tmp(clean_df.lazy(), clean_csv_path, format='csv')
 
@@ -228,17 +224,11 @@ def graph_output_handler(state: FillGraphState) -> dict:
     # from sampled data
     sample_df, cell_meta = build_preview_data(full_df)
     preview_dict = sample_to_preview(sample_df, cell_meta)
-    preview_json_path = generate_tmp_path(
+    preview_json_path = generate_run_tmp_path(
         user_id=user_id,
         run_id=run_id,
-        file_type='target',
-        node_name='graph_output_handler',
-        step_name='preview',
-        ext='json',
-    )
-    Path(preview_json_path).parent.mkdir(
-        parents=True,
-        exist_ok=True,
+        folder='outputs',
+        file_name='preview.json',
     )
     Path(preview_json_path).write_text(
         json.dumps(preview_dict),
@@ -262,17 +252,11 @@ def graph_output_handler(state: FillGraphState) -> dict:
 
     # Persist text summary markdown to S3
     if text_summary_md:
-        summary_path = generate_tmp_path(
+        summary_path = generate_run_tmp_path(
             user_id=user_id,
             run_id=run_id,
-            file_type='target',
-            node_name='graph_output_handler',
-            step_name='text_summary',
-            ext='md',
-        )
-        Path(summary_path).parent.mkdir(
-            parents=True,
-            exist_ok=True,
+            folder='outputs',
+            file_name='text_summary.md',
         )
         Path(summary_path).write_text(text_summary_md)
         upload_to_s3(
@@ -283,15 +267,12 @@ def graph_output_handler(state: FillGraphState) -> dict:
         )
 
     # Persist run stats to S3 for analysis and debugging
-    run_stats_path = generate_tmp_path(
+    run_stats_path = generate_run_tmp_path(
         user_id=user_id,
         run_id=run_id,
-        file_type='target',
-        node_name='graph_output_handler',
-        step_name='run_stats',
-        ext='json',
+        folder='outputs',
+        file_name='run_stats.json',
     )
-    Path(run_stats_path).parent.mkdir(parents=True, exist_ok=True)
     Path(run_stats_path).write_text(json.dumps(run_stats))
     upload_to_s3(
         local_path=run_stats_path,

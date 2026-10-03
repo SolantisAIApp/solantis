@@ -1,7 +1,7 @@
 import logging
 
 from solantis_mvp.helpers.file_storage import (
-    generate_tmp_path,
+    generate_run_tmp_path,
     upload_to_s3,
     write_dataframe_to_tmp,
 )
@@ -107,13 +107,11 @@ def confidence_scorer(state: FillGraphState) -> dict:
     recovered_df = clear_zero_confidence_fills(recovered_df)
 
     # build standardized tmp output path for scored dataset
-    output_path = generate_tmp_path(
+    output_path = generate_run_tmp_path(
         user_id=state.user_id,
         run_id=state.run_id,
-        file_type='target',
-        node_name='confidence_scorer',
-        step_name='add_confidence',
-        ext='parquet',
+        folder='target',
+        file_name='scored_target.parquet',
     )
 
     # write scored df to the new path as parquet
