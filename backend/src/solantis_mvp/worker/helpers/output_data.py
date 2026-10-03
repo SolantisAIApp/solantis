@@ -644,11 +644,18 @@ def _revert_handles(
     Returns:
         Text with each known handle replaced by its original_filename.
     """
+    # each filename maps to itself too, so text that already names the
+    # file stays as is, e.g. 'supplier_catalog.csv' never becomes
+    # 'supplier_catalog.csv.csv' through the 'supplier_catalog' handle
     handle_revert_map = {
         handle: src.original_filename
         for src in sources_metadata
         if src.source_handle != TARGET_INTERNAL_HANDLE
-        for handle in (src.semantic_handle, src.source_handle)
+        for handle in (
+            src.semantic_handle,
+            src.source_handle,
+            src.original_filename,
+        )
         if handle is not None
     }
     if not handle_revert_map:
