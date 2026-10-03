@@ -23,7 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
-      contents: read
+      # write to create the release tag
+      contents: write
       issues: write
 
     steps:
@@ -59,6 +60,9 @@ jobs:
             const run = runs.data.workflow_runs[0]
             const tag = `${run.head_sha}-${run.id}`
             core.setOutput('image_tag', tag)
+            // the commit the deployed image was built from, tagged with the
+            // release version at the end of the deploy
+            core.setOutput('head_sha', run.head_sha)
 
       - name: Configure AWS credentials (staging)
         uses: aws-actions/configure-aws-credentials@v6
@@ -124,6 +128,7 @@ jobs:
           image: ${{ env.PROD_IMAGE }}
 
       - name: Deploy graph worker
+        id: deploy-graph-worker
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: ${{ steps.task-def.outputs.task-definition }}
@@ -131,15 +136,15 @@ jobs:
           cluster: ${{ env.PROD_ECS_CLUSTER }}
           wait-for-service-stability: true
 
-      # --- Notebook executor ---
-      - name: Download notebook executor task definition
+      # --- Sandbox worker ---
+      - name: Download sandbox worker task definition
         run: |
           set -euo pipefail
           aws ecs describe-task-definition \
             --task-definition ${{ env.PROD_ECS_NOTEBOOK_TASK_DEFINITION }} \
             --query taskDefinition > notebook-task-definition.json
 
-      - name: Render notebook executor task definition
+      - name: Render sandbox worker task definition
         id: notebook-task-def
         uses: aws-actions/amazon-ecs-render-task-definition@v1
         with:
@@ -147,7 +152,8 @@ jobs:
           container-name: ${{ env.CONTAINER_NAME }}
           image: ${{ env.PROD_IMAGE }}
 
-      - name: Deploy notebook executor
+      - name: Deploy sandbox worker
+        id: deploy-sandbox-worker
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: ${{ steps.notebook-task-def.outputs.task-definition }}
@@ -155,51 +161,36 @@ jobs:
           cluster: ${{ env.PROD_ECS_CLUSTER }}
           wait-for-service-stability: true
 
-      - name: Smoke test production deployment
+      - name: Verify deployment
+        # checks that each service is active and runs the task definition
+        # revision this deploy registered
+        env:
+          GRAPH_WORKER_TASK_DEF: ${{ steps.deploy-graph-worker.outputs.task-definition-arn }}
+          SANDBOX_WORKER_TASK_DEF: ${{ steps.deploy-sandbox-worker.outputs.task-definition-arn }}
         run: |
           set -euo pipefail
-          sleep 30
 
-          for service in "${{ env.PROD_ECS_SERVICE }}" "${{ env.PROD_ECS_NOTEBOOK_SERVICE }}"; do
-            status=$(aws ecs describe-services \
+          verify_service() {
+            service=$1
+            expected_task_def=$2
+            # one line with status and task definition ARN, e.g.
+            # "ACTIVE	arn:aws:ecs:...:task-definition/horizonapp-prod-worker:29"
+            result=$(aws ecs describe-services \
               --cluster '${{ env.PROD_ECS_CLUSTER }}' \
               --services "$service" \
-              --query 'services[0].status' \
+              --query 'services[0].[status,taskDefinition]' \
               --output text)
+            read -r status task_def <<< "$result"
 
-            running=$(aws ecs describe-services \
-              --cluster '${{ env.PROD_ECS_CLUSTER }}' \
-              --services "$service" \
-              --query 'services[0].runningCount' \
-              --output text)
-
-            if [ "$status" != 'ACTIVE' ] || [ "$running" = '0' ]; then
-              echo "❌ $service health check failed (status=$status, running=$running)"
+            if [ "$status" != 'ACTIVE' ] || [ "$task_def" != "$expected_task_def" ]; then
+              echo "❌ $service not on the new revision (status=$status, task_definition=$task_def, expected=$expected_task_def)"
               exit 1
             fi
-            echo "✅ $service is healthy (status=$status, running=$running)"
-          done
+            echo "✅ $service is active on $task_def"
+          }
 
-      - name: Get running task ARN
-        id: get-task
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          task_arn=$(aws ecs list-tasks \
-            --cluster '${{ env.PROD_ECS_CLUSTER }}' \
-            --service-name '${{ env.PROD_ECS_SERVICE }}' \
-            --desired-status RUNNING \
-            --query 'taskArns[0]' \
-            --output text)
-
-          if [ "$task_arn" = "None" ] || [ -z "$task_arn" ]; then
-            echo "::warning::No running tasks found for notification"
-            exit 1
-          fi
-
-          # Extract task ID from ARN (format: arn:aws:ecs:region:account:task/cluster/task-id)
-          task_id=$(echo "$task_arn" | awk -F'/' '{print $NF}')
-          echo "task_id=$task_id" >> "$GITHUB_OUTPUT"
+          verify_service '${{ env.PROD_ECS_SERVICE }}' "$GRAPH_WORKER_TASK_DEF"
+          verify_service '${{ env.PROD_ECS_NOTEBOOK_SERVICE }}' "$SANDBOX_WORKER_TASK_DEF"
 
       - name: Notify success
         if: success()
@@ -207,12 +198,11 @@ jobs:
         uses: actions/github-script@v8
         env:
           IMAGE_TAG: ${{ steps.pick-tag.outputs.image_tag }}
-          TASK_ID: ${{ steps.get-task.outputs.task_id }}
         with:
           script: |
             const imageTag = process.env.IMAGE_TAG
-            const taskId = process.env.TASK_ID
-            const taskUrl = `https://console.aws.amazon.com/ecs/home?region=${{ env.AWS_REGION }}#/clusters/${{ env.PROD_ECS_CLUSTER }}/tasks/${taskId}/details`
+            // the graph worker's ECS service page
+            const serviceUrl = `https://console.aws.amazon.com/ecs/v2/clusters/${{ env.PROD_ECS_CLUSTER }}/services/${{ env.PROD_ECS_SERVICE }}?region=${{ env.AWS_REGION }}`
 
             // Find open approval issue
             const issues = await github.rest.issues.listForRepo({
@@ -230,7 +220,7 @@ jobs:
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: issue.number,
-                body: `✅ Production deployment completed successfully.\n\nDeployed SHA: \`${imageTag}\`\n\n**Production Task:** ${taskUrl}`
+                body: `✅ Production deployment completed successfully.\n\nDeployed SHA: \`${imageTag}\`\n\n**Production Service:** ${serviceUrl}`
               })
 
               await github.rest.issues.update({
@@ -253,9 +243,59 @@ jobs:
                   ``,
                   `Deployed SHA: \`${imageTag}\``,
                   ``,
-                  `**Production Task:** ${taskUrl}`,
+                  `**Production Service:** ${serviceUrl}`,
                   ``,
                   `_Note: This deployment was triggered manually without a staging approval._`
                 ].join('\n')
               })
+            }
+
+      - name: Tag release
+        # tags the deployed commit as backend-v{version} once per version; the
+        # API and worker deploys both run this step, so the second one finds
+        # the tag already there
+        if: success()
+        continue-on-error: true
+        uses: actions/github-script@v8
+        env:
+          HEAD_SHA: ${{ steps.pick-tag.outputs.head_sha }}
+        with:
+          script: |
+            const owner = context.repo.owner
+            const repo = context.repo.repo
+            const sha = process.env.HEAD_SHA
+
+            // reads pyproject.toml at the deployed commit through the API
+            const file = await github.rest.repos.getContent({
+              owner,
+              repo,
+              path: 'backend/pyproject.toml',
+              ref: sha
+            })
+            const pyproject = Buffer.from(file.data.content, 'base64').toString()
+            // matches the package version line, e.g. version = '0.2.0' -> 0.2.0
+            const match = pyproject.match(/^version = ['"]([^'"]+)['"]/m)
+            if (!match) {
+              core.warning('No version line found in backend/pyproject.toml')
+              return
+            }
+            const tagName = `backend-v${match[1]}`
+
+            try {
+              const existing = await github.rest.git.getRef({
+                owner,
+                repo,
+                ref: `tags/${tagName}`
+              })
+              core.notice(`${tagName} already exists on ${existing.data.object.sha}`)
+            } catch (error) {
+              // 404 means the tag is new for this version
+              if (error.status !== 404) throw error
+              await github.rest.git.createRef({
+                owner,
+                repo,
+                ref: `refs/tags/${tagName}`,
+                sha
+              })
+              core.notice(`Created ${tagName} on ${sha}`)
             }
