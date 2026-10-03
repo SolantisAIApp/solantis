@@ -21,16 +21,9 @@ interface TableDisplayProps {
   preview: Preview;
   cellMeta: Record<string, Record<string, CellMeta>>;
   threshold: number;
-  /** Controls the row count label. Default 'sample_review'. */
-  mode?: 'sample_review' | 'full_review';
 }
 
-const TableDisplay = ({
-  preview,
-  cellMeta,
-  threshold,
-  mode = 'sample_review',
-}: TableDisplayProps) => {
+const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<'all' | 'filled'>('all');
   const [activeCell, setActiveCell] = useState<{
@@ -252,12 +245,7 @@ const TableDisplay = ({
       {/* Pagination */}
       <div className='mt-2.5 flex items-center justify-between px-1'>
         <span className='font-mono text-xs text-muted-foreground'>
-          {filteredRows.length}{' '}
-          {filter === 'filled'
-            ? 'filled'
-            : mode === 'full_review'
-              ? ''
-              : 'sample'}{' '}
+          {filteredRows.length} {filter === 'filled' ? 'filled' : 'preview'}{' '}
           rows &middot; page {page + 1} of {totalPages}
         </span>
         <div className='flex gap-1.5'>
