@@ -3,34 +3,17 @@
 /*
   ResultsContent — review panel rendered by TaskRunShell on SUCCESS.
 
-  Displays: phase pill + avg confidence, run summary, optional markdown
-  summary, source stats, confidence slider, preview table, and actions.
+  Displays: avg confidence, run summary, optional markdown summary,
+  source stats, confidence slider, preview table, and actions.
 
-  Primary actions:
-    • sample       → "Accept & Process Full Dataset" (calls parent onAccept)
-    • full_review  → "Accept & Download" (opens DownloadModal)
-
-  `phase` switches text, slider floor (sampleThreshold in full_review),
-  table/mode flags, and reject-modal mode.
+  Actions: "Reject" (opens FeedbackRejectModal) and "Accept & Download"
+  (opens DownloadModal).
 */
 
 import { useState } from 'react';
-import {
-  Check,
-  Download,
-  FlaskConical,
-  Loader2,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import TableDisplay from '@/components/table-display';
 import RunSummary from '@/components/run-summary';
 import TextSummary from '@/components/text-summary';
@@ -40,7 +23,6 @@ import FeedbackRejectModal from '@/components/feedback-reject-modal';
 import DownloadModal from '@/components/download-modal';
 import type {
   CellMeta,
-  FullResult,
   TaskResult,
   TaskResultResponse,
 } from '@/lib/types/task-result';
@@ -60,39 +42,24 @@ function countCells(
   return { filled, active };
 }
 
-export type Phase = 'sample_review' | 'full_review';
-
 export function ResultsContent({
   data,
   taskId,
   threshold,
   setThreshold,
-  phase,
-  onAccept,
-  sampleThreshold,
-  fullRunPending,
-  fullRunError,
 }: {
   data: TaskResultResponse;
   taskId: string;
   threshold: number;
   setThreshold: (v: number) => void;
-  phase: Phase;
-  onAccept: () => void;
-  /** Sample-phase threshold; used as the slider minimum in `full_review`. */
-  sampleThreshold: number;
-  /** True while the approve-sample → full-run mutation is in flight. */
-  fullRunPending: boolean;
-  /** Error message from the approve-sample mutation, or null. */
-  fullRunError: string | null;
 }) {
   const { setStep } = useStep();
   const [rejectOpen, setRejectOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const taskResult = data.result as TaskResult;
   /* `final_response` is the recovery output: preview table + cell_meta, run_stats,
-  optional markdown summary, and CSV/Parquet download URIs on full runs.
-  Typed as FinalResult */
+  optional markdown summary, and CSV/Parquet download URLs.
+  Typed as RunResult */
   const { final_response: result } = taskResult;
   const avgConfidence = result?.run_stats?.recovery_stats?.average_confidence;
   const cellMeta = result.preview?.meta.cell_meta ?? {};
@@ -103,51 +70,8 @@ export function ResultsContent({
 
   return (
     <div className='flex flex-col gap-5'>
-      {/* Phase pill + avg confidence */}
-      <div className='flex items-center justify-between'>
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              {phase === 'full_review' ? (
-                <span className='flex cursor-help items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-3 py-1 text-xs font-semibold text-success'>
-                  <Sparkles className='h-3.5 w-3.5' />
-                  FULL DATASET
-                </span>
-              ) : (
-                <span className='flex cursor-help items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning'>
-                  <FlaskConical className='h-3.5 w-3.5' />
-                  SAMPLE PREVIEW
-                </span>
-              )}
-            </TooltipTrigger>
-            {phase === 'full_review' ? (
-              <TooltipContent
-                side='right'
-                className='border-success/30 bg-success/20 text-success-foreground'
-              >
-                <p className='font-semibold text-success'>
-                  You are reviewing the full dataset
-                </p>
-                <p className='mt-0.5 font-normal text-muted-foreground'>
-                  Use the confidence threshold slider to filter the preview to
-                  cells at or above your chosen confidence.
-                </p>
-              </TooltipContent>
-            ) : (
-              <TooltipContent
-                side='right'
-                className='border-warning/30 bg-warning/20 text-warning-foreground'
-              >
-                <p className='font-semibold text-warning'>
-                  You are reviewing a sample
-                </p>
-                <p className='mt-0.5 font-normal text-muted-foreground'>
-                  This preview prioritizes rows with the most changes.
-                </p>
-              </TooltipContent>
-            )}
-          </Tooltip>
-        </TooltipProvider>
+      {/* Avg confidence */}
+      <div className='flex items-center justify-end'>
         {avgConfidence != null && (
           <span className='rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary'>
             Avg. Confidence {Math.round(avgConfidence * 100)}%
@@ -174,13 +98,14 @@ export function ResultsContent({
       )}
 
       {/* Confidence threshold slider */}
+      {/* TODO(#546): send the threshold in the gate reply on Accept so the
+          graph filters the download; for now it only filters the preview */}
       {result.preview && (
         <ConfidenceThreshold
           value={threshold}
           onChange={setThreshold}
           filledCount={filledCount}
           activeCount={activeCount}
-          min={phase === 'full_review' ? sampleThreshold : 0}
         />
       )}
 
@@ -190,7 +115,6 @@ export function ResultsContent({
           preview={result.preview}
           cellMeta={cellMeta}
           threshold={threshold}
-          mode={phase === 'full_review' ? 'full_review' : 'sample_review'}
         />
       )}
 
@@ -201,45 +125,24 @@ export function ResultsContent({
           <Button
             variant='destructive-outline'
             onClick={() => setRejectOpen(true)}
-            disabled={fullRunPending}
           >
             <X className='size-4' />
             Reject
           </Button>
-          {phase === 'sample_review' ? (
-            <Button
-              variant='success'
-              onClick={onAccept}
-              disabled={fullRunPending}
-            >
-              {fullRunPending ? (
-                <Loader2 className='size-4 animate-spin' />
-              ) : (
-                <Check className='size-4' />
-              )}
-              Accept & Process Full Dataset
-            </Button>
-          ) : (
-            /* Accept & Download: opens DownloadModal (see below) */
-            <Button
-              variant='success'
-              onClick={() => {
-                setStep(5);
-                setDownloadOpen(true);
-              }}
-            >
-              <Download className='size-4' />
-              Accept & Download
-            </Button>
-          )}
+          {/* Accept & Download: opens DownloadModal (see below) */}
+          {/* TODO(#546): send the gate reply (decision, threshold, format)
+              via respondToGate() and download the one URL it returns */}
+          <Button
+            variant='success'
+            onClick={() => {
+              setStep(3);
+              setDownloadOpen(true);
+            }}
+          >
+            <Download className='size-4' />
+            Accept & Download
+          </Button>
         </div>
-        {/* surface backend error (e.g. expired sample task) inline so
-            the user knows why nothing happened after clicking Accept */}
-        {fullRunError && (
-          <div className='rounded border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive'>
-            {fullRunError}
-          </div>
-        )}
       </div>
       {/* Modal opened by Reject — feedback / rejection flow for this run */}
       {rejectOpen && (
@@ -249,7 +152,6 @@ export function ResultsContent({
           taskId={taskId}
           runId={taskResult.run_id}
           confidenceThreshold={threshold}
-          mode={phase === 'full_review' ? 'full_review' : 'sample_review'}
         />
       )}
       {/* Modal opened by Accept & Download — CSV / Parquet download */}
@@ -258,18 +160,10 @@ export function ResultsContent({
           open={downloadOpen}
           onOpenChange={(open) => {
             setDownloadOpen(open);
-            if (!open) setStep(4);
+            if (!open) setStep(2);
           }}
-          csvUrl={
-            'result_csv_url' in result
-              ? (result as FullResult).result_csv_url
-              : null
-          }
-          parquetUrl={
-            'result_parquet_url' in result
-              ? (result as FullResult).result_parquet_url
-              : null
-          }
+          csvUrl={result.result_csv_url}
+          parquetUrl={result.result_parquet_url}
         />
       )}
     </div>

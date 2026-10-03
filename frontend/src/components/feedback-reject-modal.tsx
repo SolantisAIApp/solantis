@@ -35,22 +35,14 @@ interface FeedbackRejectModalProps {
   taskId: string;
   runId: string;
   confidenceThreshold: number;
-  mode?: 'sample_review' | 'full_review';
 }
 
 type ModalState = 'form' | 'retry' | 'thankyou';
 
-const SAMPLE_FEEDBACK_OPTIONS = [
+const FEEDBACK_OPTIONS = [
   'The filled values look incorrect',
   'Not enough values were filled',
   'Values filled but formatting is wrong',
-  'Something else (add details below)',
-];
-
-const FULL_REVIEW_FEEDBACK_OPTIONS = [
-  'Unexpected values appeared in rows not in the sample',
-  'Too many cells were left empty at this confidence level',
-  'Data types or formatting issues in filled values',
   'Something else (add details below)',
 ];
 
@@ -141,13 +133,8 @@ export default function FeedbackRejectModal({
   taskId,
   runId,
   confidenceThreshold,
-  mode = 'sample_review',
 }: FeedbackRejectModalProps) {
   const router = useRouter();
-  const feedbackOptions =
-    mode === 'full_review'
-      ? FULL_REVIEW_FEEDBACK_OPTIONS
-      : SAMPLE_FEEDBACK_OPTIONS;
   const [state, setState] = useState<ModalState>('form');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [text, setText] = useState('');
@@ -178,17 +165,14 @@ export default function FeedbackRejectModal({
         type: 'reject',
         run_id: runId,
         task_id: taskId,
-        // map UI vocab to backend graph_mode vocab
-        mode: mode === 'full_review' ? 'full' : 'sample',
         selected: [...selected],
         // strip leading/trailing whitespace before sending
         text: text.trim(),
         confidence_threshold: confidenceThreshold,
         timestamp: new Date().toISOString(),
       });
-      track(
-        mode === 'full_review' ? 'Full Result Rejected' : 'Sample Rejected'
-      );
+      // TODO: rename to 'Result Rejected' now that there is one review
+      track('Full Result Rejected');
       // only advance to the thank-you state after S3 confirms write
       setState('thankyou');
     } catch {
@@ -227,7 +211,7 @@ export default function FeedbackRejectModal({
               </DialogHeader>
 
               <div className='mt-4 flex flex-col gap-1.5'>
-                {feedbackOptions.map((option) => {
+                {FEEDBACK_OPTIONS.map((option) => {
                   const isSelected = selected.has(option);
                   return (
                     <button
