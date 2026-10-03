@@ -5,7 +5,7 @@ from langgraph.graph import END, StateGraph
 
 from solantis_mvp.redis.checkpointer import get_checkpointer
 from solantis_mvp.redis.config import RedisSettings
-from solantis_mvp.worker.edges.pipeline_builder import (
+from solantis_mvp.worker.edges.fill_graph import (
     route_null_profiler_result,
     route_pipeline_builder_result,
 )
@@ -19,23 +19,23 @@ from solantis_mvp.worker.nodes.graph_output_handler import (
 from solantis_mvp.worker.nodes.load_null_profiler import load_null_profiler
 from solantis_mvp.worker.nodes.profiler import profiler
 from solantis_mvp.worker.nodes.sampler import sampler
-from solantis_mvp.worker.schemas.state import SampleGraphState
+from solantis_mvp.worker.schemas.state import FillGraphState
 
 # module-level cache so the graph is built once per worker process
 _graph: Optional[Runnable] = None
 
 
-def build_sample_graph(
+def build_fill_graph(
     redis_settings: RedisSettings,
     *,
     debug: bool = True,
 ) -> Runnable:
-    """Build the sample recovery graph."""
+    """Build the fill graph."""
     global _graph
     if _graph is not None:
         return _graph
 
-    builder = StateGraph(SampleGraphState)
+    builder = StateGraph(FillGraphState)
 
     # preprocessing
     builder.add_node('load_null_profiler', load_null_profiler)

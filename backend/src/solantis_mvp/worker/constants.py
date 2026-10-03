@@ -97,14 +97,3 @@ JSON_SAMPLE_STRING_TRUNCATE_LENGTH = 200
 # MissingValueReport: avg span length at or below this threshold classifies
 # missingness as "scattered" (mostly single-rows); above it is "multi_block"
 NULL_SCATTERED_AVG_SPAN_THRESHOLD = 3.0
-
-# node name → type classification for logging
-NODE_TYPES: dict[str, str] = {
-    'load_null_profiler': 'preprocessing',
-    'profiler': 'preprocessing',
-    'sampler': 'preprocessing',
-    'planner': 'core',
-    'confidence_scorer': 'postprocessing',
-    'graph_output_handler': 'postprocessing',
-    'executor': 'core',
-}

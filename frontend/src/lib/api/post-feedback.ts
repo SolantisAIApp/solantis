@@ -8,9 +8,6 @@ export interface FeedbackPayload {
   type: 'reject';
   run_id: string;
   task_id: string;
-  // backend graph_mode vocabulary ('sample' | 'full'), not the UI's
-  // 'sample_review' | 'full_review' — caller maps before posting
-  mode: 'sample' | 'full';
   selected: string[];
   text: string;
   confidence_threshold: number;

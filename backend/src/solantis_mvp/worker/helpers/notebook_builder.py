@@ -8,13 +8,14 @@ import nbformat
 import polars as pl
 from nbclient import NotebookClient
 
+from solantis_mvp.helpers.file_storage import generate_run_tmp_path
 from solantis_mvp.worker.constants import (
     PUBLIC_WEB_HANDLE,
     SOURCELESS_HANDLES,
 )
 from solantis_mvp.worker.helpers.operators import find_operator
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.recovery_plan import StepUnion
+from solantis_mvp.worker.schemas.plan import Step
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('solantis.graph')
@@ -147,7 +148,7 @@ assert empty_cells == 0 or filled_cells > 0, (
 
 
 def _parameters_code(
-    step: StepUnion,
+    step: Step,
     dataset_profile: Optional[DatasetProfile],
 ) -> str:
     """Returns source code for the parameters cell.
@@ -202,7 +203,7 @@ def _input_code() -> str:
     )
 
 
-def _imports_code(step: StepUnion) -> str:
+def _imports_code(step: Step) -> str:
     """Returns source code for the imports cell.
 
     Args:
@@ -338,7 +339,7 @@ def _source_metadata_code(source: SourceMetadata) -> str:
 
 
 def _find_source_for_step(
-    step: StepUnion,
+    step: Step,
     sources_metadata: list[SourceMetadata],
 ) -> SourceMetadata | None:
     """Match step.source_handle to a SourceMetadata entry.
@@ -471,10 +472,13 @@ def _execute_setup_cells(notebook: nbformat.NotebookNode) -> None:
 
 
 def build_step_notebook(
-    step: StepUnion,
+    step: Step,
     dataset_profile: Optional[DatasetProfile],
     sources_metadata: Optional[list[SourceMetadata]] = None,
     run_setup_cells: bool = True,
+    *,
+    user_id: str,
+    run_id: str,
 ) -> str:
     """Create, execute, and persist a per-step Jupyter notebook.
 
@@ -493,16 +497,19 @@ def build_step_notebook(
         step: the dispatched recovery step, providing input/output
             dataset URIs, description, target columns, strategy,
             validation criteria, source context, and expected confidence.
-        dataset_profile: sample dataset profile propagated from parent
+        dataset_profile: dataset profile propagated from parent
             state. If None, the profile cell renders a placeholder.
         sources_metadata: source dataset metadata from parent state.
             Used to find and load the source dataset for source-based
             strategies.
         run_setup_cells: Whether to execute the setup cells now, so an
             agent can read their outputs. Operator notebooks skip it.
+        user_id: The user the run belongs to, for the run's folder.
+        run_id: The run's id, for the run's folder.
 
     Returns:
-        Absolute filesystem path to the written notebook.
+        Absolute filesystem path to the written notebook, e.g.
+        '/tmp/solantis_mvp/{user_id}/{run_id}/steps/step_1_notebook.ipynb'.
     """
     if step.input_dataset_uri is None:
         raise ValueError(
@@ -515,8 +522,13 @@ def build_step_notebook(
             'step_dispatcher must resolve it before notebook scaffolding'
         )
 
-    # e.g. step_id "step_1" -> /tmp/step_1_notebook.ipynb
-    notebook_path = f'/tmp/{step.step_id}_notebook.ipynb'
+    # e.g. step_id "step_1" -> <run folder>/steps/step_1_notebook.ipynb
+    notebook_path = generate_run_tmp_path(
+        user_id=user_id,
+        run_id=run_id,
+        folder='steps',
+        file_name=f'{step.step_id}_notebook.ipynb',
+    )
 
     # create a new notebook object
     notebook = nbformat.v4.new_notebook()
@@ -677,9 +689,7 @@ FILL_EMPTY_CELLS = (
 )
 
 
-def _find_operator_parameters(
-    operator: str, step: StepUnion
-) -> dict[str, object]:
+def _find_operator_parameters(operator: str, step: Step) -> dict[str, object]:
     """Find the values an operator's functions run with.
 
     Args:
@@ -761,7 +771,7 @@ def _write_operator_call_cells(operator: str) -> list[nbformat.NotebookNode]:
     return cells
 
 
-def insert_operator_cells(notebook_path: str, step: StepUnion) -> None:
+def insert_operator_cells(notebook_path: str, step: Step) -> None:
     """Add the cells that run the step's operator to its notebook.
 
     Inserts, before the validation cell, a short task cell, the Operator
@@ -820,7 +830,7 @@ def insert_operator_cells(notebook_path: str, step: StepUnion) -> None:
 
 def insert_task_cell(
     notebook_path: str,
-    step: StepUnion,
+    step: Step,
 ) -> None:
     """Insert a task instruction markdown cell into the notebook.
 
@@ -906,26 +916,3 @@ def insert_seed_code_cell(notebook_path: str) -> None:
         task_idx + 1,
         notebook_path,
     )
-
-
-def replace_task_cell(notebook_uri: str, step: StepUnion) -> None:
-    """Remove the existing 'task' cell and insert a fresh one for `step`.
-
-    Used by engineer on first reuse-failure entry, where the
-    sample-run notebook's task cell still reflects the sample step.
-
-    Args:
-        notebook_uri: Path to the .ipynb file.
-        step: The full-mode recovery step whose details are rendered
-            into the new task cell.
-    """
-    # strip the existing task cell, then reuse insert_task_cell to add
-    # a fresh one positioned correctly relative to the validation cell
-    nb = nbformat.read(notebook_uri, as_version=4)
-    nb.cells = [
-        cell
-        for cell in nb.cells
-        if 'task' not in (cell.metadata.get('tags') or [])
-    ]
-    nbformat.write(nb, notebook_uri)
-    insert_task_cell(notebook_uri, step)

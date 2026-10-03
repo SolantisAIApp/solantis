@@ -43,6 +43,8 @@ def notebook_scaffolder(worker_state: StepWorkerState) -> Command:
                 worker_state.dataset_profile,
                 worker_state.sources_metadata,
                 run_setup_cells=False,
+                user_id=worker_state.user_id,
+                run_id=worker_state.run_id,
             )
             # the operator cells: a short task cell, the Operator parameters
             # and the locked calls of the operator functions
@@ -56,6 +58,8 @@ def notebook_scaffolder(worker_state: StepWorkerState) -> Command:
                 worker_state.dataset_profile,
                 worker_state.sources_metadata,
                 run_setup_cells=True,
+                user_id=worker_state.user_id,
+                run_id=worker_state.run_id,
             )
             insert_task_cell(notebook_path, step)
             # the seed cell is the empty code cell after the task cell

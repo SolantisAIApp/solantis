@@ -3,7 +3,8 @@
 import ast
 import json
 import logging
-from typing import Annotated, Any, List, Literal
+from pathlib import Path
+from typing import Annotated, Any, List
 
 import jupytext  # type: ignore[import-untyped]
 import nbformat
@@ -280,8 +281,9 @@ def write_script(
     if not script.strip():
         return json.dumps({'error': 'Script cannot be empty.'})
 
-    # save script to a temp file for debugging
-    draft_path = f'/tmp/{step_id}_draft.py'
+    # save script to a temp file for debugging, next to the step notebook
+    # in the run folder, e.g. steps/step_1_draft.py
+    draft_path = str(Path(notebook_uri).with_name(f'{step_id}_draft.py'))
     with open(draft_path, 'w') as f:
         f.write(script)
 
@@ -633,7 +635,6 @@ def validate(
     parameters: Annotated[dict, InjectedToolArg],
     user_id: Annotated[str, InjectedToolArg],
     run_id: Annotated[str, InjectedToolArg],
-    graph_mode: Annotated[Literal['sample', 'full'], InjectedToolArg],
 ) -> str:
     """Execute the notebook and check if the validation cell passes.
 
@@ -657,7 +658,6 @@ def validate(
         notebook_uri=notebook_uri,
         user_id=user_id,
         run_id=run_id,
-        graph_mode=graph_mode,
         parameters=parameters,
     )
     # the notebook's LLM calls and web requests go to the run's cost table

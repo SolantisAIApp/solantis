@@ -1,17 +1,15 @@
 """Plan reviewer node for the pipeline builder subgraph.
 
-TODO: stub — this node currently auto-approves every plan the planner
-emits without any review logic. Replace with a real plan_reviewer node
-that inspects pending_plan, optionally rejects with
-plan_review_feedback (routing back to the planner), and only writes
-plan + initial step_statuses on approval.
+TODO: remove this node. It auto-approves every plan the planner emits
+without any review logic. The user's plan review (#339) replaces it,
+and the user's feedback then routes back to the planner's fix mode.
 """
 
 import logging
 from typing import TypedDict
 
 from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
-from solantis_mvp.worker.schemas.recovery_plan import PlanUnion
+from solantis_mvp.worker.schemas.plan import Plan
 from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
@@ -21,7 +19,7 @@ log = logging.getLogger('solantis.graph')
 class PlanReviewerOutput(TypedDict, total=False):
     """Partial state update returned by the plan reviewer node."""
 
-    plan: PlanUnion
+    plan: Plan
     step_statuses: list[StepStatus]
     error: GraphError
 

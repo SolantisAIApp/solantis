@@ -1,17 +1,17 @@
 """Planner node for the pipeline builder subgraph.
 
-Explores the target and source datasets via tools, then emits a
-structured SampleRecoveryPlan as a terminal tool call.
+Explores the target and source datasets via tools, then emits the plan
+as a terminal tool call.
 """
 
 import json
 import logging
 import time
-from typing import Literal, TypedDict, TypeVar, cast
+from typing import Literal, TypedDict, cast
 
 import polars as pl
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage, ToolCall, ToolMessage
 from pydantic import ValidationError
 
 from solantis_mvp.worker.config import settings
@@ -22,16 +22,8 @@ from solantis_mvp.worker.helpers.llm_cost import (
     record_llm_call,
     record_unmeasured_call,
 )
-from solantis_mvp.worker.helpers.prompt_builder import (
-    build_confidence_floor_section,
-    build_prompt_messages,
-)
-from solantis_mvp.worker.schemas.recovery_plan import (
-    BaseRecoveryPlan,
-    FullDatasetRecoveryPlan,
-    PlanUnion,
-    SampleRecoveryPlan,
-)
+from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
+from solantis_mvp.worker.schemas.plan import Plan
 from solantis_mvp.worker.schemas.state import (
     GraphError,
     PipelineBuilderState,
@@ -44,7 +36,6 @@ from solantis_mvp.worker.tools.exploration_tools import (
     explore_target_rows,
     explore_target_schema,
     find_web_sources,
-    inspect_target_rows,
     list_sources,
     open_url,
     query_target_dataset,
@@ -53,49 +44,102 @@ from solantis_mvp.worker.tools.exploration_tools import (
 
 log = logging.getLogger('solantis.graph')
 
-# generic over plan subtypes so helpers can accept either
-# SampleRecoveryPlan or FullDatasetRecoveryPlan
-PlanT = TypeVar('PlanT', bound=BaseRecoveryPlan)
-
 
 class PlannerOutput(TypedDict, total=False):
     """Partial state update returned by the planner node."""
 
-    pending_plan: PlanUnion
+    pending_plan: Plan
     error: GraphError
 
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
-# most open_url calls per planner run; each puts up to 10,000 characters of
-# a page into the planner's context, resent on every later turn. The
-# open_url tool description states this number too
-# NOTE: might need to be raised if there is evidence the planner must open more
-# to get the information it needs
-MAX_OPEN_URL_CALLS = 2
+# the planner's last turns, in which only a spot check or the plan runs;
+# the planner reads a turn's tool results in the next turn, so 3 leave it
+# two turns to submit a valid plan
+FINAL_TURNS = 3
+FINAL_TURN_TOOLS = ('web_source_spot_check',)
+FINAL_TURNS_MESSAGE = (
+    'You have explored enough. Build the plan from what you have learned '
+    'and submit it now.'
+)
+# how many turns before the cap the planner is told how many are left
+HEADS_UP_TURNS_LEFT = 5
+# the most calls of each limited tool per planner run, counted per the
+# values of its counted_per arguments, e.g. explore_target_column once per
+# column; each call costs a planner turn, so a limit gives enough to decide.
+# The planner system prompt states these limits as "at most" counts
+TOOL_CALL_LIMITS: dict[str, dict] = {
+    'explore_target_schema': {
+        'limit': 1,
+        'counted_per': (),
+        'message': 'You already have the result of explore_target_schema.',
+    },
+    'list_sources': {
+        'limit': 1,
+        'counted_per': (),
+        'message': 'You already have the result of list_sources.',
+    },
+    'explore_target_column': {
+        'limit': 1,
+        'counted_per': ('column',),
+        'message': 'You already have the statistics of column {column}.',
+    },
+    'explore_source_column': {
+        'limit': 1,
+        'counted_per': ('source_handle', 'column'),
+        'message': (
+            'You already have the statistics of column {column} of '
+            '{source_handle}.'
+        ),
+    },
+    'explore_target_rows': {
+        'limit': 2,
+        'counted_per': ('columns',),
+        'message': (
+            'You have seen enough rows of the target. To see specific rows, '
+            'use query_target_dataset.'
+        ),
+    },
+    # the same query always returns the same result, so it runs once
+    'query_target_dataset': {
+        'limit': 1,
+        'counted_per': ('sql',),
+        'message': 'You already have the result of this query.',
+    },
+    # NOTE: once the SQL tool covers sources, point this message at it like
+    # the explore_target_rows one
+    'explore_source_rows': {
+        'limit': 2,
+        'counted_per': ('source_handle', 'columns'),
+        'message': 'You have seen enough rows of {source_handle}.',
+    },
+    # each call puts up to 10,000 characters of a page into the planner's
+    # context, resent on every later turn
+    # NOTE: might need to be raised if there is evidence the planner must
+    # open more to get the information it needs
+    'open_url': {
+        'limit': 2,
+        'counted_per': (),
+        'message': (
+            'You have opened enough pages. To test a candidate source, use '
+            'web_source_spot_check.'
+        ),
+    },
+}
 
-# tools available when planning from a sample
-SAMPLE_EXPLORATION_TOOLS = [
+# tools the planner explores the data with
+EXPLORATION_TOOLS = [
     explore_target_schema,
     explore_target_rows,
     explore_target_column,
+    query_target_dataset,
     list_sources,
     explore_source_rows,
     explore_source_column,
     find_web_sources,
     open_url,
     web_source_spot_check,
-]
-
-# tools available when adapting a sample plan for the full dataset
-FULL_EXPLORATION_TOOLS = [
-    inspect_target_rows,
-    query_target_dataset,
-    web_source_spot_check,
-    open_url,
-    list_sources,
-    explore_source_rows,
-    explore_source_column,
 ]
 
 
@@ -129,15 +173,15 @@ def _build_sources_summary(sources_metadata: list[SourceMetadata]) -> str:
     return '\n'.join(entries) if entries else 'No source datasets available.'
 
 
-def _build_sample_messages(
+def _build_messages(
     mode: Literal['initial', 'fix'],
     state: PipelineBuilderState,
     sources_summary: str,
 ) -> list:
-    """Load and format sample-mode planner prompts.
+    """Load and format the planner prompts.
 
     Args:
-        mode: Sample planning mode — 'initial' for first-time planning,
+        mode: Planning mode — 'initial' for first-time planning,
             'fix' for revising after reviewer feedback.
         state: Current PipelineBuilderState with dataset context.
         sources_summary: Pre-built text summary of available sources.
@@ -151,7 +195,7 @@ def _build_sample_messages(
 
     if mode == 'fix':
         fix_prompt_version = settings.planner_initial_fix_user_prompt_version
-        user_key = f'v{fix_prompt_version}_planner_sample_initial_fix_user'
+        user_key = f'v{fix_prompt_version}_planner_initial_fix_user'
         prompt_ids = [system_key, user_key]
         # pass values from state to insert into the prompt
         values_by_prompt = {
@@ -180,9 +224,9 @@ def _build_sample_messages(
             },
         }
     else:
-        # mode == 'initial': first-time sample planning
+        # mode == 'initial': first-time planning
         initial_prompt_version = settings.planner_initial_user_prompt_version
-        user_key = f'v{initial_prompt_version}_planner_sample_initial_user'
+        user_key = f'v{initial_prompt_version}_planner_initial_user'
         prompt_ids = [system_key, user_key]
         values_by_prompt = {
             user_key: {
@@ -205,53 +249,7 @@ def _build_sample_messages(
     return build_prompt_messages(prompt_ids, values_by_prompt)
 
 
-def _build_full_dataset_messages(state: PipelineBuilderState) -> list:
-    """Load and format the full-dataset planner prompts.
-
-    Args:
-        state: Current PipelineBuilderState. Requires `sample_plan`,
-            `dataset_profile`, and `missing_value_report` to be set.
-
-    Returns:
-        List of LangChain BaseMessage objects (system + user) with all
-        placeholders substituted, ready for LLM invocation.
-    """
-    # resolve prompt versions to template registry keys
-    sys_version = settings.planner_full_dataset_system_prompt_version
-    user_version = settings.planner_full_dataset_user_prompt_version
-    system_key = f'v{sys_version}_planner_full_dataset_system'
-    user_key = f'v{user_version}_planner_full_dataset_user'
-
-    # serialize state into the user-prompt placeholder values
-    values_by_prompt = {
-        user_key: {
-            'sample_plan_json': (
-                state.sample_plan.model_dump_json(indent=2)
-                if state.sample_plan
-                else ''
-            ),
-            'dataset_profile': (
-                state.dataset_profile.model_dump_json(indent=2)
-                if state.dataset_profile
-                else ''
-            ),
-            'missing_value_report': (
-                state.missing_value_report.model_dump_json(indent=2)
-                if state.missing_value_report
-                else ''
-            ),
-            'confidence_floor_section': (
-                build_confidence_floor_section(state.confidence_threshold)
-            ),
-        },
-    }
-    # render the templates into BaseMessages with the placeholder values
-    return build_prompt_messages([system_key, user_key], values_by_prompt)
-
-
-def _strip_uri_fields(
-    plan: SampleRecoveryPlan | FullDatasetRecoveryPlan,
-) -> None:
+def _strip_uri_fields(plan: Plan) -> None:
     """Reset URI tracking fields on each step to None in-place.
 
     The LLM may populate `input_dataset_uri` / `output_dataset_uri`
@@ -260,7 +258,7 @@ def _strip_uri_fields(
     code sees the canonical None sentinel.
 
     Args:
-        plan: Any recovery plan (sample or full-dataset).
+        plan: The planner's plan.
     """
     for step in plan.steps:
         step.input_dataset_uri = None
@@ -344,18 +342,70 @@ def _format_plan_errors(
     )
 
 
-# define loop that runs the sample and full dataset planner agent loops
-# driven by parameters passed and returning the relevant plan type
+def _check_call_limit(
+    tool_call: ToolCall, call_counts: dict[tuple, int]
+) -> str | None:
+    """Count a call of a limited tool, or stop it when over the limit.
+
+    Args:
+        tool_call: The planner's tool call, with its `name` and `args`,
+            e.g. {"name": "explore_target_column", "args": {"column":
+            "city"}, "id": "call_3"}.
+        call_counts: How often each limited tool ran so far this run, one
+            counter per tool and counted_per argument values, e.g.
+            {("explore_target_column", ("city",)): 1}; the call is counted
+            here when it may run.
+
+    Returns:
+        The message the planner gets instead of the tool's result when
+        the call is over its tool's limit, e.g. "You already have the
+        statistics of column city."; None when the call may run because
+        its tool has no limit or is within it.
+    """
+    call_limit = TOOL_CALL_LIMITS.get(tool_call['name'])
+    if call_limit is None:
+        return None
+
+    if not call_limit['counted_per']:
+        # a tool counted per run: one counter for all its calls
+        count_key: tuple[str, tuple] = (tool_call['name'], ())
+    else:
+        # a tool counted per arguments: one counter for each distinct
+        # combination of their values, e.g. ("companies", "country") for
+        # column country of source companies
+        argument_values = (
+            tool_call['args'].get(argument)
+            for argument in call_limit['counted_per']
+        )
+        # a list argument such as columns is a set of values: the same
+        # columns in another order ask for the same thing, so they share a
+        # counter. Sorted into a tuple, ["zip", "state"] = ["state", "zip"]
+        counted_args = tuple(
+            tuple(sorted(value)) if isinstance(value, list) else value
+            for value in argument_values
+        )
+        count_key = (tool_call['name'], counted_args)
+
+    if call_counts.get(count_key, 0) >= call_limit['limit']:
+        # fill the message's placeholders from the call's arguments
+        return call_limit['message'].format(**tool_call['args'])
+    # the call may run: add it to its counter, starting at 0
+    call_counts[count_key] = call_counts.get(count_key, 0) + 1
+    return None
+
+
+# define loop that runs the planner agent, driven by the parameters passed
+# and returning the plan
 def _run_planner_agent_loop(
     llm: BaseChatModel,
     tools: list,
     messages: list,
     injected_args: dict,
-    plan_class: type[PlanT],
+    plan_class: type[Plan],
     *,
     plan_context: dict | None = None,
     max_iterations: int = MAX_ITERATIONS,
-) -> PlanT | None:
+) -> Plan | None:
     """Run the planner's tool-calling loop.
 
     Binds `tools + [plan_class]` to the LLM so the LLM can either call
@@ -397,8 +447,10 @@ def _run_planner_agent_loop(
     )
 
     iteration = 0
-    # open_url calls made so far in this run, capped at MAX_OPEN_URL_CALLS
-    open_url_calls = 0
+    # calls of limited tools so far this run, one counter per tool and
+    # counted_per argument values, e.g. {('open_url', ()): 2,
+    # ('explore_target_column', ('city',)): 1}
+    call_counts: dict[tuple, int] = {}
     while iteration < max_iterations:
         # ask the LLM for the next move (tool call or terminal plan), timed
         # for the log, e.g. how long writing the plan takes
@@ -468,12 +520,23 @@ def _run_planner_agent_loop(
 
         # execute each exploration tool call and feed results back
         for tool_call in response.tool_calls:
+            tool_fn = tool_map.get(tool_call['name'])
+            # the message replacing the result of a call over its tool's
+            # limit, or of any call but a spot check in the last turns;
+            # None for a call that may run
+            if (
+                iteration >= max_iterations - FINAL_TURNS
+                and tool_call['name'] not in FINAL_TURN_TOOLS
+            ):
+                limit_message: str | None = FINAL_TURNS_MESSAGE
+            else:
+                limit_message = _check_call_limit(tool_call, call_counts)
             log.warning(
-                '[planner] calling tool=%s args=%s',
+                '[planner] calling tool=%s over_limit=%s args=%s',
                 tool_call['name'],
+                limit_message is not None,
                 json.dumps(tool_call['args'], default=str),
             )
-            tool_fn = tool_map.get(tool_call['name'])
             if tool_call['name'] == plan_tool_name:
                 # the rejected plan submission gets its validation errors
                 result = plan_errors
@@ -481,24 +544,10 @@ def _run_planner_agent_loop(
                 result = json.dumps(
                     {'error': f'Unknown tool: {tool_call["name"]}'}
                 )
-            elif (
-                tool_call['name'] == 'open_url'
-                and open_url_calls >= MAX_OPEN_URL_CALLS
-            ):
-                # over the limit: the page is not opened
-                result = json.dumps(
-                    {
-                        'error': (
-                            'open_url has reached its limit of '
-                            f'{MAX_OPEN_URL_CALLS} calls for this plan. '
-                            'Check a candidate source with '
-                            'web_source_spot_check.'
-                        )
-                    }
-                )
+            elif limit_message is not None:
+                # the call is over its tool's limit: the tool does not run
+                result = limit_message
             else:
-                if tool_call['name'] == 'open_url':
-                    open_url_calls += 1
                 # merge LLM-supplied args with node-injected args (target_uri
                 # etc). tools silently ignore args they don't declare, so a
                 # single shared injected_args dict works for all of them.
@@ -506,6 +555,13 @@ def _run_planner_agent_loop(
                 result = tool_fn.invoke(merged_args)
             messages.append(
                 ToolMessage(content=result, tool_call_id=tool_call['id'])
+            )
+
+        # tell the planner when only a few turns are left; the message joins
+        # this turn's tool results as a text block of the same user turn
+        if max_iterations - iteration - 1 == HEADS_UP_TURNS_LEFT:
+            messages.append(
+                HumanMessage(content=f'{HEADS_UP_TURNS_LEFT} turns left.')
             )
 
         iteration += 1
@@ -523,14 +579,14 @@ def _run_planner_agent_loop(
     forced_plan = forced_llm.invoke(
         messages + [HumanMessage(content='Submit your plan now.')]
     )
-    return cast(PlanT, forced_plan)
+    return cast(Plan, forced_plan)
 
 
-def _plan_sample(
+def _plan(
     state: PipelineBuilderState,
     mode: Literal['initial', 'fix'],
 ) -> PlannerOutput:
-    """Plan against the sample dataset (initial or revision-after-feedback).
+    """Plan against the target dataset (initial or revision-after-feedback).
 
     Args:
         state: Current PipelineBuilderState. Requires `target_dataset_uri`.
@@ -538,7 +594,7 @@ def _plan_sample(
             after plan_reviewer feedback.
 
     Returns:
-        {'pending_plan': SampleRecoveryPlan} on success,
+        {'pending_plan': Plan} on success,
         {'error': GraphError} on failure.
     """
     # validate required state
@@ -554,17 +610,19 @@ def _plan_sample(
     # build the conversation
     sources_metadata = state.sources_metadata or []
     sources_summary = _build_sources_summary(sources_metadata)
-    messages = _build_sample_messages(mode, state, sources_summary)
+    messages = _build_messages(mode, state, sources_summary)
 
-    # load the target parquet for tool injection (sample tools take a
-    # DataFrame in-memory, not a URI)
-    target_df = pl.read_parquet(state.target_dataset_uri)
+    # open the target lazily once; each tool call reads only what it needs
+    target_lf = pl.scan_parquet(state.target_dataset_uri)
 
     # merged into every tool call; tools ignore args they don't declare
     injected_args = {
-        'target_df': target_df,
+        'target_lf': target_lf,
         # the target's path, for tools that read it lazily (spot check)
         'target_uri': state.target_dataset_uri,
+        # the target on S3, for the SQL tool that runs on the sandbox
+        # worker, which can't read this worker's /tmp
+        'target_s3_uri': state.target_s3_uri,
         'sources_metadata': sources_metadata,
     }
 
@@ -573,7 +631,7 @@ def _plan_sample(
     # missing value report, e.g. ["ticker", "city"]
     plan_context = (
         {
-            'dataset_columns': target_df.columns,
+            'dataset_columns': target_lf.collect_schema().names(),
             'columns_with_missing_values': [
                 column.name for column in state.missing_value_report.columns
             ],
@@ -586,12 +644,12 @@ def _plan_sample(
         # run the tool-calling loop until the LLM emits the plan
         plan = _run_planner_agent_loop(
             llm=get_planner_llm(),
-            # pass the full set of sample exploration tools,
-            # including the SampleRecoveryPlan structured output schema
-            tools=SAMPLE_EXPLORATION_TOOLS,
+            # pass the full set of exploration tools,
+            # including the Plan structured output schema
+            tools=EXPLORATION_TOOLS,
             messages=messages,
             injected_args=injected_args,
-            plan_class=SampleRecoveryPlan,
+            plan_class=Plan,
             plan_context=plan_context,
         )
 
@@ -611,112 +669,14 @@ def _plan_sample(
         _strip_uri_fields(plan)
 
         log.info(
-            '🧠 [planner] sample plan emitted: %d steps, mode=%s',
+            '🧠 [planner] plan emitted: %d steps, mode=%s',
             len(plan.steps),
             mode,
         )
         return {'pending_plan': plan}
 
     except Exception as exc:
-        log.exception('[planner] sample planning failed')
-        return {
-            'error': GraphError(
-                error_type='planning_failure',
-                source_node='planner',
-                reason=str(exc),
-            )
-        }
-
-
-def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
-    """Adapt the approved sample plan into a FullDatasetRecoveryPlan.
-
-    Args:
-        state: Current PipelineBuilderState. Requires `sample_plan`,
-            `target_dataset_uri`, and `target_s3_uri` to be set.
-
-    Returns:
-        {'pending_plan': FullDatasetRecoveryPlan} on success,
-        {'error': GraphError} on failure.
-    """
-    # validate required state
-    if state.sample_plan is None:
-        return {
-            'error': GraphError(
-                error_type='planning_failure',
-                source_node='planner',
-                reason='sample_plan is required for full-dataset planning',
-            )
-        }
-    if not state.target_dataset_uri:
-        return {
-            'error': GraphError(
-                error_type='planning_failure',
-                source_node='planner',
-                reason='target_dataset_uri is not set on state',
-            )
-        }
-    if not state.target_s3_uri:
-        return {
-            'error': GraphError(
-                error_type='planning_failure',
-                source_node='planner',
-                reason='target_s3_uri is not set on state',
-            )
-        }
-
-    # build prompt messages, builds system prompt and user prompt, returns
-    # full list of initial messages for the LLM
-    messages = _build_full_dataset_messages(state)
-
-    # merged into every tool call; tools ignore args they don't declare
-    # tools use target dataset uri and sources uris
-    injected_args = {
-        # used for target exploration tools running in main graph worker
-        'target_uri': state.target_dataset_uri,
-        # used for query tool, since its running in another worker, file share
-        # through S3
-        'target_s3_uri': state.target_s3_uri,
-        # used in structured source tools
-        'sources_metadata': state.sources_metadata or [],
-    }
-
-    try:
-        # run the tool-calling loop until the LLM emits the plan
-        plan = _run_planner_agent_loop(
-            llm=get_planner_llm(),
-            # pass the full set of full dataset exploration tools,
-            # including the FullDatasetRecoveryPlan structured output schema
-            tools=FULL_EXPLORATION_TOOLS,
-            messages=messages,
-            injected_args=injected_args,
-            plan_class=FullDatasetRecoveryPlan,
-        )
-
-        if plan is None:
-            return {
-                'error': GraphError(
-                    error_type='planning_failure',
-                    source_node='planner',
-                    reason=(
-                        'LLM stopped without emitting a plan or calling tools'
-                    ),
-                )
-            }
-
-        # strip URI fields the LLM may have populated; the step dispatcher
-        # fills them deterministically, filling them here would cause errors
-        # downstream
-        _strip_uri_fields(plan)
-
-        log.info(
-            '🧠 [planner] full-dataset plan emitted: %d steps',
-            len(plan.steps),
-        )
-        return {'pending_plan': plan}
-
-    except Exception as exc:
-        log.exception('[planner] full-dataset planning failed')
+        log.exception('[planner] planning failed')
         return {
             'error': GraphError(
                 error_type='planning_failure',
@@ -728,63 +688,27 @@ def _plan_full_dataset(state: PipelineBuilderState) -> PlannerOutput:
 
 @measure_node_runtime('planner')
 def planner(state: PipelineBuilderState) -> PlannerOutput:
-    """Planner node: dispatch to the right planning branch based on state.
+    """Planner node: plan for the first time, or revise the plan after
+    review feedback.
 
     Routing rules:
-    - graph_mode == 'sample' (no review feedback): first-time
-      sample-dataset planning via `_plan_sample(mode='initial')`.
-    - graph_mode == 'full': adapt the approved sample plan into a
-      FullDatasetRecoveryPlan via `_plan_full_dataset`.
-    - graph_mode == 'sample' with `plan_review_feedback` set: revise
-      the prior plan based on reviewer feedback via
-      `_plan_sample(mode='fix')`.
-    - Anything else: planning_failure error (should be unreachable).
-
-    TODO: a fix mode for full-dataset planning is not yet implemented;
-    full mode currently ignores `plan_review_feedback`. The plan_reviewer
-    node does not yet run in full-dataset mode.
+    - no review feedback: first-time planning via
+      `_plan(mode='initial')`.
+    - `plan_review_feedback` set: revise the prior plan based on reviewer
+      feedback via `_plan(mode='fix')`.
 
     Args:
         state: Current PipelineBuilderState.
 
     Returns:
-        {'pending_plan': PlanUnion} on success,
+        {'pending_plan': Plan} on success,
         {'error': GraphError} on failure.
     """
-    log.info(
-        '🧠 [planner] start mode=%s has_review_feedback=%s',
-        state.graph_mode,
-        state.plan_review_feedback is not None,
+    # reviewer feedback revises the prior plan; otherwise plan from scratch
+    # NOTE: nothing sets plan_review_feedback yet. It will be used once the
+    # user can review the plan (#339) (plan_reviewer node will be removed)
+    mode: Literal['initial', 'fix'] = (
+        'fix' if state.plan_review_feedback is not None else 'initial'
     )
-
-    # full-dataset mode: adapt sample plan into a FullDatasetRecoveryPlan
-    # graph_mode == 'full' if the planner node is running in the full dataset
-    # recovery graph
-    if state.graph_mode == 'full':
-        return _plan_full_dataset(state)
-
-    # sample mode with reviewer feedback: revise the prior plan, this is set
-    # if planner is running in the sample recovery graph and the plan_reviewer
-    # node has set plan_review_feedback
-    # NOTE: plan_reviewer node is not yet implemented, but planner should be
-    # able to handle it when it is
-    if state.plan_review_feedback is not None:
-        return _plan_sample(state, mode='fix')
-
-    # sample mode, first-time planning, set when planner is running in the
-    # sample recovery graph
-    if state.graph_mode == 'sample':
-        return _plan_sample(state, mode='initial')
-
-    # unreachable: graph_mode is constrained to 'sample' | 'full' on state
-    return {
-        'error': GraphError(
-            error_type='planning_failure',
-            source_node='planner',
-            reason=(
-                f'unreachable mode combination: '
-                f'graph_mode={state.graph_mode!r}, '
-                f'plan_review_feedback={state.plan_review_feedback!r}'
-            ),
-        )
-    }
+    log.info('🧠 [planner] start mode=%s', mode)
+    return _plan(state, mode=mode)

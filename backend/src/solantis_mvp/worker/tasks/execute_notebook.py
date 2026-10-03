@@ -10,6 +10,8 @@ import ast
 import logging
 import re
 import traceback
+from pathlib import Path
+from typing import Literal
 
 import nbformat
 import papermill as pm  # type: ignore[import-untyped]
@@ -18,10 +20,12 @@ from papermill.exceptions import (  # type: ignore[import-untyped]
     PapermillExecutionError,
 )
 
-from solantis_mvp.config import Settings
+from solantis_mvp.config import Env, Settings
 from solantis_mvp.helpers.file_storage import (
     build_executed_notebook_key,
+    delete_run_tmp_file,
     download_s3_to_tmp,
+    generate_run_tmp_path,
 )
 from solantis_mvp.worker.celery_app import app as celery_app
 from solantis_mvp.worker.helpers.llm_cost import find_notebook_costs
@@ -121,6 +125,8 @@ def _syntax_check_cells(nb: nbformat.NotebookNode) -> dict | None:
 )
 def execute_notebook(
     notebook_s3_key: str,
+    user_id: str,
+    run_id: str,
     parameters: dict | None = None,
 ) -> dict:
     """Execute a notebook via Papermill in an isolated kernel.
@@ -132,6 +138,8 @@ def execute_notebook(
 
     Args:
         notebook_s3_key: S3 key for the notebook file.
+        user_id: The user the run belongs to, for the run's folder.
+        run_id: The run's id, for the run's folder.
         parameters: If set, passed to Papermill to override defaults
             declared in the parameters-tagged cell. Typical keys:
             input_path, output_path, dataset_profile.
@@ -142,9 +150,27 @@ def execute_notebook(
         with "notebook_costs" when the notebook ran up to a failed cell.
     """
     bucket = _settings.aws_data_bucket
+    # locally both workers share /tmp, so the sandbox keeps its notebook
+    # copies apart from the graph worker's step notebooks
+    folder: Literal['sandbox/steps', 'steps'] = (
+        'sandbox/steps' if _settings.app_env == Env.local else 'steps'
+    )
+
+    # the sandbox's copy of the notebook, deleted again in the finally below
+    notebook_path = generate_run_tmp_path(
+        user_id=user_id,
+        run_id=run_id,
+        folder=folder,
+        # e.g. step_1_notebook.ipynb
+        file_name=Path(notebook_s3_key).name,
+    )
 
     try:
-        notebook_path = download_s3_to_tmp(notebook_s3_key, bucket)
+        download_s3_to_tmp(
+            s3_key=notebook_s3_key,
+            bucket=bucket,
+            local_path=notebook_path,
+        )
         nb = nbformat.read(notebook_path, as_version=4)
 
         # Fast-fail on syntax errors before starting a kernel.
@@ -206,3 +232,8 @@ def execute_notebook(
             'cell_index': -1,
             'error': f'Unexpected error: {traceback.format_exc()}',
         }
+    finally:
+        # safe to delete: this copy is used only within this call. The
+        # executed copy is in S3, where the engineer reads it back to fix a
+        # failed step, and the next execution downloads the notebook anew
+        delete_run_tmp_file(notebook_path)

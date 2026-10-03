@@ -18,8 +18,7 @@ app = Celery(
     broker=settings.broker_url,
     backend=settings.result_backend_url,
     include=[
-        'solantis_mvp.worker.tasks.run_sample_graph',
-        'solantis_mvp.worker.tasks.run_full_dataset_graph',
+        'solantis_mvp.worker.tasks.run_fill_graph',
         'solantis_mvp.worker.tasks.execute_notebook',
         'solantis_mvp.worker.tasks.run_sql_query',
     ],
@@ -27,7 +26,7 @@ app = Celery(
 
 # set custom keys for Redis broker and result backend for easy querying and
 # to eliminate (unlikely) namespace collisions.
-# will look like: horizon:local:celery:broker: and horizon:local:celery:result:
+# will look like: local:celery:broker: and local:celery:result:
 prefix_base = f'{settings.app_env.value}:celery:'
 
 app.conf.broker_transport_options = {

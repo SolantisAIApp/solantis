@@ -1,6 +1,6 @@
-# Horizon Backend ⚡️
+# Solantis Backend ⚡️
 
-Backend service for Horizon - Python/FastAPI + Celery + LangGraph
+Backend service for Solantis - Python/FastAPI + Celery + LangGraph
 
 ## Architecture
 
@@ -111,18 +111,8 @@ curl http://127.0.0.1:8000/tasks/result/<task_id>
 ```
 
 Replace `<task_id>` with the ID from the POST request. This returns the
-sample run: a plan and a preview built from a sample of the dataset.
-
-10. Approve the sample to run the full dataset
-
-```bash
-curl -X POST http://127.0.0.1:8000/tasks/approve-sample \
-  -H 'Content-Type: application/json' \
-  -d '{"task_id":"<task_id>"}'
-```
-
-This returns a new task_id for the full run, polled at the same
-`/tasks/result/{task_id}` endpoint.
+run's result: a preview of the filled dataset, a summary and download
+links.
 
 ### Health check
 
@@ -171,11 +161,7 @@ backend/
 
 ### Graph Nodes
 
-A run has two stages. The sample graph plans and executes against a sample of
-the dataset; approving that result runs the full-dataset graph, which reuses
-the plan and the step notebooks.
-
-Sample graph:
+Fill graph:
 
 - **load_null_profiler**: Downloads target and sources, builds the missing
   value report that defines which cells may be filled
@@ -185,16 +171,13 @@ Sample graph:
 - **confidence_scorer**: Scores each filled value and adds provenance
 - **graph_output_handler**: Builds the user-facing result and output files
 
-Full-dataset graph: **full_run_bootstrapper** replaces the first three nodes,
-preparing the full dataset; the rest is identical.
-
 Pipeline builder subgraph:
 
 - **planner**: Plans the recovery steps
 - **plan_reviewer**: Approves the plan or returns feedback
 - **step_dispatcher**: Dispatches ready steps and folds their output back
   into the running dataset
-- **templating_engineer**: Scaffolds a notebook for a step
+- **notebook_scaffolder**: Scaffolds a notebook for a step
 - **engineer**: Writes and corrects the step's code
 - **executor**: Runs the notebook on the sandbox worker
 
@@ -202,21 +185,3 @@ Pipeline builder subgraph:
 
 - **S3**: File storage for raw uploads, intermediary files, and outputs
 - **Redis**: Message broker (Celery) and graph checkpointing (LangGraph)
-
-## Logging
-
-Graph execution logs are written to JSONL format and uploaded to S3:
-
-```
-s3://{bucket}/logs/{user_id}/runs/{run_id}/lg_{run_id}_{timestamp}.jsonl
-```
-
-Each log entry contains:
-- `timestamp`: ISO format timestamp
-- `run_id`: Unique run identifier
-- `step_no`: Sequential step number
-- `node_id`: Node name
-- `node_type`: preprocessing, core, or postprocessing
-- `event`: on_node_start or on_node_end
-- `duration_seconds`: Node execution time (on_node_end only)
-- `status`: success or error

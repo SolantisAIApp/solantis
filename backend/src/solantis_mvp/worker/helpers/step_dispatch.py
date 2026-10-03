@@ -1,7 +1,6 @@
 """Helpers for the step dispatcher node."""
 
 import logging
-from typing import Literal
 
 import polars as pl
 
@@ -15,7 +14,7 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.recovery_plan import StepUnion
+from solantis_mvp.worker.schemas.plan import Step
 from solantis_mvp.worker.schemas.state import (
     PipelineBuilderState,
     UncommittedFills,
@@ -48,7 +47,7 @@ def get_status(
     raise KeyError(f'no step status found for step_id={step_id!r}')
 
 
-def find_ready_steps(state: PipelineBuilderState) -> list[StepUnion]:
+def find_ready_steps(state: PipelineBuilderState) -> list[Step]:
     """Return all plan steps that are ready to run.
 
     A step is ready when its status is pending and every step it
@@ -59,7 +58,7 @@ def find_ready_steps(state: PipelineBuilderState) -> list[StepUnion]:
             step_statuses populated.
 
     Returns:
-        A list of StepUnion entries ready for dispatch. Empty if
+        A list of Step entries ready for dispatch. Empty if
         no plan is set or no step currently satisfies the readiness
         conditions.
     """
@@ -72,7 +71,7 @@ def find_ready_steps(state: PipelineBuilderState) -> list[StepUnion]:
         for step_status in state.step_statuses
         if step_status.status == 'completed'
     }
-    ready_steps: list[StepUnion] = []
+    ready_steps: list[Step] = []
     for step in state.plan.steps:
         step_status = get_status(state, step.step_id)
         # skip steps that have already started, completed, or failed
@@ -269,7 +268,7 @@ def _strip_refused_source_entries(
 # TODO: make this one lazy later
 def apply_step_fills(
     merged: pl.DataFrame,
-    step: StepUnion,
+    step: Step,
     mask_ids: dict[str, list[int]],
     known_handles: set[str],
 ) -> tuple[pl.DataFrame, list[UncommittedFills]]:
@@ -478,11 +477,10 @@ def apply_step_fills(
 
 def merge_step_output(
     base_s3_uri: str,
-    step: StepUnion,
+    step: Step,
     step_output_s3_uri: str,
     run_id: str,
     user_id: str,
-    graph_mode: Literal['sample', 'full'],
     bucket: str,
     report: MissingValueReport,
     known_handles: set[str],
@@ -499,7 +497,7 @@ def merge_step_output(
         base_s3_uri: Current running base dataset URI.
         step: The completed step whose output is being merged.
         step_output_s3_uri: URI of the step's output dataset.
-        run_id, user_id, graph_mode, bucket: S3 namespacing.
+        run_id, user_id, bucket: S3 namespacing.
         report: Missing value report defining which cells may be filled,
             built on the same frame the base dataset came from.
         known_handles: Semantic handles of the run's uploaded sources.
@@ -614,9 +612,9 @@ def merge_step_output(
         output_cols.append('source')
     merged = merged.select(output_cols)
 
-    # fresh S3 key per step, partitioned by run_id and graph_mode
+    # fresh S3 key per step, partitioned by run_id
     new_s3_uri = (
-        f's3://{bucket}/{user_id}/{run_id}/{graph_mode}/'
+        f's3://{bucket}/{user_id}/{run_id}/'
         f'intermediary/merged_{step.step_id}.parquet'
     )
     # --- Write ---

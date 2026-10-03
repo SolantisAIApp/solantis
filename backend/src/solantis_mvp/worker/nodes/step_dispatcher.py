@@ -12,12 +12,14 @@ routing decisions:
 """
 
 import logging
+from pathlib import Path
 
 from langgraph.graph import END
 from langgraph.types import Command, Send
 
 from solantis_mvp.helpers.file_storage import (
     download_s3_to_tmp,
+    generate_run_tmp_path,
     s3_uri_to_key,
 )
 from solantis_mvp.worker.config import settings as app_settings
@@ -63,12 +65,12 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     # ============================================================
     #  MERGE PASS — fold completed step outputs into running base
     # ============================================================
-    # sampler / full_run_bootstrapper initialize merged_dataset_uri to
-    # target_s3_uri so it is always set by the time the dispatcher runs
+    # the sampler initializes merged_dataset_uri to target_s3_uri so it
+    # is always set by the time the dispatcher runs
     if state.merged_dataset_uri is None:
         raise ValueError(
-            'merged_dataset_uri is unset on state — sampler / '
-            'full_run_bootstrapper must initialize it'
+            'merged_dataset_uri is unset on state — the sampler must '
+            'initialize it'
         )
     current_merged_uri: str = state.merged_dataset_uri
 
@@ -76,8 +78,8 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     # step output would be taken wholesale
     if state.missing_value_report is None:
         raise ValueError(
-            'missing_value_report is unset on state — sampler / '
-            'full_run_bootstrapper must initialize it'
+            'missing_value_report is unset on state — load_null_profiler '
+            'must initialize it'
         )
 
     # completed steps whose outputs haven't been folded in yet
@@ -114,9 +116,8 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 step=step,
                 step_output_s3_uri=step_status.output_dataset_uri,
                 # S3 path construction for the new merged base
-                run_id=state.run_id or '',
-                user_id=state.user_id or '',
-                graph_mode=state.graph_mode,
+                run_id=state.run_id,
+                user_id=state.user_id,
                 bucket=app_settings.aws_data_bucket,
                 # defines which cells this step is allowed to fill
                 report=state.missing_value_report,
@@ -232,9 +233,18 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
         # at least one step completed: the merged dataset, holding every
         # completed step's values, becomes the run's result; it is
         # downloaded to /tmp for confidence_scorer + graph_output_handler
+        merged_key = s3_uri_to_key(current_merged_uri)
         final_local_path = download_s3_to_tmp(
-            s3_uri_to_key(current_merged_uri),
-            app_settings.aws_data_bucket,
+            # e.g. {user_id}/{run_id}/intermediary/merged_step_5.parquet
+            s3_key=merged_key,
+            bucket=app_settings.aws_data_bucket,
+            # named like its S3 object, e.g. target/merged_step_5.parquet
+            local_path=generate_run_tmp_path(
+                user_id=state.user_id,
+                run_id=state.run_id,
+                folder='target',
+                file_name=Path(merged_key).name,  # e.g. merged_step_5.parquet
+            ),
         )
         log.info(
             '🔀 [step_dispatcher] ✅ %d steps completed, %d failed — final '
@@ -262,12 +272,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     # ============================================================
     #  BRANCH 3 — dispatch every ready step to the notebook scaffolder
     # ============================================================
-    if state.run_id is None or state.user_id is None:
-        raise ValueError(
-            'run_id and user_id must be set on state — cannot dispatch steps'
-        )
-
-    # get ready list[RecoveryStep]
+    # get ready list[Step]
     ready_steps = find_ready_steps(state)
     if not ready_steps:
         # ============================================================
@@ -325,43 +330,22 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 'input_dataset_uri': current_merged_uri,
                 'output_dataset_uri': (
                     f's3://{app_settings.aws_data_bucket}/'
-                    f'{state.user_id}/{state.run_id}/{state.graph_mode}/'
-                    f'intermediary/'
+                    f'{state.user_id}/{state.run_id}/intermediary/'
                     f'{ready_step.step_id}_{state.run_id}.parquet'
                 ),
             }
         )
 
-        # full mode reuse/adapt: look up the prior sample-run notebook
-        # by step_id; new steps and sample mode get None
-        sample_notebook_uri = (
-            state.sample_notebooks.get(ready_step.step_id)
-            if state.sample_notebooks
-            and getattr(ready_step, 'reuse_status', None) in ('reuse', 'adapt')
-            else None
-        )
-
-        # initialize worker state with RecoveryStep definition and the
+        # initialize worker state with Step definition and the
         # dataset profile propagated from parent state
         worker_state = StepWorkerState(
             step=dispatched_step,
             run_id=state.run_id,
             user_id=state.user_id,
-            graph_mode=state.graph_mode,
             dataset_profile=state.dataset_profile,
             sources_metadata=state.sources_metadata or [],
-            sample_notebook_uri=sample_notebook_uri,
         )
-
-        # full-mode reuse → executor populates the notebook with full
-        # dataset values and runs it; everything else → notebook_scaffolder
-        reuse_status = getattr(dispatched_step, 'reuse_status', None)
-        target_node = (
-            'executor'
-            if state.graph_mode == 'full' and reuse_status == 'reuse'
-            else 'notebook_scaffolder'
-        )
-        sends.append(Send(target_node, worker_state))
+        sends.append(Send('notebook_scaffolder', worker_state))
 
         # flip this step's status to in_progress in step_statuses
         # so a subsequent dispatcher invocation does not re-dispatch it

@@ -23,11 +23,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.helpers.text_formatting import find_error_line
-from solantis_mvp.worker.schemas.recovery_plan import (
-    FullDatasetRecoveryPlan,
-    PlanUnion,
-    StepUnion,
-)
+from solantis_mvp.worker.schemas.plan import Plan, Step
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import UncommittedFills
 from solantis_mvp.worker.schemas.step_execution import StepStatus
@@ -160,11 +156,11 @@ def build_preview_data(
         # concat the first 10 rows, the filled rows in descending order
         # by number of fills, and the random rows
         sample = pl.concat([first_n, filled_rows, random_rows])
-    # drop all Horizon metadata columns
+    # drop all Solantis metadata columns
     # TODO: Before the dropping create the metadata JSON used by frontend
     drop = SOLANTIS_COLS | {'_n_fills'}
     # compute clean column list and build all preview metadata BEFORE
-    # dropping horizon cols (confidence_evidence + source are needed)
+    # dropping Solantis cols (confidence_evidence + source are needed)
     data_columns = [c for c in sample.columns if c not in drop]
     cell_meta = _build_cell_meta(sample, data_columns)
     clean_sample = sample.drop(
@@ -242,8 +238,8 @@ def sample_to_preview(
     )
 
 
-def drop_horizon_cols(df: pl.DataFrame) -> pl.DataFrame:
-    """Drop horizon metadata columns from full dataset."""
+def drop_solantis_cols(df: pl.DataFrame) -> pl.DataFrame:
+    """Drop Solantis metadata columns from the filled dataset."""
     return df.drop(
         [col for col in SOLANTIS_COLS if col in df.columns],
     )
@@ -288,7 +284,7 @@ def build_run_stats(
     """Compute deterministic run statistics from graph state.
 
     Args:
-        full_df: Recovered dataset with horizon metadata columns
+        full_df: Filled dataset with Solantis metadata columns
             (confidence_evidence, source, solantis_idx, planner_confidence).
         sources_metadata: List of source file metadata from load_null_profiler,
             each with a local /tmp URI, source handle name, and file_type.
@@ -311,7 +307,7 @@ def build_run_stats(
         pl.col('confidence_evidence').list.len().sum()
     ).item()
 
-    # count remaining nulls in data columns only (exclude horizon metadata).
+    # count remaining nulls in data columns only (exclude Solantis metadata).
     # null_count() produces a 1×N DF where each column holds its null count,
     # sum_horizontal() adds them into one Series, .item() extracts the int
     missing_cells_after = (
@@ -486,7 +482,7 @@ def validate_recovery_output_quality(
 # the list, so the covariant Sequence type accepts plan.steps directly
 # without a cast.
 def _format_step_descriptions(
-    steps: Sequence[StepUnion],
+    steps: Sequence[Step],
     step_statuses: Sequence[StepStatus],
 ) -> str:
     """Format plan steps with their status as context for the summary LLM.
@@ -528,7 +524,7 @@ def _format_step_descriptions(
 
 
 def _build_step_summary_fallback(
-    steps: Sequence[StepUnion],
+    steps: Sequence[Step],
     step_statuses: Sequence[StepStatus],
 ) -> str:
     """Deterministic fallback for step summary when LLM fails.
@@ -595,8 +591,7 @@ def _generate_plan_summary(
     """
     # blob shape passed into the LLM, e.g.:
     #   Data Understanding:\n<content>\n\n
-    #   Missing Value Summary:\n<content>\n\n
-    #   Sample Plan Diff:\n<content>
+    #   Missing Value Summary:\n<content>
     blob = '\n\n'.join(f'{label}:\n{content}' for label, content in sections)
     # prompt names from the version settings, e.g. 'v0_plan_summary_system'
     system_prompt = (
@@ -649,11 +644,18 @@ def _revert_handles(
     Returns:
         Text with each known handle replaced by its original_filename.
     """
+    # each filename maps to itself too, so text that already names the
+    # file stays as is, e.g. 'supplier_catalog.csv' never becomes
+    # 'supplier_catalog.csv.csv' through the 'supplier_catalog' handle
     handle_revert_map = {
         handle: src.original_filename
         for src in sources_metadata
         if src.source_handle != TARGET_INTERNAL_HANDLE
-        for handle in (src.semantic_handle, src.source_handle)
+        for handle in (
+            src.semantic_handle,
+            src.source_handle,
+            src.original_filename,
+        )
         if handle is not None
     }
     if not handle_revert_map:
@@ -672,7 +674,7 @@ def _revert_handles(
 
 
 def build_text_summary_md(
-    plan: Optional[PlanUnion],
+    plan: Optional[Plan],
     run_stats: dict,
     uncommitted_fills: list[UncommittedFills],
     step_statuses: Sequence[StepStatus],
@@ -691,7 +693,7 @@ def build_text_summary_md(
        recover but refused, only when there are any
 
     Args:
-        plan: The executed RecoveryPlan, or None if no plan
+        plan: The executed Plan, or None if no plan
             was produced.
         run_stats: Aggregate run statistics from build_run_stats.
         uncommitted_fills: Per column and reason counts of the values
@@ -709,18 +711,11 @@ def build_text_summary_md(
     # from plan exploration fields, with raw data_understanding
     # as fallback if the LLM call fails
     if plan and plan.data_understanding:
-        # base sections shared by sample and full-dataset modes
+        # the plan sections the summary LLM reads
         plan_sections = [
             ('Data Understanding', plan.data_understanding),
             ('Missing Value Summary', plan.missing_value_summary),
         ]
-        # full-dataset plans add Sample Plan Diff describing how
-        # the full plan was adapted from the sample plan; this
-        # field does not exist on sample plans
-        if isinstance(plan, FullDatasetRecoveryPlan):
-            plan_sections.append(
-                ('Sample Plan Diff', plan.sample_plan_diff),
-            )
 
         # call summary LLM; on failure body stays user-relevant
         # by falling back to raw data_understanding

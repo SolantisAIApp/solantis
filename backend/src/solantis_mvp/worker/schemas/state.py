@@ -1,6 +1,6 @@
 import operator
 from pathlib import Path
-from typing import Annotated, Any, Dict, Literal, Optional, Union
+from typing import Annotated, Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, field_validator
 
@@ -8,18 +8,9 @@ from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.null_reports import (
-    MissingValueReport,
-    SampleMissingValueReport,
-)
-from solantis_mvp.worker.schemas.recovery_plan import (
-    PlanUnion,
-    SampleRecoveryPlan,
-)
-from solantis_mvp.worker.schemas.run_results import (
-    FullRunResult,
-    SampleRunResult,
-)
+from solantis_mvp.worker.schemas.null_reports import MissingValueReport
+from solantis_mvp.worker.schemas.plan import Plan
+from solantis_mvp.worker.schemas.run_results import RunResult
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -69,37 +60,6 @@ class InputState(BaseModel):
         return source_uris
 
 
-class RawState(BaseModel):
-    local_target_uri: str
-    missing_value_report: MissingValueReport
-
-    # list of metadata for user-supplied sources, will be written to by the
-    # load_null_profiler node, mandatory for V0, then optional in V1
-    sources_metadata: list[SourceMetadata]
-
-    # dataset characteristics profile, populated by profiler node
-    dataset_profile: Optional[DatasetProfile] = None
-
-    @field_validator('local_target_uri')
-    def tmp_parquet_exists(cls, v: str) -> str:
-        p = Path(v)
-        if not p.as_posix().startswith('/tmp/'):
-            raise ValueError('file must live under /tmp')
-        if p.suffix.lower() != '.parquet':
-            raise ValueError(f'{v} does not end in .parquet')
-        if p.stat().st_size < 8:
-            raise ValueError('file is too small to be valid Parquet')
-        with p.open('rb') as f:
-            head = f.read(4)
-            f.seek(-4, 2)
-            tail = f.read(4)
-        if head != MAGIC_BYTE or tail != MAGIC_BYTE:
-            raise ValueError(
-                f'{v} is not a valid Parquet file (magic bytes missing)'
-            )
-        return v
-
-
 class ScoringResult(BaseModel):
     """Output of the confidence_scorer node."""
 
@@ -141,40 +101,38 @@ class GraphError(BaseModel):
 
 class PipelineBuilderState(BaseModel):
     """State for the pipeline builder subgraph. Fields shared with
-    SampleGraphState and FullDatasetGraphState pass through via key-name
-    match.
+    FillGraphState pass through via key-name match.
     """
 
-    # NOTE: missing_value_report, sample_missing_value_report,
-    # uncommitted_fills and confidence_threshold are specific to missing
-    # value recovery. To serve other tasks they would move into a per-task
-    # subclass passed into this state, whose fields decide what nodes do.
+    # NOTE: missing_value_report and uncommitted_fills are specific to
+    # missing value recovery. To serve other tasks they would move into a
+    # per-task subclass passed into this state, whose fields decide what
+    # nodes do.
 
     # inputs (read from parent)
     target_dataset_uri: Optional[str] = None
     # s3:// URI of the same dataset as target_dataset_uri, for the
     # notebook worker to read (it can't see the graph worker's /tmp)
     target_s3_uri: Optional[str] = None
-    run_id: Optional[str] = None
-    user_id: Optional[str] = None
+    # required: the sampler sets both before the subgraph starts, and every
+    # node in it builds S3 keys or local paths from them
+    run_id: str
+    user_id: str
     sample_json: Optional[str] = None
     # null report for the full target dataset
     missing_value_report: Optional[MissingValueReport] = None
-    # null report for the sampled target dataset
-    sample_missing_value_report: Optional[SampleMissingValueReport] = None
     dataset_profile: Optional[DatasetProfile] = None
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
-    graph_mode: Literal['sample', 'full']
 
     # planner writes here, plan reviewer reads from here
-    pending_plan: Optional[PlanUnion] = None
+    pending_plan: Optional[Plan] = None
 
     # plan reviewer rejection — planner reads from here
     plan_review_feedback: Optional[list[str]] = None
 
     # plan reviewer writes here on approval — this is the official plan
-    plan: Optional[PlanUnion] = None
+    plan: Optional[Plan] = None
 
     # per-step execution tracker — dispatcher and workers write here
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
@@ -195,48 +153,39 @@ class PipelineBuilderState(BaseModel):
     error: Optional[GraphError] = None
     result_dataset_uri: Optional[str] = None
 
-    # only populated in full dataset graph
-    sample_plan: Optional[SampleRecoveryPlan] = None
-    # passthrough from FullDatasetGraphState so the dispatcher can
-    # look up the prior notebook URI by step_id for reuse/adapt steps
-    sample_notebooks: Optional[Dict[str, str]] = None
 
-    # passthrough from FullDatasetGraphState; used by planner node
-    confidence_threshold: Optional[float] = None
-
-
-class BaseGraphState(BaseModel):
-    """Fields shared between SampleGraphState and FullDatasetGraphState.
-
-    Nodes and edges that only depend on these fields
-    (route_pipeline_builder_result, confidence_scorer, graph_output_handler)
-    type their signature against BaseGraphState so they work in both graphs
-    without duplication.
+class FillGraphState(BaseModel):
+    """State of one run of the fill graph: what the run knows about the
+    user's uploaded target and sources, the plan that fills the target's
+    missing values, and the result handed back to the user.
     """
+
+    input_state: InputState
+
+    # local /tmp path to the raw user upload (pre-preprocessing)
+    local_raw_dataset_uri: Optional[str] = None
+    # null report for the full target dataset; the mask of what may be
+    # filled
+    missing_value_report: Optional[MissingValueReport] = None
+    # metadata of the user's sources and of the target used as a source
+    sources_metadata: Optional[list[SourceMetadata]] = []
+    # dataset characteristics profile of the target
+    dataset_profile: Optional[DatasetProfile] = None
 
     # subgraph inputs (key-match passthrough to PipelineBuilderState)
     target_dataset_uri: Optional[str] = None
     target_s3_uri: Optional[str] = None
-    # initial running base dataset for step merging; sampler /
-    # full_run_bootstrapper set this to target_s3_uri
+    # initial running base dataset for step merging; the sampler sets
+    # this to target_s3_uri
     merged_dataset_uri: Optional[str] = None
     run_id: Optional[str] = None
     user_id: Optional[str] = None
-    sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
-    dataset_profile: Optional[DatasetProfile] = None
-    # null report for the full target dataset
-    missing_value_report: Optional[MissingValueReport] = None
-    # null report for the sampled target dataset
-    sample_missing_value_report: Optional[SampleMissingValueReport] = None
-    # local /tmp path to the raw user upload (pre-preprocessing)
-    local_raw_dataset_uri: Optional[str] = None
-    # graph mode discriminator — namespaces S3 paths so sample and full
-    # runs sharing a run_id don't overwrite each other. Fixed per subclass.
-    graph_mode: Literal['sample', 'full']
+    # compact JSON rows of the sampled target, for the planner prompt
+    sample_json: Optional[str] = None
 
     # subgraph outputs (key-match writeback from PipelineBuilderState)
-    plan: Optional[PlanUnion] = None
+    plan: Optional[Plan] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
     result_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
@@ -245,47 +194,33 @@ class BaseGraphState(BaseModel):
     # step_dispatcher (via the subgraph) and confidence_scorer
     uncommitted_fills: Annotated[list[UncommittedFills], operator.add] = []
 
-    # shared postprocess outputs
+    # postprocess outputs
     scoring_result: Optional[ScoringResult] = None
-    final_response: Optional[Union[SampleRunResult, FullRunResult]] = None
+    final_response: Optional[RunResult] = None
 
-
-class SampleGraphState(BaseGraphState):
-    """State for the sample graph: extends the shared base with the
-    preprocessing stages (load_null_profiler → profiler → sampler) and the
-    sample-derived artifacts the subgraph consumes via key-match
-    passthrough.
-    """
-
-    graph_mode: Literal['sample', 'full'] = 'sample'
-
-    input_state: InputState
-    raw_state: Optional[RawState] = None
-
-    # sample-derived artifact produced by sampler, consumed by subgraph
-    sample_json: Optional[str] = None
-
-
-class FullDatasetGraphState(BaseGraphState):
-    """State for the full-dataset graph.
-
-    Carries sample-run artifacts (plan + notebooks) alongside the raw
-    full dataset. The full_run_bootstrapper node populates
-    dataset_profile and missing_value_report on the full dataset before
-    the subgraph runs.
-    """
-
-    graph_mode: Literal['sample', 'full'] = 'full'
-
-    # sample-run artifacts (populated by the Celery task from SampleRunResult)
-    sample_plan: Optional[SampleRecoveryPlan] = None
-    sample_notebooks: Optional[Dict[str, str]] = None
-
-    # user-provided full-run knob (not consumed yet, future story)
-    confidence_threshold: Optional[float] = None
-
-
-class RunCfg(BaseModel):
-    """Run configuration for the graph."""
-
-    thread_id: str
+    @field_validator('local_raw_dataset_uri')
+    @classmethod
+    def must_be_tmp_parquet(
+        cls, local_raw_dataset_uri: Optional[str]
+    ) -> Optional[str]:
+        if local_raw_dataset_uri is None:
+            return None
+        path = Path(local_raw_dataset_uri)
+        if not path.as_posix().startswith('/tmp/'):
+            raise ValueError('file must live under /tmp')
+        if path.suffix.lower() != '.parquet':
+            raise ValueError(
+                f'{local_raw_dataset_uri} does not end in .parquet'
+            )
+        if path.stat().st_size < 8:
+            raise ValueError('file is too small to be valid Parquet')
+        with path.open('rb') as parquet_file:
+            head = parquet_file.read(4)
+            parquet_file.seek(-4, 2)
+            tail = parquet_file.read(4)
+        if head != MAGIC_BYTE or tail != MAGIC_BYTE:
+            raise ValueError(
+                f'{local_raw_dataset_uri} is not a valid Parquet file '
+                '(magic bytes missing)'
+            )
+        return local_raw_dataset_uri

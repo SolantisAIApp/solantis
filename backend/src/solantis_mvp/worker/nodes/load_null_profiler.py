@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from solantis_mvp.helpers.file_storage import (
     download_target_dataset_to_tmp_parquet,
-    generate_tmp_path,
+    generate_run_tmp_path,
 )
 from solantis_mvp.helpers.sanitize import generate_handle
 from solantis_mvp.worker.exceptions import DataWriteError
@@ -17,9 +17,8 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     build_null_report,
 )
 from solantis_mvp.worker.schemas.state import (
+    FillGraphState,
     GraphError,
-    RawState,
-    SampleGraphState,
     SourceMetadata,
 )
 
@@ -27,7 +26,7 @@ log = logging.getLogger('solantis.graph')
 
 
 @measure_node_runtime('load_null_profiler')
-def load_null_profiler(state: SampleGraphState) -> dict:
+def load_null_profiler(state: FillGraphState) -> dict:
     """LangGraph node:
     Downloads target and sources to /tmp, profiles nulls in target,
     returns metadata for all datasets.
@@ -42,8 +41,6 @@ def load_null_profiler(state: SampleGraphState) -> dict:
         user_id=user_id,
         run_id=run_id,
         s3_uri=target_uri,
-        node_name='load_null_profiler',
-        step_name='download_raw',
     )
 
     # S3 client for source downloads
@@ -61,29 +58,27 @@ def load_null_profiler(state: SampleGraphState) -> dict:
         src_key = parsed.path.lstrip('/')  # second part is the key
         src_ext = Path(src_key).suffix.lower()  # third part is the extension
 
-        # generate standardized tmp path for source file
-        src_tmp_path = generate_tmp_path(
+        # generate source_handle from original S3 key for LLM context
+        file_stem = generate_handle(src_key)
+        # generate_handle drops the extension, so files sharing a stem
+        # collide. append the extension to keep the handles distinct
+        source_handle = file_stem
+        if source_handle in taken_handles:
+            source_handle = f'{file_stem}_{src_ext.lstrip(".")}'
+        taken_handles.add(source_handle)
+
+        # the source's file in the run folder, named by its handle, which is
+        # unique within the run, e.g. source/companies.csv
+        src_tmp_path = generate_run_tmp_path(
             user_id=user_id,
             run_id=run_id,
-            file_type='source',
-            node_name='load_null_profiler',
-            step_name='download_source',
-            ext=src_ext.lstrip('.'),
+            folder='source',
+            file_name=f'{source_handle}{src_ext}',
         )
-        Path(src_tmp_path).parent.mkdir(parents=True, exist_ok=True)
 
         try:
             # download source file from S3 to tmp path
             s3.download_file(src_bucket, src_key, str(src_tmp_path))
-
-            # generate source_handle from original S3 key for LLM context
-            file_stem = generate_handle(src_key)
-            # generate_handle drops the extension, so files sharing a stem
-            # collide. append the extension to keep the handles distinct
-            source_handle = file_stem
-            if source_handle in taken_handles:
-                source_handle = f'{file_stem}_{src_ext.lstrip(".")}'
-            taken_handles.add(source_handle)
 
             # add source to sources_metadata with uri and source_handle
             sources_metadata.append(
@@ -120,16 +115,6 @@ def load_null_profiler(state: SampleGraphState) -> dict:
     except ValidationError as e:
         raise DataWriteError(f'Error creating missing value report: {e}') from e
 
-    # build RawState and validate
-    try:
-        new_raw_state = RawState(
-            local_target_uri=str(tmp_path),  # write data uri to state
-            missing_value_report=report,  # write report to state
-            sources_metadata=sources_metadata,  # write sources metadata to state # noqa: E501
-        )
-    except ValidationError as e:
-        raise DataWriteError(f'Invalid RawState: {e}') from e
-
     # a dataset with no missing values has nothing to fill, so the run
     # goes straight to graph_output_handler with the error for the user
     if report.null_count == 0:
@@ -137,8 +122,9 @@ def load_null_profiler(state: SampleGraphState) -> dict:
             '🕳️ [load_null_profiler] ❌ the dataset has no missing values'
         )
         return {
-            'raw_state': new_raw_state,
             'local_raw_dataset_uri': str(tmp_path),
+            'missing_value_report': report,
+            'sources_metadata': sources_metadata,
             # graph_output_handler builds the result with the run's ids
             'run_id': run_id,
             'user_id': user_id,
@@ -150,6 +136,7 @@ def load_null_profiler(state: SampleGraphState) -> dict:
         }
 
     return {
-        'raw_state': new_raw_state,
         'local_raw_dataset_uri': str(tmp_path),
+        'missing_value_report': report,
+        'sources_metadata': sources_metadata,
     }

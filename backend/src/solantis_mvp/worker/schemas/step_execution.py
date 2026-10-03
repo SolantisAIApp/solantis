@@ -5,7 +5,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.recovery_plan import StepUnion
+from solantis_mvp.worker.schemas.plan import Step
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 
@@ -65,15 +65,11 @@ class StepWorkerState(BaseModel):
     pipeline.
     """
 
-    step: StepUnion
+    step: Step
     run_id: str
     user_id: str
-    graph_mode: Literal['sample', 'full']
     dataset_profile: Optional[DatasetProfile] = None
     notebook_uri: Optional[str] = None
     code_attempts: list[CodeAttempt] = []
     sources_metadata: list[SourceMetadata] = []
     code_review_feedback: Optional[str] = None
-    # S3 URI of the prior sample-run notebook for reuse/adapt steps;
-    # set by the dispatcher in full mode, None otherwise
-    sample_notebook_uri: Optional[str] = None

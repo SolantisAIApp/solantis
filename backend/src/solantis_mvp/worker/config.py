@@ -15,12 +15,6 @@ class WorkerSettings(BaseSettings):
     planner_initial_fix_user_prompt_version: str = Field(
         alias='PLANNER_INITIAL_FIX_USER_PROMPT_VERSION',
     )
-    planner_full_dataset_system_prompt_version: str = Field(
-        alias='PLANNER_FULL_DATASET_SYSTEM_PROMPT_VERSION',
-    )
-    planner_full_dataset_user_prompt_version: str = Field(
-        alias='PLANNER_FULL_DATASET_USER_PROMPT_VERSION',
-    )
     engineer_system_prompt_version: str = Field(
         alias='ENGINEER_SYSTEM_PROMPT_VERSION',
     )
@@ -52,7 +46,7 @@ class WorkerSettings(BaseSettings):
     )
 
     # presigned download URL lifetime for the recovered dataset
-    # links shared in FullRunResult — defaults to 24 hours
+    # links shared in RunResult — defaults to 24 hours
     presigned_url_expiry_seconds: int = Field(
         default=86400,
         alias='PRESIGNED_URL_EXPIRY_SECONDS',

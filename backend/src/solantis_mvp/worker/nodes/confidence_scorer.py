@@ -1,8 +1,7 @@
 import logging
-from typing import Union
 
 from solantis_mvp.helpers.file_storage import (
-    generate_tmp_path,
+    generate_run_tmp_path,
     upload_to_s3,
     write_dataframe_to_tmp,
 )
@@ -19,8 +18,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.schemas.state import (
-    FullDatasetGraphState,
-    SampleGraphState,
+    FillGraphState,
     ScoringResult,
     UncommittedFills,
 )
@@ -29,9 +27,7 @@ log = logging.getLogger('solantis.graph')
 
 
 @measure_node_runtime('confidence_scorer')
-def confidence_scorer(
-    state: Union[SampleGraphState, FullDatasetGraphState],
-) -> dict:
+def confidence_scorer(state: FillGraphState) -> dict:
     # raise if required fields are missing
     if state.dataset_profile is None:
         raise ValueError('dataset_profile required for confidence_scorer')
@@ -42,15 +38,14 @@ def confidence_scorer(
         )
     if state.target_dataset_uri is None:
         raise ValueError(
-            'target_dataset_uri required for confidence_scorer '
-            '(set by sampler or full_run_bootstrapper)'
+            'target_dataset_uri required for confidence_scorer (set by sampler)'
         )
     if state.user_id is None or state.run_id is None:
         raise ValueError('user_id and run_id required for confidence_scorer')
     if state.missing_value_report is None:
         raise ValueError(
             'missing_value_report required for confidence_scorer '
-            '(set by sampler or full_run_bootstrapper)'
+            '(set by load_null_profiler)'
         )
 
     result_dataset_uri = state.result_dataset_uri
@@ -112,13 +107,11 @@ def confidence_scorer(
     recovered_df = clear_zero_confidence_fills(recovered_df)
 
     # build standardized tmp output path for scored dataset
-    output_path = generate_tmp_path(
+    output_path = generate_run_tmp_path(
         user_id=state.user_id,
         run_id=state.run_id,
-        file_type='target',
-        node_name='confidence_scorer',
-        step_name='add_confidence',
-        ext='parquet',
+        folder='target',
+        file_name='scored_target.parquet',
     )
 
     # write scored df to the new path as parquet
@@ -130,7 +123,6 @@ def confidence_scorer(
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
-        graph_mode=state.graph_mode,
         max_retries=1,  # No retry - intermediary is non-critical
     )
 

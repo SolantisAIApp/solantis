@@ -21,35 +21,35 @@ from solantis_mvp.worker.helpers.source_profiling import (
 from solantis_mvp.worker.schemas.profiler_models import (
     SourceSemanticHandles,
 )
-from solantis_mvp.worker.schemas.state import RawState, SampleGraphState
+from solantis_mvp.worker.schemas.state import FillGraphState
 
 log = logging.getLogger('solantis.graph')
 
 
 @measure_node_runtime('profiler')
-def profiler(state: SampleGraphState) -> dict:
+def profiler(state: FillGraphState) -> dict:
     """Profile the target dataset and name the user-supplied sources.
 
-    Reads: raw_state.local_target_uri, raw_state.sources_metadata
-    Writes: raw_state.dataset_profile, raw_state.sources_metadata
+    Reads: local_raw_dataset_uri, sources_metadata
+    Writes: dataset_profile, sources_metadata
     """
-    if state.raw_state is None:
-        raise ValueError('raw_state required for profiler')
+    if state.local_raw_dataset_uri is None:
+        raise ValueError('local_raw_dataset_uri required for profiler')
+    sources_metadata = state.sources_metadata or []
 
-    raw_state: RawState = state.raw_state
-    lazy_target = pl.scan_parquet(raw_state.local_target_uri)
+    target_lf = pl.scan_parquet(state.local_raw_dataset_uri)
 
     # --- dataset profile ---
 
     # returns a DatasetProfile Pydantic model instance
-    dataset_profile = create_dataset_profile(lazy_target)
+    dataset_profile = create_dataset_profile(target_lf)
 
     # --- semantic source handle generation ---
     # batch all non-target sources into one LLM call to generate descriptive
     # snake_case names the planner can reason with
     non_target_sources = [
         src
-        for src in raw_state.sources_metadata
+        for src in sources_metadata
         if src.source_handle != 'target_internal'
     ]
 
@@ -93,16 +93,16 @@ def profiler(state: SampleGraphState) -> dict:
             # for each source that was successfully named
             if src.source_handle in semantic_map
             else src
-            for src in raw_state.sources_metadata
+            for src in sources_metadata
         ]
     else:
-        updated_sources_metadata = list(raw_state.sources_metadata)
+        updated_sources_metadata = list(sources_metadata)
 
     # attach row count, column count, column names and dtypes to every
     # source; the target's come from the scan already open here
-    target_schema = lazy_target.collect_schema()
+    target_schema = target_lf.collect_schema()
     target_schema_info = {
-        'n_rows': lazy_target.select(pl.len()).collect().item(),
+        'n_rows': target_lf.select(pl.len()).collect().item(),
         'n_cols': len(target_schema),
         'column_names': target_schema.names(),
         'column_dtypes': {
@@ -128,11 +128,7 @@ def profiler(state: SampleGraphState) -> dict:
             )
             enriched_sources_metadata.append(src)
 
-    updated_raw_state = raw_state.model_copy(
-        update={
-            'dataset_profile': dataset_profile,
-            'sources_metadata': enriched_sources_metadata,
-        },
-    )
-
-    return {'raw_state': updated_raw_state}
+    return {
+        'dataset_profile': dataset_profile,
+        'sources_metadata': enriched_sources_metadata,
+    }

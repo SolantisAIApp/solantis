@@ -1,6 +1,10 @@
+import hashlib
 import uuid
+from pathlib import PurePath
 
 from fastapi import HTTPException, UploadFile
+
+from solantis_mvp.helpers.file_storage import _sanitize_name
 
 
 def validate_uploaded_file(
@@ -67,6 +71,67 @@ def validate_uploaded_file(
 
     # reset to start so later upload reads from the beginning
     upload_file.file.seek(0)
+
+
+def reject_duplicate_sources(source_files: list[UploadFile]) -> None:
+    """Reject two source files with the same name or the same data.
+
+    Two sources with one name would share one S3 key, so the second would
+    overwrite the first, and the user could not tell which source a fill
+    came from. Two sources with the same data add nothing.
+
+    Args:
+        source_files: The uploaded source files.
+
+    Returns:
+        None. Raises HTTPException (400) for the first pair that matches,
+        e.g. 'The source files "prices.csv" and "prices.csv" have the same
+        name. Rename one and upload again.'
+    """
+    # the first file seen per name and per content fingerprint
+    files_by_name: dict[str, str] = {}
+    files_by_hash: dict[str, str] = {}
+    for source_file in source_files:
+        filename = source_file.filename or ''
+        # compare names the way the S3 key spells them, e.g. 'a b.csv' and
+        # 'a_b.csv' both become 'a_b.csv'
+        path = PurePath(filename)
+        key_name = _sanitize_name(path.stem) + path.suffix
+        if key_name in files_by_name:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f'The source files "{files_by_name[key_name]}" and '
+                    f'"{filename}" have the same name. Rename one and upload '
+                    f'again.'
+                ),
+            )
+        # remember this name, so a later file with the same name is caught
+        files_by_name[key_name] = filename
+
+        # fingerprint the file's bytes with SHA-256: two files with the
+        # same bytes get the same 64-character hex digest. The file is read
+        # 1 MB at a time, so a large file is never held in memory at once
+        content_hash = hashlib.sha256()
+        for chunk in iter(lambda: source_file.file.read(1024 * 1024), b''):
+            content_hash.update(chunk)
+        # reading moved the file's position to its end; the S3 upload reads
+        # from the current position, so move it back to the start or the
+        # upload would send an empty file
+        source_file.file.seek(0)
+        digest = content_hash.hexdigest()
+        if digest in files_by_hash:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f'The source files "{files_by_hash[digest]}" and '
+                    f'"{filename}" hold the same data. Upload each source '
+                    f'once.'
+                ),
+            )
+        # remember this file's fingerprint, so a later file with the same
+        # bytes is caught
+        files_by_hash[digest] = filename
 
 
 def valid_uuid(value: str | None) -> str | None:

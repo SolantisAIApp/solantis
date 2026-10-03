@@ -7,8 +7,7 @@
   On success: renders the parent-supplied children(data) render prop.
   On error / failure: renders an error alert.
 
-  `mode` controls which ProcessingView variant is shown and which navbar
-  step is set on success (step 2 for sample, step 4 for full).
+  On success it moves the navbar to the Review step (2).
 */
 
 import { useEffect, useRef } from 'react';
@@ -25,19 +24,11 @@ import { Button } from '@/components/ui/button';
 
 interface TaskRunShellProps {
   taskId: string;
-  mode: 'sample' | 'full';
   onReset: () => void;
-  threshold?: number;
   children?: (data: TaskResultResponse) => React.ReactNode;
 }
 
-const TaskRunShell = ({
-  taskId,
-  mode,
-  onReset,
-  threshold,
-  children,
-}: TaskRunShellProps) => {
+const TaskRunShell = ({ taskId, onReset, children }: TaskRunShellProps) => {
   const { data, isLoading, isError, error } = useTaskResult(taskId);
   const { setStep } = useStep();
   // ref persists across re-renders without triggering one;
@@ -46,20 +37,17 @@ const TaskRunShell = ({
 
   useEffect(() => {
     if (data?.state !== 'SUCCESS') return;
-    if (mode === 'sample') {
-      setStep(2);
-      return;
-    }
-    setStep(4);
+    setStep(2);
     // graph-level errors come back as Celery SUCCESS, so gate the
     // event on an empty errors array — only true completions count
     const graphErrors = data.result?.final_response?.errors;
     const noErrors = !graphErrors || graphErrors.length === 0;
     if (!fullDatasetResultReached.current && noErrors) {
       fullDatasetResultReached.current = true;
+      // TODO: rename to 'Result Reached' now that there is one review
       track('Full Result Reached');
     }
-  }, [data?.state, data?.result?.final_response?.errors, mode, setStep]);
+  }, [data?.state, data?.result?.final_response?.errors, setStep]);
 
   const isProcessing =
     isLoading ||
@@ -69,7 +57,7 @@ const TaskRunShell = ({
     data.state === 'RETRY';
 
   if (isProcessing) {
-    return <ProcessingView mode={mode} threshold={threshold} />;
+    return <ProcessingView />;
   }
 
   if (isError) {

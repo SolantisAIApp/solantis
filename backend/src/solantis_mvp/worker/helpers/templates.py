@@ -1,3 +1,13 @@
+"""The registry of prompt templates the agents load by key.
+
+To add a prompt version, copy the prompt file in prompts/<node>/ to the
+next version (e.g. v10_planner_system.md to v11_planner_system.md), edit
+the copy, add its entry to PROMPT_TEMPLATES (the key is the file name
+without .md) and set the version in the env, e.g.
+PLANNER_SYSTEM_PROMPT_VERSION=11. Literal braces in a prompt file are
+doubled, {{ and }}.
+"""
+
 from langchain_core.prompts import ChatPromptTemplate
 
 from solantis_mvp.worker.constants import PROMPTS_DIR
@@ -81,44 +91,16 @@ PROFILER_SOURCE_NAMING_USER = ChatPromptTemplate.from_messages(
 
 PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # planner
-    'v0_planner_system': _load_prompt('planner', 'v0_planner_system'),
-    'v1_planner_system': _load_prompt('planner', 'v1_planner_system'),
-    'v2_planner_system': _load_prompt('planner', 'v2_planner_system'),
-    'v3_planner_system': _load_prompt('planner', 'v3_planner_system'),
-    'v4_planner_system': _load_prompt('planner', 'v4_planner_system'),
-    'v5_planner_system': _load_prompt('planner', 'v5_planner_system'),
-    'v6_planner_system': _load_prompt('planner', 'v6_planner_system'),
-    'v7_planner_system': _load_prompt('planner', 'v7_planner_system'),
-    'v8_planner_system': _load_prompt('planner', 'v8_planner_system'),
-    'v9_planner_system': _load_prompt('planner', 'v9_planner_system'),
-    'v0_planner_sample_initial_user': _load_prompt(
-        'planner', 'v0_planner_sample_initial_user'
+    'v10_planner_system': _load_prompt('planner', 'v10_planner_system'),
+    'v0_planner_initial_user': _load_prompt(
+        'planner', 'v0_planner_initial_user'
     ),
-    'v0_planner_sample_initial_fix_user': _load_prompt(
-        'planner', 'v0_planner_sample_initial_fix_user'
-    ),
-    'v0_planner_full_dataset_system': _load_prompt(
-        'planner', 'v0_planner_full_dataset_system'
-    ),
-    'v1_planner_full_dataset_system': _load_prompt(
-        'planner', 'v1_planner_full_dataset_system'
-    ),
-    'v2_planner_full_dataset_system': _load_prompt(
-        'planner', 'v2_planner_full_dataset_system'
-    ),
-    'v0_planner_full_dataset_user': _load_prompt(
-        'planner', 'v0_planner_full_dataset_user'
+    'v0_planner_initial_fix_user': _load_prompt(
+        'planner', 'v0_planner_initial_fix_user'
     ),
     # engineer
-    'v0_engineer_system': _load_prompt('engineer', 'v0_engineer_system'),
-    'v1_engineer_system': _load_prompt('engineer', 'v1_engineer_system'),
-    'v2_engineer_system': _load_prompt('engineer', 'v2_engineer_system'),
-    'v3_engineer_system': _load_prompt('engineer', 'v3_engineer_system'),
     'v4_engineer_system': _load_prompt('engineer', 'v4_engineer_system'),
     'v0_engineer_user': _load_prompt('engineer', 'v0_engineer_user'),
-    'v0_engineer_operator_system': _load_prompt(
-        'engineer', 'v0_engineer_operator_system'
-    ),
     'v1_engineer_operator_system': _load_prompt(
         'engineer', 'v1_engineer_operator_system'
     ),
@@ -134,13 +116,10 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'profiler_source_naming_user': PROFILER_SOURCE_NAMING_USER,
     # graph output handler / step summary: a bullet list of the plan's
     # steps for the text summary
-    'v0_step_summary_system': _load_prompt('summary', 'v0_step_summary_system'),
     'v1_step_summary_system': _load_prompt('summary', 'v1_step_summary_system'),
-    'v0_step_summary_user': _load_prompt('summary', 'v0_step_summary_user'),
     'v1_step_summary_user': _load_prompt('summary', 'v1_step_summary_user'),
     # graph output handler / plan summary: the Dataset Understanding
     # section of the text summary
-    'v0_plan_summary_system': _load_prompt('summary', 'v0_plan_summary_system'),
     'v1_plan_summary_system': _load_prompt('summary', 'v1_plan_summary_system'),
     'v0_plan_summary_user': _load_prompt('summary', 'v0_plan_summary_user'),
 }

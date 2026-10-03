@@ -3,12 +3,12 @@
 import inspect
 from collections.abc import Callable
 
-from solantis_mvp.worker.schemas.recovery_plan import StepUnion
+from solantis_mvp.worker.schemas.plan import Step
 from solantis_operators.shared import build_fill_mask, fill
 from solantis_operators.web_lookup import extract, fetch
 
 
-def find_operator(step: StepUnion) -> str | None:
+def find_operator(step: Step) -> str | None:
     """Find the operator a step runs.
 
     Args:
@@ -23,7 +23,7 @@ def find_operator(step: StepUnion) -> str | None:
     return None
 
 
-def is_operator_step(step: StepUnion) -> bool:
+def is_operator_step(step: Step) -> bool:
     """Tell whether a step runs an operator.
 
     Args:

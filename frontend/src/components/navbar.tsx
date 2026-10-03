@@ -6,14 +6,7 @@ import { motion } from 'framer-motion';
 import { useStep } from '@/components/providers/step-provider';
 import HeaderMenu from '@/components/header-menu';
 
-const steps = [
-  'Upload',
-  'Processing',
-  'Sample Review',
-  'Processing',
-  'Full Review',
-  'Download',
-];
+const steps = ['Upload', 'Processing', 'Review', 'Download'];
 
 const Navbar = () => {
   const { step } = useStep();

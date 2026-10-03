@@ -16,7 +16,7 @@ from solantis_mvp.worker.schemas.state import PipelineBuilderState
 def build_pipeline_builder() -> Runnable:
     """Build the pipeline builder subgraph.
 
-    Inputs and outputs share field names with SampleGraphState so state
+    Inputs and outputs share field names with FillGraphState so state
     passes through automatically via the LangGraph shared-state pattern.
     """
     builder = StateGraph(PipelineBuilderState)
