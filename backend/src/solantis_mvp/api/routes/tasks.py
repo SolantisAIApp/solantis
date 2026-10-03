@@ -27,7 +27,10 @@ from solantis_mvp.api.helpers.ecs_scaler import (
     ensure_workers_running,
     scale_down_if_idle,
 )
-from solantis_mvp.api.helpers.validation import validate_uploaded_file
+from solantis_mvp.api.helpers.validation import (
+    reject_duplicate_sources,
+    validate_uploaded_file,
+)
 from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
 from solantis_mvp.worker.celery_app import app as celery_app
@@ -101,6 +104,9 @@ def enqueue_task(
             allowed_exts=SOURCE_EXTENSIONS,
             max_size=MAX_SOURCE_SIZE_BYTES,
         )
+    # the checks above look at each file alone; this one compares the
+    # sources with each other: no two may share a name or their data
+    reject_duplicate_sources(source_files)
 
     try:
         # upload target file to S3
