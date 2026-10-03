@@ -34,7 +34,7 @@ from solantis_operators.web_lookup.fetch import search
 
 log = logging.getLogger('solantis.graph')
 
-MAX_SAMPLE_ROWS = 50
+MAX_SAMPLE_ROWS = 20
 MAX_VALUE_COUNTS = 20
 # above this uniqueness ratio a column is nearly all distinct values: a
 # candidate key, shown with example values instead of value counts
@@ -330,7 +330,7 @@ def explore_target_rows(
     data.
 
     Args:
-        n_rows: Number of rows to return (capped at 50).
+        n_rows: Number of rows to return (capped at 20).
         columns: Column names to include. Returns all columns if not set.
     """
     random_rows = _pick_random_rows(
@@ -477,7 +477,7 @@ def explore_source_rows(
 
     Args:
         source_handle: Handle returned by list_sources.
-        n_rows: Number of rows to return (capped at 50).
+        n_rows: Number of rows to return (capped at 20).
         columns: Column names to include. Returns all columns if not set.
     """
     source = _resolve_source(source_handle, sources_metadata)
