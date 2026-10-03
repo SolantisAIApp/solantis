@@ -10,6 +10,7 @@ upload/download is needed here.
 
 import logging
 import shutil
+from pathlib import Path
 
 from celery.result import allow_join_result
 
@@ -18,6 +19,7 @@ from solantis_mvp.helpers.file_storage import (
     build_executed_notebook_key,
     build_notebook_s3_key,
     download_s3_to_tmp,
+    generate_run_tmp_path,
     upload_file_to_s3,
 )
 from solantis_mvp.worker.tasks.execute_notebook import execute_notebook
@@ -73,8 +75,11 @@ def run_notebook(
     # queue='sandbox') by name so the import can be dropped.
     with allow_join_result():
         result = execute_notebook.delay(
-            notebook_s3_key,
-            parameters,
+            notebook_s3_key=notebook_s3_key,
+            parameters=parameters,
+            # the sandbox keeps its copy of the notebook in this run's folder
+            user_id=user_id,
+            run_id=run_id,
         ).get(timeout=300)
 
     log.info(
@@ -112,7 +117,15 @@ def load_executed_notebook(
     executed_s3_key = build_executed_notebook_key(notebook_s3_key)
     try:
         executed_path = download_s3_to_tmp(
-            executed_s3_key, _settings.aws_data_bucket
+            s3_key=executed_s3_key,
+            bucket=_settings.aws_data_bucket,
+            local_path=generate_run_tmp_path(
+                user_id=user_id,
+                run_id=run_id,
+                folder='steps',
+                # e.g. step_1_notebook_executed.ipynb
+                file_name=Path(executed_s3_key).name,
+            ),
         )
         # overwrite the local step notebook with the executed copy
         shutil.copyfile(executed_path, notebook_uri)

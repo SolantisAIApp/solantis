@@ -12,12 +12,14 @@ routing decisions:
 """
 
 import logging
+from pathlib import Path
 
 from langgraph.graph import END
 from langgraph.types import Command, Send
 
 from solantis_mvp.helpers.file_storage import (
     download_s3_to_tmp,
+    generate_run_tmp_path,
     s3_uri_to_key,
 )
 from solantis_mvp.worker.config import settings as app_settings
@@ -114,8 +116,8 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 step=step,
                 step_output_s3_uri=step_status.output_dataset_uri,
                 # S3 path construction for the new merged base
-                run_id=state.run_id or '',
-                user_id=state.user_id or '',
+                run_id=state.run_id,
+                user_id=state.user_id,
                 bucket=app_settings.aws_data_bucket,
                 # defines which cells this step is allowed to fill
                 report=state.missing_value_report,
@@ -231,9 +233,18 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
         # at least one step completed: the merged dataset, holding every
         # completed step's values, becomes the run's result; it is
         # downloaded to /tmp for confidence_scorer + graph_output_handler
+        merged_key = s3_uri_to_key(current_merged_uri)
         final_local_path = download_s3_to_tmp(
-            s3_uri_to_key(current_merged_uri),
-            app_settings.aws_data_bucket,
+            # e.g. {user_id}/{run_id}/intermediary/merged_step_5.parquet
+            s3_key=merged_key,
+            bucket=app_settings.aws_data_bucket,
+            # named like its S3 object, e.g. target/merged_step_5.parquet
+            local_path=generate_run_tmp_path(
+                user_id=state.user_id,
+                run_id=state.run_id,
+                folder='target',
+                file_name=Path(merged_key).name,  # e.g. merged_step_5.parquet
+            ),
         )
         log.info(
             '🔀 [step_dispatcher] ✅ %d steps completed, %d failed — final '
@@ -261,11 +272,6 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     # ============================================================
     #  BRANCH 3 — dispatch every ready step to the notebook scaffolder
     # ============================================================
-    if state.run_id is None or state.user_id is None:
-        raise ValueError(
-            'run_id and user_id must be set on state — cannot dispatch steps'
-        )
-
     # get ready list[Step]
     ready_steps = find_ready_steps(state)
     if not ready_steps:
