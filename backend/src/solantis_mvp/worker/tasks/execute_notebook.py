@@ -23,6 +23,7 @@ from papermill.exceptions import (  # type: ignore[import-untyped]
 from solantis_mvp.config import Env, Settings
 from solantis_mvp.helpers.file_storage import (
     build_executed_notebook_key,
+    delete_run_tmp_file,
     download_s3_to_tmp,
     generate_run_tmp_path,
 )
@@ -155,17 +156,20 @@ def execute_notebook(
         'sandbox/steps' if _settings.app_env == Env.local else 'steps'
     )
 
+    # the sandbox's copy of the notebook, deleted again in the finally below
+    notebook_path = generate_run_tmp_path(
+        user_id=user_id,
+        run_id=run_id,
+        folder=folder,
+        # e.g. step_1_notebook.ipynb
+        file_name=Path(notebook_s3_key).name,
+    )
+
     try:
-        notebook_path = download_s3_to_tmp(
+        download_s3_to_tmp(
             s3_key=notebook_s3_key,
             bucket=bucket,
-            local_path=generate_run_tmp_path(
-                user_id=user_id,
-                run_id=run_id,
-                folder=folder,
-                # e.g. step_1_notebook.ipynb
-                file_name=Path(notebook_s3_key).name,
-            ),
+            local_path=notebook_path,
         )
         nb = nbformat.read(notebook_path, as_version=4)
 
@@ -228,3 +232,8 @@ def execute_notebook(
             'cell_index': -1,
             'error': f'Unexpected error: {traceback.format_exc()}',
         }
+    finally:
+        # safe to delete: this copy is used only within this call. The
+        # executed copy is in S3, where the engineer reads it back to fix a
+        # failed step, and the next execution downloads the notebook anew
+        delete_run_tmp_file(notebook_path)

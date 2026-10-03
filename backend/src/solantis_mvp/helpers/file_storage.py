@@ -67,6 +67,34 @@ def delete_run_tmp_folder(user_id: str, run_id: str) -> None:
         (RUN_TMP_ROOT / user_id).rmdir()
 
 
+def delete_run_tmp_file(path: str) -> None:
+    """Delete a file in a run's folder, then its folders while empty.
+
+    Walks up from the file's folder towards /tmp/solantis_mvp/ and removes
+    each folder that is now empty, stopping at the first one that still
+    holds files, e.g. another step's notebook or another run.
+
+    Args:
+        path: The file, e.g.
+            '/tmp/solantis_mvp/{user_id}/{run_id}/steps/step_1_notebook.ipynb'.
+    """
+    file_path = Path(path)
+    # delete the file first; no error if it is not there, e.g. when the
+    # download failed before writing it
+    file_path.unlink(missing_ok=True)
+    for folder in file_path.parents:
+        # never remove the root every run's folder lives in
+        if folder == RUN_TMP_ROOT:
+            break
+        # the file is gone, so the folder is empty unless it holds other
+        # files, e.g. another step's notebook. rmdir removes only an empty
+        # folder; a folder with files stops the walk, and keeps all above it
+        try:
+            folder.rmdir()
+        except OSError:
+            break
+
+
 def write_dataframe_to_tmp(
     lazy_frame: pl.LazyFrame,
     path: str,
