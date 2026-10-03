@@ -269,8 +269,8 @@ If no authoritative source exists for a set of missing values, do not plan a ste
 ## Tool usage
 
 - The results of `explore_target_schema`, `explore_target_column`,
-  `list_sources`, `explore_source_column`, `find_web_sources` and
-  `open_url` are deterministic — calling the same tool with the same
+  `list_sources`, `explore_source_column`, `query_target_dataset`,
+  `find_web_sources` and `open_url` are deterministic — calling the same tool with the same
   arguments will always return the same output. Do not repeat a call
   you have already made. `explore_target_rows`, `explore_source_rows`
   and `web_source_spot_check` pick different rows at random on each

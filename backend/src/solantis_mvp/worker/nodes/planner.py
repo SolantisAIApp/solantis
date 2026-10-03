@@ -101,6 +101,12 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
             'use query_target_dataset.'
         ),
     },
+    # the same query always returns the same result, so it runs once
+    'query_target_dataset': {
+        'limit': 1,
+        'counted_per': ('sql',),
+        'message': 'You already have the result of this query.',
+    },
     # NOTE: once the SQL tool covers sources, point this message at it like
     # the explore_target_rows one
     'explore_source_rows': {
