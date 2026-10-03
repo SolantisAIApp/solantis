@@ -83,8 +83,8 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         ),
     },
     'explore_target_rows': {
-        'limit': 1,
-        'counted_per': (),
+        'limit': 2,
+        'counted_per': ('columns',),
         'message': (
             'You have seen enough rows of the target. To see specific rows, '
             'use query_target_dataset.'
@@ -356,9 +356,16 @@ def _check_call_limit(
         # a tool counted per arguments: one counter for each distinct
         # combination of their values, e.g. ("companies", "country") for
         # column country of source companies
-        counted_args = tuple(
+        argument_values = (
             tool_call['args'].get(argument)
             for argument in call_limit['counted_per']
+        )
+        # a list argument such as columns is a set of values: the same
+        # columns in another order ask for the same thing, so they share a
+        # counter. Sorted into a tuple, ["zip", "state"] = ["state", "zip"]
+        counted_args = tuple(
+            tuple(sorted(value)) if isinstance(value, list) else value
+            for value in argument_values
         )
         count_key = (tool_call['name'], counted_args)
 
