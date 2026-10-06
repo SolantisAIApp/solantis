@@ -93,6 +93,7 @@ class GraphError(BaseModel):
         'runtime_error',
         'dispatch_failure',
         'no_missing_values',
+        'not_implemented',
     ]
     source_node: str  # which node produced the error
     step_id: Optional[str] = None  # which step it relates to, if applicable
@@ -125,14 +126,20 @@ class PipelineBuilderState(BaseModel):
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
 
-    # planner writes here, plan reviewer reads from here
+    # planner writes here, human_gate_handler shows it to the user
     pending_plan: Optional[Plan] = None
 
-    # plan reviewer rejection — planner reads from here
+    # feedback on a plan for the planner's fix mode; nothing sets it until
+    # the user can request changes (#339)
     plan_review_feedback: Optional[list[str]] = None
 
-    # plan reviewer writes here on approval — this is the official plan
+    # human_gate_handler writes here on the user's approval — this is the
+    # official plan
     plan: Optional[Plan] = None
+
+    # how many gates of each kind the run has shown, e.g.
+    # {'plan_approval': 1}; numbers each gate's interrupt_id
+    gate_counts: dict[str, int] = {}
 
     # per-step execution tracker — dispatcher and workers write here
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
