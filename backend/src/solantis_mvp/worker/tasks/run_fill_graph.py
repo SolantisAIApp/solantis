@@ -24,20 +24,20 @@ def run_fill_graph(input_state: dict) -> dict:
 
 # register task
 @celery_app.task(name='resume_graph_run')
-def resume_graph_run(run_id: str, reply: dict) -> dict:
+def resume_graph_run(reply: dict) -> dict:
     """Continue a run paused at a gate with the user's reply.
 
     Celery gives this task its own task id, which the UI polls next; the
     run keeps the run_id of the task that started it.
 
     Args:
-        run_id: The paused run's id, e.g. '{run_id}'.
-        reply: The user's GateReply as a dict, e.g. {'interrupt_id':
-            '{run_id}:plan_approval:1', 'values': {'decision': 'approve'}}.
+        reply: The user's GateReply as a dict, e.g. {'run_id': '{run_id}',
+            'interrupt_id': '{run_id}:plan_approval:1',
+            'values': {'decision': 'approve'}}.
 
     Returns:
         The task result, {'gate': ..., 'run_id': ...} when the run pauses
         at another gate or {'final_response': ..., 'run_id': ...} when it
         ends.
     """
-    return stream_resumed_run(run_id, reply)
+    return stream_resumed_run(reply)

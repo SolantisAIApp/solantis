@@ -324,13 +324,13 @@ def download_missing_run_files(snapshot_values: dict[str, Any]) -> list[str]:
     return downloaded
 
 
-def stream_resumed_run(run_id: str, reply: dict[str, Any]) -> dict[str, Any]:
+def stream_resumed_run(reply: dict[str, Any]) -> dict[str, Any]:
     """Continue a run paused at a gate with the user's reply.
 
     Args:
-        run_id: The paused run's id, e.g. '{run_id}'.
-        reply: The user's GateReply as a dict, e.g. {'interrupt_id':
-            '{run_id}:plan_approval:1', 'values': {'decision': 'approve'}}.
+        reply: The user's GateReply as a dict, e.g. {'run_id': '{run_id}',
+            'interrupt_id': '{run_id}:plan_approval:1',
+            'values': {'decision': 'approve'}}.
 
     Returns:
         The task result from stream_run(), one of
@@ -343,6 +343,9 @@ def stream_resumed_run(run_id: str, reply: dict[str, Any]) -> dict[str, Any]:
         RuntimeError: If the run is not paused at a gate, e.g. it ended or
             its saved state expired after TTL_SECONDS.
     """
+    # the user's reply carries the run_id; the API already checked that it
+    # names the paused run this reply answers
+    run_id = reply['run_id']
     # get the compiled graph, which holds no run data, and the config that
     # points it to this run's saved state in Redis
     graph, cfg = build_graph_and_config(run_id)

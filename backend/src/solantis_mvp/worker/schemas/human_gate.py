@@ -2,7 +2,7 @@
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 # what a gate wants to know from the user
 # - plan_approval: whether to run the plan, before any step runs
@@ -44,6 +44,9 @@ class HumanGatePayload(BaseModel):
 class GateReply(BaseModel):
     """The user's answer to a gate, passed to the graph on resume."""
 
+    model_config = ConfigDict(extra='forbid')
+
+    run_id: str  # the paused run this reply continues
     interrupt_id: str  # HumanGatePayload.interrupt_id of the gate it answers
     values: dict[str, Any]  # the answers, keyed by GateField.id
 
