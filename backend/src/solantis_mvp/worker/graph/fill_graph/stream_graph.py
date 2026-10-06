@@ -3,6 +3,8 @@ import time
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command, StateSnapshot
 
 from solantis_mvp.config import Settings
 from solantis_mvp.helpers.file_storage import delete_run_tmp_folder
@@ -16,6 +18,7 @@ from solantis_mvp.worker.helpers.llm_cost import (
     log_run_costs,
     start_cost_recording,
 )
+from solantis_mvp.worker.schemas.human_gate import HumanGatePayload
 from solantis_mvp.worker.schemas.state import (
     FillGraphState,
     InputState,
@@ -26,46 +29,110 @@ log = logging.getLogger('solantis.graph')
 settings = Settings()  # type: ignore[call-arg]
 
 
-def stream_fill_graph(
-    input_state: InputState,
-) -> dict[str, Any]:
-    """Build FillGraphState, run the compiled graph once, return result.
+def read_gate_payload(snapshot: StateSnapshot) -> dict[str, Any]:
+    """Read the graph's question to the user from a run's state snapshot.
 
-    Possible outcomes:
-    1. Happy path — graph_output_handler populated `final_response` from a
-       successful recovery. Returned dict has the serialized
-       RunResult and the run_id.
-    2. Subgraph error — graph_output_handler builds an error
-       RunResult from `state.error` with user-facing message.
-       Same return shape as (1).
-    3. No final_response on state — should not happen in practice because
-       graph_output_handler always writes one. Returns just run_id as a
-       last-resort fallback.
-    5. Exception during graph.stream — re-raised as RuntimeError.
-       FastAPI catches it and returns 500.
+    A gate node pauses the run by passing a HumanGatePayload to
+    interrupt(). The snapshot keeps it in snapshot.interrupts until the
+    user replies. This reads that question, not the reply.
+
+    Args:
+        snapshot: The run's state snapshot, from graph.get_state(), with
+            one waiting interrupt, e.g. snapshot.interrupts ==
+            ({'value': {'gate_kind': 'plan_approval', ...}, 'id': '86..'},).
+
+    Returns:
+        The validated HumanGatePayload as JSON, e.g. {'gate_kind':
+        'plan_approval', 'interrupt_id': '{run_id}:plan_approval:1',
+        'message': '...', 'fields': [...], 'data': {...}}.
+
+    Raises:
+        ValidationError: If the payload is not a valid HumanGatePayload.
     """
-    graph_state = FillGraphState(input_state=input_state)
-    state = graph_state.model_dump()
+    # the graph pauses at one gate at a time, so there is one interrupt
+    first_interrupt = snapshot.interrupts[0]
+    # our Redis checkpointer rebuilds each interrupt from Redis as a dict
+    if isinstance(first_interrupt, dict):
+        payload = first_interrupt['value']
+    # LangGraph's own type is the Interrupt object, which the in-memory
+    # checkpointer returns, and a later Redis checkpointer version might
+    else:
+        payload = first_interrupt.value
+    return HumanGatePayload.model_validate(payload).model_dump(mode='json')
 
+
+def build_graph_and_config(
+    run_id: str,
+) -> tuple[CompiledStateGraph, RunnableConfig]:
+    """Build the fill graph and the config that keys a run's saved state.
+
+    Args:
+        run_id: The run's id; the checkpointer saves and loads the run's
+            state under it.
+
+    Returns:
+        The compiled graph and its config, e.g. (graph, {'configurable':
+        {'thread_id': '{run_id}'}, 'recursion_limit': 200}).
+    """
     redis_settings = RedisSettings(
         redis_url=app_settings.redis_checkpoint_url,
         ttl_seconds=TTL_SECONDS,
     )
+    # compile the graph with the Redis checkpointer that saves each run's
+    # state; built once per worker process, later calls reuse it
     graph = build_fill_graph(redis_settings)
 
     cfg: RunnableConfig = {
         # the checkpointer keys the run's state by thread_id
-        'configurable': {'thread_id': graph_state.input_state.run_id},
+        'configurable': {'thread_id': run_id},
         # bumped to 200 to accommodate the pipeline builder subgraph's
         # internal loops
         'recursion_limit': 200,
     }
+    return graph, cfg
+
+
+def stream_run(
+    graph: CompiledStateGraph,
+    graph_input: Any,
+    cfg: RunnableConfig,
+    run_id: str,
+    user_id: str,
+) -> dict[str, Any]:
+    """Stream one invocation of a run until it pauses at a gate or ends.
+
+    Possible outcomes:
+    1. Paused at a gate — a gate node passed its question to interrupt().
+       Returned dict has the gate payload and the run_id. The run keeps
+       its files for the resume.
+    2. Happy path — graph_output_handler populated `final_response` from a
+       successful recovery. Returned dict has the serialized
+       RunResult and the run_id.
+    3. Subgraph error — graph_output_handler builds an error
+       RunResult from `state.error` with user-facing message.
+       Same return shape as (2).
+    4. No final_response on state — should not happen in practice because
+       graph_output_handler always writes one. Returns just run_id as a
+       last-resort fallback.
+    5. Exception during graph.stream — re-raised as RuntimeError, so the
+       Celery task fails.
+
+    Args:
+        graph: The compiled graph, from build_graph_and_config().
+        graph_input: The initial state for a new run, or
+            Command(resume=reply) to continue a paused one.
+        cfg: The run's config, from build_graph_and_config().
+        run_id: The run's id, e.g. '{run_id}'.
+        user_id: The user the run belongs to; names the run folder.
+
+    Returns:
+        {'gate': HumanGatePayload as JSON, 'run_id': ...} when paused,
+        {'final_response': RunResult as JSON, 'run_id': ...} when ended, or
+        {'run_id': ...} as the fallback.
+    """
     outputs = None
-    log.info(
-        '🚀 [run] start run_id=%s app_version=%s',
-        graph_state.input_state.run_id,
-        settings.app_version,
-    )
+    # set once the run pauses at a gate, so the run keeps its files
+    paused = False
     # record the run's LLM and web costs for the cost table logged at the end
     start_cost_recording()
     started = time.monotonic()
@@ -73,44 +140,144 @@ def stream_fill_graph(
         # TODO: #550 adds a stream mode here that publishes progress events
         # (GraphEvent) to the UI while the run is going
         for event in graph.stream(
-            input=state,
+            input=graph_input,
             config=cfg,
             stream_mode='values',
         ):
             # the state after each step; the last one is the end state
             outputs = event
 
+        # the stream also ends when a gate node pauses the run; the run's
+        # state snapshot holds an interrupt only then
+        snapshot = graph.get_state(cfg)
+
+        # outcome 1: paused at a gate, the graph's question goes to the user
+        if snapshot.interrupts:
+            gate = read_gate_payload(snapshot)
+            paused = True
+            log.info(
+                '🚀 [run] paused run_id=%s gate=%s',
+                run_id,
+                gate['interrupt_id'],
+            )
+            # the task result carries the graph's question to the user; the
+            # run waits for the reply
+            return {'gate': gate, 'run_id': run_id}
+
         final_response = outputs.get('final_response') if outputs else None
 
-        # outcomes 1, 2, 3: graph_output_handler set final_response on state
+        # outcomes 2, 3, 4: graph_output_handler set final_response on state
         if final_response:
+            # the task result carries the run's result or its error to the
+            # user; the run has ended
             return {
                 'final_response': final_response.model_dump()
                 if hasattr(final_response, 'model_dump')
                 else final_response,
-                'run_id': graph_state.input_state.run_id,
+                'run_id': run_id,
             }
 
         # outcome 4: defensive fallback, no final_response on state
-        return {'run_id': graph_state.input_state.run_id}
+        return {'run_id': run_id}
     except Exception as e:
         # outcome 5: exception during streaming — re-raise
         raise RuntimeError(str(e)) from e
     finally:
-        # log the run's cost table, also for a failed run
-        try:
-            log_run_costs(
-                graph_state.input_state.run_id,
-                time.monotonic() - started,
-            )
-        except Exception as cost_err:
-            logging.exception(f'Failed to log run costs: {cost_err}')
-        # delete the run's local files, also for a failed run; everything
-        # the user gets is in S3 by now
-        try:
-            delete_run_tmp_folder(
-                user_id=graph_state.input_state.user_id,
-                run_id=graph_state.input_state.run_id,
-            )
-        except Exception as delete_err:
-            logging.exception(f'Failed to delete run folder: {delete_err}')
+        # a paused run goes on after the user's reply, so its costs are
+        # logged and its files deleted only once it ends
+        if not paused:
+            # log the run's cost table, also for a failed run
+            try:
+                log_run_costs(run_id, time.monotonic() - started)
+            except Exception as cost_err:
+                logging.exception(f'Failed to log run costs: {cost_err}')
+            # delete the run's local files, also for a failed run; the run
+            # has ended and the user got its response, so nothing reads
+            # them anymore
+            try:
+                delete_run_tmp_folder(user_id=user_id, run_id=run_id)
+            except Exception as delete_err:
+                logging.exception(f'Failed to delete run folder: {delete_err}')
+
+
+def stream_fill_graph(
+    input_state: InputState,
+) -> dict[str, Any]:
+    """Start a run of the fill graph and stream it until it pauses or ends.
+
+    Args:
+        input_state: The run's input, e.g. its run_id, user_id and the S3
+            URIs of the uploaded target and sources.
+
+    Returns:
+        The task result from stream_run(), one of
+        {'gate': HumanGatePayload as JSON, 'run_id': '{run_id}'} when the
+        run pauses at the plan approval gate, or
+        {'final_response': RunResult as JSON, 'run_id': '{run_id}'} when it
+        ends before, e.g. for a dataset without missing values.
+    """
+    graph_state = FillGraphState(input_state=input_state)
+    run_id = graph_state.input_state.run_id
+    graph, cfg = build_graph_and_config(run_id)
+    log.info(
+        '🚀 [run] start run_id=%s app_version=%s',
+        run_id,
+        settings.app_version,
+    )
+    return stream_run(
+        graph=graph,
+        graph_input=graph_state.model_dump(),
+        cfg=cfg,
+        run_id=run_id,
+        user_id=graph_state.input_state.user_id,
+    )
+
+
+def stream_resumed_run(run_id: str, reply: dict[str, Any]) -> dict[str, Any]:
+    """Continue a run paused at a gate with the user's reply.
+
+    Args:
+        run_id: The paused run's id, e.g. '{run_id}'.
+        reply: The user's GateReply as a dict, e.g. {'interrupt_id':
+            '{run_id}:plan_approval:1', 'values': {'decision': 'approve'}}.
+
+    Returns:
+        The task result from stream_run(), one of
+        {'gate': HumanGatePayload as JSON, 'run_id': '{run_id}'} when the
+        run pauses at another gate, or
+        {'final_response': RunResult as JSON, 'run_id': '{run_id}'} when it
+        ends.
+
+    Raises:
+        RuntimeError: If the run is not paused at a gate, e.g. it ended or
+            its saved state expired after TTL_SECONDS.
+    """
+    # get the compiled graph, which holds no run data, and the config that
+    # points it to this run's saved state in Redis
+    graph, cfg = build_graph_and_config(run_id)
+    # load the run's state snapshot; it holds an interrupt only while the
+    # run waits at a gate
+    snapshot = graph.get_state(cfg)
+    if not snapshot.interrupts:
+        raise RuntimeError(
+            f'run {run_id} is not paused at a gate; it ended or its saved '
+            'state expired'
+        )
+    # the run's saved input names whose run this is, and its user_id names
+    # the run folder
+    input_state = InputState.model_validate(snapshot.values['input_state'])
+    log.info(
+        '🚀 [run] resume run_id=%s app_version=%s',
+        run_id,
+        settings.app_version,
+    )
+    return stream_run(
+        graph=graph,
+        # continue the paused run instead of starting a new one; LangGraph
+        # runs the gate node again and its interrupt() returns this reply
+        graph_input=Command(resume=reply),
+        cfg=cfg,
+        run_id=run_id,
+        # names the run folder, which is deleted once the run ends
+        user_id=input_state.user_id,
+    )

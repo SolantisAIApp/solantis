@@ -174,7 +174,7 @@ Fill graph:
 Pipeline builder subgraph:
 
 - **planner**: Plans the recovery steps
-- **plan_reviewer**: Approves the plan or returns feedback
+- **human_gate_handler**: Pauses the run until the user approves the plan
 - **step_dispatcher**: Dispatches ready steps and folds their output back
   into the running dataset
 - **notebook_scaffolder**: Scaffolds a notebook for a step

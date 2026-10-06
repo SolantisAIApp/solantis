@@ -1,7 +1,7 @@
 from typing import Optional
 
-from langchain_core.runnables import Runnable
 from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
 from solantis_mvp.redis.checkpointer import get_checkpointer
 from solantis_mvp.redis.config import RedisSettings
@@ -22,14 +22,14 @@ from solantis_mvp.worker.nodes.sampler import sampler
 from solantis_mvp.worker.schemas.state import FillGraphState
 
 # module-level cache so the graph is built once per worker process
-_graph: Optional[Runnable] = None
+_graph: Optional[CompiledStateGraph] = None
 
 
 def build_fill_graph(
     redis_settings: RedisSettings,
     *,
     debug: bool = True,
-) -> Runnable:
+) -> CompiledStateGraph:
     """Build the fill graph."""
     global _graph
     if _graph is not None:
