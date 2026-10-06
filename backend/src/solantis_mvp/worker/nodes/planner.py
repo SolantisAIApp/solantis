@@ -591,7 +591,7 @@ def _plan(
     Args:
         state: Current PipelineBuilderState. Requires `target_dataset_uri`.
         mode: 'initial' for first-time planning, 'fix' for revising
-            after plan_reviewer feedback.
+            after plan review feedback.
 
     Returns:
         {'pending_plan': Plan} on success,
@@ -705,8 +705,8 @@ def planner(state: PipelineBuilderState) -> PlannerOutput:
         {'error': GraphError} on failure.
     """
     # reviewer feedback revises the prior plan; otherwise plan from scratch
-    # NOTE: nothing sets plan_review_feedback yet. It will be used once the
-    # user can review the plan (#339) (plan_reviewer node will be removed)
+    # TODO: nothing sets plan_review_feedback yet; set from the user's
+    # requested changes in #339
     mode: Literal['initial', 'fix'] = (
         'fix' if state.plan_review_feedback is not None else 'initial'
     )
