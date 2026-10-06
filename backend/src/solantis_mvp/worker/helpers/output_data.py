@@ -655,6 +655,14 @@ def _revert_handles(
             src.semantic_handle,
             src.source_handle,
             src.original_filename,
+            # a handle written with the file's extension, e.g.
+            # 'inventory_stock_levels.csv', is replaced as a whole too
+            (
+                f'{src.semantic_handle}{Path(src.original_filename).suffix}'
+                if src.semantic_handle
+                else None
+            ),
+            f'{src.source_handle}{Path(src.original_filename).suffix}',
         )
         if handle is not None
     }
