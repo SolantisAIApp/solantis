@@ -129,16 +129,15 @@ class PipelineBuilderState(BaseModel):
     # planner writes here, human_gate_handler shows it to the user
     pending_plan: Optional[Plan] = None
 
-    # feedback on a plan for the planner's fix mode; nothing sets it until
-    # the user can request changes (#339)
+    # feedback on a plan for the planner's fix mode
+    # TODO: not yet set; set from the user's requested changes in #339
     plan_review_feedback: Optional[list[str]] = None
 
     # human_gate_handler writes here on the user's approval — this is the
     # official plan
     plan: Optional[Plan] = None
 
-    # how many gates of each kind the run has shown, e.g.
-    # {'plan_approval': 1}; numbers each gate's interrupt_id
+    # how many gates of each kind the user has answered
     gate_counts: dict[str, int] = {}
 
     # per-step execution tracker — dispatcher and workers write here
@@ -196,6 +195,7 @@ class FillGraphState(BaseModel):
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
     result_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
+    gate_counts: dict[str, int] = {}
 
     # recovered values dropped before reaching the output, written by
     # step_dispatcher (via the subgraph) and confidence_scorer
