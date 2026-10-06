@@ -10,7 +10,9 @@ import jupytext  # type: ignore[import-untyped]
 import nbformat
 from langchain_core.tools import InjectedToolArg, tool
 
-from solantis_mvp.worker.helpers.llm_cost import record_notebook_costs
+from solantis_mvp.worker.helpers.cost_and_runtime import (
+    record_notebook_costs,
+)
 from solantis_mvp.worker.helpers.notebook_builder import INPUT_COPY_NAME
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 

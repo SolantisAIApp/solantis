@@ -12,7 +12,7 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
-from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
+from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
     build_run_stats,
