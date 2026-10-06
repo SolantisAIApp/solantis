@@ -67,6 +67,48 @@ def delete_run_tmp_folder(user_id: str, run_id: str) -> None:
         (RUN_TMP_ROOT / user_id).rmdir()
 
 
+def delete_expired_run_tmp_folders(max_age_seconds: float) -> None:
+    """Delete the run folders nobody touched for longer than max_age_seconds.
+
+    A run paused at a gate keeps its folder until it ends. If the user never
+    replies, its saved state expires after the checkpoint TTL and the run
+    can't go on, so its folder is deleted here.
+
+    Args:
+        max_age_seconds: How old a run folder's newest file must be for the
+            folder to be deleted, e.g. 86400 for the 24 h checkpoint TTL.
+    """
+    if not RUN_TMP_ROOT.is_dir():
+        return
+    now = time.time()
+    for user_folder in RUN_TMP_ROOT.iterdir():
+        if not user_folder.is_dir():
+            continue
+        for run_folder in user_folder.iterdir():
+            if not run_folder.is_dir():
+                continue
+            # the newest file decides, since a folder's own time doesn't
+            # change when files deeper inside it change; a file another
+            # task deletes meanwhile skips the folder this time
+            try:
+                # the largest modification time (st_mtime, seconds since
+                # 1970) of every file and subfolder rglob finds in the run
+                # folder, or the folder's own when it is empty
+                newest = max(
+                    (path.stat().st_mtime for path in run_folder.rglob('*')),
+                    default=run_folder.stat().st_mtime,
+                )
+            except OSError:
+                continue
+            # nothing in the folder changed for longer than max_age_seconds
+            if now - newest > max_age_seconds:
+                logger.info('🗑️ deleting expired run folder %s', run_folder)
+                delete_run_tmp_folder(
+                    user_id=user_folder.name,
+                    run_id=run_folder.name,
+                )
+
+
 def delete_run_tmp_file(path: str) -> None:
     """Delete a file in a run's folder, then its folders while empty.
 
@@ -375,6 +417,28 @@ def download_s3_to_tmp(s3_key: str, bucket: str, local_path: str) -> str:
     s3.download_file(bucket, s3_key, local_path)
     logger.info('⬇️  Downloaded s3://%s/%s → %s', bucket, s3_key, local_path)
     return local_path
+
+
+def download_s3_uri_to_tmp(s3_uri: str, local_path: str) -> str:
+    """Download an s3:// URI to a local path, creating its folder.
+
+    Args:
+        s3_uri: The file in S3, e.g. 's3://{bucket}/{user_id}/{run_id}/
+            intermediary/prepared_target.parquet'.
+        local_path: Where to write the file, a path in the run's folder,
+            e.g. '/tmp/solantis_mvp/{user_id}/{run_id}/target/
+            prepared_target.parquet'.
+
+    Returns:
+        Local filesystem path where the file was written.
+    """
+    parsed = urlparse(s3_uri)
+    Path(local_path).parent.mkdir(parents=True, exist_ok=True)
+    return download_s3_to_tmp(
+        s3_key=parsed.path.lstrip('/'),
+        bucket=parsed.netloc,
+        local_path=local_path,
+    )
 
 
 def s3_uri_to_key(s3_uri: str) -> str:

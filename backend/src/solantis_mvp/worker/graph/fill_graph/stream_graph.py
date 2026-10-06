@@ -1,5 +1,6 @@
 import logging
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 from langchain_core.runnables import RunnableConfig
@@ -7,8 +8,14 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
 from solantis_mvp.config import Settings
-from solantis_mvp.helpers.file_storage import delete_run_tmp_folder
+from solantis_mvp.helpers.file_storage import (
+    delete_expired_run_tmp_folders,
+    delete_run_tmp_folder,
+    download_s3_uri_to_tmp,
+    download_target_dataset_to_tmp_parquet,
+)
 from solantis_mvp.worker.config import checkpoint_redis_settings
+from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE, TTL_SECONDS
 from solantis_mvp.worker.graph.fill_graph.build_graph import (
     build_fill_graph,
 )
@@ -22,6 +29,7 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     stop_cost_recording,
 )
 from solantis_mvp.worker.schemas.human_gate import HumanGatePayload
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import (
     FillGraphState,
     InputState,
@@ -229,6 +237,12 @@ def stream_fill_graph(
         {'final_response': RunResult as JSON, 'run_id': '{run_id}'} when it
         ends before, e.g. for a dataset without missing values.
     """
+    # delete the folders of paused runs nobody resumed
+    try:
+        delete_expired_run_tmp_folders(TTL_SECONDS)
+    except Exception:
+        log.exception('Failed to delete expired run folders')
+
     graph_state = FillGraphState(input_state=input_state)
     run_id = graph_state.input_state.run_id
     graph, cfg = build_graph_and_config(run_id)
@@ -246,6 +260,68 @@ def stream_fill_graph(
         # a new run starts with empty cost totals
         costs=RunCosts(),
     )
+
+
+def download_missing_run_files(snapshot_values: dict[str, Any]) -> list[str]:
+    """Download the local files a paused run reads after it resumes.
+
+    The run folder is gone when the resume runs on another worker than the
+    pause, e.g. after a scale-down, a deploy or a crash. Every file the run
+    reads locally has a copy in S3, so only the missing ones are downloaded.
+
+    Args:
+        snapshot_values: The run's saved state, from graph.get_state(), e.g.
+            {'input_state': InputState, 'local_raw_dataset_uri':
+            '/tmp/solantis_mvp/{user_id}/{run_id}/target/raw_target.parquet',
+            'target_dataset_uri': '...', 'target_s3_uri': 's3://...',
+            'sources_metadata': [SourceMetadata, ...], ...}.
+
+    Returns:
+        The local paths it downloaded, e.g. [] when nothing was missing.
+    """
+    input_state = InputState.model_validate(snapshot_values['input_state'])
+    downloaded = []
+
+    # the raw upload as parquet; downloaded and converted the same way the
+    # run's first node did, so the file is the same
+    raw_target_path = snapshot_values.get('local_raw_dataset_uri')
+    if raw_target_path and not Path(raw_target_path).exists():
+        download_target_dataset_to_tmp_parquet(
+            user_id=input_state.user_id,
+            run_id=input_state.run_id,
+            s3_uri=input_state.target_uri,
+        )
+        downloaded.append(raw_target_path)
+
+    # the prepared target every later node reads
+    prepared_target_path = snapshot_values.get('target_dataset_uri')
+    prepared_target_s3_uri = snapshot_values.get('target_s3_uri')
+    if (
+        prepared_target_path
+        and prepared_target_s3_uri
+        and not Path(prepared_target_path).exists()
+    ):
+        download_s3_uri_to_tmp(prepared_target_s3_uri, prepared_target_path)
+        downloaded.append(prepared_target_path)
+
+    # the user's sources; the target's own entry points to the raw target
+    for source_values in snapshot_values.get('sources_metadata') or []:
+        source = SourceMetadata.model_validate(source_values)
+        if source.source_handle == TARGET_INTERNAL_HANDLE:
+            continue
+        # load_null_profiler sets s3_uri for every uploaded source
+        if source.s3_uri and not Path(source.uri).exists():
+            download_s3_uri_to_tmp(source.s3_uri, source.uri)
+            downloaded.append(source.uri)
+
+    if downloaded:
+        log.warning(
+            '⚠️ [run] run files were missing on resume, downloaded them '
+            'again run_id=%s files=%s',
+            input_state.run_id,
+            downloaded,
+        )
+    return downloaded
 
 
 def stream_resumed_run(run_id: str, reply: dict[str, Any]) -> dict[str, Any]:
@@ -281,6 +357,10 @@ def stream_resumed_run(run_id: str, reply: dict[str, Any]) -> dict[str, Any]:
     # the run's saved input names whose run this is, and its user_id names
     # the run folder
     input_state = InputState.model_validate(snapshot.values['input_state'])
+    # download the graph's files from S3 to the local tmp folder, only the
+    # missing ones; missing when the resume runs on a new or other worker,
+    # e.g. after a scale-down, a deploy or a crash
+    download_missing_run_files(snapshot.values)
     log.info(
         '🚀 [run] resume run_id=%s app_version=%s',
         run_id,
