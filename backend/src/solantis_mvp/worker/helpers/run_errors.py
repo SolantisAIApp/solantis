@@ -14,4 +14,6 @@ RUN_ERROR_MESSAGES = {
         'Your dataset has no empty cells to fill. Upload a dataset with '
         'missing values.'
     ),
+    # for a feature that is still being built; users should never see it
+    'not_implemented': "This feature isn't available yet. It's coming soon.",
 }
