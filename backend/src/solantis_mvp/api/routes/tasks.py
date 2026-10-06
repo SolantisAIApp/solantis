@@ -254,6 +254,9 @@ def cancel_task(task_id: str) -> CancelResponse:
                 message=f'Task already completed with state: {res.state}',
             )
 
+        # TODO: doesn't stop a running run; the local solo pool can't interrupt
+        # it, and prefork kills it unacked, so Redis redelivers and restarts it.
+        # Fix: stream_run checks a per-run cancel flag in Redis and stops itself
         # Revoke the task with termination
         # terminate=True sends SIGTERM to worker
         # signal='SIGTERM' is the graceful shutdown signal
