@@ -3,12 +3,25 @@
 import logging
 from typing import TypedDict
 
+from langgraph.types import interrupt
+from pydantic import ValidationError
+
 from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
+from solantis_mvp.worker.schemas.human_gate import (
+    GateField,
+    GateReply,
+    HumanGatePayload,
+    ReviewAnswer,
+)
 from solantis_mvp.worker.schemas.plan import Plan
 from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
 log = logging.getLogger('solantis.graph')
+
+# the reason the user sees for a reply the gate can't use; the details go
+# to the log
+UNSUPPORTED_REPLY_REASON = 'this reply is not supported'
 
 
 class HumanGateHandlerOutput(TypedDict, total=False):
@@ -25,14 +38,30 @@ class HumanGateHandlerOutput(TypedDict, total=False):
     error: GraphError
 
 
+def build_unsupported_reply_error() -> HumanGateHandlerOutput:
+    """Build the error for a reply the gate can't use.
+
+    Returns:
+        {'error': GraphError} with error_type 'runtime_error' and the
+        user-facing reason UNSUPPORTED_REPLY_REASON.
+    """
+    return {
+        'error': GraphError(
+            error_type='runtime_error',
+            source_node='human_gate_handler',
+            reason=UNSUPPORTED_REPLY_REASON,
+        )
+    }
+
+
 @measure_node_runtime('human_gate_handler')
 def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
     """Ask the user to approve the pending plan before any step runs.
 
-    The node runs twice per gate. The first run pauses the run at
-    interrupt() with the plan_approval payload. When the user replies,
-    LangGraph runs the node again from the top, and interrupt() returns
-    the reply.
+    LangGraph runs this node twice per gate. Without a reply yet,
+    interrupt() pauses the run with the plan_approval payload. After the
+    user replies, LangGraph runs the node again from the top, and
+    interrupt() returns the reply.
 
     Args:
         state: Current PipelineBuilderState with a planner-emitted
@@ -44,4 +73,97 @@ def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
         [StepStatus(step_id='step_1', status='pending')], 'gate_counts':
         {'plan_approval': 1}}. Otherwise {'error': GraphError}.
     """
-    raise NotImplementedError
+    # the planner always sets pending_plan before this node, so a missing
+    # one is a bug and ends the run with an error
+    if state.pending_plan is None:
+        return {
+            'error': GraphError(
+                error_type='planning_failure',
+                source_node='human_gate_handler',
+                reason='the planner returned no plan',
+            )
+        }
+
+    # count the plan reviews the user already answered in this run
+    plan_review_count = state.gate_counts.get('plan_approval', 0)
+    # number this gate, e.g. '{run_id}:plan_approval:1' for the first plan;
+    # on resume the state is unchanged, so the node builds the same id
+    interrupt_id = f'{state.run_id}:plan_approval:{plan_review_count + 1}'
+
+    # build the plan approval question for the user
+    payload = HumanGatePayload(
+        gate_kind='plan_approval',
+        interrupt_id=interrupt_id,
+        message=(
+            'Solantis has planned how to fill the missing values in your '
+            'dataset.'
+        ),
+        # the one answer we need, the user's decision on the plan
+        fields=[
+            GateField(
+                id='decision',
+                type='review_decision',
+                label='Should Solantis run this plan?',
+                required=True,
+            )
+        ],
+        # the plan the user reviews
+        data=state.pending_plan.model_dump(mode='json'),
+    )
+
+    # without a reply yet, interrupt() saves the state and pauses the run
+    # here; once the user replies, LangGraph runs this node again and
+    # interrupt() returns the reply
+    raw_reply = interrupt(payload.model_dump(mode='json'))
+
+    # check the reply has the shape of a GateReply
+    try:
+        reply = GateReply.model_validate(raw_reply)
+    except ValidationError as err:
+        log.error('💬 [human_gate_handler] invalid reply %s', err)
+        return build_unsupported_reply_error()
+    # a reply to another gate, e.g. an older plan, can't decide this one
+    if reply.interrupt_id != interrupt_id:
+        log.error(
+            '💬 [human_gate_handler] reply for %s, expected %s',
+            reply.interrupt_id,
+            interrupt_id,
+        )
+        return build_unsupported_reply_error()
+    # check the reply holds a decision this gate supports
+    try:
+        answer = ReviewAnswer.model_validate(reply.values)
+    except ValidationError as err:
+        log.error('💬 [human_gate_handler] invalid reply values %s', err)
+        return build_unsupported_reply_error()
+
+    log.info(
+        '💬 [human_gate_handler] %s decision=%s',
+        interrupt_id,
+        answer.decision,
+    )
+    # TODO: revise the plan from the user's feedback in #339
+    if answer.decision == 'revise':
+        return {
+            'error': GraphError(
+                error_type='not_implemented',
+                source_node='human_gate_handler',
+                reason='plan revision is not implemented yet',
+            )
+        }
+
+    # the returned dict replaces the whole field, so copy the counts of the
+    # other gate kinds and raise this one
+    gate_counts = dict(state.gate_counts)
+    gate_counts['plan_approval'] = plan_review_count + 1
+
+    # the user approved, so get the plan ready for execution; the pending
+    # plan becomes the plan, and every one of its steps is set to pending
+    return {
+        'plan': state.pending_plan,
+        'step_statuses': [
+            StepStatus(step_id=step.step_id, status='pending')
+            for step in state.pending_plan.steps
+        ],
+        'gate_counts': gate_counts,
+    }
