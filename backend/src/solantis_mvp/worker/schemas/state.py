@@ -4,7 +4,6 @@ from typing import Annotated, Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, field_validator
 
-from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
 from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
@@ -218,16 +217,5 @@ class FillGraphState(BaseModel):
         if path.suffix.lower() != '.parquet':
             raise ValueError(
                 f'{local_raw_dataset_uri} does not end in .parquet'
-            )
-        if path.stat().st_size < 8:
-            raise ValueError('file is too small to be valid Parquet')
-        with path.open('rb') as parquet_file:
-            head = parquet_file.read(4)
-            parquet_file.seek(-4, 2)
-            tail = parquet_file.read(4)
-        if head != MAGIC_BYTE or tail != MAGIC_BYTE:
-            raise ValueError(
-                f'{local_raw_dataset_uri} is not a valid Parquet file '
-                '(magic bytes missing)'
             )
         return local_raw_dataset_uri
