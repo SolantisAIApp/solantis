@@ -1,6 +1,6 @@
 import logging
 import time
-from typing import Any
+from typing import Any, Optional
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
@@ -8,15 +8,18 @@ from langgraph.types import Command, StateSnapshot
 
 from solantis_mvp.config import Settings
 from solantis_mvp.helpers.file_storage import delete_run_tmp_folder
-from solantis_mvp.redis.config import RedisSettings
-from solantis_mvp.worker.config import settings as app_settings
-from solantis_mvp.worker.constants import TTL_SECONDS
+from solantis_mvp.worker.config import checkpoint_redis_settings
 from solantis_mvp.worker.graph.fill_graph.build_graph import (
     build_fill_graph,
 )
-from solantis_mvp.worker.helpers.llm_cost import (
+from solantis_mvp.worker.helpers.cost_and_runtime import (
+    RunCosts,
+    delete_run_costs,
+    load_run_costs,
     log_run_costs,
+    save_run_costs,
     start_cost_recording,
+    stop_cost_recording,
 )
 from solantis_mvp.worker.schemas.human_gate import HumanGatePayload
 from solantis_mvp.worker.schemas.state import (
@@ -74,13 +77,9 @@ def build_graph_and_config(
         The compiled graph and its config, e.g. (graph, {'configurable':
         {'thread_id': '{run_id}'}, 'recursion_limit': 200}).
     """
-    redis_settings = RedisSettings(
-        redis_url=app_settings.redis_checkpoint_url,
-        ttl_seconds=TTL_SECONDS,
-    )
     # compile the graph with the Redis checkpointer that saves each run's
     # state; built once per worker process, later calls reuse it
-    graph = build_fill_graph(redis_settings)
+    graph = build_fill_graph(checkpoint_redis_settings)
 
     cfg: RunnableConfig = {
         # the checkpointer keys the run's state by thread_id
@@ -98,6 +97,7 @@ def stream_run(
     cfg: RunnableConfig,
     run_id: str,
     user_id: str,
+    costs: Optional[RunCosts],
 ) -> dict[str, Any]:
     """Stream one invocation of a run until it pauses at a gate or ends.
 
@@ -124,6 +124,10 @@ def stream_run(
         cfg: The run's config, from build_graph_and_config().
         run_id: The run's id, e.g. '{run_id}'.
         user_id: The user the run belongs to; names the run folder.
+        costs: The cost totals this invocation adds to, RunCosts() for a
+            new run or the totals saved at the last pause. It is None only
+            on a resume whose saved totals are missing, which should never
+            happen, and then nothing is recorded.
 
     Returns:
         {'gate': HumanGatePayload as JSON, 'run_id': ...} when paused,
@@ -134,7 +138,8 @@ def stream_run(
     # set once the run pauses at a gate, so the run keeps its files
     paused = False
     # record the run's LLM and web costs for the cost table logged at the end
-    start_cost_recording()
+    if costs is not None:
+        start_cost_recording(costs)
     started = time.monotonic()
     try:
         # TODO: #550 adds a stream mode here that publishes progress events
@@ -183,14 +188,20 @@ def stream_run(
         # outcome 5: exception during streaming — re-raise
         raise RuntimeError(str(e)) from e
     finally:
-        # a paused run goes on after the user's reply, so its costs are
-        # logged and its files deleted only once it ends
-        if not paused:
+        # how long this invocation ran, in seconds
+        runtime_seconds = time.monotonic() - started
+        # a paused run goes on after the user's reply, so its cost totals
+        # are saved for the resume and its files kept
+        if paused:
+            save_run_costs(run_id, runtime_seconds)
+        # the run has ended, so its costs are logged and its files deleted
+        else:
             # log the run's cost table, also for a failed run
             try:
-                log_run_costs(run_id, time.monotonic() - started)
+                log_run_costs(run_id, runtime_seconds)
             except Exception as cost_err:
                 logging.exception(f'Failed to log run costs: {cost_err}')
+            delete_run_costs(run_id)
             # delete the run's local files, also for a failed run; the run
             # has ended and the user got its response, so nothing reads
             # them anymore
@@ -198,6 +209,8 @@ def stream_run(
                 delete_run_tmp_folder(user_id=user_id, run_id=run_id)
             except Exception as delete_err:
                 logging.exception(f'Failed to delete run folder: {delete_err}')
+        # clear the totals, so the next task in this thread starts clean
+        stop_cost_recording()
 
 
 def stream_fill_graph(
@@ -230,6 +243,8 @@ def stream_fill_graph(
         cfg=cfg,
         run_id=run_id,
         user_id=graph_state.input_state.user_id,
+        # a new run starts with empty cost totals
+        costs=RunCosts(),
     )
 
 
@@ -271,6 +286,16 @@ def stream_resumed_run(run_id: str, reply: dict[str, Any]) -> dict[str, Any]:
         run_id,
         settings.app_version,
     )
+    # the cost totals saved at the last pause
+    costs = load_run_costs(run_id)
+    # missing totals should never happen; without them a table would cover
+    # only the resumed part, so none is logged
+    if costs is None:
+        log.warning(
+            '💰 cost table skipped for run=%s: the cost totals saved at '
+            'its last pause are missing',
+            run_id,
+        )
     return stream_run(
         graph=graph,
         # continue the paused run instead of starting a new one; LangGraph
@@ -280,4 +305,5 @@ def stream_resumed_run(run_id: str, reply: dict[str, Any]) -> dict[str, Any]:
         run_id=run_id,
         # names the run folder, which is deleted once the run ends
         user_id=input_state.user_id,
+        costs=costs,
     )

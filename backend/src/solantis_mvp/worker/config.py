@@ -1,6 +1,8 @@
 from pydantic import Field
 
 from solantis_mvp.config import Settings as BaseSettings
+from solantis_mvp.redis.config import RedisSettings
+from solantis_mvp.worker.constants import TTL_SECONDS
 
 
 class WorkerSettings(BaseSettings):
@@ -63,3 +65,10 @@ class WorkerSettings(BaseSettings):
 
 
 settings = WorkerSettings()  # type: ignore[call-arg]
+
+# the Redis that holds each run's saved state; a run's cost totals are kept
+# next to it and expire with it
+checkpoint_redis_settings = RedisSettings(
+    redis_url=settings.redis_checkpoint_url,
+    ttl_seconds=TTL_SECONDS,
+)
