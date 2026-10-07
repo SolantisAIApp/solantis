@@ -8,6 +8,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
 from solantis_mvp.config import Settings
+from solantis_mvp.constants import TTL_SECONDS
 from solantis_mvp.helpers.file_storage import (
     delete_expired_run_tmp_folders,
     delete_run_tmp_folder,
@@ -16,7 +17,7 @@ from solantis_mvp.helpers.file_storage import (
 )
 from solantis_mvp.schemas.graph_response import GraphResponse, HumanGatePayload
 from solantis_mvp.worker.config import checkpoint_redis_settings
-from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE, TTL_SECONDS
+from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.graph.fill_graph.build_graph import (
     build_fill_graph,
 )

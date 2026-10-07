@@ -1,10 +1,10 @@
 from celery import Celery
 
 from solantis_mvp.config import Settings
+from solantis_mvp.constants import TTL_SECONDS
 from solantis_mvp.worker.constants import (
     CELERY_BROKER_POOL_LIMIT,
     CELERY_REDIS_MAX_CONNECTIONS,
-    TTL_SECONDS,
 )
 
 settings = Settings()  # type: ignore[call-arg]

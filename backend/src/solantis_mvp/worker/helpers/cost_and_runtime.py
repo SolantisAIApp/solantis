@@ -10,9 +10,9 @@ from typing import Any, Optional, TypeVar, cast
 
 from pydantic import BaseModel
 
+from solantis_mvp.constants import TTL_SECONDS
 from solantis_mvp.redis.client import get_client
 from solantis_mvp.worker.config import checkpoint_redis_settings, settings
-from solantis_mvp.worker.constants import TTL_SECONDS
 
 log = logging.getLogger('solantis.graph')
 

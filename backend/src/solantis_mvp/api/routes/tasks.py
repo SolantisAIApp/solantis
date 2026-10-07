@@ -31,7 +31,7 @@ from solantis_mvp.api.helpers.validation import (
     reject_duplicate_sources,
     validate_uploaded_file,
 )
-from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
+from solantis_mvp.constants import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
 from solantis_mvp.schemas.graph_response import GraphResponse
 from solantis_mvp.worker.celery_app import app as celery_app

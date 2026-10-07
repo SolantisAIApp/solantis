@@ -3,8 +3,6 @@ from typing import Literal
 
 import polars as pl
 
-TTL_SECONDS = 86400  # 24 hours — for Celery result expiry and checkpoint TTL
-
 # cap Celery's per-process Redis pools to stay under Redis Cloud free tier's
 # 30-connection limit across API + graph worker + notebook worker. May be
 # raised per-env later if prod sees many users submitting tasks or polling

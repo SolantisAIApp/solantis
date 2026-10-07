@@ -4,7 +4,7 @@ from typing import Annotated, Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, field_validator
 
-from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
+from solantis_mvp.constants import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.schemas.graph_response import RunResult
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile

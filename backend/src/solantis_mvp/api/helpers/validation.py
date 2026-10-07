@@ -4,7 +4,7 @@ from pathlib import PurePath
 
 from fastapi import HTTPException, UploadFile
 
-from solantis_mvp.config import PARQUET_MAGIC_BYTE
+from solantis_mvp.constants import PARQUET_MAGIC_BYTE
 from solantis_mvp.helpers.file_storage import _sanitize_name
 
 
