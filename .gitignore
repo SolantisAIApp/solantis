@@ -57,3 +57,6 @@ debug-*.log
 
 # Local planning / notetaking (kept out of the repo)
 .notes/
+
+# Claude's scratch work per story: fixtures, scripts, mockups, logs
+claude_scratchpad/
