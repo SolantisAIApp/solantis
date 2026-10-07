@@ -1,7 +1,7 @@
 import logging
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from celery.result import AsyncResult
 from fastapi import (
@@ -14,7 +14,7 @@ from fastapi import (
     UploadFile,
 )
 from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from solantis_mvp.api.config import settings as app_settings
 from solantis_mvp.api.constants import (
@@ -33,11 +33,15 @@ from solantis_mvp.api.helpers.validation import (
 )
 from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
+from solantis_mvp.schemas.graph_response import GraphResponse
 from solantis_mvp.worker.celery_app import app as celery_app
 
 # groups endpoints under /tasks prefix
 router = APIRouter(prefix='/tasks', tags=['tasks'])
 logger = logging.getLogger(__name__)
+
+# a generic error message to avoid leaking details
+_FAILED_RUN = 'An error occurred while processing your request'
 
 
 # define response schema for enqueue endpoint
@@ -49,9 +53,7 @@ class ResultResponse(BaseModel):
     state: Literal[
         'PENDING', 'STARTED', 'RETRY', 'SUCCESS', 'FAILURE', 'REVOKED'
     ]
-    # TODO: make result type stricter once dev is complete
-    # currently Any to allow intermediary results during development
-    result: Any | None = None
+    result: GraphResponse | None = None
     error: str | None = None
 
 
@@ -195,16 +197,18 @@ def get_result(task_id: str) -> ResultResponse:
         res = AsyncResult(task_id, app=celery_app)
 
         if res.state == 'SUCCESS':
-            return ResultResponse(state='SUCCESS', result=res.result)
+            try:
+                graph_response = GraphResponse.model_validate(res.result)
+            except ValidationError as err:
+                # a result the frontend can't render is a failed run
+                logger.error(f'Task {task_id} result is invalid: {err}')
+                return ResultResponse(state='FAILURE', error=_FAILED_RUN)
+            return ResultResponse(state='SUCCESS', result=graph_response)
 
         if res.state == 'FAILURE':
             # log the Celery error with full traceback for debugging
             logger.error(f'Task {task_id} failed: {res.info}\n{res.traceback}')
-            return ResultResponse(
-                state='FAILURE',
-                # return a generic error message to avoid leaking details
-                error='An error occurred while processing your request',
-            )
+            return ResultResponse(state='FAILURE', error=_FAILED_RUN)
 
         if res.state == 'PENDING':
             return ResultResponse(state='PENDING')
