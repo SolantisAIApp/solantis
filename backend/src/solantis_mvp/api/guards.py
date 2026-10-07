@@ -80,6 +80,42 @@ def require_browser_origin(request: Request) -> None:
     raise HTTPException(status_code=403, detail=_NOT_A_BROWSER)
 
 
+def require_ip_burst_limits(request: Request) -> None:
+    """
+    Reject a caller that sends requests faster than a human would.
+
+    Counts the request against the per-second and per-minute limits of the
+    caller's IP. No-op when limits are not enforced.
+
+    Args:
+        request: Incoming request.
+
+    Returns:
+        None. Raises HTTPException 429 when a limit is reached, or 503
+        when the counter store is unreachable.
+    """
+    if not settings.limits_enforced:
+        return
+
+    ip_address = client_ip(request)
+    # count this request in the IP's Redis counter for the current second
+    # and reject it with 429 once the IP is over its per-second limit
+    rate_limit.enforce(
+        key=rate_limit.build_key('ip', ip_address, 'second'),
+        limit=settings.ip_requests_per_second,
+        message=_TOO_FAST,
+        window_seconds=1,
+    )
+    # count this request again in the IP's Redis counter for the current
+    # minute and reject it with 429 once the IP is over its per-minute limit
+    rate_limit.enforce(
+        key=rate_limit.build_key('ip', ip_address, 'minute'),
+        limit=settings.ip_requests_per_minute,
+        message=_TOO_FAST,
+        window_seconds=rate_limit.SECONDS_PER_MINUTE,
+    )
+
+
 def _read_user_id(request: Request) -> str | None:
     """
     Read the user id the request already carries.
@@ -132,12 +168,12 @@ def _set_user_cookie(response: Response, user_id: str) -> None:
     )
 
 
-def resolve_feedback_user(request: Request) -> str:
+def resolve_known_user(request: Request) -> str:
     """
-    Resolve the user id a feedback submission belongs to.
+    Resolve the user id of a caller that already started a run.
 
-    Never mints an id, so feedback is only filed under one a run
-    already used.
+    Never mints an id, so feedback and gate replies are only accepted
+    from a user id a run already used.
 
     Args:
         request: Incoming request.
@@ -173,21 +209,9 @@ def enqueue_guard(request: Request, response: Response) -> str:
             reached, 503 when the counter store is unreachable.
     """
     require_browser_origin(request)
+    require_ip_burst_limits(request)
 
     ip_address = client_ip(request)
-    if settings.limits_enforced:
-        rate_limit.enforce(
-            key=rate_limit.build_key('ip', ip_address, 'second'),
-            limit=settings.ip_requests_per_second,
-            message=_TOO_FAST,
-            window_seconds=1,
-        )
-        rate_limit.enforce(
-            key=rate_limit.build_key('ip', ip_address, 'minute'),
-            limit=settings.ip_requests_per_minute,
-            message=_TOO_FAST,
-            window_seconds=rate_limit.SECONDS_PER_MINUTE,
-        )
 
     # /tasks/enqueue is the only route that declares this dependency,
     # so it is the only path on which a new id can be minted

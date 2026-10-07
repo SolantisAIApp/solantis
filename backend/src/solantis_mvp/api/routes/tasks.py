@@ -3,6 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
+import redis
 from celery.result import AsyncResult
 from fastapi import (
     APIRouter,
@@ -22,7 +23,13 @@ from solantis_mvp.api.constants import (
     MAX_SOURCE_SIZE_BYTES,
     MAX_TARGET_SIZE_BYTES,
 )
-from solantis_mvp.api.guards import enqueue_guard, record_run
+from solantis_mvp.api.guards import (
+    enqueue_guard,
+    record_run,
+    require_browser_origin,
+    require_ip_burst_limits,
+    resolve_known_user,
+)
 from solantis_mvp.api.helpers.ecs_scaler import (
     ensure_workers_running,
     scale_down_if_idle,
@@ -31,8 +38,14 @@ from solantis_mvp.api.helpers.validation import (
     reject_duplicate_sources,
     validate_uploaded_file,
 )
-from solantis_mvp.constants import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
+from solantis_mvp.constants import (
+    SOURCE_EXTENSIONS,
+    TARGET_EXTENSIONS,
+    TTL_SECONDS,
+)
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
+from solantis_mvp.redis import paused_runs
+from solantis_mvp.schemas.gate_reply import GateReply
 from solantis_mvp.schemas.graph_response import GraphResponse
 from solantis_mvp.worker.celery_app import app as celery_app
 
@@ -42,6 +55,13 @@ logger = logging.getLogger(__name__)
 
 # a generic error message to avoid leaking details
 _FAILED_RUN = 'An error occurred while processing your request'
+
+# messages for a gate reply the API rejects, one per failed check
+_RUN_NOT_PAUSED = 'This run is not waiting for a reply.'
+_USER_MISMATCH = 'This run was started by another user.'
+_INTERRUPT_MISMATCH = 'This reply does not answer the question the run is on.'
+_REDIS_UNAVAILABLE = 'Service temporarily unavailable. Please try again.'
+_RESUME_NOT_QUEUED = 'The run could not be resumed. Please try again.'
 
 
 # define response schema for enqueue endpoint
@@ -187,6 +207,124 @@ def enqueue_task(
     # for everything else, raise 500
     except Exception:
         raise HTTPException(status_code=500, detail='Internal server error')
+
+
+@router.post(
+    '/respond',
+    status_code=202,
+    # run before this handler and reject non-browser and too fast callers
+    dependencies=[
+        Depends(require_browser_origin),
+        Depends(require_ip_burst_limits),
+    ],
+)
+def respond_to_gate(
+    reply: GateReply,
+    # the caller's user id from the cookie or device header, never a new one
+    user_id: str = Depends(resolve_known_user),
+) -> EnqueueResponse:
+    """
+    Resume a paused run with the user's reply to its gate.
+
+    Checks the reply against the run's paused-run marker, claims the
+    marker so only one reply resumes the run, then enqueues the resume.
+
+    Args:
+        reply: The user's answer, e.g. GateReply(run_id='{run_id}',
+            interrupt_id='{run_id}:plan_approval:1',
+            values={'decision': 'approve'}).
+        user_id: The caller's user id.
+
+    Returns:
+        EnqueueResponse: The resume task's id, which the frontend polls
+        next, e.g. EnqueueResponse(task_id='{task_id}').
+
+    Raises:
+        HTTPException: 403 when the run belongs to another user, 409 when
+            the run is not waiting for this reply, 503 when Redis or the
+            broker is unreachable, 500 for anything else.
+    """
+    broker_redis = app_settings.broker_redis_settings
+    # the Redis key of the run's paused-run marker, e.g.
+    # 'prod:paused_run:{run_id}'
+    key = paused_runs.build_key(app_settings.app_env.value, reply.run_id)
+
+    try:
+        paused_run_marker = paused_runs.read(broker_redis, key)
+        # no marker means the run already got its reply, ended, expired or
+        # never existed, so there is nothing to resume
+        if paused_run_marker is None:
+            logger.info(
+                f'⚠️ reply rejected run_id={reply.run_id} reason=run_not_paused'
+            )
+            raise HTTPException(status_code=409, detail=_RUN_NOT_PAUSED)
+        if paused_run_marker['user_id'] != user_id:
+            logger.info(
+                f'⚠️ reply rejected run_id={reply.run_id} reason=user_mismatch'
+            )
+            raise HTTPException(status_code=403, detail=_USER_MISMATCH)
+        if paused_run_marker['interrupt_id'] != reply.interrupt_id:
+            logger.info(
+                f'⚠️ reply rejected run_id={reply.run_id} '
+                'reason=interrupt_mismatch'
+            )
+            raise HTTPException(status_code=409, detail=_INTERRUPT_MISMATCH)
+        # claim runs Redis DEL on the marker and returns True only if DEL
+        # deleted it, so of two replies sent at the same time only the
+        # first gets True
+        claimed_by_this_reply = paused_runs.claim(broker_redis, key)
+        if not claimed_by_this_reply:
+            logger.info(
+                f'⚠️ reply rejected run_id={reply.run_id} reason=already_claimed'
+            )
+            raise HTTPException(status_code=409, detail=_RUN_NOT_PAUSED)
+    # the checks can't run without Redis, so tell the caller to try again
+    except redis.RedisError:
+        logger.warning(
+            f'⚠️ paused-run marker unreadable run_id={reply.run_id}',
+            exc_info=True,
+        )
+        raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
+
+    # scale up ECS workers if at 0, since they may have scaled down while
+    # the user reviewed; non-blocking, the task is queued in Redis anyway
+    try:
+        ensure_workers_running()
+    except Exception:
+        logger.warning('ECS scale-up failed', exc_info=True)
+
+    try:
+        # queue the resume task with the whole reply; a graph worker picks
+        # it up and continues the run
+        async_result = celery_app.send_task(
+            'resume_graph_run',
+            kwargs={'reply': reply.model_dump()},
+        )
+    # the resume message never reached the queue, e.g. Redis was
+    # unreachable, refused Celery a connection or was full; the run is still
+    # paused, so put the marker back and the user can send the reply again
+    except Exception as send_err:
+        try:
+            paused_runs.write(
+                broker_redis, key, user_id, reply.interrupt_id, TTL_SECONDS
+            )
+        # Redis is down for this client too, so the run stays unresumable
+        # until its saved state expires
+        except redis.RedisError:
+            logger.error(
+                f'❌ paused-run marker not restored run_id={reply.run_id}',
+                exc_info=True,
+            )
+        # Redis down, tell caller to try again, temporarily unavailable
+        if isinstance(send_err, OperationalError):
+            raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
+        raise HTTPException(status_code=500, detail=_RESUME_NOT_QUEUED)
+
+    logger.info(
+        f'✅ resume queued run_id={reply.run_id} '
+        f'interrupt_id={reply.interrupt_id} task_id={async_result.id}'
+    )
+    return EnqueueResponse(task_id=async_result.id)
 
 
 @router.get('/result/{task_id}', status_code=200)
