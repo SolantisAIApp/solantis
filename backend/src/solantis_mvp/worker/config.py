@@ -1,8 +1,8 @@
 from pydantic import Field
 
 from solantis_mvp.config import Settings as BaseSettings
+from solantis_mvp.constants import TTL_SECONDS
 from solantis_mvp.redis.config import RedisSettings
-from solantis_mvp.worker.constants import TTL_SECONDS
 
 
 class WorkerSettings(BaseSettings):
