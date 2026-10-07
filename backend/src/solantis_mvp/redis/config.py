@@ -1,3 +1,5 @@
+"""Connection settings for a Redis client."""
+
 from pydantic import BaseModel
 
 
