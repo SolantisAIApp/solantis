@@ -3,6 +3,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+import redis
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
@@ -15,6 +16,7 @@ from solantis_mvp.helpers.file_storage import (
     download_s3_uri_to_tmp,
     download_target_dataset_to_tmp_parquet,
 )
+from solantis_mvp.redis import paused_runs
 from solantis_mvp.schemas.graph_response import GraphResponse, HumanGatePayload
 from solantis_mvp.worker.config import checkpoint_redis_settings
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
@@ -37,8 +39,77 @@ from solantis_mvp.worker.schemas.state import (
 )
 
 log = logging.getLogger('solantis.graph')
-# the shared settings, for APP_VERSION
+# the shared settings, for APP_VERSION and the broker Redis
 settings = Settings()  # type: ignore[call-arg]
+
+# wait before the one retry of a failed paused-run marker write, long
+# enough for a short Redis connection drop to pass
+PAUSED_RUN_MARKER_RETRY_SECONDS = 1
+
+
+def write_paused_run_marker(
+    run_id: str, user_id: str, interrupt_id: str
+) -> None:
+    """Mark a run as paused at a gate, so the API accepts a reply to it.
+
+    Tries once more after PAUSED_RUN_MARKER_RETRY_SECONDS when the first
+    write fails.
+
+    Args:
+        run_id: The paused run's id.
+        user_id: The user the run belongs to.
+        interrupt_id: The id of the gate the run waits at, e.g.
+            '{run_id}:plan_approval:1'.
+
+    Returns:
+        None.
+
+    Raises:
+        redis.RedisError: If the second write fails too; without the
+            paused-run marker the API rejects every reply, so the run
+            can't go on.
+    """
+    # the Redis key of this run's paused-run marker, e.g.
+    # 'prod:paused_run:{run_id}'
+    key = paused_runs.build_key(settings.app_env.value, run_id)
+    try:
+        # save the marker under that key on the broker Redis, e.g.
+        # {'user_id': '{user_id}', 'interrupt_id': '{run_id}:plan_approval:1'}
+        paused_runs.write(
+            settings.broker_redis_settings,
+            key,
+            user_id,
+            interrupt_id,
+            TTL_SECONDS,
+        )
+        return
+    except redis.RedisError as first_err:
+        log.warning(
+            '⚠️ [run] paused-run marker not saved, retrying run_id=%s error=%s',
+            run_id,
+            first_err,
+        )
+    # retry once, since a short Redis connection drop is often over a
+    # second later and without the marker the user can't approve the plan
+    time.sleep(PAUSED_RUN_MARKER_RETRY_SECONDS)
+    try:
+        paused_runs.write(
+            settings.broker_redis_settings,
+            key,
+            user_id,
+            interrupt_id,
+            TTL_SECONDS,
+        )
+    # a retry that fails too means Redis is likely down, not just a short
+    # drop, so raise here rather than keep retrying
+    except redis.RedisError as second_err:
+        log.error(
+            '❌ [run] paused-run marker not saved, run failed run_id=%s '
+            'error=%s',
+            run_id,
+            second_err,
+        )
+        raise
 
 
 def read_gate_payload(snapshot: StateSnapshot) -> HumanGatePayload:
@@ -168,6 +239,9 @@ def stream_run(
         # outcome 1: paused at a gate, the graph's question goes to the user
         if snapshot.interrupts:
             gate = read_gate_payload(snapshot)
+            # mark the run as paused in Redis, so the API can check that a
+            # user's reply matches this paused run
+            write_paused_run_marker(run_id, user_id, gate.interrupt_id)
             paused = True
             log.info(
                 '🚀 [run] paused run_id=%s gate=%s',
