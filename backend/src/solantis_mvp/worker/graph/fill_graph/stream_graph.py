@@ -14,6 +14,7 @@ from solantis_mvp.helpers.file_storage import (
     download_s3_uri_to_tmp,
     download_target_dataset_to_tmp_parquet,
 )
+from solantis_mvp.schemas.graph_response import GraphResponse, HumanGatePayload
 from solantis_mvp.worker.config import checkpoint_redis_settings
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE, TTL_SECONDS
 from solantis_mvp.worker.graph.fill_graph.build_graph import (
@@ -28,7 +29,6 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     start_cost_recording,
     stop_cost_recording,
 )
-from solantis_mvp.worker.schemas.human_gate import HumanGatePayload
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import (
     FillGraphState,
@@ -40,7 +40,7 @@ log = logging.getLogger('solantis.graph')
 settings = Settings()  # type: ignore[call-arg]
 
 
-def read_gate_payload(snapshot: StateSnapshot) -> dict[str, Any]:
+def read_gate_payload(snapshot: StateSnapshot) -> HumanGatePayload:
     """Read the graph's question to the user from a run's state snapshot.
 
     A gate node pauses the run by passing a HumanGatePayload to
@@ -53,9 +53,9 @@ def read_gate_payload(snapshot: StateSnapshot) -> dict[str, Any]:
             ({'value': {'gate_kind': 'plan_approval', ...}, 'id': '86..'},).
 
     Returns:
-        The validated HumanGatePayload as JSON, e.g. {'gate_kind':
-        'plan_approval', 'interrupt_id': '{run_id}:plan_approval:1',
-        'message': '...', 'fields': [...], 'data': {...}}.
+        The validated HumanGatePayload, e.g. HumanGatePayload(gate_kind=
+        'plan_approval', interrupt_id='{run_id}:plan_approval:1',
+        message='...', fields=[...], data={...}).
 
     Raises:
         ValidationError: If the payload is not a valid HumanGatePayload.
@@ -69,7 +69,7 @@ def read_gate_payload(snapshot: StateSnapshot) -> dict[str, Any]:
     # checkpointer returns, and a later Redis checkpointer version might
     else:
         payload = first_interrupt.value
-    return HumanGatePayload.model_validate(payload).model_dump(mode='json')
+    return HumanGatePayload.model_validate(payload)
 
 
 def build_graph_and_config(
@@ -111,17 +111,17 @@ def stream_run(
 
     Possible outcomes:
     1. Paused at a gate — a gate node passed its question to interrupt().
-       Returned dict has the gate payload and the run_id. The run keeps
-       its files for the resume.
+       Returned GraphResponse has the gate payload and the run_id. The run
+       keeps its files for the resume.
     2. Happy path — graph_output_handler populated `final_response` from a
-       successful recovery. Returned dict has the serialized
-       RunResult and the run_id.
+       successful recovery. Returned GraphResponse has the RunResult and
+       the run_id.
     3. Subgraph error — graph_output_handler builds an error
        RunResult from `state.error` with user-facing message.
        Same return shape as (2).
     4. No final_response on state — should not happen in practice because
-       graph_output_handler always writes one. Returns just run_id as a
-       last-resort fallback.
+       graph_output_handler always writes one. Raises, so the Celery task
+       fails.
     5. Exception during graph.stream — re-raised as RuntimeError, so the
        Celery task fails.
 
@@ -138,9 +138,9 @@ def stream_run(
             happen, and then nothing is recorded.
 
     Returns:
-        {'gate': HumanGatePayload as JSON, 'run_id': ...} when paused,
-        {'final_response': RunResult as JSON, 'run_id': ...} when ended, or
-        {'run_id': ...} as the fallback.
+        The GraphResponse as JSON, {'run_id': ..., 'gate': {...},
+        'final_response': None} when paused or {'run_id': ..., 'gate': None,
+        'final_response': {...}} when ended.
     """
     outputs = None
     # set once the run pauses at a gate, so the run keeps its files
@@ -171,27 +171,27 @@ def stream_run(
             log.info(
                 '🚀 [run] paused run_id=%s gate=%s',
                 run_id,
-                gate['interrupt_id'],
+                gate.interrupt_id,
             )
             # the task result carries the graph's question to the user; the
             # run waits for the reply
-            return {'gate': gate, 'run_id': run_id}
+            return GraphResponse(run_id=run_id, gate=gate).model_dump(
+                mode='json'
+            )
 
         final_response = outputs.get('final_response') if outputs else None
 
-        # outcomes 2, 3, 4: graph_output_handler set final_response on state
+        # outcomes 2, 3: graph_output_handler set final_response on state
         if final_response:
             # the task result carries the run's result or its error to the
             # user; the run has ended
-            return {
-                'final_response': final_response.model_dump()
-                if hasattr(final_response, 'model_dump')
-                else final_response,
-                'run_id': run_id,
-            }
+            return GraphResponse(
+                run_id=run_id, final_response=final_response
+            ).model_dump(mode='json')
 
-        # outcome 4: defensive fallback, no final_response on state
-        return {'run_id': run_id}
+        # outcome 4: no final_response on state, so there is nothing the
+        # frontend could show
+        raise RuntimeError(f'run {run_id} ended without a final_response')
     except Exception as e:
         # outcome 5: exception during streaming — re-raise
         raise RuntimeError(str(e)) from e
@@ -231,11 +231,9 @@ def stream_fill_graph(
             URIs of the uploaded target and sources.
 
     Returns:
-        The task result from stream_run(), one of
-        {'gate': HumanGatePayload as JSON, 'run_id': '{run_id}'} when the
-        run pauses at the plan approval gate, or
-        {'final_response': RunResult as JSON, 'run_id': '{run_id}'} when it
-        ends before, e.g. for a dataset without missing values.
+        The GraphResponse as JSON from stream_run(), with the gate set when
+        the run pauses at the plan approval gate, or the final_response set
+        when it ends before, e.g. for a dataset without missing values.
     """
     # delete the folders of paused runs nobody resumed
     try:
@@ -333,10 +331,8 @@ def stream_resumed_run(reply: dict[str, Any]) -> dict[str, Any]:
             'values': {'decision': 'approve'}}.
 
     Returns:
-        The task result from stream_run(), one of
-        {'gate': HumanGatePayload as JSON, 'run_id': '{run_id}'} when the
-        run pauses at another gate, or
-        {'final_response': RunResult as JSON, 'run_id': '{run_id}'} when it
+        The GraphResponse as JSON from stream_run(), with the gate set when
+        the run pauses at another gate, or the final_response set when it
         ends.
 
     Raises:

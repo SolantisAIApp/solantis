@@ -36,8 +36,7 @@ def resume_graph_run(reply: dict) -> dict:
             'values': {'decision': 'approve'}}.
 
     Returns:
-        The task result, {'gate': ..., 'run_id': ...} when the run pauses
-        at another gate or {'final_response': ..., 'run_id': ...} when it
-        ends.
+        The GraphResponse as JSON, with the gate set when the run pauses at
+        another gate, or the final_response set when it ends.
     """
     return stream_resumed_run(reply)

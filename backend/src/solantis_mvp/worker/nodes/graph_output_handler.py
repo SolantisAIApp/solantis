@@ -10,6 +10,7 @@ from solantis_mvp.helpers.file_storage import (
     upload_to_s3,
     write_dataframe_to_tmp,
 )
+from solantis_mvp.schemas.graph_response import RunResult
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
@@ -22,7 +23,6 @@ from solantis_mvp.worker.helpers.output_data import (
     validate_recovery_output_quality,
 )
 from solantis_mvp.worker.helpers.run_errors import RUN_ERROR_MESSAGES
-from solantis_mvp.worker.schemas.run_results import RunResult
 from solantis_mvp.worker.schemas.state import FillGraphState
 
 log = logging.getLogger('solantis.graph')

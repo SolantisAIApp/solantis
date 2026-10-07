@@ -6,13 +6,10 @@ from typing import TypedDict
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
+from solantis_mvp.schemas.gate_reply import GateReply
+from solantis_mvp.schemas.graph_response import GateField, HumanGatePayload
 from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
-from solantis_mvp.worker.schemas.human_gate import (
-    GateField,
-    GateReply,
-    HumanGatePayload,
-    ReviewAnswer,
-)
+from solantis_mvp.worker.schemas.human_gate import ReviewAnswer
 from solantis_mvp.worker.schemas.plan import Plan
 from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.step_execution import StepStatus

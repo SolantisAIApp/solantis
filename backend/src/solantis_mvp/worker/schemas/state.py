@@ -5,11 +5,11 @@ from typing import Annotated, Any, Dict, Literal, Optional
 from pydantic import BaseModel, field_validator
 
 from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
+from solantis_mvp.schemas.graph_response import RunResult
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
 from solantis_mvp.worker.schemas.plan import Plan
-from solantis_mvp.worker.schemas.run_results import RunResult
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
