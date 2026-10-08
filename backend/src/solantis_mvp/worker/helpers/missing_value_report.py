@@ -351,3 +351,42 @@ def summarize_missing_value_report(
         rows_with_nulls_count=rows_with_nulls_count,
         columns=col_summaries,
     )
+
+
+def render_missing_value_summary(summary: MissingValueReportSummary) -> str:
+    """Write the missing value summary as a header line and a markdown table.
+
+    Args:
+        summary: The summary from summarize_missing_value_report.
+
+    Returns:
+        A header line, then a markdown table with the columns column,
+        missing, %, pattern and "missing in exactly the same rows as", one
+        row per column that has missing values, e.g.
+
+        1,125 rows, 24 columns. 7,276 values are missing (26.95%), in
+        1,125 rows.
+        ...
+        | market_value | 89 | 7.9% | multi_block | price_date |
+        | position_notes | 1,110 | 98.7% | multi_block |  |
+    """
+    header = (
+        f'{summary.n_rows:,} rows, {summary.n_cols} columns. '
+        f'{summary.null_count:,} values are missing ({summary.null_pct}), '
+        f'in {summary.rows_with_nulls_count:,} rows.'
+    )
+    lines = [
+        header,
+        '',
+        '| column | missing | % | pattern '
+        '| missing in exactly the same rows as |',
+        '|---|---|---|---|---|',
+    ]
+    # write one table row per column with missing values
+    for col in summary.columns:
+        missing_together = ', '.join(col.missing_together_with)
+        lines.append(
+            f'| {col.name} | {col.null_count:,} | {col.null_pct} '
+            f'| {col.pattern} | {missing_together} |'
+        )
+    return '\n'.join(lines)
