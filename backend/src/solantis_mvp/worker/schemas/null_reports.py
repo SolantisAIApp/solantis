@@ -38,6 +38,32 @@ class MissingValueReport(BaseModel):
     ]  # sorted desc by null_count; only cols with nulls
 
 
+class ColMissingSummary(BaseModel):
+    """One column of the missing value summary. It says how much of the
+    column is missing and which columns are missing in exactly the same
+    rows."""
+
+    name: str
+    null_count: int
+    null_pct: str  # pre-formatted e.g. "7.9%"
+    pattern: Literal['single_block', 'multi_block', 'scattered']
+    # columns that are always missing in the same rows as this one
+    missing_together_with: list[str]
+
+
+class MissingValueReportSummary(BaseModel):
+    """A short version of MissingValueReport for LLM prompts. It keeps the
+    counts per column and drops the row positions, so its size does not
+    grow with the data."""
+
+    n_rows: int
+    n_cols: int  # the columns the summary covers, excludes solantis_idx
+    null_count: int
+    null_pct: str  # pre-formatted e.g. "26.95%"
+    rows_with_nulls_count: int  # rows with at least one missing value
+    columns: list[ColMissingSummary]  # sorted desc by null_count
+
+
 class SampleMissingValueReport(MissingValueReport):
     """MissingValueReport built on the sampled frame. Spans index the
     sample, so they are not comparable with the full dataset's report."""

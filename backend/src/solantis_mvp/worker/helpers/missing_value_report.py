@@ -1,5 +1,5 @@
 import logging
-from typing import List, Literal, Tuple
+from typing import List, Literal, Optional, Tuple
 
 import polars as pl
 
@@ -8,8 +8,10 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.schemas.null_reports import (
     ColMissingReport,
+    ColMissingSummary,
     ColRLE,
     MissingValueReport,
+    MissingValueReportSummary,
 )
 
 log = logging.getLogger('solantis.graph')
@@ -264,4 +266,88 @@ def build_null_report(lazy_frame: pl.LazyFrame) -> MissingValueReport:
         null_pct=dataset_null_pct,
         rows_with_nulls=_merge_spans(all_spans),
         columns=col_reports,
+    )
+
+
+# ------------------------------------------------------------
+# Summary of the report for LLM prompts:
+# ------------------------------------------------------------
+
+
+def summarize_missing_value_report(
+    report: MissingValueReport,
+    target_columns: Optional[list[str]] = None,
+) -> MissingValueReportSummary:
+    """Shorten the missing value report for an LLM prompt.
+
+    Keeps the counts, percentage and pattern of each column, and names the
+    columns that are missing in exactly the same rows. Drops the row
+    positions, so the summary stays the same size however big the data.
+    Reads only the report and scans no data.
+
+    Args:
+        report: The missing value report of the target dataset.
+        target_columns: The columns to cover, e.g. a step's target columns
+            ["unit_price", "quantity"], or None for all columns of the
+            report. A given column with no missing values is counted in
+            `n_cols` but not listed.
+
+    Returns:
+        The summary, e.g. MissingValueReportSummary(n_rows=1125, n_cols=24,
+        null_count=7276, null_pct="26.95%", rows_with_nulls_count=1125,
+        columns=[ColMissingSummary(name="market_value", null_count=89,
+        null_pct="7.9%", pattern="multi_block",
+        missing_together_with=["price_date"]), ...]).
+    """
+    # keep every column of the report, or only the target columns
+    col_reports = [
+        col
+        for col in report.columns
+        if target_columns is None or col.name in target_columns
+    ]
+    n_cols = report.n_cols if target_columns is None else len(target_columns)
+
+    # build one summary row per column, copying its numbers from the report
+    col_summaries = [
+        ColMissingSummary(
+            name=col.name,
+            null_count=col.null_count,
+            null_pct=col.null_pct,
+            pattern=col.pattern,
+            # the other columns whose spans are identical, so they are
+            # missing in exactly the same rows
+            missing_together_with=[
+                other.name
+                for other in col_reports
+                if other.name != col.name and other.spans == col.spans
+            ],
+        )
+        for col in col_reports
+    ]
+
+    null_count = sum(col.null_count for col in col_reports)
+    total_cells = report.n_rows * n_cols
+    null_pct = (
+        f'{null_count / total_cells * 100:.2f}%' if total_cells else '0.00%'
+    )
+    # find the rows with at least one missing value in the covered columns
+    if target_columns is None:
+        # the report already merged the spans of all columns
+        row_spans = report.rows_with_nulls
+    else:
+        # collect the target columns' spans into one new list, since
+        # _merge_spans sorts its input in place
+        covered_spans = []
+        for col in col_reports:
+            covered_spans.extend(col.spans)
+        row_spans = _merge_spans(covered_spans)
+    rows_with_nulls_count = sum(end - start + 1 for start, end in row_spans)
+
+    return MissingValueReportSummary(
+        n_rows=report.n_rows,
+        n_cols=n_cols,
+        null_count=null_count,
+        null_pct=null_pct,
+        rows_with_nulls_count=rows_with_nulls_count,
+        columns=col_summaries,
     )
