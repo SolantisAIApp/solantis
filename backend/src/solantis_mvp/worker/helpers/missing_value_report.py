@@ -77,6 +77,28 @@ def _build_rle_mask(mask: pl.Series) -> ColRLE:
     return spans
 
 
+def classify_missing_pattern(
+    spans: ColRLE,
+) -> Literal['single_block', 'multi_block', 'scattered']:
+    """Name how the missing rows of a column are laid out.
+
+    Args:
+        spans: The column's missing row spans, at least one, e.g.
+            [(3, 3), (8, 9)].
+
+    Returns:
+        "single_block" for one span, "scattered" when the spans are short
+        on average, else "multi_block".
+    """
+    if len(spans) == 1:
+        return 'single_block'
+    null_count = sum(end - start + 1 for start, end in spans)
+    # classify column range patterns based on average span length
+    if null_count / len(spans) <= NULL_SCATTERED_AVG_SPAN_THRESHOLD:
+        return 'scattered'
+    return 'multi_block'
+
+
 def mask_ids_by_column(report: MissingValueReport) -> dict[str, list[int]]:
     """Expand the report's spans into the row ids that may be filled.
 
@@ -225,22 +247,13 @@ def build_null_report(lazy_frame: pl.LazyFrame) -> MissingValueReport:
         null_count = sum(end - start + 1 for start, end in spans)
         null_pct = f'{null_count / n_rows * 100:.1f}%'
 
-        # classify column range patterns based on average span length
-        pattern: Literal['single_block', 'multi_block', 'scattered']
-        if len(spans) == 1:
-            pattern = 'single_block'
-        elif null_count / len(spans) <= NULL_SCATTERED_AVG_SPAN_THRESHOLD:
-            pattern = 'scattered'
-        else:
-            pattern = 'multi_block'
-
         # add column report to the list of reports
         col_reports.append(
             ColMissingReport(
                 name=col,
                 null_count=null_count,
                 null_pct=null_pct,
-                pattern=pattern,
+                pattern=classify_missing_pattern(spans),
                 spans=spans,
             )
         )

@@ -27,6 +27,10 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     format_cost,
     record_tavily_credits,
 )
+from solantis_mvp.worker.helpers.missing_value_report import (
+    _build_rle_mask,
+    classify_missing_pattern,
+)
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
 from solantis_operators import web_lookup
@@ -36,6 +40,11 @@ log = logging.getLogger('solantis.graph')
 
 MAX_SAMPLE_ROWS = 20
 MAX_VALUE_COUNTS = 20
+# rows with missing values explore_missing_cells shows per call
+MAX_MISSING_SAMPLE_ROWS = 25
+# runs of missing rows explore_missing_cells lists, the first ones in file
+# order; it always gives the full count
+MAX_MISSING_SPANS = 20
 # above this uniqueness ratio a column is nearly all distinct values: a
 # candidate key, shown with example values instead of value counts
 NEAR_UNIQUE_RATIO = 0.9
@@ -358,6 +367,109 @@ def explore_target_column(
     # "null_count": 12, "unique_count": 109, "uniqueness_ratio": 1.0,
     # "top_values": [{"value": "1.5", "count": 1}, ...], "min": 1.5, ...}
     return json.dumps(_describe_column(target_lf, column), default=str)
+
+
+@tool
+def explore_missing_cells(
+    columns: list[str],
+    n_rows: int,
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+    missing: Literal['all', 'any'] = 'all',
+) -> str:
+    """Returns example rows from the full target dataset where the given
+    columns are missing. Call this before you commit to a step. It gives you a
+    comprehensive view of how the missing values look and the patterns
+    in them.
+
+    The rows show how the missing values of one column look and what they
+    share, which columns are missing together, and whether other columns
+    hold the values a step would read. A shared pattern in the rows
+    missing one column can show why that cell is empty. A pattern that
+    shows the cell has no real-world value, such as a cancelled order with
+    no ship date, is a sign it might stay missing, and different patterns
+    are a sign those rows might require different fill steps or fill
+    strategies. Columns missing together are a sign they might be filled
+    in one step. A key or input that is present in the rows where the
+    target columns are missing, and looks like the value a join, a web
+    lookup, or a formula would use, is a sign that fill might apply to
+    those columns.
+
+    Args:
+        columns: Exact names of the target columns to look at, the ones
+            a step might fill or the ones it might fill from.
+        n_rows: Number of rows to return (capped at 25).
+        missing: "all" (default) selects rows where every given column
+            is missing. "any" selects rows where at least one given
+            column is missing.
+
+    Returns:
+        JSON with the number of matching rows, example rows with all
+        their columns, and how the missing rows are spread over the
+        dataset, for example
+        {"columns": ["market_value", "price_date"],
+         "rows_selected": "Rows where all of these columns are missing.",
+         "total_missing_rows": 89,
+         "sample_missing_rows": [
+           {"solantis_idx": 267, "position_id": "POS000267",
+            "instrument_id": "PRIV_EQ_FUND", "asset_class": "alternative",
+            "market_value": null, "price_date": null, ...},
+           {"solantis_idx": 1017, ...}],
+         "missingness_pattern": "multi_block",
+         "missing_span_count": 11,
+         "missing_spans": [[92, 94], [250, 274], [467, 469], ...]}
+        rows_selected appears only when several columns are given. When
+        no row matches, total_missing_rows and missing_span_count are 0,
+        sample_missing_rows and missing_spans are empty, and
+        missingness_pattern is left out. A string starting with "Unknown
+        column" when a column is not in the target dataset.
+    """
+    data_columns = [
+        column
+        for column in target_lf.collect_schema().names()
+        if column != 'solantis_idx'
+    ]
+    for column in columns:
+        if column not in data_columns:
+            return (
+                f'Unknown column {column!r}. The target dataset has these '
+                f'columns {data_columns}.'
+            )
+
+    # check each given column for missing cells
+    null_exprs = [pl.col(column).is_null() for column in columns]
+    if missing == 'all':
+        # select the rows where every given column is missing
+        selected_expr = pl.all_horizontal(null_exprs)
+    else:
+        # select the rows where at least one given column is missing
+        selected_expr = pl.any_horizontal(null_exprs)
+    # mark each row of the dataset as selected or not, reading only the
+    # given columns
+    selected_mask = target_lf.select(selected_expr.alias('selected')).collect()[
+        'selected'
+    ]
+    # runs of selected rows as (start, end) positions, e.g. [(3, 3), (8, 9)]
+    spans = _build_rle_mask(selected_mask)
+
+    result: dict = {'columns': columns}
+    if len(columns) > 1:
+        result['rows_selected'] = (
+            'Rows where all of these columns are missing.'
+            if missing == 'all'
+            else 'Rows where at least one of these columns is missing.'
+        )
+    result['total_missing_rows'] = sum(end - start + 1 for start, end in spans)
+    result['sample_missing_rows'] = _pick_random_rows(
+        target_lf.filter(selected_expr),
+        min(n_rows, MAX_MISSING_SAMPLE_ROWS),
+    )
+    # missingness_pattern is left out of the result entirely when no row is
+    # selected
+    if spans:
+        result['missingness_pattern'] = classify_missing_pattern(spans)
+    result['missing_span_count'] = len(spans)
+    result['missing_spans'] = spans[:MAX_MISSING_SPANS]
+    return json.dumps(result, default=str)
 
 
 @tool

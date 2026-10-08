@@ -92,6 +92,7 @@ JSON_SAMPLE_MAX_TOKENS = 12_000
 # string values longer than this are truncated before token counting
 JSON_SAMPLE_STRING_TRUNCATE_LENGTH = 200
 
-# MissingValueReport: avg span length at or below this threshold classifies
-# missingness as "scattered" (mostly single-rows); above it is "multi_block"
+# a column whose runs of missing rows are 3 rows long or shorter on average
+# counts as "scattered", with longer runs on average it counts as
+# "multi_block"
 NULL_SCATTERED_AVG_SPAN_THRESHOLD = 3.0
