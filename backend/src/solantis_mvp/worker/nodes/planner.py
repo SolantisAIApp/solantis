@@ -22,6 +22,10 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     record_unmeasured_call,
 )
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
+from solantis_mvp.worker.helpers.missing_value_report import (
+    render_missing_value_summary,
+    summarize_missing_value_report,
+)
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.plan import Plan
 from solantis_mvp.worker.schemas.state import (
@@ -231,8 +235,13 @@ def _build_messages(
         values_by_prompt = {
             user_key: {
                 'sample_json': state.sample_json or '',
+                # pass the missing value report as a markdown summary table
                 'null_report': (
-                    state.missing_value_report.model_dump_json(indent=2)
+                    render_missing_value_summary(
+                        summarize_missing_value_report(
+                            state.missing_value_report
+                        )
+                    )
                     if state.missing_value_report
                     else ''
                 ),
