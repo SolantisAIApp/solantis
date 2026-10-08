@@ -264,25 +264,42 @@ def _profile_code() -> str:
 
 
 def _null_report_markdown() -> str:
+    """Returns the heading cell above the missing value summary cell.
+
+    Returns:
+        Markdown starting with "## Missing value summary".
+    """
     return (
-        '## Null report\n'
-        'Missing value information for the step input dataset '
-        '(dataset-level and per-column).'
+        '## Missing value summary\n'
+        "Missing values in this step's target columns."
     )
 
 
-def _null_report_code() -> str:
-    """Returns source code for the null report cell.
+def _null_report_code(target_columns: list[str]) -> str:
+    """Returns source code for the missing value summary cell.
 
-    Builds the null report for the current input dataset
-    and displays the null report as a JSON string.
+    The cell builds the missing value report of the step's input dataset,
+    summarizes it for the step's target columns and prints the summary as
+    a markdown table, so the engineer reads it as plain text.
+
+    Args:
+        target_columns: The columns the step fills, e.g. ["unit_price"].
+
+    Returns:
+        Python source for the cell, starting like
+            from solantis_mvp.worker.helpers.missing_value_report import (
     """
     return (
         'from solantis_mvp.worker.helpers.missing_value_report import (\n'
         '    build_null_report,\n'
+        '    format_missing_value_summary,\n'
         ')\n\n'
-        'null_report = build_null_report(df_input.lazy())\n'
-        'null_report.model_dump()'
+        'print(\n'
+        '    format_missing_value_summary(\n'
+        '        build_null_report(df_input.lazy()),\n'
+        f'        target_columns={target_columns!r},\n'
+        '    )\n'
+        ')'
     )
 
 
@@ -557,7 +574,9 @@ def build_step_notebook(
         _create_markdown_cell(source=_profile_markdown()),
         _create_code_cell(source=_profile_code(), tag='context'),
         _create_markdown_cell(source=_null_report_markdown()),
-        _create_code_cell(source=_null_report_code(), tag='context'),
+        _create_code_cell(
+            source=_null_report_code(step.target_columns), tag='context'
+        ),
     ]
 
     # add source cells for source-based strategies

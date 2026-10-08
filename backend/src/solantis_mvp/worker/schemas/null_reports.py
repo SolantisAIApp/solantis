@@ -57,9 +57,9 @@ class MissingValueReportSummary(BaseModel):
     grow with the data."""
 
     n_rows: int
-    n_cols: int  # the columns the summary covers, excludes solantis_idx
-    null_count: int
-    null_pct: str  # pre-formatted e.g. "26.95%"
+    n_cols: int  # the dataset's columns, excludes solantis_idx
+    null_count: int  # missing cells in the covered columns
+    null_pct: str  # their share of the covered cells, e.g. "26.95%"
     rows_with_nulls_count: int  # rows with at least one missing value
     columns: list[ColMissingSummary]  # sorted desc by null_count
 

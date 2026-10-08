@@ -209,8 +209,8 @@ def read_notebook_cell(
 
     Args:
         tag: cell metadata tag. One of: "input" (imports and data load
-            cells), "context" (dataset profile, null report, all
-            markdown descriptions, and source dataset and metadata if
+            cells), "context" (dataset profile, missing value summary,
+            all markdown descriptions, and source dataset and metadata if
             present), "task" (task instruction cell), "code" (cells
             you created), "validation" (assertion-based checks),
             "output" (write cell — for reference only), and in an

@@ -289,8 +289,8 @@ def summarize_missing_value_report(
         report: The missing value report of the target dataset.
         target_columns: The columns to cover, e.g. a step's target columns
             ["unit_price", "quantity"], or None for all columns of the
-            report. A given column with no missing values is counted in
-            `n_cols` but not listed.
+            report. `null_count` and `null_pct` cover only these columns,
+            and a given column with no missing values is not listed.
 
     Returns:
         The summary, e.g. MissingValueReportSummary(n_rows=1125, n_cols=24,
@@ -305,7 +305,9 @@ def summarize_missing_value_report(
         for col in report.columns
         if target_columns is None or col.name in target_columns
     ]
-    n_cols = report.n_cols if target_columns is None else len(target_columns)
+    covered_cols_count = (
+        report.n_cols if target_columns is None else len(target_columns)
+    )
 
     # build one summary row per column, copying its numbers from the report
     col_summaries = [
@@ -325,8 +327,9 @@ def summarize_missing_value_report(
         for col in col_reports
     ]
 
+    # missing cells and their share of the covered columns' cells
     null_count = sum(col.null_count for col in col_reports)
-    total_cells = report.n_rows * n_cols
+    total_cells = report.n_rows * covered_cols_count
     null_pct = (
         f'{null_count / total_cells * 100:.2f}%' if total_cells else '0.00%'
     )
@@ -345,7 +348,7 @@ def summarize_missing_value_report(
 
     return MissingValueReportSummary(
         n_rows=report.n_rows,
-        n_cols=n_cols,
+        n_cols=report.n_cols,
         null_count=null_count,
         null_pct=null_pct,
         rows_with_nulls_count=rows_with_nulls_count,
@@ -353,32 +356,54 @@ def summarize_missing_value_report(
     )
 
 
-def render_missing_value_summary(summary: MissingValueReportSummary) -> str:
+def render_missing_value_summary(
+    summary: MissingValueReportSummary,
+    target_columns: Optional[list[str]] = None,
+) -> str:
     """Write the missing value summary as a header line and a markdown table.
 
     Args:
         summary: The summary from summarize_missing_value_report.
+        target_columns: The step's target columns the summary covers, or
+            None when it covers all columns.
 
     Returns:
-        A header line, then a markdown table with the columns column,
-        missing, %, pattern and "missing in exactly the same rows as", one
-        row per column that has missing values, e.g.
+        A header line, then a markdown table with one row per column that
+        has missing values, e.g.
 
-        1,125 rows, 24 columns. 7,276 values are missing (26.95%), in
+        The target dataset has 1,125 rows, 24 columns and 27,000 cells.
+        7,276 cells (26.95%) are missing. Missing values are spread over
         1,125 rows.
         ...
         | market_value | 89 | 7.9% | multi_block | price_date |
         | position_notes | 1,110 | 98.7% | multi_block |  |
     """
-    header = (
-        f'{summary.n_rows:,} rows, {summary.n_cols} columns. '
-        f'{summary.null_count:,} values are missing ({summary.null_pct}), '
-        f'in {summary.rows_with_nulls_count:,} rows.'
+    total_cells = summary.n_rows * summary.n_cols
+    dataset_sentence = (
+        f'The target dataset has {summary.n_rows:,} rows, '
+        f'{summary.n_cols} columns and {total_cells:,} cells.'
+    )
+    # the engineer's notebook covers only the step's target columns, the
+    # planner's prompt covers all columns of the target dataset
+    if target_columns is not None:
+        step_cells = summary.n_rows * len(target_columns)
+        missing_sentence = (
+            f"This step's {len(target_columns)} target columns have "
+            f'{step_cells:,} cells, of which {summary.null_count:,} '
+            f'({summary.null_pct}) are missing.'
+        )
+    else:
+        missing_sentence = (
+            f'{summary.null_count:,} cells ({summary.null_pct}) are missing.'
+        )
+    rows_sentence = (
+        f'Missing values are spread over '
+        f'{summary.rows_with_nulls_count:,} rows.'
     )
     lines = [
-        header,
+        f'{dataset_sentence} {missing_sentence} {rows_sentence}',
         '',
-        '| column | missing | % | pattern '
+        '| column | missing count | missing % | missingness pattern '
         '| missing in exactly the same rows as |',
         '|---|---|---|---|---|',
     ]
@@ -390,3 +415,20 @@ def render_missing_value_summary(summary: MissingValueReportSummary) -> str:
             f'| {col.pattern} | {missing_together} |'
         )
     return '\n'.join(lines)
+
+
+def format_missing_value_summary(
+    report: MissingValueReport,
+    target_columns: Optional[list[str]] = None,
+) -> str:
+    """Summarize the missing value report and write it as markdown.
+
+    Args:
+        report: The missing value report of the target dataset.
+        target_columns: The columns to cover, or None for all columns.
+
+    Returns:
+        The markdown from render_missing_value_summary.
+    """
+    summary = summarize_missing_value_report(report, target_columns)
+    return render_missing_value_summary(summary, target_columns)
