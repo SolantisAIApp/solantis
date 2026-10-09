@@ -294,7 +294,7 @@ class Step(BaseModel):
             'value recovery method — never statistical estimation. Examples: '
             "'key_join_source' (join source data on a shared key), "
             "'target_internal_propagation' (copy values from matching rows "
-            "within the target), 'column_derivation' (derive from other "
+            "within the target), 'target_compute' (compute from other "
             "columns via known relationship), 'web_lookup' (retrieve factual "
             'data from the web). Name the approach specifically enough that '
             'a data engineer knows what to implement.'
