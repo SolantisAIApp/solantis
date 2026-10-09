@@ -44,6 +44,7 @@ from solantis_mvp.worker.tools.exploration_tools import (
     list_sources,
     open_url,
     query_target_dataset,
+    target_compute_spot_check,
     web_source_spot_check,
 )
 
@@ -63,7 +64,7 @@ MAX_ITERATIONS = 25
 # the planner reads a turn's tool results in the next turn, so 3 leave it
 # two turns to submit a valid plan
 FINAL_TURNS = 3
-FINAL_TURN_TOOLS = ('web_source_spot_check',)
+FINAL_TURN_TOOLS = ('web_source_spot_check', 'target_compute_spot_check')
 FINAL_TURNS_MESSAGE = (
     'You have explored enough. Build the plan from what you have learned '
     'and submit it now.'
@@ -122,6 +123,20 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
             'You already have the result of this condition for {column}.'
         ),
     },
+    # the same arguments always return the same counts, only the example
+    # rows differ, so it runs once per formula, condition and filled columns
+    'target_compute_spot_check': {
+        'limit': 1,
+        'counted_per': (
+            'target_column',
+            'formula_sql',
+            'row_condition_sql',
+            'columns_filled_by_earlier_steps',
+        ),
+        'message': (
+            'You already have the result of this check for {target_column}.'
+        ),
+    },
     # the same query always returns the same result, so it runs once
     'query_target_dataset': {
         'limit': 1,
@@ -156,6 +171,7 @@ EXPLORATION_TOOLS = [
     explore_target_column,
     explore_missing_cells,
     check_row_condition,
+    target_compute_spot_check,
     query_target_dataset,
     list_sources,
     explore_source_rows,
