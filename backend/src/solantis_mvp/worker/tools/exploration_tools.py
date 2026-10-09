@@ -495,7 +495,7 @@ def explore_missing_cells(
 @tool
 def check_row_condition(
     column: str,
-    condition_sql: str,
+    row_condition_sql: str,
     target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
 ) -> str:
     """Counts how many values of a target column are missing in the rows
@@ -509,7 +509,7 @@ def check_row_condition(
       missing. If it matches none, a step for these rows would fill
       nothing.
     - Counting what a step leaves empty: pass the condition for the rows
-      the step cannot fill. The column, condition_sql and
+      the step cannot fill. The column, row_condition_sql and
       missing_rows_matching it returns go into the step's not_filled as
       they are, and the example rows help you write the reason.
     - Counting for dependent steps: this only applies to a step that
@@ -529,7 +529,7 @@ def check_row_condition(
     Args:
         column: The target column whose missing values to count, e.g.
             "price".
-        condition_sql: A SQL condition over target columns, e.g.
+        row_condition_sql: A SQL condition over target columns, e.g.
             "category = 'furniture'" or "supplier_id IS NULL AND
             category <> 'handmade'". The tool adds the column's own IS
             NULL itself. A condition with WHERE or with the column's own
@@ -539,7 +539,7 @@ def check_row_condition(
     Returns:
         JSON with the counts and 3 example rows, e.g.
         {"column": "price",
-         "condition_sql": "supplier_id IS NULL",
+         "row_condition_sql": "supplier_id IS NULL",
          "missing_rows_matching": 37,
          "total_rows_matching": 52,
          "example_missing_rows_matching": [{"solantis_idx": 88,
@@ -565,24 +565,24 @@ def check_row_condition(
             f'columns {data_columns}.'
         )
     # matches a condition that starts with WHERE, e.g. "  where price > 0"
-    if re.match(r'\s*WHERE\b', condition_sql, re.IGNORECASE):
+    if re.match(r'\s*WHERE\b', row_condition_sql, re.IGNORECASE):
         return (
-            'Invalid condition: write condition_sql without WHERE, e.g. '
+            'Invalid condition: write row_condition_sql without WHERE, e.g. '
             '"supplier_id IS NULL".'
         )
     # matches the column's own IS NULL, also quoted, e.g. for column price
     # 'price IS NULL' or '"price" is null', but not 'unit_price IS NULL'
     own_null_pattern = rf'(?<![\w"])"?{re.escape(column)}"?\s+IS\s+NULL\b'
-    if re.search(own_null_pattern, condition_sql, re.IGNORECASE):
+    if re.search(own_null_pattern, row_condition_sql, re.IGNORECASE):
         return (
-            f'Invalid condition: condition_sql contains {column} IS NULL. '
+            f'Invalid condition: row_condition_sql contains {column} IS NULL. '
             'The tool adds it itself, so pass only the condition for the '
             'rows, e.g. "supplier_id IS NULL".'
         )
 
     try:
         # rows the condition selects, and those of them missing the column
-        condition_expr = pl.sql_expr(condition_sql)
+        condition_expr = pl.sql_expr(row_condition_sql)
         missing_expr = pl.col(column).is_null() & condition_expr
         # both counts in one scan, reading only the columns they use
         counts = (
@@ -607,7 +607,7 @@ def check_row_condition(
     return json.dumps(
         {
             'column': column,
-            'condition_sql': condition_sql,
+            'row_condition_sql': row_condition_sql,
             'missing_rows_matching': counts['missing'],
             'total_rows_matching': counts['total'],
             'example_missing_rows_matching': example_rows,

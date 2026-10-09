@@ -117,7 +117,7 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
     # runs once per column and condition
     'check_row_condition': {
         'limit': 1,
-        'counted_per': ('column', 'condition_sql'),
+        'counted_per': ('column', 'row_condition_sql'),
         'message': (
             'You already have the result of this condition for {column}.'
         ),
