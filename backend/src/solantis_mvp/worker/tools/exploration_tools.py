@@ -8,6 +8,7 @@ local files referenced by sources_metadata lazily.
 import json
 import logging
 import random
+import re
 import time
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -45,6 +46,8 @@ MAX_MISSING_SAMPLE_ROWS = 25
 # runs of missing rows explore_missing_cells lists, the first ones in file
 # order; it always gives the full count
 MAX_MISSING_SPANS = 20
+# example rows check_row_condition shows per call
+CONDITION_EXAMPLE_ROWS = 3
 # above this uniqueness ratio a column is nearly all distinct values: a
 # candidate key, shown with example values instead of value counts
 NEAR_UNIQUE_RATIO = 0.9
@@ -382,7 +385,9 @@ def explore_missing_cells(
     values, to check that the idea you formed from the target dataset
     sample holds on the full data. Pass all columns with missing values for
     an overview, or single columns or groups of them to check a specific
-    part of your idea.
+    part of your idea. Call it again while planning a step, to check
+    patterns in the rows the step can fill and decide which columns it
+    can fill together.
 
     The example rows can show
     - Why a value is missing: the values of other columns in the example
@@ -485,6 +490,130 @@ def explore_missing_cells(
     result['missing_span_count'] = len(spans)
     result['missing_spans'] = spans[:MAX_MISSING_SPANS]
     return json.dumps(result, default=str)
+
+
+@tool
+def check_row_condition(
+    column: str,
+    condition_sql: str,
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+) -> str:
+    """Counts how many values of a target column are missing in the rows
+    that match a SQL condition, and returns 3 of these rows as examples.
+    It reads the full target dataset.
+
+    Use it for
+    - Checking that a step can fill missing values in a column: before a
+      spot check or committing to a step, you must check that the
+      condition for the step's rows matches rows where the column is
+      missing. If it matches none, a step for these rows would fill
+      nothing.
+    - Counting what a step leaves empty: pass the condition for the rows
+      the step cannot fill. The column, condition_sql and
+      missing_rows_matching it returns go into the step's not_filled as
+      they are, and the example rows help you write the reason.
+    - Counting for dependent steps: this only applies to a step that
+      depends on an earlier step. There are two cases, and in both you
+      build on the condition you checked for the earlier step.
+      - The earlier step fills the same column: the dependent step only
+        gets the values the earlier step left empty. When step 1 fills
+        price from a source and leaves it empty where supplier_id IS
+        NULL, a dependent step 2 filling the rest of price works on
+        "supplier_id IS NULL".
+      - The earlier step fills a column this step reads: the dependent
+        step cannot fill rows where that column is still empty. When
+        step 1 fills country from city and leaves it empty where city IS
+        NULL, a dependent step 2 filling currency from country leaves
+        currency empty where "country IS NULL AND city IS NULL".
+
+    Args:
+        column: The target column whose missing values to count, e.g.
+            "price".
+        condition_sql: A SQL condition over target columns, e.g.
+            "category = 'furniture'" or "supplier_id IS NULL AND
+            category <> 'handmade'". The tool adds the column's own IS
+            NULL itself. A condition with WHERE or with the column's own
+            IS NULL returns an error, e.g. "WHERE price IS NULL AND
+            category = 'furniture'" for column "price" returns an error.
+
+    Returns:
+        JSON with the counts and 3 example rows, e.g.
+        {"column": "price",
+         "condition_sql": "supplier_id IS NULL",
+         "missing_rows_matching": 37,
+         "total_rows_matching": 52,
+         "example_missing_rows_matching": [{"solantis_idx": 88,
+             "sku": "H-0091", "supplier_id": null, "price": null, ...},
+             ...]}
+        When missing_rows_matching is 0, read total_rows_matching. 0
+        means a value in the condition does not occur in the data, e.g.
+        'Furniture' where the data has 'furniture'. More than 0 means
+        those rows exist but none of them miss the column.
+        Returns a string starting with "Invalid condition" when the
+        condition has WHERE or the column's IS NULL, names an unknown
+        column or cannot be parsed, and "Unknown column" when column is
+        not in the target dataset.
+    """
+    data_columns = [
+        name
+        for name in target_lf.collect_schema().names()
+        if name != 'solantis_idx'
+    ]
+    if column not in data_columns:
+        return (
+            f'Unknown column {column!r}. The target dataset has these '
+            f'columns {data_columns}.'
+        )
+    # matches a condition that starts with WHERE, e.g. "  where price > 0"
+    if re.match(r'\s*WHERE\b', condition_sql, re.IGNORECASE):
+        return (
+            'Invalid condition: write condition_sql without WHERE, e.g. '
+            '"supplier_id IS NULL".'
+        )
+    # matches the column's own IS NULL, also quoted, e.g. for column price
+    # 'price IS NULL' or '"price" is null', but not 'unit_price IS NULL'
+    own_null_pattern = rf'(?<![\w"])"?{re.escape(column)}"?\s+IS\s+NULL\b'
+    if re.search(own_null_pattern, condition_sql, re.IGNORECASE):
+        return (
+            f'Invalid condition: condition_sql contains {column} IS NULL. '
+            'The tool adds it itself, so pass only the condition for the '
+            'rows, e.g. "supplier_id IS NULL".'
+        )
+
+    try:
+        # rows the condition selects, and those of them missing the column
+        condition_expr = pl.sql_expr(condition_sql)
+        missing_expr = pl.col(column).is_null() & condition_expr
+        # both counts in one scan, reading only the columns they use
+        counts = (
+            target_lf.select(
+                missing_expr.sum().alias('missing'),
+                condition_expr.sum().alias('total'),
+            )
+            .collect()
+            .row(0, named=True)
+        )
+        example_rows = (
+            _pick_random_rows(
+                target_lf.filter(missing_expr), CONDITION_EXAMPLE_ROWS
+            )
+            if counts['missing']
+            else []
+        )
+    except pl.exceptions.PolarsError as error:
+        # the first line names the problem, e.g. an unknown column
+        return f'Invalid condition: {str(error).splitlines()[0]}'
+
+    return json.dumps(
+        {
+            'column': column,
+            'condition_sql': condition_sql,
+            'missing_rows_matching': counts['missing'],
+            'total_rows_matching': counts['total'],
+            'example_missing_rows_matching': example_rows,
+        },
+        default=str,
+    )
 
 
 @tool
