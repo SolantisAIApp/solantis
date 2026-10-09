@@ -33,6 +33,7 @@ from solantis_mvp.worker.schemas.state import (
     SourceMetadata,
 )
 from solantis_mvp.worker.tools.exploration_tools import (
+    check_row_condition,
     explore_missing_cells,
     explore_source_column,
     explore_source_rows,
@@ -112,6 +113,15 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'counted_per': ('columns', 'missing'),
         'message': 'You already have the missing cells of these columns.',
     },
+    # the same column and condition always return the same counts, so it
+    # runs once per column and condition
+    'check_row_condition': {
+        'limit': 1,
+        'counted_per': ('column', 'condition_sql'),
+        'message': (
+            'You already have the result of this condition for {column}.'
+        ),
+    },
     # the same query always returns the same result, so it runs once
     'query_target_dataset': {
         'limit': 1,
@@ -145,6 +155,7 @@ EXPLORATION_TOOLS = [
     explore_target_rows,
     explore_target_column,
     explore_missing_cells,
+    check_row_condition,
     query_target_dataset,
     list_sources,
     explore_source_rows,
