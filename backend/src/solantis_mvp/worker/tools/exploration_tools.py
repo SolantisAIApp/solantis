@@ -377,26 +377,41 @@ def explore_missing_cells(
     missing: Literal['all', 'any'] = 'all',
 ) -> str:
     """Returns example rows from the full target dataset where the given
-    columns are missing. Call this before you commit to a step. It gives you a
-    comprehensive view of how the missing values look and the patterns
-    in them.
+    columns are missing, and how those missing values are spread. Call this
+    after reading your input and before you decide how to fill the missing
+    values, to check that the idea you formed from the target dataset
+    sample holds on the full data. Pass all columns with missing values for
+    an overview, or single columns or groups of them to check a specific
+    part of your idea.
 
-    The rows show how the missing values of one column look and what they
-    share, which columns are missing together, and whether other columns
-    hold the values a step would read. A shared pattern in the rows
-    missing one column can show why that cell is empty. A pattern that
-    shows the cell has no real-world value, such as a cancelled order with
-    no ship date, is a sign it might stay missing, and different patterns
-    are a sign those rows might require different fill steps or fill
-    strategies. Columns missing together are a sign they might be filled
-    in one step. A key or input that is present in the rows where the
-    target columns are missing, and looks like the value a join, a web
-    lookup, or a formula would use, is a sign that fill might apply to
-    those columns.
+    The example rows can show
+    - Why a value is missing: the values of other columns in the example
+      rows may explain why a value does not exist in the real world and
+      should stay missing. For example, every order missing its ship date
+      has the status cancelled, and a cancelled order is never shipped.
+    - Rows that need different fill strategies: the rows missing one
+      column may split into groups that each need their own fill
+      strategy. For example, some customers missing their country have a
+      phone number whose country code gives it, and others have only a
+      city, which needs a lookup.
+    - Columns missing together: columns missing in the same example rows
+      may be filled in one step. For example, orders missing their
+      carrier also miss their tracking number, and both come from the
+      same shipping export. Or orders missing the customer's name also
+      miss their email, and other orders of the same customer_id in the
+      target hold both.
+    - Whether a fill can work: a key or input that is present in most of
+      the example rows, with values that look like what the fill needs,
+      is a sign the fill is likely to work. For example, most products
+      missing their price have a SKU in the same format as the SKUs in
+      the supplier file. Or most listings missing their city have a
+      postal code, and other rows in the target with the same postal
+      code have a city.
 
     Args:
-        columns: Exact names of the target columns to look at, the ones
-            a step might fill or the ones it might fill from.
+        columns: Exact names of the target columns to look at, e.g. all
+            columns with missing values, a group you might fill together,
+            or a column a fill would read from.
         n_rows: Number of rows to return (capped at 25).
         missing: "all" (default) selects rows where every given column
             is missing. "any" selects rows where at least one given
