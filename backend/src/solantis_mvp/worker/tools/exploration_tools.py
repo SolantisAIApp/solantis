@@ -48,6 +48,12 @@ MAX_MISSING_SAMPLE_ROWS = 25
 MAX_MISSING_SPANS = 20
 # example rows check_row_condition shows per call
 CONDITION_EXAMPLE_ROWS = 3
+# known and missing example rows target_compute_spot_check shows, each
+COMPUTE_EXAMPLE_ROWS = 5
+# share of the known values a formula must reproduce to pass its check
+COMPUTE_MATCH_SHARE = 0.95
+# the most decimals a computed value is compared at
+MAX_COMPARE_DECIMALS = 6
 # above this uniqueness ratio a column is nearly all distinct values: a
 # candidate key, shown with example values instead of value counts
 NEAR_UNIQUE_RATIO = 0.9
@@ -275,6 +281,156 @@ def _pick_random_rows(
     if columns:
         random_rows_lf = random_rows_lf.select(columns)
     return random_rows_lf.collect().to_dicts()
+
+
+def _check_row_condition_sql(
+    column: str, row_condition_sql: str
+) -> Optional[str]:
+    """Check that a row condition has no WHERE and no IS NULL of the
+    column itself.
+
+    pl.sql_expr reads only the condition itself and fails on WHERE.
+
+    Args:
+        column: The target column the tool works on, e.g. "price".
+        row_condition_sql: The planner's row condition, e.g.
+            "supplier_id IS NULL".
+
+    Returns:
+        The error for the planner, e.g. "Invalid condition: write
+        row_condition_sql without WHERE, e.g. ...", or None when the
+        condition has neither.
+    """
+    # matches a condition that starts with WHERE, e.g. "  where price > 0"
+    if re.match(r'\s*WHERE\b', row_condition_sql, re.IGNORECASE):
+        return (
+            'Invalid condition: write row_condition_sql without WHERE, e.g. '
+            '"supplier_id IS NULL".'
+        )
+    # matches the column's own IS NULL, also quoted, e.g. for column price
+    # 'price IS NULL' or '"price" is null', but not 'unit_price IS NULL'
+    own_null_pattern = rf'(?<![\w"])"?{re.escape(column)}"?\s+IS\s+NULL\b'
+    if re.search(own_null_pattern, row_condition_sql, re.IGNORECASE):
+        return (
+            f'Invalid condition: row_condition_sql contains {column} IS NULL. '
+            'Pass only the condition for the rows, e.g. '
+            '"supplier_id IS NULL".'
+        )
+    return None
+
+
+def _build_match_check(
+    known_lf: pl.LazyFrame, column: str, formula_expr: pl.Expr
+) -> pl.Expr:
+    """Build an expression that checks, for each row, that a formula
+    gives the column's actual value.
+
+    Numbers match when they agree at the most common number of decimals
+    of the column's known values, e.g. 6.333 matches 6.33 when most
+    values have 2 decimals. Anything else must be exactly equal.
+
+    Args:
+        known_lf: The rows whose column value and formula inputs are
+            known.
+        column: The column the formula computes, e.g. "market_value".
+        formula_expr: The formula, e.g. pl.sql_expr("price * quantity").
+
+    Returns:
+        An expression giving one True or False per row: True where the
+        formula's value matches the column's value, False where it does
+        not or either is null.
+    """
+    actual_expr = pl.col(column)
+    column_dtype = known_lf.collect_schema()[column]
+    # the type of the formula's result, e.g. Float64 for price * quantity,
+    # read from the query plan without computing any value
+    formula_dtype = known_lf.select(formula_expr).collect_schema().dtypes()[0]
+
+    if not (column_dtype.is_numeric() and formula_dtype.is_numeric()):
+        # not numbers, e.g. text: compare both as text, so "Ann Lee"
+        # matches only "Ann Lee". A comparison with null gives null,
+        # which fill_null turns into False, a mismatch
+        return (
+            formula_expr.cast(pl.String) == actual_expr.cast(pl.String)
+        ).fill_null(False)
+
+    # count the decimals each known value is written with: write the
+    # number as text ("1234.56"), split it at the decimal point
+    # (["1234", "56"]), take the part after it ("56", or null for a
+    # number without one, e.g. "12") and count its characters (2). A
+    # null count means no decimals, so it becomes 0
+    decimals_expr = (
+        actual_expr.cast(pl.String)
+        .str.split('.')
+        .list.get(1, null_on_oob=True)
+        .str.len_chars()
+        .fill_null(0)
+    )
+    # the most common decimal count over all known values, e.g. 2 when
+    # most are amounts like 1234.56. mode() returns every most common
+    # count on a tie, first() keeps one, and item() reads the single
+    # value; an empty known_lf gives None, read as 0
+    common_decimals = (
+        known_lf.select(decimals_expr.mode().first()).collect().item() or 0
+    )
+    # a value matches when it is at most half a unit of the last decimal
+    # away, i.e. when it rounds to the actual value: 0.005 for 2
+    # decimals, so 6.333 matches 6.33 but 6.0 does not match 6.01. The
+    # tiny margin absorbs float error, e.g. 6.335 stored as 6.33499999
+    tolerance = 0.5 * 10 ** -min(common_decimals, MAX_COMPARE_DECIMALS)
+    # a null on either side gives null, which fill_null turns into False
+    is_close = (formula_expr - actual_expr).abs() <= tolerance + 1e-9
+    return is_close.fill_null(False)
+
+
+def _judge_compute_check(
+    counts: dict[str, int], column: str, formula_columns: list[str]
+) -> tuple[bool, str]:
+    """Decide whether a target_compute spot check passed, and say why.
+
+    Args:
+        counts: The check's counts, e.g. {"compared": 950, "reproduced":
+            950, "missing": 52, "with_inputs": 41}.
+        column: The column the formula computes, e.g. "market_value".
+        formula_columns: The columns the formula reads, e.g. ["price",
+            "quantity"].
+
+    Returns:
+        Whether the check passed, and its one-line result, e.g.
+        (True, "Passed. The formula matched 950 of 950 known values
+        (100.0%) and can fill 41 of 52 missing values.").
+    """
+    compared, reproduced = counts['compared'], counts['reproduced']
+    missing, with_inputs = counts['missing'], counts['with_inputs']
+    fill_text = f'can fill {with_inputs} of {missing} missing values'
+
+    problems = []
+    if compared and reproduced < COMPUTE_MATCH_SHARE * compared:
+        problems.append(
+            f'The formula matched {reproduced} of {compared} known values '
+            f'({reproduced / compared:.1%}), and at least '
+            f'{COMPUTE_MATCH_SHARE:.0%} must match. The known rows show '
+            'mismatches first.'
+        )
+    if missing == 0:
+        problems.append(f'No {column} value is missing in these rows.')
+    elif with_inputs == 0:
+        problems.append(
+            f'None of the {missing} missing values has every column the '
+            f'formula reads ({", ".join(formula_columns)}).'
+        )
+    if problems:
+        return False, 'Failed. ' + ' '.join(problems)
+    if not compared:
+        return True, (
+            f'Not verified. No row has a known {column} to compare with. '
+            f'The formula {fill_text}; check that the computed values in '
+            'missing_rows make sense.'
+        )
+    return True, (
+        f'Passed. The formula matched {reproduced} of {compared} known '
+        f'values ({reproduced / compared:.1%}) and {fill_text}.'
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -564,21 +720,10 @@ def check_row_condition(
             f'Unknown column {column!r}. The target dataset has these '
             f'columns {data_columns}.'
         )
-    # matches a condition that starts with WHERE, e.g. "  where price > 0"
-    if re.match(r'\s*WHERE\b', row_condition_sql, re.IGNORECASE):
-        return (
-            'Invalid condition: write row_condition_sql without WHERE, e.g. '
-            '"supplier_id IS NULL".'
-        )
-    # matches the column's own IS NULL, also quoted, e.g. for column price
-    # 'price IS NULL' or '"price" is null', but not 'unit_price IS NULL'
-    own_null_pattern = rf'(?<![\w"])"?{re.escape(column)}"?\s+IS\s+NULL\b'
-    if re.search(own_null_pattern, row_condition_sql, re.IGNORECASE):
-        return (
-            f'Invalid condition: row_condition_sql contains {column} IS NULL. '
-            'The tool adds it itself, so pass only the condition for the '
-            'rows, e.g. "supplier_id IS NULL".'
-        )
+    # the condition must have no WHERE and no IS NULL of the column itself
+    condition_error = _check_row_condition_sql(column, row_condition_sql)
+    if condition_error:
+        return condition_error
 
     try:
         # rows the condition selects, and those of them missing the column
@@ -611,6 +756,246 @@ def check_row_condition(
             'missing_rows_matching': counts['missing'],
             'total_rows_matching': counts['total'],
             'example_missing_rows_matching': example_rows,
+        },
+        default=str,
+    )
+
+
+@tool
+def target_compute_spot_check(
+    target_column: str,
+    formula_sql: str,
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+    row_condition_sql: Optional[str] = None,
+    columns_filled_by_earlier_steps: Optional[list[str]] = None,
+) -> str:
+    """Checks whether a formula using other target columns computes the
+    missing values of a target column. You must call it for every step
+    that uses deterministic derivation from other columns
+    (target_compute), e.g. market_value from price * quantity, before
+    putting the step in the plan.
+
+    Without a row condition, the tool computes the formula for every row
+    and compares it with the actual value wherever the column is known.
+    With a row condition, it does the same for only the rows the
+    condition selects. The check passes when at least 95% of the known
+    values match and at least one missing value has every column the
+    formula reads. A value matches when it agrees at the number of
+    decimals the column's known values have, e.g. 2 decimals for
+    1234.56. When no row has a known value to compare with, the check
+    passes as not verified. Then you must check that the computed values
+    in missing_rows make sense, and plan the step only if they do.
+
+    A failed check shows what to change
+    - Known values do not match: the formula is wrong or holds only for
+      some rows. The known rows show mismatches first. When they share a
+      value, e.g. asset_class 'cash', pass a row condition that leaves
+      them out, or plan no derivation step.
+    - Missing values lack inputs: the columns the formula reads are
+      missing in the same rows. Plan no derivation step for these rows
+      and count them as not filled with check_row_condition. Only when
+      an earlier step fills one of these columns, list it in
+      columns_filled_by_earlier_steps.
+
+    Args:
+        target_column: The column the step fills, e.g. "market_value".
+        formula_sql: A SQL expression using other target columns that
+            computes one value per row, e.g. "price * quantity" or
+            "first_name || ' ' || last_name". It must not read
+            target_column.
+        row_condition_sql: The SQL condition that selects the rows the
+            step fills. Optional, leave it out when the step fills every
+            missing value of the column. E.g. "asset_class <> 'cash'",
+            written without WHERE and without target_column IS NULL. You
+            must check it with check_row_condition before passing it
+            here.
+        columns_filled_by_earlier_steps: Use it only when an earlier step
+            in the plan fills a column the formula reads, e.g. ["price"]
+            when step 1 fills price, and never otherwise, since the step
+            would then claim values it cannot fill. The missing values of
+            these columns count as present when counting what the
+            formula can fill.
+
+    Returns:
+        JSON with passed, a one-line result, four counts and 5 example
+        known and 5 example missing rows. The counts cover the rows the
+        row condition selects, or all rows without one.
+        known_values_compared_count counts the known values that have
+        every input, known_values_reproduced_count those the formula
+        reproduces, matching_missing_values_count the missing values,
+        and missing_values_with_inputs_count those the formula can fill.
+        Each example row holds all columns plus "computed", the value
+        the formula gives for that row. A passing check, e.g.
+        {"passed": true,
+         "result": "Passed. The formula matched 950 of 950 known values
+             (100.0%) and can fill 41 of 52 missing values.",
+         "known_values_compared_count": 950,
+         "known_values_reproduced_count": 950,
+         "matching_missing_values_count": 52,
+         "missing_values_with_inputs_count": 41,
+         "known_rows": [{"solantis_idx": 4, "price": 10.5,
+             "quantity": 3.0, "market_value": 31.5, "computed": 31.5},
+             ...],
+         "missing_rows": [...]}
+        A failing check has passed false and a result like "Failed. None
+        of the 89 missing values has every column the formula reads
+        (price, quantity).", and its missing_rows show which input is
+        missing. Returns a string starting with "Invalid" when an
+        argument is invalid.
+    """
+    # --- check the arguments, each error names the argument and the fix
+    target_schema = target_lf.collect_schema()
+    data_columns = [
+        name for name in target_schema.names() if name != 'solantis_idx'
+    ]
+    if target_column not in data_columns:
+        return (
+            f'Invalid target_column {target_column!r}. The target dataset '
+            f'has these columns {data_columns}.'
+        )
+    try:
+        formula_expr = pl.sql_expr(formula_sql)
+    except pl.exceptions.PolarsError as error:
+        # the first line names the problem, e.g. "sql parser error: ..."
+        return f'Invalid formula: {str(error).splitlines()[0]}'
+    # the columns the formula reads, e.g. ['price', 'quantity'] for
+    # "price * quantity"
+    formula_columns = formula_expr.meta.root_names()
+    unknown_columns = [
+        name for name in formula_columns if name not in data_columns
+    ]
+    # the formula reads no column at all, e.g. "42", or reads a column
+    # the target dataset does not have, e.g. "price * colour"
+    if not formula_columns or unknown_columns:
+        return (
+            f'Invalid formula: it must read columns of the target dataset '
+            f'{data_columns}, and reads {formula_columns}.'
+        )
+    # the formula reads the column it fills, e.g. "market_value * 2"
+    if target_column in formula_columns:
+        return (
+            f'Invalid formula: it reads {target_column}, the column it '
+            'fills. Compute it from other columns only.'
+        )
+    filled_columns = columns_filled_by_earlier_steps or []
+    # the planner listed a column the formula does not read, e.g.
+    # ["asset_class"] for "price * quantity"
+    not_formula_columns = [
+        name for name in filled_columns if name not in formula_columns
+    ]
+    if not_formula_columns:
+        return (
+            'Invalid columns_filled_by_earlier_steps: '
+            f'{not_formula_columns} are not columns the formula reads '
+            f'{formula_columns}.'
+        )
+
+    # --- select the rows to check: those the condition selects, or all
+    if row_condition_sql:
+        condition_error = _check_row_condition_sql(
+            target_column, row_condition_sql
+        )
+        if condition_error:
+            return condition_error
+        try:
+            condition_expr = pl.sql_expr(row_condition_sql)
+        except pl.exceptions.PolarsError as error:
+            return f'Invalid condition: {str(error).splitlines()[0]}'
+        # the columns the condition reads, e.g. ['asset_class']
+        condition_columns = condition_expr.meta.root_names()
+        unknown_columns = [
+            name for name in condition_columns if name not in data_columns
+        ]
+        if unknown_columns:
+            return (
+                f'Invalid condition: it reads {unknown_columns}, which are '
+                f'not columns of the target dataset {data_columns}.'
+            )
+        scope_lf = target_lf.filter(condition_expr)
+    else:
+        scope_lf = target_lf
+
+    # --- build the row checks. Each one is a Polars expression that
+    # gives True or False for every single row, not one answer for the
+    # whole column
+    # per formula column: True in the rows where it holds a value to
+    # compute with, i.e. not null and, in a float column, not NaN (NaN is
+    # not null to Polars), e.g. False for a cash row whose quantity is NaN
+    has_value = {}
+    for name in formula_columns:
+        has_value[name] = pl.col(name).is_not_null()
+        if target_schema[name].is_float():
+            has_value[name] = has_value[name] & pl.col(name).is_not_nan()
+
+    # True in the rows the formula can be compared on: the target value
+    # is there and every formula column holds a value
+    is_known = pl.col(target_column).is_not_null()
+    for name in formula_columns:
+        is_known = is_known & has_value[name]
+
+    # True in the rows where the target value is missing
+    is_missing = pl.col(target_column).is_null()
+
+    # True in the missing rows the formula can fill: every formula column
+    # holds a value, except the columns an earlier step fills, which are
+    # not checked, e.g. with price filled by step 1 only quantity is
+    can_fill = is_missing
+    for name in formula_columns:
+        if name not in filled_columns:
+            can_fill = can_fill & has_value[name]
+
+    try:
+        matches = _build_match_check(
+            scope_lf.filter(is_known), target_column, formula_expr
+        )
+        # --- count in one pass over the rows: each check is True/False
+        # per row, so its sum is the number of rows where it is True
+        counts = (
+            scope_lf.select(
+                is_known.sum().alias('compared'),
+                (is_known & matches).sum().alias('reproduced'),
+                is_missing.sum().alias('missing'),
+                can_fill.sum().alias('with_inputs'),
+            )
+            .collect()
+            .row(0, named=True)
+        )
+
+        # --- pick the example rows, each with the formula's value added
+        computed_lf = scope_lf.with_columns(formula_expr.alias('computed'))
+        # known rows: mismatches first, then matching rows up to the cap
+        known_rows = _pick_random_rows(
+            computed_lf.filter(is_known & ~matches), COMPUTE_EXAMPLE_ROWS
+        )
+        if len(known_rows) < COMPUTE_EXAMPLE_ROWS:
+            known_rows += _pick_random_rows(
+                computed_lf.filter(is_known & matches),
+                COMPUTE_EXAMPLE_ROWS - len(known_rows),
+            )
+        # missing rows: those the formula can fill, to show its values;
+        # when there are none, any missing rows, to show what is missing
+        missing_rows = _pick_random_rows(
+            computed_lf.filter(can_fill), COMPUTE_EXAMPLE_ROWS
+        ) or _pick_random_rows(
+            computed_lf.filter(is_missing), COMPUTE_EXAMPLE_ROWS
+        )
+    except pl.exceptions.PolarsError as error:
+        # e.g. a formula that multiplies text
+        return f'Invalid formula or condition: {str(error).splitlines()[0]}'
+
+    passed, result = _judge_compute_check(
+        counts, target_column, formula_columns
+    )
+    return json.dumps(
+        {
+            'passed': passed,
+            'result': result,
+            'known_values_compared_count': counts['compared'],
+            'known_values_reproduced_count': counts['reproduced'],
+            'matching_missing_values_count': counts['missing'],
+            'missing_values_with_inputs_count': counts['with_inputs'],
+            'known_rows': known_rows,
+            'missing_rows': missing_rows,
         },
         default=str,
     )
