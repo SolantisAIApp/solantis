@@ -593,6 +593,26 @@ def _run_planner_agent_loop(
                 # single shared injected_args dict works for all of them.
                 merged_args = {**tool_call['args'], **injected_args}
                 result = tool_fn.invoke(merged_args)
+                if (
+                    tool_call['name'] == 'check_row_condition'
+                    and plan_context is not None
+                ):
+                    # an error reply, e.g. "Invalid condition: ...", is
+                    # plain text, not JSON, and gives no count to record
+                    try:
+                        reply = json.loads(result)
+                    except json.JSONDecodeError:
+                        reply = None
+                    if reply:
+                        # key (column, row_condition_sql), value the
+                        # missing_rows_matching the tool returned, e.g.
+                        # {("price", "supplier_id IS NULL"): 37}
+                        check_results = plan_context['tool_call_results'][
+                            'check_row_condition'
+                        ]
+                        check_results[
+                            (reply['column'], reply['row_condition_sql'])
+                        ] = reply['missing_rows_matching']
             messages.append(
                 ToolMessage(content=result, tool_call_id=tool_call['id'])
             )
@@ -675,6 +695,9 @@ def _plan(
             'columns_with_missing_values': [
                 column.name for column in state.missing_value_report.columns
             ],
+            # results of tool calls the validators check the plan against,
+            # keyed by tool name, filled while the planner explores
+            'tool_call_results': {'check_row_condition': {}},
         }
         if state.missing_value_report
         else None

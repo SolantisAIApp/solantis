@@ -247,10 +247,11 @@ def _check_not_filled(
     Args:
         target_columns: The step's target columns, e.g. ["price"].
         not_filled: The step's entries, one per target column.
-        plan_context: The plan context; its "row_condition_results" maps
-            each check_row_condition call of the run to the count it
-            returned, e.g. {("price", "supplier_id IS NULL"): 37}. None
-            when the plan is built without it, and then nothing is checked.
+        plan_context: The plan context; its "tool_call_results" hold, under
+            "check_row_condition", the count each call of the run returned,
+            keyed by its column and condition, e.g. {("price",
+            "supplier_id IS NULL"): 37}. None when the plan is built without
+            it, and then nothing is checked.
 
     Returns:
         None.
@@ -263,7 +264,7 @@ def _check_not_filled(
     """
     if plan_context is None:
         return
-    row_condition_results = plan_context['row_condition_results']
+    check_results = plan_context['tool_call_results']['check_row_condition']
 
     # exactly one entry per target column, compared as sorted lists so a
     # missing, extra or repeated entry shows
@@ -279,7 +280,7 @@ def _check_not_filled(
     for entry in not_filled:
         # the count check_row_condition returned for this column and
         # condition, or None when the planner never called it with them
-        returned_count = row_condition_results.get(
+        returned_count = check_results.get(
             (entry.column, entry.row_condition_sql)
         )
         if returned_count is None:
