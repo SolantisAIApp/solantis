@@ -181,6 +181,129 @@ def _check_step_columns(
 
 
 # ---------------------------------------------------------------------------
+# Coverage
+# ---------------------------------------------------------------------------
+
+
+class NotFilled(BaseModel):
+    """Missing values of one target column that this step cannot fill."""
+
+    column: str = Field(
+        description='A column from target_columns of this step, e.g. "price".'
+    )
+    row_condition_sql: str = Field(
+        description=(
+            'The row_condition_sql you passed to check_row_condition for '
+            'this column, exactly as you passed it. It is the condition for '
+            'the rows this step cannot fill, e.g. "supplier_id IS NULL" for '
+            'rows without the supplier_id the step joins on.'
+        )
+    )
+    cells_not_filled_count: int = Field(
+        description=(
+            'The missing_rows_matching that check_row_condition returned for '
+            'this column and row_condition_sql, copied exactly. This count '
+            'must come from that tool call. Any other number is wrong, e.g. '
+            'your own estimate or a count from sample rows. Call '
+            'check_row_condition also when you are sure the count is 0, '
+            'since only its result confirms it. 0 means the step fills every '
+            'missing value of the column.'
+        )
+    )
+    reason: str = Field(
+        description=(
+            'One specific sentence telling the person approving the plan '
+            'why these values stay empty, naming the concrete cause in words '
+            'they understand without knowing SQL, e.g. "These products have '
+            'no supplier_id, so the supplier catalog has no price for '
+            'them." For a count of 0, write "The step fills all missing '
+            'values in this column."'
+        )
+    )
+
+
+class ColumnNotFilled(BaseModel):
+    """A target column with missing values that no step fills."""
+
+    column: str = Field(description='The target column, e.g. "position_notes".')
+    reason: str = Field(
+        description=(
+            'One specific sentence telling the person approving the plan '
+            'why no step fills this column, naming the concrete cause in '
+            'words they understand without knowing SQL, e.g. "These are '
+            'free-text notes that no source or rule can recover."'
+        )
+    )
+
+
+def _check_not_filled(
+    target_columns: list[str],
+    not_filled: list[NotFilled],
+    plan_context: Optional[dict],
+) -> None:
+    """Check a step's not_filled entries against the check_row_condition
+    results of the run.
+
+    Args:
+        target_columns: The step's target columns, e.g. ["price"].
+        not_filled: The step's entries, one per target column.
+        plan_context: The plan context; its "row_condition_results" maps
+            each check_row_condition call of the run to the count it
+            returned, e.g. {("price", "supplier_id IS NULL"): 37}. None
+            when the plan is built without it, and then nothing is checked.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: If a target column has no entry or several, an entry
+            names another column, or an entry's condition or count is not
+            a result check_row_condition returned, e.g. "not_filled for
+            price says 0, but check_row_condition returned 37 ...".
+    """
+    if plan_context is None:
+        return
+    row_condition_results = plan_context['row_condition_results']
+
+    # exactly one entry per target column, compared as sorted lists so a
+    # missing, extra or repeated entry shows
+    entry_columns = sorted(entry.column for entry in not_filled)
+    if entry_columns != sorted(target_columns):
+        raise ValueError(
+            'not_filled holds exactly one entry for every target column. '
+            f'target_columns is {sorted(target_columns)}, but not_filled has '
+            f'entries for {entry_columns}.'
+        )
+
+    problems = []
+    for entry in not_filled:
+        # the count check_row_condition returned for this column and
+        # condition, or None when the planner never called it with them
+        returned_count = row_condition_results.get(
+            (entry.column, entry.row_condition_sql)
+        )
+        if returned_count is None:
+            problems.append(
+                f'not_filled for {entry.column} has no check_row_condition '
+                f'result for row_condition_sql "{entry.row_condition_sql}". '
+                'Call check_row_condition with this column and condition, '
+                'then copy the row_condition_sql and missing_rows_matching '
+                'it returns.'
+            )
+        elif entry.cells_not_filled_count != returned_count:
+            problems.append(
+                f'not_filled for {entry.column} says '
+                f'{entry.cells_not_filled_count}, but check_row_condition '
+                f'returned {returned_count} for this row_condition_sql. Copy '
+                f'{returned_count}. If this step then fills no value of '
+                f'{entry.column}, remove {entry.column} from the step, or '
+                'the whole step when it fills nothing.'
+            )
+    if problems:
+        raise ValueError(' '.join(problems))
+
+
+# ---------------------------------------------------------------------------
 # Plan and steps
 # ---------------------------------------------------------------------------
 
@@ -340,6 +463,23 @@ class Step(BaseModel):
         ),
     )
 
+    # --- Coverage ---
+    not_filled: list[NotFilled] = Field(
+        description=(
+            'Which missing values of each target column this step cannot '
+            'fill. Write exactly one entry for every column in '
+            'target_columns, also when the step fills all its missing '
+            'values. For each column, call check_row_condition with the '
+            'condition for the rows this step cannot fill, e.g. rows '
+            'without the key the step joins on. Copy the row_condition_sql '
+            'and missing_rows_matching it returns into the entry. Every '
+            'count must come from a check_row_condition call, and a plan '
+            'with a count that does not match one is rejected. When the '
+            'step depends on an earlier step, write the condition as '
+            'check_row_condition describes for dependent steps.'
+        )
+    )
+
     # --- Judgment ---
     expected_confidence: float = Field(
         ge=0.0,
@@ -411,6 +551,23 @@ class Step(BaseModel):
         _check_step_columns(self.target_columns, self.web_lookup, info.context)
         return self
 
+    @model_validator(mode='after')
+    def _check_coverage(self, info: ValidationInfo) -> 'Step':
+        """Check the step's not_filled entries against the run's
+        check_row_condition results.
+
+        Args:
+            info: Pydantic's validation info; its context holds the
+                check_row_condition results the planner passes to
+                model_validate, or None.
+
+        Returns:
+            The step, when it has one entry per target column, each with a
+            condition and count check_row_condition returned.
+        """
+        _check_not_filled(self.target_columns, self.not_filled, info.context)
+        return self
+
 
 class Plan(BaseModel):
     """Call this tool ONLY after you have finished exploring all target
@@ -448,6 +605,16 @@ class Plan(BaseModel):
             'Ordered list of recovery steps. Each step targets one or more '
             'columns with one strategy. Steps are ordered by recovery '
             'priority.'
+        )
+    )
+    columns_not_filled: list[ColumnNotFilled] = Field(
+        description=(
+            "Every target column with missing values that is in no step's "
+            'target_columns, each with its reason. A target column with '
+            "missing values must be either in a step's target_columns or "
+            'here. '
+            'An empty list means every target column with missing values is '
+            'in a step.'
         )
     )
     reasoning: str = Field(
