@@ -60,11 +60,19 @@ class PlannerOutput(TypedDict, total=False):
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
-# the planner's last turns, in which only a spot check or the plan runs;
+# the planner's last turns, in which only the checks below or the plan run;
 # the planner reads a turn's tool results in the next turn, so 3 leave it
 # two turns to submit a valid plan
 FINAL_TURNS = 3
-FINAL_TURN_TOOLS = ('web_source_spot_check', 'target_compute_spot_check')
+FINAL_TURN_TOOLS = (
+    # a web lookup step needs a spot check before it goes into the plan
+    'web_source_spot_check',
+    # a compute step needs a spot check before it goes into the plan
+    'target_compute_spot_check',
+    # every not_filled count comes from this tool, also when a rejected
+    # plan has to be fixed in the last turns
+    'check_row_condition',
+)
 FINAL_TURNS_MESSAGE = (
     'You have explored enough. Build the plan from what you have learned '
     'and submit it now.'
