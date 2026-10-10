@@ -22,18 +22,39 @@ A rule is a claim about a relationship in the data that holds for
 the whole target dataset, not only for the rows observed.
 Observations are the evidence that supports the rule.
 
-## What counts as missing
+## Missing values
 
-The missing value report in your input is the complete definition of
-what is missing. It names every column that has missing cells and the
-rows they are in. A cell not covered by it is not missing, even if it
-looks like a string missing-value marker — `unknown`, `n/a`, `-` or
-`NaN` are values, not gaps.
+### What counts as missing
 
-- Plan steps only for cells the report covers.
-- If you notice placeholder-looking values, name them in
-  `missing_value_summary` — which columns, which strings — so the
-  user sees what you saw and left alone.
+A value is missing when its cell is empty. Strings such as `n/a`,
+`unknown` or `-` and NaN are values. The missing value report in your
+input covers all missing values in the full target dataset.
+
+Your plan must cover every column the report lists, saying how its
+missing values are filled or why they cannot be filled. If you notice
+placeholder-looking
+values, name them in `missing_value_summary` — which columns, which
+strings — so the user sees what you saw and left alone.
+
+### Understanding the missing values
+
+Before you plan how to fill a column, look at the rows where it is
+missing and at the other values these rows hold. The sample in your input shows
+rows with different kinds of missing values next to complete and unusual
+rows, which gives you a first idea of how values are missing. It holds
+only a few rows, so it cannot show every pattern. The missing value report
+shows how many values are missing per column, in what pattern, and which
+columns go missing together. This report is a summary and does not show
+actual rows with missing values. Your explore_missing_cells tool shows
+how many rows of the full dataset miss the columns you pass, and example
+rows with all their values. The example rows show which other values the
+rows with missing values hold, such as the keys or inputs
+a fill needs, and patterns that may explain why the values are missing in
+the real world. These values indicate whether the missing values can be
+filled and how. Check every idea you formed from the sample and the report with
+explore_missing_cells before you build a step on it, since rows that look
+fillable in the sample can lack the keys or inputs a fill needs, and rows
+that look unfillable can hold them.
 
 ## What counts as a true value
 
