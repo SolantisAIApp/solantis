@@ -643,11 +643,45 @@ def _run_planner_agent_loop(
     # TODO: measure structured output calls too; their cost is not in the
     # run's cost table yet, only counted as unmeasured
     record_unmeasured_call('planner')
+    # TODO: validate the forced plan too; it skips every plan validator (web
+    # lookup rules, step columns, not_filled), so a broken plan can reach the
+    # gate
     forced_llm = llm.with_structured_output(plan_class)
-    forced_plan = forced_llm.invoke(
-        messages + [HumanMessage(content='Submit your plan now.')]
+    forced_plan = cast(
+        Plan,
+        forced_llm.invoke(
+            messages + [HumanMessage(content='Submit your plan now.')]
+        ),
     )
-    return cast(Plan, forced_plan)
+    if plan_context is not None:
+        check_results = plan_context['tool_call_results']['check_row_condition']
+        # the forced plan skips the not_filled check: copy the count
+        # check_row_condition returned where the planner called it, and log
+        # every entry whose count does not come from the tool
+        for step in forced_plan.steps:
+            for entry in step.not_filled:
+                returned_count = check_results.get(
+                    (entry.column, entry.row_condition_sql)
+                )
+                if returned_count is None:
+                    log.warning(
+                        '⚠️ [planner] forced plan: %s not_filled for %s has no '
+                        'check_row_condition result, count %d unchecked',
+                        step.step_id,
+                        entry.column,
+                        entry.cells_not_filled_count,
+                    )
+                elif entry.cells_not_filled_count != returned_count:
+                    log.warning(
+                        '⚠️ [planner] forced plan: %s not_filled for %s count '
+                        '%d -> %d from check_row_condition',
+                        step.step_id,
+                        entry.column,
+                        entry.cells_not_filled_count,
+                        returned_count,
+                    )
+                    entry.cells_not_filled_count = returned_count
+    return forced_plan
 
 
 def _plan(
