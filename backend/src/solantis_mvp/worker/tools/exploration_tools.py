@@ -286,10 +286,10 @@ def _pick_random_rows(
 def _check_row_condition_sql(
     column: str, row_condition_sql: str
 ) -> Optional[str]:
-    """Check that a row condition has no WHERE and no IS NULL of the
-    column itself.
+    """Check that a row condition has no WHERE, no IS NULL of the column
+    itself and no file-reading function.
 
-    pl.sql_expr reads only the condition itself and fails on WHERE.
+    The tools put the condition after WHERE themselves.
 
     Args:
         column: The target column the tool works on, e.g. "price".
@@ -299,13 +299,21 @@ def _check_row_condition_sql(
     Returns:
         The error for the planner, e.g. "Invalid condition: write
         row_condition_sql without WHERE, e.g. ...", or None when the
-        condition has neither.
+        condition has none of them.
     """
     # matches a condition that starts with WHERE, e.g. "  where price > 0"
     if re.match(r'\s*WHERE\b', row_condition_sql, re.IGNORECASE):
         return (
             'Invalid condition: write row_condition_sql without WHERE, e.g. '
             '"supplier_id IS NULL".'
+        )
+    # matches a Polars SQL function that reads a file, e.g.
+    # "read_csv('/tmp/x.csv')" or "READ_PARQUET ('...')", but not a column
+    # such as "read_count". Other runs' files sit on the same worker
+    if re.search(r'\bread_\w+\s*\(', row_condition_sql, re.IGNORECASE):
+        return (
+            'Invalid condition: row_condition_sql cannot read files, e.g. '
+            'with read_csv.'
         )
     # matches the column's own IS NULL, also quoted, e.g. for column price
     # 'price IS NULL' or '"price" is null', but not 'unit_price IS NULL'
@@ -653,6 +661,7 @@ def check_row_condition(
     column: str,
     row_condition_sql: str,
     target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+    sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
 ) -> str:
     """Counts how many values of a target column are missing in the rows
     that match a SQL condition, and returns 3 of these rows as examples.
@@ -685,12 +694,22 @@ def check_row_condition(
     Args:
         column: The target column whose missing values to count, e.g.
             "price".
-        row_condition_sql: A SQL condition over target columns, e.g.
-            "category = 'furniture'" or "supplier_id IS NULL AND
-            category <> 'handmade'". The tool adds the column's own IS
-            NULL itself. A condition with WHERE or with the column's own
-            IS NULL returns an error, e.g. "WHERE price IS NULL AND
-            category = 'furniture'" for column "price" returns an error.
+        row_condition_sql: A SQL condition over target columns. It can
+            also compare a row with other rows, or read a source by its
+            handle from list_sources. Examples:
+            - "category = 'furniture'"
+            - "COUNT(cusip) OVER (PARTITION BY instrument_id) = 0" for
+              rows whose instrument has no cusip in any row, i.e. the rows
+              a lookup by instrument_id cannot fill.
+            - "supplier_id IS NULL OR supplier_id NOT IN (SELECT
+              supplier_id FROM catalog WHERE catalog_price IS NOT NULL)"
+              for rows a join with source catalog cannot fill. NOT IN
+              leaves out rows where the key is null, so add "supplier_id
+              IS NULL OR" to count them too.
+            The tool adds the column's own IS NULL itself. A condition
+            with WHERE or with the column's own IS NULL returns an error,
+            e.g. "WHERE price IS NULL AND category = 'furniture'" for
+            column "price" returns an error.
 
     Returns:
         JSON with the counts and 3 example rows, e.g.
@@ -706,9 +725,9 @@ def check_row_condition(
         'Furniture' where the data has 'furniture'. More than 0 means
         those rows exist but none of them miss the column.
         Returns a string starting with "Invalid condition" when the
-        condition has WHERE or the column's IS NULL, names an unknown
-        column or cannot be parsed, and "Unknown column" when column is
-        not in the target dataset.
+        condition has WHERE or the column's IS NULL, reads a file, names
+        an unknown column or source or cannot be parsed, and "Unknown
+        column" when column is not in the target dataset.
     """
     data_columns = [
         name
@@ -726,21 +745,38 @@ def check_row_condition(
         return condition_error
 
     try:
-        # rows the condition selects, and those of them missing the column
-        condition_expr = pl.sql_expr(row_condition_sql)
-        missing_expr = pl.col(column).is_null() & condition_expr
-        # both counts in one scan, reading only the columns they use
+        # the target as table "target" and each source under the handle
+        # list_sources shows, e.g. "catalog"; a source is only read when
+        # the condition names it
+        sql_context = pl.SQLContext(target=target_lf)
+        for source in sources_metadata:
+            if source.source_handle == 'target_internal':
+                continue
+            try:
+                source_lf = _scan_source_file(source.uri)
+            except ValueError:
+                # a source that is not a table, e.g. a JSON or PDF file
+                continue
+            sql_context.register(
+                source.semantic_handle or source.source_handle, source_lf
+            )
+        # the rows the condition selects, e.g. the rows a step cannot fill
+        matching_lf = sql_context.execute(
+            f'SELECT * FROM target WHERE ({row_condition_sql})'
+        )
+        missing_expr = pl.col(column).is_null()
+        # both counts in one scan
         counts = (
-            target_lf.select(
+            matching_lf.select(
                 missing_expr.sum().alias('missing'),
-                condition_expr.sum().alias('total'),
+                pl.len().alias('total'),
             )
             .collect()
             .row(0, named=True)
         )
-        example_rows = (
+        example_missing_rows = (
             _pick_random_rows(
-                target_lf.filter(missing_expr), CONDITION_EXAMPLE_ROWS
+                matching_lf.filter(missing_expr), CONDITION_EXAMPLE_ROWS
             )
             if counts['missing']
             else []
@@ -755,7 +791,7 @@ def check_row_condition(
             'row_condition_sql': row_condition_sql,
             'missing_rows_matching': counts['missing'],
             'total_rows_matching': counts['total'],
-            'example_missing_rows_matching': example_rows,
+            'example_missing_rows_matching': example_missing_rows,
         },
         default=str,
     )
