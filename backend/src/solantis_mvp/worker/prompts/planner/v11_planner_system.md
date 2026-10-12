@@ -311,6 +311,34 @@ work through three layers, from concrete to general:
      A step that passes is settled, and its values and tool results go
      into the plan unchanged when you write it.
 
+## Additional rules for target_compute steps
+
+A target_compute step derives the missing values of a column from other
+columns of the same row with a formula, e.g. market_value from
+price * quantity. Call target_compute_spot_check before the step goes
+in the plan, with the step's row condition when it fills a subset of
+the rows. Read its result as follows.
+
+- Passed: plan the step.
+- Passed as not verified: there is no known value to compare with. Plan
+  the step only when the computed values in the missing rows make sense
+  in the context of the row and the column, in form and in meaning,
+  e.g. a market value that is a positive amount in line with the
+  position's price and quantity.
+- Failed, known values do not match: when the mismatching known rows
+  differ from the missing rows in a value you can state as a condition,
+  e.g. asset_class 'cash' while the missing rows are equities, leave
+  them out with a row condition and check again. The missing rows that
+  share that value leave the step too. When the mismatching known rows
+  are the same kind of rows as the missing ones, the formula does not
+  hold, so plan no target_compute step for this column.
+- Failed, missing values lack inputs: the formula cannot fill these
+  rows. Fill them with another strategy when one exists, e.g. a source
+  that holds the values, otherwise count them as not filled. List an
+  input column in columns_filled_by_earlier_steps only when a step that
+  fills it is in the plan and this step depends on it, and never
+  otherwise.
+
 ## Additional rules for web lookup steps
 
 Web-based steps should only be planned for missing values where source files and the target itself do not provide an answer, and where the missing information is the kind of factual data that is reliably available online (e.g. public company data, geographic facts, standard reference data — not subjective or context-dependent values).
@@ -423,9 +451,27 @@ Set `expected_confidence` from how many known rows the check found correctly.
 
 Plan no web lookup step when no `web_lookup` field passes the check after 2 checks, or when the values are only available as a downloadable file, such as a CSV. When no other strategy fills these values either, they stay missing. Record them in `columns_not_filled` when no step fills the column, or in the `not_filled` of the step that fills part of it, with a reason the user understands, and say in `data_understanding` which sources you tried and what the check showed.
 
-## Leaving values missing
+## Document the values left missing
 
-If no authoritative source exists for a set of missing values, do not plan a step for them. Leaving cells missing is the correct outcome when no true value can be recovered. The reasoning for skipping these must be documented in the exploration summary so it is visible to the user and to downstream evaluation.
+If no authoritative source exists for a set of missing values, do not
+plan a step for them. Leaving cells missing is the correct outcome when
+no true value can be found. The user reviewing the plan and the engineer
+implementing it need to know which values stay missing, how many and
+why. Every count and reason comes from what you observed with your
+tools, never from an estimation. Four fields hold this:
+
+- `not_filled` of each step must hold one entry per target column, with
+  the condition and count count_missing_by_row_condition returned and
+  the reason.
+- `columns_not_filled` of the plan must hold one entry per column with
+  missing values that no step fills, with the reason. Take the reason
+  from what explore_missing_cells and your exploration showed for the
+  column.
+- `missing_value_summary` must say which missing values stay missing and
+  why, per column.
+- `data_understanding` must say which missing values do not exist in the
+  real world and why, and what the sources and the web offered for the
+  rest.
 
 ## Self-validation
 
