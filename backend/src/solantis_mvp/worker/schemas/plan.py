@@ -193,21 +193,22 @@ class NotFilled(BaseModel):
     )
     row_condition_sql: str = Field(
         description=(
-            'The row_condition_sql you passed to check_row_condition for '
-            'this column, exactly as you passed it. It is the condition for '
+            'The row_condition_sql you passed to '
+            'count_missing_by_row_condition for this column, exactly as you '
+            'passed it. It is the condition for '
             'the rows this step cannot fill, e.g. "supplier_id IS NULL" for '
             'rows without the supplier_id the step joins on.'
         )
     )
     cells_not_filled_count: int = Field(
         description=(
-            'The missing_rows_matching that check_row_condition returned for '
-            'this column and row_condition_sql, copied exactly. This count '
-            'must come from that tool call. Any other number is wrong, e.g. '
-            'your own estimate or a count from sample rows. Call '
-            'check_row_condition also when you are sure the count is 0, '
-            'since only its result confirms it. 0 means the step fills every '
-            'missing value of the column.'
+            'The missing_rows_matching that count_missing_by_row_condition '
+            'returned for this column and row_condition_sql, copied exactly. '
+            'This count must come from that tool call. Any other number is '
+            'wrong, e.g. your own estimate or a count from sample rows. Call '
+            'count_missing_by_row_condition also when you are sure the count '
+            'is 0, since only its result confirms it. 0 means the step fills '
+            'every missing value of the column.'
         )
     )
     reason: str = Field(
@@ -241,15 +242,15 @@ def _check_not_filled(
     not_filled: list[NotFilled],
     plan_context: Optional[dict],
 ) -> None:
-    """Check a step's not_filled entries against the check_row_condition
-    results of the run.
+    """Check a step's not_filled entries against the
+    count_missing_by_row_condition results of the run.
 
     Args:
         target_columns: The step's target columns, e.g. ["price"].
         not_filled: The step's entries, one per target column.
         plan_context: The plan context; its "tool_call_results" hold, under
-            "check_row_condition", the count each call of the run returned,
-            keyed by its column and condition, e.g. {("price",
+            "count_missing_by_row_condition", the count each call of the run
+            returned, keyed by its column and condition, e.g. {("price",
             "supplier_id IS NULL"): 37}. None when the plan is built without
             it, and then nothing is checked.
 
@@ -259,12 +260,15 @@ def _check_not_filled(
     Raises:
         ValueError: If a target column has no entry or several, an entry
             names another column, or an entry's condition or count is not
-            a result check_row_condition returned, e.g. "not_filled for
-            price says 0, but check_row_condition returned 37 ...".
+            a result count_missing_by_row_condition returned, e.g.
+            "not_filled for price says 0, but count_missing_by_row_condition
+            returned 37 ...".
     """
     if plan_context is None:
         return
-    check_results = plan_context['tool_call_results']['check_row_condition']
+    check_results = plan_context['tool_call_results'][
+        'count_missing_by_row_condition'
+    ]
 
     # exactly one entry per target column, compared as sorted lists so a
     # missing, extra or repeated entry shows
@@ -278,24 +282,26 @@ def _check_not_filled(
 
     problems = []
     for entry in not_filled:
-        # the count check_row_condition returned for this column and
-        # condition, or None when the planner never called it with them
+        # the count count_missing_by_row_condition returned for this column
+        # and condition, or None when the planner never called it with them
         returned_count = check_results.get(
             (entry.column, entry.row_condition_sql)
         )
         if returned_count is None:
             problems.append(
-                f'not_filled for {entry.column} has no check_row_condition '
-                f'result for row_condition_sql "{entry.row_condition_sql}". '
-                'Call check_row_condition with this column and condition, '
-                'then copy the row_condition_sql and missing_rows_matching '
-                'it returns.'
+                f'not_filled for {entry.column} has no '
+                'count_missing_by_row_condition result for row_condition_sql '
+                f'"{entry.row_condition_sql}". Call '
+                'count_missing_by_row_condition with this column and '
+                'condition, then copy the row_condition_sql and '
+                'missing_rows_matching it returns.'
             )
         elif entry.cells_not_filled_count != returned_count:
             problems.append(
                 f'not_filled for {entry.column} says '
-                f'{entry.cells_not_filled_count}, but check_row_condition '
-                f'returned {returned_count} for this row_condition_sql. Copy '
+                f'{entry.cells_not_filled_count}, but '
+                f'count_missing_by_row_condition returned {returned_count} for '
+                'this row_condition_sql. Copy '
                 f'{returned_count}. If this step then fills no value of '
                 f'{entry.column}, remove {entry.column} from the step, or '
                 'the whole step when it fills nothing.'
@@ -470,14 +476,15 @@ class Step(BaseModel):
             'Which missing values of each target column this step cannot '
             'fill. Write exactly one entry for every column in '
             'target_columns, also when the step fills all its missing '
-            'values. For each column, call check_row_condition with the '
-            'condition for the rows this step cannot fill, e.g. rows '
-            'without the key the step joins on. Copy the row_condition_sql '
-            'and missing_rows_matching it returns into the entry. Every '
-            'count must come from a check_row_condition call, and a plan '
-            'with a count that does not match one is rejected. When the '
-            'step depends on an earlier step, write the condition as '
-            'check_row_condition describes for dependent steps.'
+            'values. For each column, call count_missing_by_row_condition '
+            'with the condition for the rows this step cannot fill, e.g. '
+            'rows without the key the step joins on. Copy the '
+            'row_condition_sql and missing_rows_matching it returns into the '
+            'entry. Every count must come from a '
+            'count_missing_by_row_condition call, and a plan with a count '
+            'that does not match one is rejected. When the step depends on '
+            'an earlier step, write the condition as '
+            'count_missing_by_row_condition describes for dependent steps.'
         )
     )
 
@@ -555,16 +562,16 @@ class Step(BaseModel):
     @model_validator(mode='after')
     def _check_coverage(self, info: ValidationInfo) -> 'Step':
         """Check the step's not_filled entries against the run's
-        check_row_condition results.
+        count_missing_by_row_condition results.
 
         Args:
             info: Pydantic's validation info; its context holds the
-                check_row_condition results the planner passes to
+                count_missing_by_row_condition results the planner passes to
                 model_validate, or None.
 
         Returns:
             The step, when it has one entry per target column, each with a
-            condition and count check_row_condition returned.
+            condition and count count_missing_by_row_condition returned.
         """
         _check_not_filled(self.target_columns, self.not_filled, info.context)
         return self

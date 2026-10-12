@@ -46,7 +46,7 @@ MAX_MISSING_SAMPLE_ROWS = 25
 # runs of missing rows explore_missing_cells lists, the first ones in file
 # order; it always gives the full count
 MAX_MISSING_SPANS = 20
-# example rows check_row_condition shows per call
+# example rows count_missing_by_row_condition shows per call
 CONDITION_EXAMPLE_ROWS = 3
 # known and missing example rows target_compute_spot_check shows, each
 COMPUTE_EXAMPLE_ROWS = 5
@@ -589,7 +589,8 @@ def explore_missing_cells(
     Returns:
         JSON with the number of matching rows, example rows with all
         their columns, and how the missing rows are spread over the
-        dataset, for example
+        dataset, for
+
         {"columns": ["market_value", "price_date"],
          "rows_selected": "Rows where all of these columns are missing.",
          "total_missing_rows": 89,
@@ -657,7 +658,7 @@ def explore_missing_cells(
 
 
 @tool
-def check_row_condition(
+def count_missing_by_row_condition(
     column: str,
     row_condition_sql: str,
     target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
@@ -829,8 +830,8 @@ def target_compute_spot_check(
       them out, or plan no derivation step.
     - Missing values lack inputs: the columns the formula reads are
       missing in the same rows. Plan no derivation step for these rows
-      and count them as not filled with check_row_condition. Only when
-      an earlier step fills one of these columns, list it in
+      and count them as not filled with count_missing_by_row_condition.
+      Only when an earlier step fills one of these columns, list it in
       columns_filled_by_earlier_steps.
 
     Args:
@@ -843,8 +844,8 @@ def target_compute_spot_check(
             step fills. Optional, leave it out when the step fills every
             missing value of the column. E.g. "asset_class <> 'cash'",
             written without WHERE and without target_column IS NULL. You
-            must check it with check_row_condition before passing it
-            here.
+            must check it with count_missing_by_row_condition before
+            passing it here.
         columns_filled_by_earlier_steps: Use it only when an earlier step
             in the plan fills a column the formula reads, e.g. ["price"]
             when step 1 fills price, and never otherwise, since the step

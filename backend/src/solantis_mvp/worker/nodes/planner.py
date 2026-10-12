@@ -33,7 +33,7 @@ from solantis_mvp.worker.schemas.state import (
     SourceMetadata,
 )
 from solantis_mvp.worker.tools.exploration_tools import (
-    check_row_condition,
+    count_missing_by_row_condition,
     explore_missing_cells,
     explore_source_column,
     explore_source_rows,
@@ -71,7 +71,7 @@ FINAL_TURN_TOOLS = (
     'target_compute_spot_check',
     # every not_filled count comes from this tool, also when a rejected
     # plan has to be fixed in the last turns
-    'check_row_condition',
+    'count_missing_by_row_condition',
 )
 FINAL_TURNS_MESSAGE = (
     'You have explored enough. Build the plan from what you have learned '
@@ -124,7 +124,7 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
     },
     # the same column and condition always return the same counts, so it
     # runs once per column and condition
-    'check_row_condition': {
+    'count_missing_by_row_condition': {
         'limit': 1,
         'counted_per': ('column', 'row_condition_sql'),
         'message': (
@@ -178,7 +178,7 @@ EXPLORATION_TOOLS = [
     explore_target_rows,
     explore_target_column,
     explore_missing_cells,
-    check_row_condition,
+    count_missing_by_row_condition,
     target_compute_spot_check,
     query_target_dataset,
     list_sources,
@@ -602,7 +602,7 @@ def _run_planner_agent_loop(
                 merged_args = {**tool_call['args'], **injected_args}
                 result = tool_fn.invoke(merged_args)
                 if (
-                    tool_call['name'] == 'check_row_condition'
+                    tool_call['name'] == 'count_missing_by_row_condition'
                     and plan_context is not None
                 ):
                     # an error reply, e.g. "Invalid condition: ...", is
@@ -616,7 +616,7 @@ def _run_planner_agent_loop(
                         # missing_rows_matching the tool returned, e.g.
                         # {("price", "supplier_id IS NULL"): 37}
                         check_results = plan_context['tool_call_results'][
-                            'check_row_condition'
+                            'count_missing_by_row_condition'
                         ]
                         check_results[
                             (reply['column'], reply['row_condition_sql'])
@@ -654,10 +654,12 @@ def _run_planner_agent_loop(
         ),
     )
     if plan_context is not None:
-        check_results = plan_context['tool_call_results']['check_row_condition']
+        check_results = plan_context['tool_call_results'][
+            'count_missing_by_row_condition'
+        ]
         # the forced plan skips the not_filled check: copy the count
-        # check_row_condition returned where the planner called it, and log
-        # every entry whose count does not come from the tool
+        # count_missing_by_row_condition returned where the planner called
+        # it, and log every entry whose count does not come from the tool
         for step in forced_plan.steps:
             for entry in step.not_filled:
                 returned_count = check_results.get(
@@ -666,7 +668,8 @@ def _run_planner_agent_loop(
                 if returned_count is None:
                     log.warning(
                         '⚠️ [planner] forced plan: %s not_filled for %s has no '
-                        'check_row_condition result, count %d unchecked',
+                        'count_missing_by_row_condition result, count %d '
+                        'unchecked',
                         step.step_id,
                         entry.column,
                         entry.cells_not_filled_count,
@@ -674,7 +677,7 @@ def _run_planner_agent_loop(
                 elif entry.cells_not_filled_count != returned_count:
                     log.warning(
                         '⚠️ [planner] forced plan: %s not_filled for %s count '
-                        '%d -> %d from check_row_condition',
+                        '%d -> %d from count_missing_by_row_condition',
                         step.step_id,
                         entry.column,
                         entry.cells_not_filled_count,
@@ -739,7 +742,7 @@ def _plan(
             ],
             # results of tool calls the validators check the plan against,
             # keyed by tool name, filled while the planner explores
-            'tool_call_results': {'check_row_condition': {}},
+            'tool_call_results': {'count_missing_by_row_condition': {}},
         }
         if state.missing_value_report
         else None
