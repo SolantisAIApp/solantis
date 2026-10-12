@@ -223,8 +223,8 @@ column look fillable or unfillable when the full dataset shows otherwise.
 
 Move on from exploring to planning once you can say, for every column
 with missing values, how its values are filled and from where, or why
-they stay missing. Record this in data_understanding and
-missing_value_summary, covering
+they stay missing. This goes into data_understanding and
+missing_value_summary when you write the plan, covering
 
 - What the target dataset represents
 - How the sources relate to the target
