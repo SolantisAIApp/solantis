@@ -164,9 +164,8 @@ and how often you can call them.
    subset of its rows, with one strategy from one source. For every
    column with missing values, settle which strategy and source fill
    its values most efficiently, or why they stay missing. Columns that
-   share a strategy and source go into one step. Some steps are
-   possible only after another step filled a column they read, so note
-   these dependencies now. Then order the steps, dependent steps after
+   share a strategy and source go into one step. Note the dependencies
+   between steps now. Then order the steps, dependent steps after
    the steps they depend on, and the rest by priority, where the step
    that fills the most values most reliably comes first. Note what you
    decided, you need it for the summary fields of the plan.
@@ -237,6 +236,19 @@ missing_value_summary when you write the plan, covering
   genuinely absent in the real world, and values with no fill source,
   with an explanation grounded in what you found
 
+## Step dependencies and parallelism
+
+`depends_on` declares which step a step runs after. Use it deliberately:
+
+- Add a dependency only for one of the three reasons below. Don't add a dependency just because two steps could be ordered — independent steps should stay parallel so they can be executed concurrently.
+- Each step can have at most one predecessor. Fan-in (multiple parents) is not supported. Fan-out (one step's output feeding multiple downstream steps as their input) is fine.
+
+A step depends on another step for one of three reasons.
+
+- Data — a step uses values another step fills, in the same or another column. The step that fills them must run first. For example, step 1 fills the missing `city` values, and step 2 fills `country` from `city`. Rows whose city comes from step 1 can get their country only after step 1, so step 2 must depend on step 1 for data reasons.
+- Conflict — two steps fill the same cells from different sources. The step with the more reliable source must run first, and the later step fills only the cells still missing. For example, step 1 fills `headquarters_city` from an uploaded company registry file, and step 2 from a web search per company. Both find a city for some of the same companies but the registry file is the more reliable source, so step 2 must depend on step 1 for conflict reasons.
+- Cost — a web lookup step could run alone, but runs after a cheaper step so that it sends fewer requests, which makes it cheaper. The cheaper step must run first. For example, 80 art museums miss their city. Step 1 reads one page that lists 70 of them with their city, and step 2 searches the city of each museum still missing, one search per museum. After step 1, step 2 sends 10 searches for the museums left. Without the dependency, both steps run at the same time and step 2 sends 80 searches, 70 of them for museums step 1 fills anyway, so step 2 must depend on step 1 for cost reasons.
+
 ## Build your plan steps
 
 The plan is a sequence of fill steps in run order. A step fills one or
@@ -295,19 +307,6 @@ work through three layers, from concrete to general:
      the step or drop it and note its columns for `columns_not_filled`.
      A step that passes is settled, and its values and tool results go
      into the plan unchanged when you write it.
-
-### Step dependencies and parallelism
-
-`depends_on` declares which step a step runs after. Use it deliberately:
-
-- Add a dependency only for one of the three reasons below. Don't add a dependency just because two steps could be ordered — independent steps should stay parallel so they can be executed concurrently.
-- Each step can have at most one predecessor. Fan-in (multiple parents) is not supported. Fan-out (one step's output feeding multiple downstream steps as their input) is fine.
-
-A step depends on another step for one of three reasons.
-
-- Data — a step uses values another step fills, in the same or another column. The step that fills them must run first. For example, step 1 fills the missing `city` values, and step 2 fills `country` from `city`. Rows whose city comes from step 1 can get their country only after step 1, so step 2 must depend on step 1 for data reasons.
-- Conflict — two steps fill the same cells from different sources. The step with the more reliable source must run first, and the later step fills only the cells still missing. For example, step 1 fills `headquarters_city` from an uploaded company registry file, and step 2 from a web search per company. Both find a city for some of the same companies but the registry file is the more reliable source, so step 2 must depend on step 1 for conflict reasons.
-- Cost — a web lookup step could run alone, but runs after a cheaper step so that it sends fewer requests, which makes it cheaper. The cheaper step must run first. For example, 80 art museums miss their city. Step 1 reads one page that lists 70 of them with their city, and step 2 searches the city of each museum still missing, one search per museum. After step 1, step 2 sends 10 searches for the museums left. Without the dependency, both steps run at the same time and step 2 sends 80 searches, 70 of them for museums step 1 fills anyway, so step 2 must depend on step 1 for cost reasons.
 
 ## Additional rules for web lookup steps
 
