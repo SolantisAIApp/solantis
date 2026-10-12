@@ -171,15 +171,15 @@ and how often you can call them.
    that fills the most values most reliably comes first. Note what you
    decided, you need it for the summary fields of the plan.
 
-5. **Build the steps** — plan the steps one by one in that order.
+5. **Build your plan steps** — plan the steps one by one in that order.
    Before a step goes into the plan, call count_missing_by_row_condition
    to count the missing values the step leaves empty in each of its
    columns.
    Your plan must hold this exact count for every step. Some strategies
    need an additional check before they go into the plan. If a check
    shows that the step fills no missing values, change the step or
-   drop it and record its columns in columns_not_filled (see Building
-   the steps for details).
+   drop it and record its columns in columns_not_filled (see Build your
+   plan steps for details).
 
 6. **Validate the plan** — check it against the requirements and
    revise where needed (see Self-validation for details).
@@ -237,32 +237,64 @@ missing_value_summary when you write the plan, covering
   genuinely absent in the real world, and values with no fill source,
   with an explanation grounded in what you found
 
-## Building each step
+## Build your plan steps
 
-For each step, work through four layers, from concrete to general:
+The plan is a sequence of fill steps in run order. A step fills one or
+more target columns, a full column or a subset of its rows, with one
+strategy from one source. Plan the steps one by one in the order you
+settled when you summarized your exploration results. For each step,
+work through three layers, from concrete to general:
 
 1. **Observe** — record what you saw in the data that motivates
-   this step. Row IDs, counts, specific values, spot-checks. Put
-   observations in `target_observations` and/or `source_observations`
-   — use either or both depending on what's relevant.
+   this step:
+   - Which rows miss the value and what their other columns hold.
+   - Where the fill values come from, a source column, other rows of
+     the target, a formula over other columns or a web source, and how
+     many rows this covers.
+   - The key or input values the fill needs, e.g. the join key, the
+     lookup key, the formula's inputs or the web lookup's key, and that
+     these rows have them.
+   - Call explore_missing_cells to understand the missing cells in the
+     scope of this step, and any other tool you need to make your
+     observations.
+   - Put observations in `target_observations` and/or
+     `source_observations` — use either or both depending on what's
+     relevant.
 
-2. **Generalize** — write in `rule` the general relationship your
-   observations reveal. State it in terms of columns, keys, and
-   conditions — no row IDs, no counts, no specific values. The rule
-   must hold on the whole target dataset, not only on the rows you
-   observed.
+2. **Generalize** — decide the step from your observations:
+   - Write in `rule` the general relationship your observations reveal.
+     State it in terms of columns, keys, and conditions — no row IDs,
+     no counts, no specific values. The rule must hold on the whole
+     target dataset, not only on the rows you observed.
+   - Specify in `retrieval_procedure` how to retrieve the fill values
+     and write them into the target: match keys, lookup details, any
+     formatting or parsing, and handling of no-match rows. This is what
+     the engineer implements, so it must be complete. Do not restate
+     the rule.
+   - Write the row condition for the rows the step cannot fill, e.g.
+     the rows without the key it joins on.
 
-3. **Apply** — specify in `retrieval_procedure` how to retrieve the
-   fill values and write them into the target: match keys, lookup
-   details, any formatting or parsing, and handling of no-match rows.
-   Do not restate the rule.
-
-4. **Verify** — check that the rule holds on rows whose values are known
-   before the step goes in the plan. For example, the join key finds the
-   existing value for rows that already have it, or the formula reproduces
-   the existing values. For a web lookup step, this check is
-   `web_source_spot_check`. Record what you checked and what it showed in
-   `target_observations`.
+3. **Verify** — check that the rule holds on rows whose values are known
+   and that the step fills missing values, before it goes in the plan:
+   - Required for every step: call count_missing_by_row_condition for
+     every target column with the step's row condition. Its result is
+     the step's `not_filled` entry for that column, copied as returned,
+     with a reason the user understands.
+   - Required for a target_compute step: call target_compute_spot_check.
+     Required for a web_lookup step: call `web_source_spot_check`.
+   - Use any other tool that helps you confirm the step. For a
+     target_lookup step, query_target_dataset shows whether every key
+     has one value on the rows that already have it. For a source_join
+     step, count_missing_by_row_condition with a condition that reads
+     the source shows whether the keys match, and explore_source_column
+     shows whether the source column holds the values you expect.
+   - A step that depends on an earlier step builds its row condition on
+     the earlier step's condition, as count_missing_by_row_condition
+     describes.
+   - When the counts show that the step fills no missing values, change
+     the step or drop it and note its columns for `columns_not_filled`.
+     A step that passes is settled, and its values and tool results go
+     into the plan unchanged when you write it.
 
 ### Step dependencies and parallelism
 
