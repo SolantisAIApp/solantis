@@ -249,6 +249,9 @@ A step depends on another step for one of three reasons.
 - Conflict — two steps fill the same cells from different sources. The step with the more reliable source must run first, and the later step fills only the cells still missing. For example, step 1 fills `headquarters_city` from an uploaded company registry file, and step 2 from a web search per company. Both find a city for some of the same companies but the registry file is the more reliable source, so step 2 must depend on step 1 for conflict reasons.
 - Cost — a web lookup step could run alone, but runs after a cheaper step so that it sends fewer requests, which makes it cheaper. The cheaper step must run first. For example, 80 art museums miss their city. Step 1 reads one page that lists 70 of them with their city, and step 2 searches the city of each museum still missing, one search per museum. After step 1, step 2 sends 10 searches for the museums left. Without the dependency, both steps run at the same time and step 2 sends 80 searches, 70 of them for museums step 1 fills anyway, so step 2 must depend on step 1 for cost reasons.
 
+A dependent step counts what it leaves empty after the step it depends
+on, so its row condition builds on that step's condition.
+
 ## Build your plan steps
 
 The plan is a sequence of fill steps in run order. A step fills one or
