@@ -236,7 +236,7 @@ missing_value_summary when you write the plan, covering
   genuinely absent in the real world, and values with no fill source,
   with an explanation grounded in what you found
 
-## Step dependencies and parallelism
+## Order your plan steps
 
 `depends_on` declares which step a step runs after. Use it deliberately:
 
