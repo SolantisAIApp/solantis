@@ -421,13 +421,14 @@ class Step(BaseModel):
     strategy: str = Field(
         description=(
             'The recovery approach for this step. Must be a deterministic '
-            'value recovery method — never statistical estimation. Examples: '
-            "'key_join_source' (join source data on a shared key), "
-            "'target_internal_propagation' (copy values from matching rows "
-            "within the target), 'target_compute' (compute from other "
-            "columns via known relationship), 'web_lookup' (retrieve factual "
-            'data from the web). Name the approach specifically enough that '
-            'a data engineer knows what to implement.'
+            'value recovery method — never statistical estimation. '
+            'Examples: source_join (join source data on a shared key), '
+            'target_lookup (copy values from matching rows within the '
+            'target), target_compute (compute from other columns via known '
+            'relationship), web_lookup (retrieve factual data from the web), '
+            'general_knowledge (facts known with absolute certainty). Name '
+            'the approach specifically enough that a data engineer knows '
+            'what to implement.'
         )
     )
     retrieval_procedure: str = Field(
