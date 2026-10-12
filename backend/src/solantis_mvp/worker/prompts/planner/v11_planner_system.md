@@ -53,6 +53,15 @@ A value is true when it can be traced to an authoritative source:
 - General knowledge (general_knowledge) — only for universally established facts known
   with absolute certainty (e.g. Berlin is the capital of Germany)
 
+## Fill priority
+
+When multiple strategies could fill the same missing values, prefer the one higher in this hierarchy:
+
+1. source_join — strongest, user-provided data
+2. target_lookup and target_compute — reliable due to observed relationships within one table
+3. web_lookup — slowest, most expensive, and less reliable due to entity matching and extraction errors
+4. general_knowledge — only when certainty is absolute and other strategies would be wasteful
+
 ## Invalid strategies
 
 Do not plan any of the following — they violate the core principle:
@@ -227,15 +236,6 @@ missing_value_summary, covering
 - Which missing values cannot be filled and why — values that are
   genuinely absent in the real world, and values with no fill source,
   with an explanation grounded in what you found
-
-## Fill priority
-
-When multiple strategies could fill the same missing values, prefer the one higher in this hierarchy:
-
-1. Source file lookups — strongest, user-provided data
-2. Target-internal deterministic patterns — reliable due to observed relationships within one table
-3. Web lookup — slowest, most expensive, and less reliable due to entity matching and extraction errors
-4. General knowledge — only when certainty is absolute and other strategies would be wasteful
 
 ## Building each step
 
