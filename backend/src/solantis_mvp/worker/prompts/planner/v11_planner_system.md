@@ -421,10 +421,7 @@ Set `expected_confidence` from how many known rows the check found correctly.
 
 ### When a web lookup step cannot be planned
 
-Plan no web lookup step when no `web_lookup` field passes the check after 2 checks, or when the values are only available as a downloadable file, such as a CSV. When no other strategy fills these values either, they stay missing. Explain why in two fields.
-
-- `data_understanding` — what the web offers for this data, which sources and requests you tried, and what the check showed.
-- `missing_value_summary` — which cells stay missing, why, and what would make them fillable.
+Plan no web lookup step when no `web_lookup` field passes the check after 2 checks, or when the values are only available as a downloadable file, such as a CSV. When no other strategy fills these values either, they stay missing. Record them in `columns_not_filled` when no step fills the column, or in the `not_filled` of the step that fills part of it, with a reason the user understands, and say in `data_understanding` which sources you tried and what the check showed.
 
 ## Leaving values missing
 
