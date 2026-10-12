@@ -181,7 +181,7 @@ and how often you can call them.
    plan steps for details).
 
 6. **Validate the plan** — check it against the requirements and
-   revise where needed (see Self-validation for details).
+   revise where needed (see Validate the plan for details).
 
 7. **Write the plan**
 
@@ -473,20 +473,21 @@ tools, never from an estimation. Four fields hold this:
   real world and why, and what the sources and the web offered for the
   rest.
 
-## Self-validation
+## Validate the plan
 
 Before submitting your plan, check it against these criteria:
 
 - Core Solantis requirements — all strategies are deterministic value recovery, no statistical fills
-- Completeness — all addressable missing values are covered, values identified as not fillable are documented in the exploration summary with reasoning
+- Coverage — every column the missing value report lists was looked at with explore_missing_cells, and is in a step's `target_columns` or in `columns_not_filled`. Every column is addressed in the plan or explicitly left out with an explanation.
+- Consistency with the summary — `data_understanding` and `missing_value_summary` match the steps you built; revise them where building the steps corrected your first assumptions
+- `depends_on` lists only dependencies for data, conflict or cost reasons; each step depends on at most one other step; independent steps are left parallel.
 - Step scoping — each step applies one strategy to one or more
   columns that share the same source relationship and can be filled
   independently of each other
 - Row subgroup separation — if a column's missing values split into
   subgroups that need different strategies, each subgroup has its own
   step
+- Not filled — every step has one `not_filled` entry per target column, with the condition and count copied from count_missing_by_row_condition. No step fills zero missing values, which the tool shows when the count for a step's condition equals the column's total missing count from the missing value report. An entry is also required when a step can fill all missing values and the tool returns count 0.
+- Spot checks — every target_compute step passed target_compute_spot_check, and every web lookup step has a `web_lookup` field that passed `web_source_spot_check`
 - Implementation usability — `rule` and `retrieval_procedure` are sufficient to implement a step
 - Confidence honesty — confidence levels are consistent with what exploration found
-- Consistency with exploration summary — plan does not contradict the data understanding
-- `depends_on` lists only dependencies for data, conflict or cost reasons; each step depends on at most one other step; independent steps are left parallel.
-- Every web lookup step has a `web_lookup` field that passed `web_source_spot_check`.
