@@ -58,6 +58,9 @@ TARGET_INTERNAL_HANDLE = 'target_internal'
 PUBLIC_WEB_HANDLE = 'public_web'
 SOURCELESS_HANDLES = frozenset({TARGET_INTERNAL_HANDLE, PUBLIC_WEB_HANDLE})
 
+# reason for missing values the plan neither fills nor explains
+NO_LEFT_EMPTY_REASON = 'No reason was given for these values.'
+
 # why a recovered value was dropped instead of committed to the output
 UncommittedReason = Literal[
     'wrong_dtype',
