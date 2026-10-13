@@ -46,6 +46,13 @@ class WorkerSettings(BaseSettings):
     plan_summary_user_prompt_version: str = Field(
         alias='PLAN_SUMMARY_USER_PROMPT_VERSION',
     )
+    # the translator's plan review, the plan in the user's version
+    translator_plan_review_system_prompt_version: str = Field(
+        alias='TRANSLATOR_PLAN_REVIEW_SYSTEM_PROMPT_VERSION',
+    )
+    translator_plan_review_user_prompt_version: str = Field(
+        alias='TRANSLATOR_PLAN_REVIEW_USER_PROMPT_VERSION',
+    )
 
     # presigned download URL lifetime for the recovered dataset
     # links shared in RunResult — defaults to 24 hours

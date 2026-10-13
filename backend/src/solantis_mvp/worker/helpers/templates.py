@@ -123,4 +123,11 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # section of the text summary
     'v1_plan_summary_system': _load_prompt('summary', 'v1_plan_summary_system'),
     'v0_plan_summary_user': _load_prompt('summary', 'v0_plan_summary_user'),
+    # translator / plan review: the plan in the user's version
+    'v0_translator_plan_review_system': _load_prompt(
+        'translator', 'v0_translator_plan_review_system'
+    ),
+    'v0_translator_plan_review_user': _load_prompt(
+        'translator', 'v0_translator_plan_review_user'
+    ),
 }
