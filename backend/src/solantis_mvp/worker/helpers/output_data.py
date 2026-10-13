@@ -292,7 +292,11 @@ def build_run_stats(
             target's file_type for reporting.
     """
     target_entry = next(
-        (s for s in sources_metadata if s.source_handle == 'target_internal'),
+        (
+            s
+            for s in sources_metadata
+            if s.source_handle == TARGET_INTERNAL_HANDLE
+        ),
         None,
     )
     target_file_type = target_entry.file_type if target_entry else None

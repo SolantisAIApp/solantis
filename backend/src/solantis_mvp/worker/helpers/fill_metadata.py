@@ -9,6 +9,7 @@ import polars as pl
 from solantis_mvp.worker.constants import (
     NUMERIC_TYPES,
     PUBLIC_WEB_HANDLE,
+    TARGET_INTERNAL_HANDLE,
     UncommittedReason,
 )
 from solantis_mvp.worker.helpers.missing_value_report import (
@@ -499,7 +500,7 @@ def _resolve_source(
     available_handles = [
         src.source_handle
         if src.semantic_handle is None
-        and src.source_handle == 'target_internal'
+        and src.source_handle == TARGET_INTERNAL_HANDLE
         else src.semantic_handle
         for src in sources_metadata
     ]

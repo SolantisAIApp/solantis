@@ -15,6 +15,7 @@ from langchain_core.messages import HumanMessage, ToolCall, ToolMessage
 from pydantic import ValidationError
 
 from solantis_mvp.worker.config import settings
+from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.helpers.cost_and_runtime import (
     format_cost,
     measure_node_runtime,
@@ -205,7 +206,7 @@ def _build_sources_summary(sources_metadata: list[SourceMetadata]) -> str:
     entries = []
     # construct summary only for external sources, not the target itself
     for source in sources_metadata:
-        if source.source_handle == 'target_internal':
+        if source.source_handle == TARGET_INTERNAL_HANDLE:
             continue
         # get LLM friendly handle or fallback to original handle
         handle = source.semantic_handle or source.source_handle

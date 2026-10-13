@@ -23,7 +23,7 @@ from celery.exceptions import (
 )
 from langchain_core.tools import InjectedToolArg, tool
 
-from solantis_mvp.worker.constants import NUMERIC_TYPES
+from solantis_mvp.worker.constants import NUMERIC_TYPES, TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.helpers.cost_and_runtime import (
     format_cost,
     record_tavily_credits,
@@ -751,7 +751,7 @@ def count_missing_by_row_condition(
         # the condition names it
         sql_context = pl.SQLContext(target=target_lf)
         for source in sources_metadata:
-            if source.source_handle == 'target_internal':
+            if source.source_handle == TARGET_INTERNAL_HANDLE:
                 continue
             try:
                 source_lf = _scan_source_file(source.uri)
@@ -1101,7 +1101,7 @@ def list_sources(
     before drilling into specific ones. No arguments needed."""
     sources = []
     for source in sources_metadata:
-        if source.source_handle == 'target_internal':
+        if source.source_handle == TARGET_INTERNAL_HANDLE:
             continue
         handle = source.semantic_handle or source.source_handle
         info: dict = {
