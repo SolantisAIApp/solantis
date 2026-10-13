@@ -38,7 +38,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
           APP_VERSION: "0.3.0"
-          PLANNER_SYSTEM_PROMPT_VERSION: "10"
+          PLANNER_SYSTEM_PROMPT_VERSION: "11"
           PLANNER_INITIAL_USER_PROMPT_VERSION: "0"
           PLANNER_INITIAL_FIX_USER_PROMPT_VERSION: "0"
           ENGINEER_SYSTEM_PROMPT_VERSION: "4"
@@ -50,6 +50,8 @@ jobs:
           STEP_SUMMARY_USER_PROMPT_VERSION: "1"
           PLAN_SUMMARY_SYSTEM_PROMPT_VERSION: "1"
           PLAN_SUMMARY_USER_PROMPT_VERSION: "0"
+          TRANSLATOR_PLAN_REVIEW_SYSTEM_PROMPT_VERSION: "0"
+          TRANSLATOR_PLAN_REVIEW_USER_PROMPT_VERSION: "0"
         run: |
           poetry run python -c "from solantis_mvp.worker.celery_app import app; print(f'✅ Celery app loaded: {app}')"
 
@@ -59,7 +61,7 @@ jobs:
           REDIS_BROKER_URL: redis://localhost:6379/0
           REDIS_RESULT_BACKEND_URL: redis://localhost:6379/0
           APP_VERSION: "0.3.0"
-          PLANNER_SYSTEM_PROMPT_VERSION: "10"
+          PLANNER_SYSTEM_PROMPT_VERSION: "11"
           PLANNER_INITIAL_USER_PROMPT_VERSION: "0"
           PLANNER_INITIAL_FIX_USER_PROMPT_VERSION: "0"
           ENGINEER_SYSTEM_PROMPT_VERSION: "4"
@@ -71,6 +73,8 @@ jobs:
           STEP_SUMMARY_USER_PROMPT_VERSION: "1"
           PLAN_SUMMARY_SYSTEM_PROMPT_VERSION: "1"
           PLAN_SUMMARY_USER_PROMPT_VERSION: "0"
+          TRANSLATOR_PLAN_REVIEW_SYSTEM_PROMPT_VERSION: "0"
+          TRANSLATOR_PLAN_REVIEW_USER_PROMPT_VERSION: "0"
         run: |
           poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis,tests.integration.test_notebook_worker_redis &
           WORKER_PID=$!
@@ -88,7 +92,7 @@ jobs:
           REDIS_BROKER_URL: redis://localhost:6379/0
           REDIS_RESULT_BACKEND_URL: redis://localhost:6379/0
           APP_VERSION: "0.3.0"
-          PLANNER_SYSTEM_PROMPT_VERSION: "10"
+          PLANNER_SYSTEM_PROMPT_VERSION: "11"
           PLANNER_INITIAL_USER_PROMPT_VERSION: "0"
           PLANNER_INITIAL_FIX_USER_PROMPT_VERSION: "0"
           ENGINEER_SYSTEM_PROMPT_VERSION: "4"
@@ -100,6 +104,8 @@ jobs:
           STEP_SUMMARY_USER_PROMPT_VERSION: "1"
           PLAN_SUMMARY_SYSTEM_PROMPT_VERSION: "1"
           PLAN_SUMMARY_USER_PROMPT_VERSION: "0"
+          TRANSLATOR_PLAN_REVIEW_SYSTEM_PROMPT_VERSION: "0"
+          TRANSLATOR_PLAN_REVIEW_USER_PROMPT_VERSION: "0"
         run: |
           poetry run python tests/integration/test_celery_redis.py
           poetry run python tests/integration/test_notebook_worker_redis.py
