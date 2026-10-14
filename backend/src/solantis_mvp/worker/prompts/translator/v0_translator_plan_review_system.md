@@ -45,7 +45,7 @@ The user-facing plan has four groups of fields:
   filled, how they get filled, and which values stay empty and why. This
   is what the user skims to decide fast, so it has to answer the four
   questions above at a glance.
-- **Fill strategy** (`fill_strategy_summary`, `steps`): the plan fills the
+- **Fill strategy** (`fill_strategy_summary`, `fill_steps`): the plan fills the
   values in a sequence of fill steps, and these fields give the user the
   detail on each step. They cover what each step fills and how, and the
   order the steps run in.

@@ -2,7 +2,7 @@
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # ---------------------------------------------------------------------------
 # Plan facts
@@ -74,3 +74,88 @@ class PlanFacts(BaseModel):
     steps: list[StepFacts]
     left_empty: list[LeftEmptyFacts]
     sources: list[SourceFacts]
+
+
+# ---------------------------------------------------------------------------
+# Plan presentation draft
+# ---------------------------------------------------------------------------
+
+
+class StepDraft(BaseModel):
+    """The text of one fill step in the user-facing plan."""
+
+    # matches the draft to the plan's step and its facts
+    step_id: str
+    # the one line shown for the step before the user expands it
+    step_title: str
+    # the Rows filled field of the step details, shown only when set
+    rows_filled: Optional[str] = None
+    # the Step rule field of the step details
+    step_rule: str
+    # the Step strategy field of the step details
+    step_strategy: str
+    # the Waits for field of the step details, shown only when set
+    waits_for: Optional[str] = None
+
+
+class SourceDescription(BaseModel):
+    """One sentence on one source of the plan, under Sources used."""
+
+    # matches the sentence to the source in the plan facts
+    source_name: str
+    description: str
+
+
+class ColumnReason(BaseModel):
+    """Why the values of one column stay empty, in the user's words."""
+
+    # matches the reason to the column in the plan facts' left_empty
+    column: str
+    reason: str
+
+
+class PlanPresentationDraft(BaseModel):
+    """The text of the user-facing plan, as the translator writes it."""
+
+    # --- Summary: the sentences the user reads first, one per line
+    summary: list[str] = Field(
+        description=(
+            '2 to 4 sentences, one statement each, in this order. Two '
+            'sentences when every missing value gets filled, up to four when '
+            'values stay empty. Read the plan as a whole to fill them, since '
+            'any of its fields can hold what a sentence needs.\n\n'
+            "Sentence 1: how many of the missing values in the user's "
+            'dataset get filled. The plan facts hold the numbers in '
+            'filled_total and missing_total.\n\n'
+            'Sentence 2: how the values get filled and from where. Name the '
+            "strategies and the sources. The plan's steps hold the strategy "
+            "and source_handle of each step, and the plan facts' sources "
+            'hold the source_name to use for each handle.\n\n'
+            'Sentence 3, add only when values stay empty: how many values '
+            'stay empty and in which columns. The plan facts hold them in '
+            'left_empty_total and left_empty.\n\n'
+            'Sentence 4, add only when values stay empty: why these values '
+            'cannot be filled, in one sentence that covers the main reasons. '
+            "The plan facts' left_empty entries hold the reason per column "
+            "in planner_reason, and the plan's missing_value_summary and "
+            'data_understanding hold the reasons across the whole dataset.'
+            '\n\n'
+            'The user skims this, so every sentence must be short, concrete '
+            'and new. Repeat nothing between sentences, name no step numbers, '
+            'and leave the detail to the fields below.'
+        )
+    )
+
+    # --- Fill strategy: the sentence above the steps, then the steps
+    fill_strategy_summary: str
+    fill_steps: list[StepDraft]
+
+    # --- Data understanding: one paragraph per heading, notes only when set
+    target_understanding: str
+    sources_provided: str
+    source_descriptions: list[SourceDescription]
+    notes: Optional[str] = None
+
+    # --- Left empty: both set only when values stay empty after all steps
+    left_empty_explanations: Optional[list[str]] = None
+    left_empty_reasons: Optional[list[ColumnReason]] = None
