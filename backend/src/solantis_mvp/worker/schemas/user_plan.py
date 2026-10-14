@@ -150,7 +150,27 @@ class StepDraft(BaseModel):
         )
     )
     # the Step strategy field of the step details
-    step_strategy: str
+    step_strategy: str = Field(
+        description=(
+            "Tells the user what the step does to fill the values. The step's "
+            '`retrieval_procedure` field in the plan holds it. For a web '
+            "lookup, the step's `web_lookup` field adds the search query or "
+            'page and what is read from the results, so read both.\n\n'
+            'Write one sentence with the strategy verb, "copy", "match", '
+            '"calculate" or "look up". Add a second sentence only for a '
+            'detail the user would ask about. When the `retrieval_procedure` '
+            'says how the written value is formatted, state that. Leave out '
+            "the engineer's mechanics such as join types and null handling, "
+            'and tell the user simply where the values come from and how '
+            'they get filled into their dataset.\n\n'
+            'For example, "I\'ll match `sku` to `item_code` and copy '
+            '`catalog_price_usd` into `unit_price_usd` and `stock_count` '
+            'into `qty_on_hand`." or "I\'ll search the web for '
+            '`{company_name} headquarters city` and write the city name '
+            'only, without the state or country, to match the other rows in '
+            'the column."'
+        )
+    )
     # the Waits for field of the step details, shown only when set
     waits_for: Optional[str] = None
 
