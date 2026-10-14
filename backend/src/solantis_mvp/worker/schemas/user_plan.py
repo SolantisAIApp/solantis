@@ -282,7 +282,27 @@ class UserPlanDraft(BaseModel):
     )
 
     # --- Data understanding: one paragraph per heading, notes only when set
-    target_understanding: str
+    target_understanding: str = Field(
+        description=(
+            'Tells the user how the planner understood their dataset, so '
+            'they can check this understanding against what they know about '
+            "their data. Read the plan's `data_understanding` field first, "
+            'then the rest of the plan, since other fields can add a '
+            'necessary detail about the dataset.\n\n'
+            'Say first what the dataset represents, then what one row is '
+            '(what entity or event) and which of its properties the dataset '
+            'covers (the columns the plan works with, in words). When a '
+            'step relies on a relationship inside the dataset, state that '
+            'relationship. Do not state the missing values here, `summary`, '
+            '`left_empty_explanations` and `left_empty_reasons` cover them. '
+            'The shorter the text while it holds all this, the better. Aim '
+            'for two sentences and never write more than four.\n\n'
+            'For example, "Your dataset lists rental properties, with one '
+            'row per listing. It covers 208 listings in 8 zip codes across 6 '
+            'states, with location, size, rent and posting date. Each zip '
+            'code belongs to one city and one state."'
+        )
+    )
     sources_provided: str
     source_descriptions: list[SourceDescription]
     notes: Optional[str] = None
