@@ -357,7 +357,27 @@ class UserPlanDraft(BaseModel):
             'unused, and why.'
         )
     )
-    notes: Optional[str] = None
+    notes: Optional[str] = Field(
+        default=None,
+        description=(
+            'Write this only when the plan states something the user may '
+            'want to decide on or check, which no other field covers yet. '
+            'Otherwise leave it out.\n\n'
+            'Tells the user what the planner noticed and decided on its own, '
+            'so they can say if they want it handled differently. Examples '
+            'of this are a placeholder-looking value the planner left alone, '
+            'such as "unknown" or "n/a" in some cells, or an assumption a '
+            'step relies on that the planner is not sure about.\n\n'
+            "Read the plan's `data_understanding`, `missing_value_summary` "
+            'and `reasoning` fields for these.\n\n'
+            'Write one or two sentences per item. Say what the planner saw '
+            'and what it decided.\n\n'
+            'For example, "Three cells hold `unknown` or `N/A`. I read these '
+            'as real values and don\'t treat them as missing." or "I take '
+            '`catalog_price_usd` in `supplier_catalog.csv` as the unit '
+            'price. Tell me if it is not the price per unit."'
+        ),
+    )
 
     # --- Left empty: both set only when values stay empty after all steps
     left_empty_explanations: Optional[list[str]] = None
