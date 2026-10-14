@@ -85,9 +85,24 @@ class StepDraft(BaseModel):
     """The text of one fill step in the user-facing plan."""
 
     # matches the draft to the plan's step and its facts
-    step_id: str
+    step_id: str = Field(
+        description=(
+            'The step_id from the steps list in the plan facts, copied exactly.'
+        )
+    )
     # the one line shown for the step before the user expands it
-    step_title: str
+    step_title: str = Field(
+        description=(
+            'A one-line title for the step. It stands on its own, since the '
+            "user reads it before the step's details. Start with what the "
+            'step does, as "copy", "match", "calculate" or "look up", then '
+            'name the columns it fills and how its rows are matched. For '
+            'example, "Copy prices from the same instrument on the same '
+            'day" or "Match the supplier catalog on sku to fill prices, '
+            'stock and restock dates". At most 70 characters. Name no '
+            'counts.'
+        )
+    )
     # the Rows filled field of the step details, shown only when set
     rows_filled: Optional[str] = None
     # the Step rule field of the step details
