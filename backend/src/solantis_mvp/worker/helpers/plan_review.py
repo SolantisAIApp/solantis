@@ -1,6 +1,7 @@
 """The counts and names of a plan per step, column and source."""
 
 import logging
+import re
 
 from solantis_mvp.worker.constants import (
     NO_LEFT_EMPTY_REASON,
@@ -24,6 +25,53 @@ log = logging.getLogger('solantis.graph')
 # the names the frontend shows for the target and the web
 TARGET_SOURCE_NAME = 'your target dataset'
 WEB_SOURCE_NAME = 'the web'
+
+
+def replace_source_handles(
+    plan_json: str, sources_metadata: list[SourceMetadata]
+) -> str:
+    """Replace every source handle in a plan with the name the user knows.
+
+    Args:
+        plan_json: The plan as JSON, using source handles in its text.
+        sources_metadata: The uploaded sources, plus the entry for the
+            target itself with handle target_internal, which is skipped.
+
+    Returns:
+        The same JSON with each handle replaced wherever it stands as a
+        whole word, e.g. "inventory_stock_levels" by "supplier_catalog.csv",
+        "target_internal" by "your target dataset" and "public_web" by
+        "the web", and the key `source_handle` renamed to `source`.
+    """
+    # the two handles that are the same in every plan
+    names_by_handle = {
+        TARGET_INTERNAL_HANDLE: TARGET_SOURCE_NAME,
+        PUBLIC_WEB_HANDLE: WEB_SOURCE_NAME,
+    }
+    # add the handle of each uploaded file with its file name; the plan
+    # names a file by its semantic handle when the profiler set one
+    for source in sources_metadata:
+        if source.source_handle == TARGET_INTERNAL_HANDLE:
+            continue
+        handle = source.semantic_handle or source.source_handle
+        names_by_handle[handle] = source.original_filename
+    # the handles longest first, so "sales_2024" is matched before "sales"
+    handles = sorted(names_by_handle, key=len, reverse=True)
+    # matches any handle standing as a whole word, e.g. "catalog" in "FROM
+    # catalog)" but not in "catalog_price" or "catalogue"
+    pattern = (
+        r'(?<![A-Za-z0-9_])('
+        + '|'.join(re.escape(handle) for handle in handles)
+        + r')(?![A-Za-z0-9_])'
+    )
+    # replaces every matched handle with its file name in one pass over the
+    # plan, so an inserted file name is never matched again
+    plan_json = re.sub(
+        pattern, lambda match: names_by_handle[match.group(1)], plan_json
+    )
+    # handles mean nothing to the translator, so the plan it gets names the
+    # source right away: the key `source_handle` becomes `source`
+    return plan_json.replace('"source_handle":', '"source":')
 
 
 def build_plan_facts(
@@ -205,7 +253,6 @@ def build_plan_facts(
         sources.append(
             SourceFacts(
                 source_name=TARGET_SOURCE_NAME,
-                handle=TARGET_INTERNAL_HANDLE,
                 kind='target',
                 used=True,
                 used_by_steps=steps_by_handle[TARGET_INTERNAL_HANDLE],
@@ -224,7 +271,6 @@ def build_plan_facts(
         sources.append(
             SourceFacts(
                 source_name=source.original_filename,
-                handle=handle,
                 kind='file',
                 used=bool(used_by_steps),
                 used_by_steps=used_by_steps,
@@ -236,7 +282,6 @@ def build_plan_facts(
         sources.append(
             SourceFacts(
                 source_name=WEB_SOURCE_NAME,
-                handle=PUBLIC_WEB_HANDLE,
                 kind='web',
                 used=True,
                 used_by_steps=steps_by_handle[PUBLIC_WEB_HANDLE],

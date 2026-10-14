@@ -63,8 +63,6 @@ class SourceFacts(BaseModel):
     # the name the frontend shows for the source, e.g. "supplier_catalog.csv",
     # "your target dataset" or "the web"
     source_name: str
-    # what the plan calls it in source_handle, never shown to the user
-    handle: str
     kind: Literal['target', 'file', 'web']
     used: bool
     used_by_steps: list[int]
@@ -187,9 +185,8 @@ class UserPlanDraft(BaseModel):
             'dataset get filled. The plan facts hold the numbers in '
             'filled_total and missing_total.\n\n'
             'Sentence 2: how the values get filled and from where. Name the '
-            "strategies and the sources. The plan's steps hold the strategy "
-            "and source_handle of each step, and the plan facts' sources "
-            'hold the source_name to use for each handle.\n\n'
+            "strategies and the sources. The plan's steps hold the "
+            '`strategy` and `source` of each step.\n\n'
             'Sentence 3, add only when values stay empty: how many values '
             'stay empty and in which columns. The plan facts hold them in '
             'left_empty_total and left_empty.\n\n'
@@ -224,13 +221,12 @@ class UserPlanDraft(BaseModel):
             'general_knowledge is "fill in" from common knowledge.\n\n'
             'Where the values come from covers which sources the steps use '
             "and how they are matched to the user's dataset. Each step's "
-            "source_handle names its source, and the plan facts' sources "
-            "give the source_name to write. Each step's retrieval_procedure "
-            "and rule fields say by which columns the source's values are "
-            "matched to the rows of the user's dataset. For a web lookup, "
-            "the key_columns of the step's web_lookup field name these "
-            "columns. The plan's reasoning field holds why the steps are "
-            'split and ordered this way.\n\n'
+            "`source` field names its source. Each step's "
+            '`retrieval_procedure` and `rule` fields say by which columns '
+            "the source's values are matched to the rows of the user's "
+            "dataset. For a web lookup, the `key_columns` of the step's "
+            "`web_lookup` field name these columns. The plan's `reasoning` "
+            'field holds why the steps are split and ordered this way.\n\n'
             'For example, "First I\'ll copy instrument details and prices '
             'from other rows of the same instrument." followed by "Then '
             'I\'ll calculate market value and profit from those values." For '

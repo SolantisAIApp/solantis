@@ -82,7 +82,7 @@ so you must write it in this voice.
 - Write for someone who knows their data and nothing about how the plan
   works. Speak in terms of their columns, their files and their rows, as
   they would describe them. Leave out implementation details meant for
-  the engineer, such as handles, SQL and row conditions.
+  the engineer, such as SQL and row conditions.
 - Give the real-world reason when values stay empty: "only bonds have a
   maturity date, so the 12 other instruments have none", not "the
   maturity_date column is null for non-bond instruments".
@@ -94,8 +94,8 @@ so you must write it in this voice.
   what the plan and the plan facts confirm.
 - Where a field holds a count of filled or empty values, take it from the
   plan facts. Never compute or estimate a count.
-- Where a field names a source, use the name the plan facts give it, never
-  its handle as used in the plan. Which sources the plan uses and which it leaves unused is
-  what the plan facts say, never what you would guess from the text.
-- Keep the user's names: their column names and values as they appear in
-  the plan, their file names as the plan facts give them.
+- Name a source as the plan and the plan facts name it. Which sources the
+  plan uses and which it leaves unused is what the plan facts say, never
+  what you would guess from the text.
+- Keep the user's names: their column names, values and file names as they
+  appear in the plan.
