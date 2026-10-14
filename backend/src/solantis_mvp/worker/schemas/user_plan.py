@@ -233,7 +233,27 @@ class LeftEmptyGroup(BaseModel):
             'stay empty for the same reason, copied exactly.'
         )
     )
-    explanation: str
+    explanation: str = Field(
+        description=(
+            'One or two sentences that fully cover the underlying facts of '
+            'why the values of these columns stay empty. Such a fact can be '
+            'one of two kinds:\n\n'
+            '- the value does not exist in the real world\n'
+            '- the value exists, but no available source holds it\n\n'
+            'Read the `not_filled_reason` of these columns in the '
+            '`left_empty` list of the plan facts to get the facts. Read the '
+            "plan's `missing_value_summary` and `data_understanding` fields "
+            'to get the rows they affect and other details the planner '
+            'added.\n\n'
+            'Your text must cover:\n\n'
+            '- the fact that explains why the values are left empty\n'
+            "- which rows of the user's dataset it affects, all of them or a "
+            'subset\n\n'
+            'For example, "Only bonds have a maturity date and a duration, so '
+            "for the 12 instruments that aren't bonds an empty cell is the "
+            'correct value."'
+        )
+    )
 
 
 class UserPlanDraft(BaseModel):
