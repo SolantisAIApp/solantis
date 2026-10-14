@@ -160,9 +160,10 @@ class StepDraft(BaseModel):
             '"calculate" or "look up". Add a second sentence only for a '
             'detail the user would ask about. When the `retrieval_procedure` '
             'says how the written value is formatted, state that only when '
-            'it is not obvious. Leave out what is obvious to the user. '
-            'Examples of that are that only empty cells get filled and '
-            "that values match the format of the column's existing values. "
+            'it is not obvious. Never state what is obvious to the user. '
+            "Examples of what's obvious are that only empty cells get filled "
+            'and that values are formatted to match the format of the '
+            "column's existing values. "
             "Leave out the engineer's mechanics, such as for example details "
             'on what join to perform. Tell the user simply '
             'where the values come from and how they get filled into their '
