@@ -249,6 +249,7 @@ class LeftEmptyGroup(BaseModel):
             'added.\n\n'
             'Your text must cover:\n\n'
             '- the fact that explains why the values are left empty\n'
+            '- every fact the plan gives for it, when there are several\n'
             "- which rows of the user's dataset it affects, all of them or a "
             'subset\n\n'
             'For example, "Only bonds have a maturity date and a duration, so '
