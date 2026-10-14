@@ -106,8 +106,14 @@ def translator(state: PipelineBuilderState) -> dict:
         raise output['parsing_error']
     draft = output['parsed']
 
-    # TODO: check the draft against the facts (step ids, source names,
-    # left-empty columns, title length), retry once with the problems
-    # listed, set a notice flag when it still fails, and merge facts and
-    # draft into the UserPlan the frontend renders
+    # --- 3. Check the draft against the plan facts
+    # the plan facts go in as validation context, so the draft's validator
+    # can compare its steps, sources and left-empty columns with them
+    draft = UserPlanDraft.model_validate(
+        draft.model_dump(), context={'plan_facts': facts}
+    )
+
+    # TODO: retry once with the problems listed, set a notice flag when it
+    # still fails, and merge facts and draft into the UserPlan the frontend
+    # renders
     return {'user_plan': draft}

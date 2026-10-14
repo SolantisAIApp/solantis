@@ -2,7 +2,12 @@
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationInfo, model_validator
+
+# the longest step title the frontend shows on one line
+MAX_STEP_TITLE_CHARS = 70
+# the left-empty groups the user reads at a glance
+MAX_LEFT_EMPTY_GROUPS = 5
 
 # ---------------------------------------------------------------------------
 # Plan facts
@@ -455,3 +460,131 @@ class UserPlanDraft(BaseModel):
             ']'
         ),
     )
+
+    @model_validator(mode='after')
+    def _check_against_facts(self, info: ValidationInfo) -> 'UserPlanDraft':
+        """Check the draft against the plan facts in the validation context.
+
+        Args:
+            info: Pydantic's validation info; its context holds the plan
+                facts under "plan_facts", or None, and then nothing is
+                checked.
+
+        Returns:
+            The draft, when it has one step per step id and one source per
+            source name of the facts, every left-empty column in exactly
+            one group, the optional fields set exactly when the facts call
+            for them, titles of at most 70 characters, 2 to 4 summary
+            sentences and at most 5 left-empty groups.
+
+        Raises:
+            ValueError: Listing every problem found, e.g. "fill_steps
+                needs exactly one entry for step_1, it has 0."
+        """
+        if info.context is None or 'plan_facts' not in info.context:
+            return self
+        facts: PlanFacts = info.context['plan_facts']
+        problems = []
+
+        # --- summary: 2 to 4 sentences
+        if not 2 <= len(self.summary) <= 4:
+            problems.append(
+                f'summary has {len(self.summary)} sentences, write 2 to 4.'
+            )
+
+        # --- steps: one per step id, titles within the limit, the optional
+        # fields set exactly when the facts call for them
+        facts_steps = {step.step_id: step for step in facts.steps}
+        draft_step_ids = [step.step_id for step in self.fill_steps]
+        for step_id in facts_steps:
+            if draft_step_ids.count(step_id) != 1:
+                problems.append(
+                    f'fill_steps needs exactly one entry for {step_id}, it '
+                    f'has {draft_step_ids.count(step_id)}.'
+                )
+        for step in self.fill_steps:
+            step_facts = facts_steps.get(step.step_id)
+            if step_facts is None:
+                problems.append(
+                    f'fill_steps has {step.step_id}, which the plan facts do '
+                    'not have.'
+                )
+                continue
+            if len(step.step_title) > MAX_STEP_TITLE_CHARS:
+                problems.append(
+                    f'step_title of {step.step_id} has '
+                    f'{len(step.step_title)} characters, the limit is '
+                    f'{MAX_STEP_TITLE_CHARS}.'
+                )
+            if bool(step.rows_filled) != step_facts.leaves_values_empty:
+                problems.append(
+                    f'rows_filled of {step.step_id} must be set exactly when '
+                    'leaves_values_empty is true, which is '
+                    f'{step_facts.leaves_values_empty}.'
+                )
+            if bool(step.waits_for) != bool(step_facts.waits_for_steps):
+                problems.append(
+                    f'waits_for of {step.step_id} must be set exactly when '
+                    'waits_for_steps is not empty, which is '
+                    f'{step_facts.waits_for_steps}.'
+                )
+
+        # --- sources: one usage per source, sources_provided exactly when
+        # the user uploaded a file
+        source_names_in_facts = [source.source_name for source in facts.sources]
+        draft_names = [usage.source_name for usage in self.source_usage]
+        for name in source_names_in_facts:
+            if draft_names.count(name) != 1:
+                problems.append(
+                    f'source_usage needs exactly one entry for {name}, it '
+                    f'has {draft_names.count(name)}.'
+                )
+        for name in draft_names:
+            if name not in source_names_in_facts:
+                problems.append(
+                    f'source_usage has {name}, which the plan facts do not '
+                    'have.'
+                )
+        has_file = any(source.kind == 'file' for source in facts.sources)
+        if bool(self.sources_provided) != has_file:
+            problems.append(
+                'sources_provided must be set exactly when the user uploaded '
+                f'a file, which is {has_file}.'
+            )
+
+        # --- left empty: set exactly when values stay empty, at most 5
+        # groups, every column in exactly one group
+        columns_left_empty_in_facts = [
+            entry.column for entry in facts.left_empty
+        ]
+        groups = self.left_empty or []
+        if bool(groups) != bool(columns_left_empty_in_facts):
+            problems.append(
+                'left_empty must be set exactly when the plan facts have '
+                'left_empty entries, which is '
+                f'{bool(columns_left_empty_in_facts)}.'
+            )
+        if len(groups) > MAX_LEFT_EMPTY_GROUPS:
+            problems.append(
+                f'left_empty has {len(groups)} groups, the limit is '
+                f'{MAX_LEFT_EMPTY_GROUPS}.'
+            )
+        grouped_columns = [
+            column for group in groups for column in group.columns
+        ]
+        for column in columns_left_empty_in_facts:
+            if grouped_columns.count(column) != 1:
+                problems.append(
+                    f'left_empty must hold {column} in exactly one group, it '
+                    f'is in {grouped_columns.count(column)}.'
+                )
+        for column in grouped_columns:
+            if column not in columns_left_empty_in_facts:
+                problems.append(
+                    f'left_empty has {column}, which the plan facts do not '
+                    'have.'
+                )
+
+        if problems:
+            raise ValueError(' '.join(problems))
+        return self
