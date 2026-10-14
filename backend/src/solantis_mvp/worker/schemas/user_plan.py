@@ -281,7 +281,8 @@ class UserPlanDraft(BaseModel):
         )
     )
 
-    # --- Data understanding: one paragraph per heading, notes only when set
+    # --- Data understanding: one paragraph per heading; sources_provided
+    # only when files were uploaded, notes only when set
     target_understanding: str = Field(
         description=(
             'Tells the user how the planner understood their dataset, so '
@@ -305,7 +306,29 @@ class UserPlanDraft(BaseModel):
             'code belongs to one city and one state."'
         )
     )
-    sources_provided: str
+    sources_provided: Optional[str] = Field(
+        default=None,
+        description=(
+            'Write this only when the `sources` list in the plan facts holds '
+            'at least one file. Otherwise leave it out.\n\n'
+            'Tells the user what the files they uploaded hold, so they can '
+            'check the planner read them right. The `sources` list in the '
+            'plan facts names the files and holds a `description` of each. '
+            "The plan's `data_understanding` field says what the planner "
+            'found in them.\n\n'
+            'Write two sentences that name the files and say what they hold. '
+            'Say what one row is, what each row records, and how many rows '
+            'the source has when the plan states it. Use everyday words '
+            'instead of column names and focus primarily on the source '
+            'columns the plan uses. Describe every file in the `sources` '
+            'list, also one no step uses, and do not say whether a file is '
+            'used here. `source_descriptions` covers that.\n\n'
+            'For example, if `sources` holds one file named '
+            '`supplier_catalog.csv`, "You provided `supplier_catalog.csv`. It '
+            'lists 13 products with their catalog price, stock count, '
+            'restock date and warehouse."'
+        ),
+    )
     source_descriptions: list[SourceDescription]
     notes: Optional[str] = None
 
