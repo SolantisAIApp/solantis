@@ -160,9 +160,10 @@ def get_translator_llm() -> ChatAnthropic:
 
     # TODO: test this with different models to pick the right one for the
     # Solantis voice (#532 task 13); the newest Sonnet is the placeholder
+    # Sonnet 5.5 rejects a set temperature, so it is left at the default
     return ChatAnthropic(
         model='claude-sonnet-5-5',  # type: ignore[call-arg]
-        temperature=0.0,
+        max_tokens=16000,  # type: ignore[call-arg]
         max_retries=3,
         api_key=SecretStr(settings.anthropic_api_key),
     )

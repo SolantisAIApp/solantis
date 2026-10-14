@@ -102,11 +102,11 @@ class StepDraft(BaseModel):
             'A one-line title for the step. It stands on its own, since the '
             "user reads it before the step's details. Start with what the "
             'step does, as "copy", "match", "calculate" or "look up", then '
-            'name the columns it fills and how its rows are matched. For '
-            'example, "Copy prices from the same instrument on the same '
-            'day" or "Match the supplier catalog on sku to fill prices, '
-            'stock and restock dates". At most 70 characters. Name no '
-            'counts.'
+            'name the columns it fills and how its rows are matched. Never '
+            'more than 70 characters, and fewer is better when the title '
+            'holds all the above. Name no counts. For example, "Match '
+            '`patients.csv` on `patient_id` to fill `birth_date`" or "Look '
+            'up each airport\'s `city` on the web by its `iata_code`".'
         )
     )
     # the Rows filled field of the step details, shown only when set

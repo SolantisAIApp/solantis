@@ -81,14 +81,15 @@ def translator(state: PipelineBuilderState) -> dict:
 
     # --- 2. Make an LLM call to get the user plan draft with all required
     # text fields
-    # forcing the UserPlanDraft tool makes the LLM answer with the draft as
-    # tool call arguments, never with free text
-    llm = get_translator_llm().bind_tools(
-        [UserPlanDraft], tool_choice=UserPlanDraft.__name__
+    # native structured output constrains the answer to the UserPlanDraft
+    # JSON schema; the raw message is kept for its token usage
+    llm = get_translator_llm().with_structured_output(
+        UserPlanDraft, method='json_schema', include_raw=True
     )
     call_started = time.monotonic()
-    response = llm.invoke(messages)
+    output = llm.invoke(messages)
     call_seconds = time.monotonic() - call_started
+    response = output['raw']
     # add the call to the run's cost table and log its duration and tokens
     if response.usage_metadata:
         model = response.response_metadata.get('model_name', '')
@@ -100,10 +101,10 @@ def translator(state: PipelineBuilderState) -> dict:
             json.dumps(response.usage_metadata, default=str, indent=None),
             format_cost(cost),
         )
-    # the forced tool means exactly one tool call; its arguments are the
-    # draft's fields
-    [tool_call] = response.tool_calls
-    draft = UserPlanDraft.model_validate(tool_call['args'])
+    # the parsed draft, or the error when the answer did not validate
+    if output['parsing_error'] is not None:
+        raise output['parsing_error']
+    draft = output['parsed']
 
     # TODO: check the draft against the facts (step ids, source names,
     # left-empty columns, title length), retry once with the problems
