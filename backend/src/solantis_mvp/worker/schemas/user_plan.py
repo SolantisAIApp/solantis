@@ -172,7 +172,26 @@ class StepDraft(BaseModel):
         )
     )
     # the Waits for field of the step details, shown only when set
-    waits_for: Optional[str] = None
+    waits_for: Optional[str] = Field(
+        default=None,
+        description=(
+            "Write this only when the step's `waits_for_steps` in the plan "
+            'facts is not empty. Otherwise leave it out.\n\n'
+            'Tells the user which other steps this step waits for and why. '
+            'Name the steps it waits for by their step numbers, which '
+            "`waits_for_steps` gives. Use the plan's `reasoning` field and "
+            "the step's `depends_on` and `rule` fields to find the reason. A "
+            'step depends on other steps for one of two reasons:\n\n'
+            '- it needs values an earlier step fills\n'
+            '- an earlier step fills part of the same columns first, so this '
+            'step only fills what is still empty afterwards\n\n'
+            'Write one sentence. Name the steps waited for by number, then '
+            'give the reason.\n\n'
+            'For example, "This step waits for steps 2 and 3, because it '
+            'needs the prices from step 2 and the quantities and costs from '
+            'step 3."'
+        ),
+    )
 
 
 class SourceDescription(BaseModel):
