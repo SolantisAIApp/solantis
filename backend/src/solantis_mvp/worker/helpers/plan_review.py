@@ -9,7 +9,7 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
 from solantis_mvp.worker.schemas.plan import Plan
-from solantis_mvp.worker.schemas.plan_review import (
+from solantis_mvp.worker.schemas.plan_presentation import (
     ColumnFacts,
     LeftEmptyFacts,
     PlanFacts,
@@ -107,6 +107,19 @@ def build_plan_facts(
                     column=column,
                     missing_before=missing_before,
                     filled=missing_before - missing_after,
+                    missing_after=missing_after,
+                    # the reason and condition matter only for values left
+                    # missing
+                    not_filled_reason=(
+                        unfilled.reason
+                        if unfilled and missing_after > 0
+                        else None
+                    ),
+                    not_filled_condition=(
+                        unfilled.row_condition_sql
+                        if unfilled and missing_after > 0
+                        else None
+                    ),
                 )
             )
             still_missing_by_column[column] = missing_after
@@ -128,6 +141,10 @@ def build_plan_facts(
                 step_number=step_numbers[step.step_id],
                 waits_for_steps=waits_for_steps,
                 columns_filled=columns_filled,
+                leaves_values_empty=any(
+                    column_facts.missing_after > 0
+                    for column_facts in columns_filled
+                ),
             )
         )
 
