@@ -318,7 +318,7 @@ class UserPlanDraft(BaseModel):
             'found in them.\n\n'
             'Write two sentences that name the files and say what they hold. '
             'Say what one row is, what each row records, and how many rows '
-            'the source has when the plan states it. Use everyday words '
+            'the source has if the plan states it. Use everyday words '
             'instead of column names and focus primarily on the source '
             'columns the plan uses. Describe every file in the `sources` '
             'list, also one no step uses, and do not say whether a file is '
@@ -329,7 +329,13 @@ class UserPlanDraft(BaseModel):
             'restock date and warehouse."'
         ),
     )
-    source_descriptions: list[SourceDescription]
+    source_descriptions: list[SourceDescription] = Field(
+        description=(
+            'One entry per source in the `sources` list of the plan facts. '
+            'Tells the user which sources the plan uses and which it leaves '
+            'unused, and why.'
+        )
+    )
     notes: Optional[str] = None
 
     # --- Left empty: both set only when values stay empty after all steps
