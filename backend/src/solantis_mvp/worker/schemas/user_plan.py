@@ -160,9 +160,11 @@ class StepDraft(BaseModel):
             '"calculate" or "look up". Add a second sentence only for a '
             'detail the user would ask about. When the `retrieval_procedure` '
             'says how the written value is formatted, state that. Leave out '
-            "the engineer's mechanics such as join types and null handling, "
-            'and tell the user simply where the values come from and how '
-            'they get filled into their dataset.\n\n'
+            "the engineer's mechanics such as join types, and what is "
+            'obvious to the user, for example that only empty cells get '
+            "filled or that values match the column's existing format, and "
+            'tell the user simply where the values come from and how they '
+            'get filled into their dataset.\n\n'
             'For example, "I\'ll match `sku` to `item_code` and copy '
             '`catalog_price_usd` into `unit_price_usd` and `stock_count` '
             'into `qty_on_hand`." or "I\'ll search the web for '
