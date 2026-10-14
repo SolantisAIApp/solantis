@@ -17,6 +17,12 @@ class StepColumnFacts(BaseModel):
     missing_before: int
     # values of the column this step fills
     filled: int
+    # values of the column still missing after this step
+    missing_after: int
+    # the planner's reason for the values left missing and the SQL condition
+    # for their rows, from the step's not_filled; None when missing_after is 0
+    not_filled_reason: Optional[str]
+    not_filled_condition: Optional[str]
 
 
 class StepFacts(BaseModel):
@@ -28,6 +34,8 @@ class StepFacts(BaseModel):
     # step that waits for none
     waits_for_steps: list[int]
     columns_filled: list[StepColumnFacts]
+    # True when missing_after is above 0 for one of its columns
+    leaves_values_empty: bool
 
 
 class ColumnFacts(BaseModel):
