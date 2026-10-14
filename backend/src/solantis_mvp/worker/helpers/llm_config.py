@@ -145,3 +145,24 @@ def get_summary_llm() -> ChatAnthropic:
         max_retries=3,
         api_key=SecretStr(settings.anthropic_api_key),
     )
+
+
+def get_translator_llm() -> ChatAnthropic:
+    """Get LLM configured for the translator node.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
+    """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the translator LLM but not set'
+        )
+
+    # TODO: test this with different models to pick the right one for the
+    # Solantis voice (#532 task 13); the newest Sonnet is the placeholder
+    return ChatAnthropic(
+        model='claude-sonnet-5-5',  # type: ignore[call-arg]
+        temperature=0.0,
+        max_retries=3,
+        api_key=SecretStr(settings.anthropic_api_key),
+    )

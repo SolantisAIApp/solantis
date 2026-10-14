@@ -15,6 +15,7 @@ from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
     merge_step_statuses,
 )
+from solantis_mvp.worker.schemas.user_plan import UserPlanDraft
 
 
 class InputState(BaseModel):
@@ -127,6 +128,10 @@ class PipelineBuilderState(BaseModel):
 
     # planner writes here, human_gate_handler shows it to the user
     pending_plan: Optional[Plan] = None
+    # translator writes the user-facing version of pending_plan here
+    # TODO: becomes the merged UserPlan once the translator merges the
+    # plan facts and the draft
+    user_plan: Optional[UserPlanDraft] = None
 
     # feedback on a plan for the planner's fix mode
     # TODO: not yet set; set from the user's requested changes in #339
