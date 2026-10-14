@@ -4,6 +4,9 @@ import json
 import logging
 import time
 
+from langchain_core.messages import HumanMessage
+from pydantic import ValidationError
+
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.cost_and_runtime import (
     format_cost,
@@ -20,6 +23,9 @@ from solantis_mvp.worker.schemas.state import PipelineBuilderState
 from solantis_mvp.worker.schemas.user_plan import UserPlanDraft
 
 log = logging.getLogger('solantis.graph')
+
+# the first call plus one retry when the draft fails its checks
+MAX_DRAFT_ATTEMPTS = 2
 
 
 @measure_node_runtime('translator')
@@ -79,41 +85,75 @@ def translator(state: PipelineBuilderState) -> dict:
         },
     )
 
-    # --- 2. Make an LLM call to get the user plan draft with all required
-    # text fields
+    # --- 2. Get the user plan draft from the LLM and check it against the
+    # plan facts, with one retry when the check fails
     # native structured output constrains the answer to the UserPlanDraft
     # JSON schema; the raw message is kept for its token usage
     llm = get_translator_llm().with_structured_output(
         UserPlanDraft, method='json_schema', include_raw=True
     )
-    call_started = time.monotonic()
-    output = llm.invoke(messages)
-    call_seconds = time.monotonic() - call_started
-    response = output['raw']
-    # add the call to the run's cost table and log its duration and tokens
-    if response.usage_metadata:
-        model = response.response_metadata.get('model_name', '')
-        cost = record_llm_call('translator', model, response.usage_metadata)
-        log.info(
-            '🗣️ [translator] model=%s seconds=%.1f usage=%s cost=%s',
-            model,
-            call_seconds,
-            json.dumps(response.usage_metadata, default=str, indent=None),
-            format_cost(cost),
-        )
-    # the parsed draft, or the error when the answer did not validate
-    if output['parsing_error'] is not None:
-        raise output['parsing_error']
-    draft = output['parsed']
+    for attempt in range(1, MAX_DRAFT_ATTEMPTS + 1):
+        call_started = time.monotonic()
+        output = llm.invoke(messages)
+        call_seconds = time.monotonic() - call_started
+        response = output['raw']
+        # add the call to the run's cost table and log its duration and
+        # tokens
+        if response.usage_metadata:
+            model = response.response_metadata.get('model_name', '')
+            cost = record_llm_call('translator', model, response.usage_metadata)
+            log.info(
+                '🗣️ [translator] attempt=%d model=%s seconds=%.1f usage=%s '
+                'cost=%s',
+                attempt,
+                model,
+                call_seconds,
+                json.dumps(response.usage_metadata, default=str, indent=None),
+                format_cost(cost),
+            )
+        # the parsed draft, or the error when the answer did not match the
+        # schema
+        if output['parsing_error'] is not None:
+            raise output['parsing_error']
+        draft = output['parsed']
 
-    # --- 3. Check the draft against the plan facts
-    # the plan facts go in as validation context, so the draft's validator
-    # can compare its steps, sources and left-empty columns with them
-    draft = UserPlanDraft.model_validate(
-        draft.model_dump(), context={'plan_facts': facts}
-    )
+        # the plan facts go in as validation context, so the draft's
+        # validator can compare its steps, sources and left-empty columns
+        # with them
+        try:
+            draft = UserPlanDraft.model_validate(
+                draft.model_dump(), context={'plan_facts': facts}
+            )
+            break
+        except ValidationError as error:
+            # the validator's message lists every problem, e.g.
+            # "fill_steps needs exactly one entry for step_1, it has 0."
+            problems = ' '.join(
+                str(detail['msg']).removeprefix('Value error, ')
+                for detail in error.errors()
+            )
+            if attempt == MAX_DRAFT_ATTEMPTS:
+                # the draft is used as it is
+                log.warning(
+                    '⚠️ [translator] draft still fails its checks after the '
+                    'retry: %s',
+                    problems,
+                )
+                break
+            # the LLM gets its own answer back with the problems and writes
+            # the whole draft again
+            messages = [
+                *messages,
+                response,
+                HumanMessage(
+                    content=(
+                        'Your draft does not match the plan facts. '
+                        f'{problems} Write the whole draft again with these '
+                        'problems fixed.'
+                    )
+                ),
+            ]
 
-    # TODO: retry once with the problems listed, set a notice flag when it
-    # still fails, and merge facts and draft into the UserPlan the frontend
-    # renders
+    # TODO: set a notice flag when the draft still fails after the retry,
+    # and merge facts and draft into the UserPlan the frontend renders
     return {'user_plan': draft}
