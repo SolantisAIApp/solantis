@@ -223,11 +223,11 @@ class SourceUsage(BaseModel):
     )
 
 
-class ColumnReason(BaseModel):
-    """Why the values of one column stay empty, in the user's words."""
+class LeftEmptyGroup(BaseModel):
+    """Columns whose values stay empty for one reason, under Left empty."""
 
-    # matches the reason to the column in the plan facts' left_empty
-    column: str
+    # matches the group to the columns in the plan facts' left_empty
+    columns: list[str]
     reason: str
 
 
@@ -415,4 +415,31 @@ class UserPlanDraft(BaseModel):
             'cover all remaining causes in the fifth.'
         ),
     )
-    left_empty_by_column: Optional[list[ColumnReason]] = None
+    left_empty_by_column: Optional[list[LeftEmptyGroup]] = Field(
+        default=None,
+        description=(
+            'Write this only when `left_empty` in the plan facts is not '
+            'empty. Otherwise leave it out.\n\n'
+            'Tells the user, per column, why some or all of its values stay '
+            'empty. The `left_empty` list in the plan facts holds one entry '
+            'per column with its `count`, its `not_filled_reason` and '
+            '`from_step`, the last step that fills the column, or null when '
+            "no step does. Read the plan's `missing_value_summary` and "
+            '`data_understanding` fields for additional details on each '
+            'reason.\n\n'
+            'Write one entry per reason, listing every column from '
+            '`left_empty` that shares the reason. Every column in '
+            '`left_empty` must appear in exactly one entry.\n\n'
+            'For example:\n\n'
+            '[\n'
+            '  {"columns": ["maturity_date", "duration", '
+            '"accrued_interest"],\n'
+            '   "reason": "Only bonds have a maturity date, a duration and '
+            "accrued interest, so the 12 instruments that aren't bonds have "
+            'no value in these columns."},\n'
+            '  {"columns": ["position_notes"],\n'
+            '   "reason": "Notes are written by people, so there is nothing '
+            'to copy or calculate them from."}\n'
+            ']'
+        ),
+    )
