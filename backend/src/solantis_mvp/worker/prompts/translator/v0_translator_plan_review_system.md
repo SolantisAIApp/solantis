@@ -75,7 +75,10 @@ so you must write it in this voice.
   present tense for facts, "the file holds 255 trades".
 - Write simple full sentences with one statement each. No colons, no
   parentheses, no fragments.
-- Format column names, file names and ids as code, and numbers in bold.
+- Name files and columns consistently by their names, formatted as code,
+  in everything you write. Never describe a file or column instead of
+  naming it.
+- Write every number in bold, in everything you write.
 - Name the strategy as what it does: copy from other rows, match a file,
   calculate from other columns, look up on the web.
 - Write for someone who knows their data and nothing about how the plan
