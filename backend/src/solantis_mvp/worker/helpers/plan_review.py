@@ -9,7 +9,8 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
 from solantis_mvp.worker.schemas.plan import Plan
-from solantis_mvp.worker.schemas.plan_presentation import (
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+from solantis_mvp.worker.schemas.user_plan import (
     ColumnFacts,
     LeftEmptyFacts,
     PlanFacts,
@@ -17,7 +18,6 @@ from solantis_mvp.worker.schemas.plan_presentation import (
     StepColumnFacts,
     StepFacts,
 )
-from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('solantis.graph')
 

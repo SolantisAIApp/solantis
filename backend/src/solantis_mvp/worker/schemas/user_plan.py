@@ -1,4 +1,4 @@
-"""What the plan review page shows and the facts code computes for it."""
+"""The user-facing plan and the facts code computes from the plan for it."""
 
 from typing import Literal, Optional
 
@@ -85,7 +85,7 @@ class PlanFacts(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Plan presentation draft
+# User plan draft
 # ---------------------------------------------------------------------------
 
 
@@ -112,7 +112,26 @@ class StepDraft(BaseModel):
         )
     )
     # the Rows filled field of the step details, shown only when set
-    rows_filled: Optional[str] = None
+    rows_filled: Optional[str] = Field(
+        default=None,
+        description=(
+            'Write this only when `leaves_values_empty` is true for the step '
+            'in the steps list of the plan facts. Otherwise leave it out.\n\n'
+            'Tell the user which rows the step fills and why the other rows '
+            "stay empty after the step. The step's `columns_filled` entries "
+            'in the plan facts hold what you need per column: `filled` is '
+            'how many values the step fills, `missing_after` is how many '
+            'stay empty after the step, `not_filled_condition` is the SQL '
+            'condition selecting the rows the step cannot fill, and '
+            "`not_filled_reason` is the planner's reason why the values "
+            'cannot be filled.\n\n'
+            'Write two sentences. The first says which rows the step fills. '
+            'The second says why the other values stay empty.\n\n'
+            'For example, "I\'ll fill the 5 rows that have a price and a '
+            'quantity. The other 84 market values have no price to calculate '
+            'from."'
+        ),
+    )
     # the Step rule field of the step details
     step_rule: str
     # the Step strategy field of the step details
@@ -137,7 +156,7 @@ class ColumnReason(BaseModel):
     reason: str
 
 
-class PlanPresentationDraft(BaseModel):
+class UserPlanDraft(BaseModel):
     """The text of the user-facing plan, as the translator writes it."""
 
     # --- Summary: the sentences the user reads first, one per line
