@@ -227,8 +227,13 @@ class LeftEmptyGroup(BaseModel):
     """Columns whose values stay empty for one reason, under Left empty."""
 
     # matches the group to the columns in the plan facts' left_empty
-    columns: list[str]
-    reason: str
+    columns: list[str] = Field(
+        description=(
+            'The columns from `left_empty` in the plan facts whose values '
+            'stay empty for the same reason, copied exactly.'
+        )
+    )
+    explanation: str
 
 
 class UserPlanDraft(BaseModel):
@@ -318,7 +323,7 @@ class UserPlanDraft(BaseModel):
             'on the columns the plan uses. When a '
             'step relies on a relationship inside the dataset, state that '
             'relationship. Do not state the missing values here, `summary`, '
-            '`left_empty_summary` and `left_empty_by_column` cover them. '
+            '`left_empty` covers them. '
             'The shorter the text while it holds all this, the better. Aim '
             'for two sentences and never write more than four.\n\n'
             'For example, "Your dataset lists rental properties, with one '
@@ -379,8 +384,8 @@ class UserPlanDraft(BaseModel):
         ),
     )
 
-    # --- Left empty: both set only when values stay empty after all steps
-    left_empty_summary: Optional[list[str]] = Field(
+    # --- Left empty: set only when values stay empty after all steps
+    left_empty: Optional[list[LeftEmptyGroup]] = Field(
         default=None,
         description=(
             'Write this only when `left_empty` in the plan facts is not '
@@ -397,10 +402,12 @@ class UserPlanDraft(BaseModel):
             '`data_understanding` fields for the reasons behind these, but '
             'also consider the plan as a whole, since it may hold necessary '
             'details.\n\n'
-            'Write one sentence per cause, at most five sentences. Two '
+            'Write one entry per cause, at most five entries, each listing '
+            'every column from `left_empty` that shares the cause. Every '
+            'column in `left_empty` must appear in exactly one entry. Two '
             'columns share a cause when their reasons come down to the same '
-            'underlying fact. Each sentence says which values stay empty, in '
-            'words, and states that fact. There are two kinds of fact:\n\n'
+            'underlying fact. The explanation says which values stay empty, '
+            'in words, and states that fact. There are two kinds of fact:\n\n'
             '- The value does not exist in the real world. For example, '
             '"Only bonds have a maturity date and a duration, so for the 12 '
             "instruments that aren't bonds an empty cell is the correct "
@@ -408,38 +415,17 @@ class UserPlanDraft(BaseModel):
             '- The value exists, but no available source holds it. For '
             'example, "Position notes stay empty, because notes are free '
             'text and no available source holds them."\n\n'
-            'This is a summary that tells the user at a glance which values '
-            'stay empty and why. The specific reason and count per column '
-            'belong in `left_empty_by_column` instead. With more than five '
-            'causes, keep one sentence for each of the four largest and '
-            'cover all remaining causes in the fifth.'
-        ),
-    )
-    left_empty_by_column: Optional[list[LeftEmptyGroup]] = Field(
-        default=None,
-        description=(
-            'Write this only when `left_empty` in the plan facts is not '
-            'empty. Otherwise leave it out.\n\n'
-            'Tells the user, per column, why some or all of its values stay '
-            'empty. The `left_empty` list in the plan facts holds one entry '
-            'per column with its `count`, its `not_filled_reason` and '
-            '`from_step`, the last step that fills the column, or null when '
-            "no step does. Read the plan's `missing_value_summary` and "
-            '`data_understanding` fields for additional details on each '
-            'reason.\n\n'
-            'Write one entry per reason, listing every column from '
-            '`left_empty` that shares the reason. Every column in '
-            '`left_empty` must appear in exactly one entry.\n\n'
+            'With more than five causes, keep one entry for each of the four '
+            'largest and cover all remaining causes in the fifth.\n\n'
             'For example:\n\n'
             '[\n'
-            '  {"columns": ["maturity_date", "duration", '
-            '"accrued_interest"],\n'
-            '   "reason": "Only bonds have a maturity date, a duration and '
-            "accrued interest, so the 12 instruments that aren't bonds have "
-            'no value in these columns."},\n'
+            '  {"columns": ["maturity_date", "duration"],\n'
+            '   "explanation": "Only bonds have a maturity date and a '
+            "duration, so for the 12 instruments that aren't bonds an empty "
+            'cell is the correct value."},\n'
             '  {"columns": ["position_notes"],\n'
-            '   "reason": "Notes are written by people, so there is nothing '
-            'to copy or calculate them from."}\n'
+            '   "explanation": "Position notes stay empty, because notes are '
+            'free text and no available source holds them."}\n'
             ']'
         ),
     )
