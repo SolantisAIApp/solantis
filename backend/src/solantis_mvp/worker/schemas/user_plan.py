@@ -380,5 +380,39 @@ class UserPlanDraft(BaseModel):
     )
 
     # --- Left empty: both set only when values stay empty after all steps
-    left_empty_summary: Optional[list[str]] = None
+    left_empty_summary: Optional[list[str]] = Field(
+        default=None,
+        description=(
+            'Write this only when `left_empty` in the plan facts is not '
+            'empty. Otherwise leave it out.\n\n'
+            'Tells the user, at a glance, which values stay empty and why, so '
+            'they can tell values left empty on purpose from values the plan '
+            'may have overlooked. A value stays empty when no step fills it. '
+            'This covers columns no step touches and the rest of columns the '
+            'steps fill only partly. The `left_empty` list in the plan facts '
+            'holds one entry per such column, with its `count` field holding '
+            'how many values of the column stay empty after all steps, and '
+            "its `not_filled_reason` field holding the planner's reason for "
+            "them. Read the plan's `missing_value_summary` and "
+            '`data_understanding` fields for the reasons behind these, but '
+            'also consider the plan as a whole, since it may hold necessary '
+            'details.\n\n'
+            'Write one sentence per cause, at most five sentences. Two '
+            'columns share a cause when their reasons come down to the same '
+            'underlying fact. Each sentence says which values stay empty, in '
+            'words, and states that fact. There are two kinds of fact:\n\n'
+            '- The value does not exist in the real world. For example, '
+            '"Only bonds have a maturity date and a duration, so for the 12 '
+            "instruments that aren't bonds an empty cell is the correct "
+            'value."\n'
+            '- The value exists, but no available source holds it. For '
+            'example, "Position notes stay empty, because notes are free '
+            'text and no available source holds them."\n\n'
+            'This is a summary that tells the user at a glance which values '
+            'stay empty and why. The specific reason and count per column '
+            'belong in `left_empty_by_column` instead. With more than five '
+            'causes, keep one sentence for each of the four largest and '
+            'cover all remaining causes in the fifth.'
+        ),
+    )
     left_empty_by_column: Optional[list[ColumnReason]] = None
