@@ -180,7 +180,12 @@ class PlanPresentationDraft(BaseModel):
             'the step titles and the step details.'
         )
     )
-    fill_steps: list[StepDraft]
+    fill_steps: list[StepDraft] = Field(
+        description=(
+            "One entry per step_id in the plan facts' steps list. Each entry "
+            'gives the user the detail on one fill step of the plan.'
+        )
+    )
 
     # --- Data understanding: one paragraph per heading, notes only when set
     target_understanding: str
