@@ -146,8 +146,40 @@ class PlanPresentationDraft(BaseModel):
         )
     )
 
-    # --- Fill strategy: the sentence above the steps, then the steps
-    fill_strategy_summary: str
+    # --- Fill strategy: the sentences above the steps, one per group of
+    # steps that run at the same time, then the steps
+    fill_strategy_summary: list[str] = Field(
+        description=(
+            'Tell the user how the fill steps together fill their dataset. '
+            'Write one sentence per group of steps that run at the same '
+            'time, and order the sentences by when the steps run. Steps run '
+            'at the same time when they wait for the same steps or for none, '
+            "which the plan facts' waits_for_steps show.\n\n"
+            'Each sentence covers, for one group of steps, what the steps '
+            'do, which columns they fill, and where the values come '
+            'from.\n\n'
+            "What the steps do comes from each step's strategy field. "
+            'source_join is "match" the user\'s file, target_lookup is '
+            '"copy" from other rows, target_compute is "calculate" from '
+            'other columns, web_lookup is "look up" on the web, '
+            'general_knowledge is "fill in" from common knowledge.\n\n'
+            'Where the values come from covers which sources the steps use '
+            "and how they are matched to the user's dataset. Each step's "
+            "source_handle names its source, and the plan facts' sources "
+            "give the source_name to write. Each step's retrieval_procedure "
+            "and rule fields say by which columns the source's values are "
+            "matched to the rows of the user's dataset. For a web lookup, "
+            "the key_columns of the step's web_lookup field name these "
+            "columns. The plan's reasoning field holds why the steps are "
+            'split and ordered this way.\n\n'
+            'For example, "First I\'ll copy instrument details and prices '
+            'from other rows of the same instrument." followed by "Then '
+            'I\'ll calculate market value and profit from those values." For '
+            'a plan with one step, add one sentence on why everything fits '
+            'in one step. Name no step numbers and no counts, they belong to '
+            'the step titles and the step details.'
+        )
+    )
     fill_steps: list[StepDraft]
 
     # --- Data understanding: one paragraph per heading, notes only when set
