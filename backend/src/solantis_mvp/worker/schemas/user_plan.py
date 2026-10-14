@@ -133,7 +133,24 @@ class StepDraft(BaseModel):
         ),
     )
     # the Step rule field of the step details
-    step_rule: str
+    step_rule: str = Field(
+        description=(
+            'Tells the user why the step works. Every step rests on a rule, '
+            "a fact that holds across the rows of the user's data, or "
+            "between the user's data and an external source.\n\n"
+            "The step's `rule` field in the plan holds this rule, written "
+            'for the engineer. Its `target_observations` and '
+            '`source_observations` fields hold what the planner saw in the '
+            'data that confirms the rule.\n\n'
+            'Write two clear sentences the user understands. The first '
+            'states the rule, starting from the real-world fact behind it '
+            'and naming the columns and files it holds for. The second says '
+            'what the planner saw that confirms it. Leave out implementation '
+            'details.\n\n'
+            'For example, "Each zip code belongs to one state. The 40 other '
+            'listings with zip code 10001 all say NY."'
+        )
+    )
     # the Step strategy field of the step details
     step_strategy: str
     # the Waits for field of the step details, shown only when set
