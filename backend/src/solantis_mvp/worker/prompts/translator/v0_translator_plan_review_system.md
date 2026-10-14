@@ -50,7 +50,7 @@ The user-facing plan has four groups of fields:
   detail on each step. They cover what each step fills and how, and the
   order the steps run in.
 - **Data understanding** (`target_understanding`, `sources_provided`,
-  `source_descriptions`, `notes`): how the planner understood the user's
+  `source_usage`, `notes`): how the planner understood the user's
   dataset and files, and which sources the plan uses or leaves unused and
   why.
 - **Left empty** (`left_empty_explanations`, `left_empty_reasons`): only

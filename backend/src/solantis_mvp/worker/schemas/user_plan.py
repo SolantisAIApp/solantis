@@ -194,12 +194,33 @@ class StepDraft(BaseModel):
     )
 
 
-class SourceDescription(BaseModel):
-    """One sentence on one source of the plan, under Sources used."""
+class SourceUsage(BaseModel):
+    """Whether the plan uses one source and why, under Sources used."""
 
-    # matches the sentence to the source in the plan facts
-    source_name: str
-    description: str
+    # matches the sentences to the source in the plan facts
+    source_name: str = Field(
+        description=(
+            'The `source_name` of the source in the plan facts, copied exactly.'
+        )
+    )
+    source_usage: str = Field(
+        description=(
+            'Tells the user whether the plan uses this source and why. Check '
+            "the source's `used` field in the plan facts to know whether it "
+            "is used. Read the plan's `data_understanding` and `reasoning` "
+            'fields for how the source is used in the plan, or why it is not '
+            "used. For the web, read the steps' `web_lookup` fields for what "
+            'is looked up where.\n\n'
+            'Write two sentences. The first sentence names the source and '
+            'says whether it is used. The second says how the plan uses it, '
+            'or why it does not.\n\n'
+            'For example, "`supplier_catalog.csv` is used. It holds the '
+            'missing prices, stock counts and restock dates for the product '
+            'codes that miss them." or "`transactions.csv` is not used. It '
+            'holds the same instrument details as your dataset, so it adds '
+            'no new values."'
+        )
+    )
 
 
 class ColumnReason(BaseModel):
@@ -322,14 +343,14 @@ class UserPlanDraft(BaseModel):
             'instead of column names and focus primarily on the source '
             'columns the plan uses. Describe every file in the `sources` '
             'list, also one no step uses, and do not say whether a file is '
-            'used here. `source_descriptions` covers that.\n\n'
+            'used here. `source_usage` covers that.\n\n'
             'For example, if `sources` holds one file named '
             '`supplier_catalog.csv`, "You provided `supplier_catalog.csv`. It '
             'lists 13 products with their catalog price, stock count, '
             'restock date and warehouse."'
         ),
     )
-    source_descriptions: list[SourceDescription] = Field(
+    source_usage: list[SourceUsage] = Field(
         description=(
             'One entry per source in the `sources` list of the plan facts. '
             'Tells the user which sources the plan uses and which it leaves '
