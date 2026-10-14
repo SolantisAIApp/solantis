@@ -77,7 +77,7 @@ so you must write it in this voice.
   parentheses, no fragments.
 - Name files and columns consistently by their names, formatted as code,
   in everything you write. Never describe a file or column instead of
-  naming it.
+  naming it. Format ids as code too.
 - Write every number in bold, in everything you write.
 - Name the strategy as what it does: copy from other rows, match a file,
   calculate from other columns, look up on the web.

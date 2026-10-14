@@ -159,12 +159,14 @@ class StepDraft(BaseModel):
             'Write one sentence with the strategy verb, "copy", "match", '
             '"calculate" or "look up". Add a second sentence only for a '
             'detail the user would ask about. When the `retrieval_procedure` '
-            'says how the written value is formatted, state that. Leave out '
-            "the engineer's mechanics such as join types, and what is "
-            'obvious to the user, for example that only empty cells get '
-            "filled or that values match the column's existing format, and "
-            'tell the user simply where the values come from and how they '
-            'get filled into their dataset.\n\n'
+            'says how the written value is formatted, state that only when '
+            'it is not obvious. Leave out what is obvious to the user. '
+            'Examples of that are that only empty cells get filled and '
+            "that values match the format of the column's existing values. "
+            "Leave out the engineer's mechanics, such as for example details "
+            'on what join to perform. Tell the user simply '
+            'where the values come from and how they get filled into their '
+            'dataset.\n\n'
             'For example, "I\'ll match `sku` to `item_code` and copy '
             '`catalog_price_usd` into `unit_price_usd` and `stock_count` '
             'into `qty_on_hand`." or "I\'ll search the web for '
@@ -318,9 +320,9 @@ class UserPlanDraft(BaseModel):
             'For example, "First I\'ll copy instrument details and prices '
             'from other rows of the same instrument." followed by "Then '
             'I\'ll calculate market value and profit from those values." For '
-            'a plan with one step, add one sentence on why everything fits '
-            'in one step. Name no step numbers and no counts, they belong to '
-            'the step titles and the step details.'
+            'a plan with one step, say that one step fills everything, "in '
+            'one step", and why. Name no step numbers and no counts, they '
+            'belong to the step titles and the step details.'
         )
     )
     fill_steps: list[StepDraft] = Field(
@@ -399,7 +401,7 @@ class UserPlanDraft(BaseModel):
             "Read the plan's `data_understanding`, `missing_value_summary` "
             'and `reasoning` fields for these.\n\n'
             'Write one or two sentences per item. Say what the planner saw '
-            'and what it decided.\n\n'
+            'and what it decided. Cover every such item the plan holds.\n\n'
             'For example, "Three cells hold `unknown` or `N/A`. I read these '
             'as real values and don\'t treat them as missing." or "I take '
             '`catalog_price_usd` in `supplier_catalog.csv` as the unit '
