@@ -318,7 +318,7 @@ class UserPlanDraft(BaseModel):
             'on the columns the plan uses. When a '
             'step relies on a relationship inside the dataset, state that '
             'relationship. Do not state the missing values here, `summary`, '
-            '`left_empty_explanations` and `left_empty_reasons` cover them. '
+            '`left_empty_summary` and `left_empty_by_column` cover them. '
             'The shorter the text while it holds all this, the better. Aim '
             'for two sentences and never write more than four.\n\n'
             'For example, "Your dataset lists rental properties, with one '
@@ -380,5 +380,5 @@ class UserPlanDraft(BaseModel):
     )
 
     # --- Left empty: both set only when values stay empty after all steps
-    left_empty_explanations: Optional[list[str]] = None
-    left_empty_reasons: Optional[list[ColumnReason]] = None
+    left_empty_summary: Optional[list[str]] = None
+    left_empty_by_column: Optional[list[ColumnReason]] = None

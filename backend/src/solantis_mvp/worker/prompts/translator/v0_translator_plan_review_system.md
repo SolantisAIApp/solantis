@@ -53,7 +53,7 @@ The user-facing plan has four groups of fields:
   `source_usage`, `notes`): how the planner understood the user's
   dataset and files, and which sources the plan uses or leaves unused and
   why.
-- **Left empty** (`left_empty_explanations`, `left_empty_reasons`): only
+- **Left empty** (`left_empty_summary`, `left_empty_by_column`): only
   filled when values stay empty after all fill steps. They cover which
   values stay empty and why they cannot be filled, so the user knows these
   values were not forgotten.
