@@ -90,7 +90,7 @@ const EnqueueForm = () => {
       className='mx-auto flex w-full max-w-4xl flex-col gap-3'
     >
       {/* the value proposition, the page's headline */}
-      <header className='mt-8 mb-10 flex flex-col gap-4'>
+      <header className='mt-10 mb-12 flex flex-col gap-4'>
         {/* one line on desktop */}
         <h1 className='font-display text-[30px] leading-tight font-semibold tracking-[-0.03em] sm:text-[40px]'>
           Fill the missing values in your dataset
@@ -118,7 +118,7 @@ const EnqueueForm = () => {
         <GlowCard>
           {/* the plan card's style, each field in a white box like the
               plan's sections */}
-          <div className='flex flex-col gap-3.5 rounded-2xl border bg-card px-4 pt-6 pb-8 sm:px-9 sm:pt-9 sm:pb-10'>
+          <div className='flex flex-col gap-3.5 rounded-2xl border bg-card p-4 sm:p-9'>
             {/* target file input field */}
             <form.Field name='target_file'>
               {(field) => (
