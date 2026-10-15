@@ -5,6 +5,11 @@ from pydantic import SecretStr
 
 from solantis_mvp.worker.config import settings
 
+# seconds an LLM request may wait for its answer before it fails and is
+# retried, 2 minutes; without it LangChain waits forever on a dropped
+# connection
+LLM_REQUEST_TIMEOUT_SECONDS = 120
+
 
 def get_planner_llm() -> ChatAnthropic:
     """Get LLM configured for planner node.
@@ -28,6 +33,7 @@ def get_planner_llm() -> ChatAnthropic:
         model='claude-sonnet-4-6',  # type: ignore[call-arg]
         temperature=0.0,
         max_retries=5,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
         api_key=SecretStr(settings.anthropic_api_key),
     )
 
@@ -166,5 +172,6 @@ def get_translator_llm() -> ChatAnthropic:
         model='claude-sonnet-5-5',  # type: ignore[call-arg]
         max_tokens=16000,  # type: ignore[call-arg]
         max_retries=3,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
         api_key=SecretStr(settings.anthropic_api_key),
     )
