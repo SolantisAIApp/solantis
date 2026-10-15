@@ -16,11 +16,14 @@ import {
 interface ReviewDecisionButtonsProps {
   // the field's label, read by screen readers for the button group
   label: string;
+  // true while the reply is being sent, which disables both buttons
+  sending: boolean;
   onApprove: () => void;
 }
 
 export function ReviewDecisionButtons({
   label,
+  sending,
   onApprove,
 }: ReviewDecisionButtonsProps) {
   return (
@@ -44,7 +47,7 @@ export function ReviewDecisionButtons({
           <TooltipContent>Coming soon</TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <Button variant='success' onClick={onApprove}>
+      <Button variant='success' onClick={onApprove} disabled={sending}>
         Approve
       </Button>
     </div>

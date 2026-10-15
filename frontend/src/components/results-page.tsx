@@ -53,9 +53,10 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
       replySending.current = false;
     },
   });
-  // true from the Approve click until the new task's page opens, so the
-  // answered plan is not shown again
-  const replied = replyMutation.isPending || replyMutation.isSuccess;
+  // true from a sent reply until the new task's page opens, so the
+  // answered plan is not shown again; while the reply is still sending the
+  // plan stays, so a failed reply only adds its error
+  const replied = replyMutation.isSuccess;
 
   return (
     // @ts-expect-error
@@ -102,6 +103,7 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
               <GatePage
                 gate={gate}
                 replyError={replyMutation.error?.kind ?? null}
+                sending={replyMutation.isPending}
                 onReply={(values) => {
                   if (replySending.current) return;
                   replySending.current = true;

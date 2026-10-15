@@ -20,11 +20,18 @@ interface GatePageProps {
   gate: GatePayload;
   // why the last reply failed, or null when none failed
   replyError: GateReplyError['kind'] | null;
+  // true while the reply is being sent
+  sending: boolean;
   // sends the answers, keyed by field id, e.g. {decision: 'approve'}
   onReply: (values: Record<string, unknown>) => void;
 }
 
-export function GatePage({ gate, replyError, onReply }: GatePageProps) {
+export function GatePage({
+  gate,
+  replyError,
+  sending,
+  onReply,
+}: GatePageProps) {
   // the field the decision buttons answer
   const decisionField = gate.fields?.find(
     (field) => field.type === 'review_decision'
@@ -54,6 +61,7 @@ export function GatePage({ gate, replyError, onReply }: GatePageProps) {
         {decisionField && (
           <ReviewDecisionButtons
             label={decisionField.label}
+            sending={sending}
             onApprove={() => onReply({ [decisionField.id]: 'approve' })}
           />
         )}
