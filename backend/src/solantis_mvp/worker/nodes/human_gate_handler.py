@@ -105,7 +105,7 @@ def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
         interrupt_id=interrupt_id,
         message=(
             'Solantis has planned how to fill the missing values in your '
-            'dataset.'
+            'dataset. Read the plan below and approve it if it looks right.'
         ),
         # the one answer we need, the user's decision on the plan
         fields=[
