@@ -64,6 +64,9 @@ def build_pipeline_builder() -> Runnable:
             '__end__': END,  # in case of error
         },
     )
+    # TODO: a plan with no steps should skip the gate and end the run with a
+    # "nothing to fill" final response carrying the user plan's left-empty
+    # reasons, so no plan that fills nothing is ever approved
     builder.add_conditional_edges(
         'translator',
         route_on_error('human_gate_handler'),

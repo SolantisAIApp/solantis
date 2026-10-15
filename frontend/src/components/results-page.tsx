@@ -77,6 +77,9 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
               // a final response shows the filled data, the confidence
               // slider and the downloads; a run error was already shown by
               // the run shell
+              // TODO: a "nothing to fill" final response shows its left-empty
+              // reasons in the run gone layout with one "Start a new run"
+              // button, never the results page or an Approve button
               return (
                 <ResultsContent
                   data={data}
