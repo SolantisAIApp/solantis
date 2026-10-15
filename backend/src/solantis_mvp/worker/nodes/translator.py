@@ -20,7 +20,14 @@ from solantis_mvp.worker.helpers.plan_review import (
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.state import PipelineBuilderState
-from solantis_mvp.worker.schemas.user_plan import UserPlanDraft
+from solantis_mvp.worker.schemas.user_plan import (
+    ColumnFill,
+    UserPlan,
+    UserPlanDraft,
+    UserPlanLeftEmpty,
+    UserPlanSource,
+    UserPlanStep,
+)
 
 log = logging.getLogger('solantis.graph')
 
@@ -92,6 +99,8 @@ def translator(state: PipelineBuilderState) -> dict:
     llm = get_translator_llm().with_structured_output(
         UserPlanDraft, method='json_schema', include_raw=True
     )
+    # True when the draft still fails its checks after the retry
+    wording_may_be_off = False
     for attempt in range(1, MAX_DRAFT_ATTEMPTS + 1):
         call_started = time.monotonic()
         output = llm.invoke(messages)
@@ -133,7 +142,9 @@ def translator(state: PipelineBuilderState) -> dict:
                 for detail in error.errors()
             )
             if attempt == MAX_DRAFT_ATTEMPTS:
-                # the draft is used as it is
+                # the draft is used as it is, its gaps filled from the plan
+                # facts below, and the user plan carries a notice
+                wording_may_be_off = True
                 log.warning(
                     '⚠️ [translator] draft still fails its checks after the '
                     'retry: %s',
@@ -154,6 +165,142 @@ def translator(state: PipelineBuilderState) -> dict:
                 ),
             ]
 
-    # TODO: set a notice flag when the draft still fails after the retry,
-    # and merge facts and draft into the UserPlan the frontend renders
-    return {'user_plan': draft}
+    # --- 3. Merge the draft and the plan facts into the user plan
+    # the plan facts decide which steps, sources and left-empty columns it
+    # holds; the draft gives their text
+    # step id -> the draft's text of the step
+    step_drafts = {step.step_id: step for step in draft.fill_steps}
+    # step id -> the plan step, for its confidence
+    plan_steps = {step.step_id: step for step in plan.steps}
+    # column -> values missing before any step, e.g. {"price": 5}
+    missing_by_column = {
+        column.column: column.missing for column in facts.columns
+    }
+
+    # steps, in plan order
+    fill_steps = []
+    for step_facts in facts.steps:
+        step_draft = step_drafts.get(step_facts.step_id)
+        # a step the draft misses gets a title from its columns, e.g. "Fill
+        # `price` and `stock`", and empty texts the frontend hides
+        column_names = [
+            f'`{column.column}`' for column in step_facts.columns_filled
+        ]
+        fallback_title = 'Fill ' + (
+            ', '.join(column_names[:-1]) + ' and ' + column_names[-1]
+            if len(column_names) > 1
+            else ''.join(column_names)
+        )
+        fill_steps.append(
+            UserPlanStep(
+                step_number=step_facts.step_number,
+                step_title=(
+                    step_draft.step_title if step_draft else fallback_title
+                ),
+                columns_filled=[
+                    ColumnFill(
+                        column=column.column,
+                        filled=column.filled,
+                        missing=missing_by_column.get(
+                            column.column, column.missing_before
+                        ),
+                    )
+                    for column in step_facts.columns_filled
+                ],
+                rows_filled=step_draft.rows_filled if step_draft else None,
+                step_rule=step_draft.step_rule if step_draft else '',
+                step_strategy=step_draft.step_strategy if step_draft else '',
+                waits_for_steps=step_facts.waits_for_steps,
+                waits_for=step_draft.waits_for if step_draft else None,
+                confidence=plan_steps[step_facts.step_id].expected_confidence,
+            )
+        )
+
+    # sources, in the order of the plan facts; a source the draft misses
+    # gets a sentence that only says whether it is used
+    source_texts = {
+        usage.source_name: usage.source_usage for usage in draft.source_usage
+    }
+    source_usage = []
+    for source in facts.sources:
+        # files are named as code, the target and the web in words
+        label = (
+            f'`{source.source_name}`'
+            if source.kind == 'file'
+            # capital first letter, e.g. "Your target dataset", "The web"
+            else source.source_name[0].upper() + source.source_name[1:]
+        )
+        fallback_usage = (
+            f'{label} is used.' if source.used else f'{label} is not used.'
+        )
+        source_usage.append(
+            UserPlanSource(
+                source_name=source.source_name,
+                used=source.used,
+                source_usage=source_texts.get(
+                    source.source_name, fallback_usage
+                ),
+            )
+        )
+
+    # what stays empty, grouped by reason, so columns that share a reason are
+    # shown together in one line under Left empty; each group's count is
+    # the values left empty summed over its columns
+    # column -> values left empty after all steps, from the plan facts
+    left_empty_counts_in_facts = {
+        entry.column: entry.count for entry in facts.left_empty
+    }
+    # column -> the planner's reason for them, from the plan facts
+    left_empty_reasons_in_facts = {
+        entry.column: entry.planner_reason for entry in facts.left_empty
+    }
+    left_empty = []
+    # columns already in a group, so a column a failed draft put in two
+    # groups is counted once
+    grouped_columns: set[str] = set()
+    for group in draft.left_empty or []:
+        # the group's columns that stay empty according to the plan facts and
+        # are in no earlier group; a column the facts do not have is dropped
+        columns = [
+            column
+            for column in group.columns
+            if column in left_empty_counts_in_facts
+            and column not in grouped_columns
+        ]
+        if not columns:
+            continue
+        grouped_columns.update(columns)
+        left_empty.append(
+            UserPlanLeftEmpty(
+                columns=columns,
+                count=sum(
+                    left_empty_counts_in_facts[column] for column in columns
+                ),
+                explanation=group.explanation,
+            )
+        )
+    # every column left empty that the draft put in no group gets its own
+    # group, explained by the planner's reason
+    for column, count in left_empty_counts_in_facts.items():
+        if column not in grouped_columns:
+            left_empty.append(
+                UserPlanLeftEmpty(
+                    columns=[column],
+                    count=count,
+                    explanation=left_empty_reasons_in_facts[column],
+                )
+            )
+
+    return {
+        'user_plan': UserPlan(
+            summary=draft.summary,
+            fill_strategy_summary=draft.fill_strategy_summary,
+            fill_steps=fill_steps,
+            target_understanding=draft.target_understanding,
+            sources_provided=draft.sources_provided,
+            source_usage=source_usage,
+            notes=draft.notes,
+            left_empty=left_empty or None,
+            wording_may_be_off=wording_may_be_off,
+        )
+    }
