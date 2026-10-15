@@ -588,3 +588,71 @@ class UserPlanDraft(BaseModel):
         if problems:
             raise ValueError(' '.join(problems))
         return self
+
+
+# ---------------------------------------------------------------------------
+# User plan
+# ---------------------------------------------------------------------------
+
+
+class ColumnFill(BaseModel):
+    """One line of Columns filled in a step's details."""
+
+    column: str
+    # values of the column this step fills
+    filled: int
+    # values missing in the column before any step, the same for every step
+    # that fills it
+    missing: int
+
+
+class UserPlanStep(BaseModel):
+    """One fill step as the frontend shows it."""
+
+    step_number: int
+    step_title: str
+    columns_filled: list[ColumnFill]
+    rows_filled: Optional[str]
+    step_rule: str
+    step_strategy: str
+    # step numbers this step runs after; [] for every step that waits for
+    # none
+    waits_for_steps: list[int]
+    waits_for: Optional[str]
+    # the plan step's expected_confidence
+    confidence: float
+
+
+class UserPlanSource(BaseModel):
+    """One entry under Sources used."""
+
+    source_name: str
+    used: bool
+    source_usage: str
+
+
+class UserPlanLeftEmpty(BaseModel):
+    """One group of columns under Left empty."""
+
+    columns: list[str]
+    # values left empty, summed over the group's columns
+    count: int
+    explanation: str
+
+
+class UserPlan(BaseModel):
+    """The plan as the frontend shows it: the translator's text with the
+    counts from the plan facts."""
+
+    summary: list[str]
+    fill_strategy_summary: list[str]
+    fill_steps: list[UserPlanStep]
+    target_understanding: str
+    sources_provided: Optional[str]
+    source_usage: list[UserPlanSource]
+    notes: Optional[str]
+    # None when nothing stays empty, then the frontend hides Left empty
+    left_empty: Optional[list[UserPlanLeftEmpty]]
+    # True when the draft still failed its checks after the retry, then the
+    # frontend shows a notice that some wording may be off
+    wording_may_be_off: bool
