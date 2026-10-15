@@ -19,7 +19,7 @@ from solantis_mvp.worker.helpers.plan_review import (
     replace_source_handles,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from solantis_mvp.worker.schemas.state import PipelineBuilderState
+from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.user_plan import (
     ColumnFill,
     UserPlan,
@@ -46,7 +46,8 @@ def translator(state: PipelineBuilderState) -> dict:
         state: Current PipelineBuilderState.
 
     Returns:
-        A partial state update with the user-facing plan.
+        {'user_plan': UserPlan}, or {'error': GraphError} when the LLM call
+        fails or its answer does not match the schema after the retry.
     """
     if state.pending_plan is None or state.missing_value_report is None:
         raise ValueError('pending_plan and missing_value_report required')
@@ -92,10 +93,8 @@ def translator(state: PipelineBuilderState) -> dict:
         },
     )
 
-    # --- 2. Get the user plan draft from the LLM and check it against the
-    # plan facts, with one retry when the check fails
-    # native structured output constrains the answer to the UserPlanDraft
-    # JSON schema; the raw message is kept for its token usage
+    # --- 2. Get the user plan draft from the LLM, with one retry when it
+    # does not match the schema or the plan facts
     llm = get_translator_llm().with_structured_output(
         UserPlanDraft, method='json_schema', include_raw=True
     )
@@ -103,7 +102,20 @@ def translator(state: PipelineBuilderState) -> dict:
     wording_may_be_off = False
     for attempt in range(1, MAX_DRAFT_ATTEMPTS + 1):
         call_started = time.monotonic()
-        output = llm.invoke(messages)
+        # a failing call ends the run with a planning failure, since the
+        # user never sees the plan written for the engineer instead; the
+        # client already retried it 3 times, so this is the 4th failure
+        try:
+            output = llm.invoke(messages)
+        except Exception as exc:
+            log.exception('⚠️ [translator] LLM call failed')
+            return {
+                'error': GraphError(
+                    error_type='planning_failure',
+                    source_node='translator',
+                    reason=f'translator LLM call failed: {exc}',
+                )
+            }
         call_seconds = time.monotonic() - call_started
         response = output['raw']
         # add the call to the run's cost table and log its duration and
@@ -120,10 +132,46 @@ def translator(state: PipelineBuilderState) -> dict:
                 json.dumps(response.usage_metadata, default=str, indent=None),
                 format_cost(cost),
             )
-        # the parsed draft, or the error when the answer did not match the
-        # schema
-        if output['parsing_error'] is not None:
-            raise output['parsing_error']
+        # the error when the answer did not match the schema; such an answer
+        # has no draft, so it is retried once and then ends the run with a
+        # planning failure
+        parsing_error = output['parsing_error']
+        if parsing_error is not None:
+            if attempt == MAX_DRAFT_ATTEMPTS:
+                log.error(
+                    '⚠️ [translator] answer still does not match the schema '
+                    'after the retry: %s',
+                    parsing_error,
+                )
+                return {
+                    'error': GraphError(
+                        error_type='planning_failure',
+                        source_node='translator',
+                        reason=(
+                            'translator answer did not match the schema: '
+                            f'{parsing_error}'
+                        ),
+                    )
+                }
+            log.warning(
+                '⚠️ [translator] answer does not match the schema: %s',
+                parsing_error,
+            )
+            # retries left, so the LLM gets its own answer back with the error
+            # and writes the whole draft again
+            messages = [
+                *messages,
+                response,
+                HumanMessage(
+                    content=(
+                        'Your answer does not match the schema. '
+                        f'{parsing_error} Write the whole draft again so it '
+                        'matches the schema.'
+                    )
+                ),
+            ]
+            continue
+        # the parsed draft
         draft = output['parsed']
 
         # the plan facts go in as validation context, so the draft's
