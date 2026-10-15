@@ -102,18 +102,16 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
               <GatePage
                 gate={gate}
                 replyError={replyMutation.error?.kind ?? null}
-                onApprove={() => {
+                onReply={(values) => {
                   if (replySending.current) return;
                   replySending.current = true;
-                  // send the approval; while it sends the spinner shows, on
+                  // send the answers; while it sends the spinner shows, on
                   // success the new task opens, on failure the plan shows
                   // again with the reason
                   replyMutation.mutate({
                     run_id: runId,
                     interrupt_id: gate.interrupt_id,
-                    // TODO(#339): the decision from the user's choice,
-                    // approve or revise, instead of always approve
-                    values: { decision: 'approve' },
+                    values,
                   });
                 }}
               />

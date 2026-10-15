@@ -1,40 +1,63 @@
 'use client';
 
 /*
-  GatePage — the page of a paused run: what the gate asks, the plan and
-  the Approve button.
-  TODO(#532): header, slots and the mobile layout; PlanView instead of the
-  raw plan.
+  GatePage — the page of a paused run: a title for the gate kind, the
+  gate's message, what the gate shows, and the buttons of its fields.
+  On a phone the buttons stay in a bar at the bottom of the screen.
+  TODO(#532): PlanView instead of the raw plan.
 */
 
-import { Button } from '@/components/ui/button';
-import type { GatePayload } from '@/lib/types/task-result';
+import type { GateKind, GatePayload } from '@/lib/types/task-result';
 import type { GateReplyError } from '@/lib/api/respond-to-gate';
+import { ReviewDecisionButtons } from '@/components/gate/review-decision-buttons';
+
+// the page title of each gate kind that has a gate page
+const GATE_TITLES: Partial<Record<GateKind, string>> = {
+  plan_approval: 'Does this plan look right?',
+};
 
 interface GatePageProps {
   gate: GatePayload;
   // why the last reply failed, or null when none failed
   replyError: GateReplyError['kind'] | null;
-  onApprove: () => void;
+  // sends the answers, keyed by field id, e.g. {decision: 'approve'}
+  onReply: (values: Record<string, unknown>) => void;
 }
 
-export function GatePage({ gate, replyError, onApprove }: GatePageProps) {
+export function GatePage({ gate, replyError, onReply }: GatePageProps) {
+  // the field the decision buttons answer
+  const decisionField = gate.fields?.find(
+    (field) => field.type === 'review_decision'
+  );
+
   return (
-    <div className='flex flex-col gap-4'>
-      <p className='font-semibold'>{gate.message}</p>
-      <pre className='max-h-[60vh] overflow-auto rounded-md border p-4 text-xs'>
+    <div className='mx-auto flex w-full max-w-3xl flex-col gap-5'>
+      <header className='flex flex-col gap-1'>
+        <h1 className='font-heading text-[22px] font-bold'>
+          {GATE_TITLES[gate.gate_kind]}
+        </h1>
+        <p className='text-sm text-muted-foreground'>{gate.message}</p>
+      </header>
+
+      <pre className='overflow-auto rounded-md border p-4 text-xs'>
         {JSON.stringify(gate.data, null, 2)}
       </pre>
-      {replyError && (
-        <p className='text-sm text-destructive'>
-          {replyError === 'expired'
-            ? 'This run is no longer waiting for a reply, please start a new one.'
-            : 'Could not send your reply, please try again.'}
-        </p>
-      )}
-      <Button variant='success' onClick={onApprove} className='self-end'>
-        Approve
-      </Button>
+
+      <div className='sticky bottom-0 flex flex-col gap-2 border-t bg-background py-3 sm:static sm:border-0 sm:bg-transparent sm:py-0'>
+        {replyError && (
+          <p className='text-sm text-destructive sm:text-right'>
+            {replyError === 'expired'
+              ? 'This run is no longer waiting for a reply, please start a new one.'
+              : 'Could not send your reply, please try again.'}
+          </p>
+        )}
+        {decisionField && (
+          <ReviewDecisionButtons
+            label={decisionField.label}
+            onApprove={() => onReply({ [decisionField.id]: 'approve' })}
+          />
+        )}
+      </div>
     </div>
   );
 }
