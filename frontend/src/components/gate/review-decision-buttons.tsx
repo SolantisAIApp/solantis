@@ -39,7 +39,12 @@ export function ReviewDecisionButtons({
               listens on a wrapper around it */}
           <TooltipTrigger asChild>
             <span tabIndex={0} className='inline-flex'>
-              <Button variant='outline' disabled className='w-full'>
+              <Button
+                variant='outline'
+                size='lg'
+                disabled
+                className='w-full text-[15px]'
+              >
                 Request changes
               </Button>
             </span>
@@ -47,7 +52,13 @@ export function ReviewDecisionButtons({
           <TooltipContent>Coming soon</TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <Button variant='success' onClick={onApprove} disabled={sending}>
+      <Button
+        variant='success'
+        size='lg'
+        className='text-[15px]'
+        onClick={onApprove}
+        disabled={sending}
+      >
         Approve
       </Button>
     </div>
