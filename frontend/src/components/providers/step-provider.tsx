@@ -8,7 +8,7 @@ export const STEP_LABELS = [
   'Planning',
   'Plan review',
   'Processing',
-  'Review',
+  'Result review',
   'Download',
 ];
 
