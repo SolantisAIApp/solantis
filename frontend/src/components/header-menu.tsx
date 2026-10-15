@@ -1,9 +1,12 @@
 'use client';
 
-// Right-side header dropdown that holds socials and policy links.
+// Right-side header dropdown that holds socials, the theme switch and
+// policy links.
 
+import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { MoreHorizontal, Linkedin } from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { MoreHorizontal, Linkedin, Moon, Sun } from 'lucide-react';
 import { SiX } from '@icons-pack/react-simple-icons';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,6 +35,32 @@ const policies = [
   { label: 'Cookie Policy', href: '/cookie-policy' },
 ];
 
+// switches between light and dark; the theme follows the system until the
+// user clicks, then the choice is kept in the browser
+const ThemeMenuItem = () => {
+  const { resolvedTheme, setTheme } = useTheme();
+  // the theme is only known in the browser, so the icon waits for it:
+  // false on the server, true in the browser
+  const inBrowser = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+  const isDark = inBrowser && resolvedTheme === 'dark';
+  return (
+    <DropdownMenuItem
+      onSelect={(event) => {
+        // keep the menu open, so the user sees the switch and closes it
+        event.preventDefault();
+        setTheme(isDark ? 'light' : 'dark');
+      }}
+    >
+      {isDark ? <Sun className='h-4 w-4' /> : <Moon className='h-4 w-4' />}
+      <span>Theme</span>
+    </DropdownMenuItem>
+  );
+};
+
 const HeaderMenu = () => {
   return (
     <DropdownMenu>
@@ -59,6 +88,8 @@ const HeaderMenu = () => {
             </a>
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
+        <ThemeMenuItem />
         <DropdownMenuSeparator />
         {policies.map(({ label, href }) => (
           <DropdownMenuItem key={label} asChild>

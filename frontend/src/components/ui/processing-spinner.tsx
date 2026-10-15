@@ -1,5 +1,12 @@
 import { cn } from '@/lib/utils';
 
+// the arcs in the logo's colors (globals.css), with a transparent tail; the
+// inner ring runs the colors the other way around
+const OUTER_ARC =
+  'conic-gradient(from 0deg, var(--brand-1), var(--brand-2), var(--brand-3), var(--brand-4), transparent 40%, transparent 100%)';
+const INNER_ARC =
+  'conic-gradient(from 180deg, var(--brand-4), var(--brand-3), var(--brand-2), var(--brand-1), transparent 40%, transparent 100%)';
+
 type SpinnerVariant = 'default' | 'final';
 type SpinnerSize = 'sm' | 'md' | 'lg';
 
@@ -30,25 +37,23 @@ function ProcessingSpinner({
   if (variant === 'final') {
     return (
       <div className={cn('relative', sizeClasses[size], className)}>
-        {/* Outer ring — gradient arc (violet → pink → silver) with transparent gap */}
+        {/* Outer ring — brand gradient arc with transparent gap */}
         <div
           className='absolute inset-0 animate-spin rounded-full'
           style={{
             animationDuration: '1.2s',
-            background:
-              'conic-gradient(from 0deg, oklch(0.64 0.17 274), oklch(0.62 0.14 330), oklch(0.85 0.02 280), oklch(0.58 0.12 210), transparent 40%, transparent 100%)',
+            background: OUTER_ARC,
             mask: 'radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px), #000 calc(100% - 0.5px), transparent 100%)',
             WebkitMask:
               'radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px), #000 calc(100% - 0.5px), transparent 100%)',
           }}
         />
-        {/* Inner ring — gradient arc (pink → blue → silver) reverse spin */}
+        {/* Inner ring — brand gradient arc, reverse spin */}
         <div
           className={cn('absolute rounded-full', innerInset[size])}
           style={{
             animation: 'spin-reverse 1.6s linear infinite',
-            background:
-              'conic-gradient(from 180deg, oklch(0.62 0.14 330), oklch(0.58 0.12 210), oklch(0.85 0.02 280), oklch(0.64 0.17 274), transparent 40%, transparent 100%)',
+            background: INNER_ARC,
             mask: 'radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px), #000 calc(100% - 0.5px), transparent 100%)',
             WebkitMask:
               'radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px), #000 calc(100% - 0.5px), transparent 100%)',
@@ -64,8 +69,7 @@ function ProcessingSpinner({
         className='absolute inset-0 animate-spin rounded-full'
         style={{
           animationDuration: '1s',
-          background:
-            'conic-gradient(from 0deg, oklch(0.64 0.17 274), oklch(0.62 0.14 330), oklch(0.85 0.02 280), oklch(0.58 0.12 210), transparent 40%, transparent 100%)',
+          background: OUTER_ARC,
           mask: 'radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px), #000 calc(100% - 0.5px), transparent 100%)',
           WebkitMask:
             'radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px), #000 calc(100% - 0.5px), transparent 100%)',
@@ -75,8 +79,7 @@ function ProcessingSpinner({
         className={cn('absolute rounded-full', innerInset[size])}
         style={{
           animation: 'spin-reverse 1.5s linear infinite',
-          background:
-            'conic-gradient(from 180deg, oklch(0.62 0.14 330), oklch(0.58 0.12 210), oklch(0.85 0.02 280), oklch(0.64 0.17 274), transparent 40%, transparent 100%)',
+          background: INNER_ARC,
           mask: 'radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px), #000 calc(100% - 0.5px), transparent 100%)',
           WebkitMask:
             'radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px), #000 calc(100% - 0.5px), transparent 100%)',
