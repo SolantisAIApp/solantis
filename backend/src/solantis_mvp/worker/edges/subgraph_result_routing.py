@@ -1,3 +1,6 @@
+"""Edge functions that route the fill graph after the pipeline builder
+subgraph returns."""
+
 from solantis_mvp.worker.schemas.state import FillGraphState
 
 

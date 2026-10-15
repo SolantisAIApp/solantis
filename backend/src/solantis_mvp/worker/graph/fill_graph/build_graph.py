@@ -5,8 +5,10 @@ from langgraph.graph.state import CompiledStateGraph
 
 from solantis_mvp.redis.checkpointer import get_checkpointer
 from solantis_mvp.redis.config import RedisSettings
-from solantis_mvp.worker.edges.fill_graph import route_pipeline_builder_result
 from solantis_mvp.worker.edges.graph_error_routing import route_on_error
+from solantis_mvp.worker.edges.subgraph_result_routing import (
+    route_pipeline_builder_result,
+)
 from solantis_mvp.worker.graph.pipeline_builder.build_subgraph import (
     build_pipeline_builder,
 )
