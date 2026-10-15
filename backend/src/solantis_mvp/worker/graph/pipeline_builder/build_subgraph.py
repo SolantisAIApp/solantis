@@ -1,16 +1,14 @@
 from langchain_core.runnables import Runnable
 from langgraph.graph import END, StateGraph
 
-from solantis_mvp.worker.edges.pipeline_builder_subgraph import (
-    route_gate_error_or_dispatch,
-    route_planner_error_or_gate,
-)
+from solantis_mvp.worker.edges.graph_error_routing import route_on_error
 from solantis_mvp.worker.nodes.engineer import engineer
 from solantis_mvp.worker.nodes.executor import executor
 from solantis_mvp.worker.nodes.human_gate_handler import human_gate_handler
 from solantis_mvp.worker.nodes.notebook_scaffolder import notebook_scaffolder
 from solantis_mvp.worker.nodes.planner import planner
 from solantis_mvp.worker.nodes.step_dispatcher import step_dispatcher
+from solantis_mvp.worker.nodes.translator import translator
 from solantis_mvp.worker.schemas.state import PipelineBuilderState
 
 
@@ -22,6 +20,8 @@ def build_pipeline_builder() -> Runnable:
     """
     builder = StateGraph(PipelineBuilderState)
     builder.add_node('planner', planner)
+    # writes the user-facing plan the gate shows
+    builder.add_node('translator', translator)
     builder.add_node('human_gate_handler', human_gate_handler)
     # step_dispatcher returns a Command with routing baked in — declare
     # its possible destinations so LangGraph can validate edges
@@ -58,7 +58,15 @@ def build_pipeline_builder() -> Runnable:
     builder.set_entry_point('planner')
     builder.add_conditional_edges(
         'planner',
-        route_planner_error_or_gate,
+        route_on_error('translator'),
+        {
+            'translator': 'translator',  # in case of success
+            '__end__': END,  # in case of error
+        },
+    )
+    builder.add_conditional_edges(
+        'translator',
+        route_on_error('human_gate_handler'),
         {
             'human_gate_handler': 'human_gate_handler',  # in case of success
             '__end__': END,  # in case of error
@@ -66,7 +74,7 @@ def build_pipeline_builder() -> Runnable:
     )
     builder.add_conditional_edges(
         'human_gate_handler',
-        route_gate_error_or_dispatch,
+        route_on_error('step_dispatcher'),
         {
             'step_dispatcher': 'step_dispatcher',  # the user approved
             '__end__': END,  # in case of error
