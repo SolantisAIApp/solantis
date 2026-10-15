@@ -12,7 +12,7 @@
 
 import { useState } from 'react';
 import { Download, X } from 'lucide-react';
-import { useStep } from '@/components/providers/step-provider';
+import { STEPS, useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import TableDisplay from '@/components/table-display';
 import RunSummary from '@/components/run-summary';
@@ -138,7 +138,7 @@ export function ResultsContent({
           <Button
             variant='success'
             onClick={() => {
-              setStep(3);
+              setStep(STEPS.download);
               setDownloadOpen(true);
             }}
           >
@@ -163,7 +163,7 @@ export function ResultsContent({
           open={downloadOpen}
           onOpenChange={(open) => {
             setDownloadOpen(open);
-            if (!open) setStep(2);
+            if (!open) setStep(STEPS.review);
           }}
           csvUrl={result.result_csv_url}
           parquetUrl={result.result_parquet_url}

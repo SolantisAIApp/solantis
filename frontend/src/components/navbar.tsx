@@ -3,10 +3,10 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { useStep } from '@/components/providers/step-provider';
+import { STEP_LABELS, useStep } from '@/components/providers/step-provider';
 import HeaderMenu from '@/components/header-menu';
 
-const steps = ['Upload', 'Processing', 'Review', 'Download'];
+const steps = STEP_LABELS;
 
 const Navbar = () => {
   const { step } = useStep();

@@ -2,6 +2,26 @@
 
 import { createContext, useContext, useState } from 'react';
 
+// the navbar steps of a run, in order
+export const STEP_LABELS = [
+  'Upload',
+  'Planning',
+  'Plan review',
+  'Processing',
+  'Review',
+  'Download',
+];
+
+// each navbar step's position in STEP_LABELS
+export const STEPS = {
+  upload: 0,
+  planning: 1,
+  planReview: 2,
+  processing: 3,
+  review: 4,
+  download: 5,
+};
+
 interface StepContextValue {
   step: number;
   setStep: (step: number) => void;

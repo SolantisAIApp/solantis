@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useForm } from '@tanstack/react-form';
 import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { useStep } from '@/components/providers/step-provider';
+import { STEPS, useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
@@ -23,7 +23,7 @@ const EnqueueForm = () => {
   const { setStep } = useStep();
 
   useEffect(() => {
-    setStep(0);
+    setStep(STEPS.upload);
   }, [setStep]);
 
   const enqueueMutation = useMutation({
@@ -51,8 +51,9 @@ const EnqueueForm = () => {
     },
     onSuccess: (data) => {
       track('Dataset Uploaded');
-      setStep(1);
-      router.push(`/results/${data.task_id}`);
+      setStep(STEPS.planning);
+      // open the processing view shown while the backend plans the fill
+      router.push(`/results/${data.task_id}?stage=planning`);
     },
   });
 
