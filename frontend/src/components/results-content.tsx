@@ -61,6 +61,9 @@ export function ResultsContent({
   optional markdown summary, and CSV/Parquet download URLs.
   Typed as RunResult */
   const { final_response: result } = taskResult;
+  // a paused run has a gate and no final response, so there is no result
+  // to show here
+  if (!result) return null;
   const avgConfidence = result?.run_stats?.recovery_stats?.average_confidence;
   const cellMeta = result.preview?.meta.cell_meta ?? {};
   const { filled: filledCount, active: activeCount } = countCells(

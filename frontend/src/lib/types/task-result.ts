@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 // Celery task state of a run
 export type TaskStatus =
   | 'PENDING'
@@ -79,11 +81,138 @@ export interface RunResult {
   result_parquet_url: string | null;
 }
 
-// what the Celery task returns: the graph result and its run id
-export interface TaskResult {
-  final_response: RunResult;
+// what a gate asks the user: whether to run the plan, how to go on when
+// the planner can't use the user's input, or whether the result is right
+export const gateKindSchema = z.enum([
+  'plan_approval',
+  'planning_question',
+  'result_review',
+]);
+export type GateKind = z.infer<typeof gateKindSchema>;
+
+// the input a gate field renders
+export const gateInputTypeSchema = z.enum([
+  'review_decision',
+  'select',
+  'text',
+  'textarea',
+  'boolean',
+  'number',
+]);
+export type GateInputType = z.infer<typeof gateInputTypeSchema>;
+
+// one answer a gate asks the user for; id is its key in the reply values
+export const gateFieldSchema = z.object({
+  id: z.string(),
+  type: gateInputTypeSchema,
+  label: z.string(),
+  options: z.array(z.string()).nullish(),
+  required: z.boolean(),
+  default: z.unknown(),
+  placeholder: z.string().nullish(),
+  note: z.string().nullish(),
+});
+export type GateField = z.infer<typeof gateFieldSchema>;
+
+// one line of Columns filled in a step; missing is the column's total
+// before any step
+export const columnFillSchema = z.object({
+  column: z.string(),
+  filled: z.number(),
+  missing: z.number(),
+});
+export type ColumnFill = z.infer<typeof columnFillSchema>;
+
+// one fill step of the user plan; confidence is the planner's 0-1
+// estimate
+export const userPlanStepSchema = z.object({
+  step_number: z.number(),
+  step_title: z.string(),
+  columns_filled: z.array(columnFillSchema),
+  rows_filled: z.string().nullable(),
+  step_rule: z.string(),
+  step_strategy: z.string(),
+  waits_for_steps: z.array(z.number()),
+  waits_for: z.string().nullable(),
+  confidence: z.number(),
+});
+export type UserPlanStep = z.infer<typeof userPlanStepSchema>;
+
+// one source of the run: an uploaded file, the target dataset or the web
+export const userPlanSourceSchema = z.object({
+  source_name: z.string(),
+  used: z.boolean(),
+  source_usage: z.string(),
+});
+export type UserPlanSource = z.infer<typeof userPlanSourceSchema>;
+
+// columns that stay empty for one reason, with their empty values summed
+export const userPlanLeftEmptySchema = z.object({
+  columns: z.array(z.string()),
+  count: z.number(),
+  explanation: z.string(),
+});
+export type UserPlanLeftEmpty = z.infer<typeof userPlanLeftEmptySchema>;
+
+// the plan written for the user, shown at the plan approval gate; texts
+// are markdown
+export const userPlanSchema = z.object({
+  summary: z.array(z.string()),
+  fill_strategy_summary: z.array(z.string()),
+  fill_steps: z.array(userPlanStepSchema),
+  target_understanding: z.string(),
+  sources_provided: z.string().nullable(),
+  source_usage: z.array(userPlanSourceSchema),
+  notes: z.string().nullable(),
+  left_empty: z.array(userPlanLeftEmptySchema).nullable(),
+  wording_may_be_off: z.boolean(),
+});
+export type UserPlan = z.infer<typeof userPlanSchema>;
+
+// what every gate holds; interrupt_id is '{run_id}:{gate_kind}:{n}'
+const gateBaseSchema = z.object({
+  interrupt_id: z.string(),
+  message: z.string(),
+  fields: z.array(gateFieldSchema).nullish(),
+});
+
+// mirrors the backend HumanGatePayload; data is the user plan at a plan
+// approval gate, any object at the other gates
+export const gatePayloadSchema = z.discriminatedUnion('gate_kind', [
+  gateBaseSchema.extend({
+    gate_kind: z.literal('plan_approval'),
+    data: userPlanSchema,
+  }),
+  gateBaseSchema.extend({
+    gate_kind: z.enum(['planning_question', 'result_review']),
+    data: z.record(z.string(), z.unknown()).nullish(),
+  }),
+]);
+export type GatePayload = z.infer<typeof gatePayloadSchema>;
+
+// the user's answer to a gate, sent to POST /tasks/respond; values are
+// keyed by GateField.id, e.g. {"decision": "approve"}
+export interface GateReply {
   run_id: string;
+  interrupt_id: string;
+  values: Record<string, unknown>;
 }
+
+// what the Celery task returns: a gate when the run pauses, the run's
+// result when it ends, never both
+export const taskResultSchema = z
+  .object({
+    run_id: z.string(),
+    gate: gatePayloadSchema.nullish(),
+    final_response: z
+      .custom<RunResult>((value) => typeof value === 'object' && value !== null)
+      .nullish(),
+  })
+  .refine(
+    (result) => (result.gate == null) !== (result.final_response == null),
+    { message: 'the result needs exactly one of gate and final_response' }
+  );
+export type TaskResult = z.infer<typeof taskResultSchema>;
 
 // body of GET /tasks/result/{task_id}: task state, plus the result on
 // SUCCESS or the error message on FAILURE
