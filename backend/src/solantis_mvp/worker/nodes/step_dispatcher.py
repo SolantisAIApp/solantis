@@ -219,7 +219,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             return Command(
                 update={
                     'error': GraphError(
-                        error_type='code_failure',
+                        error_type='execution_failure',
                         source_node='step_dispatcher',
                         step_id=first_failed.step_id,
                         reason=(

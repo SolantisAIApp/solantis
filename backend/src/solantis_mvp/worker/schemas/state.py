@@ -84,20 +84,18 @@ class UncommittedFills(BaseModel):
 class GraphError(BaseModel):
     """Structured error produced by the pipeline builder subgraph."""
 
+    # planning_failure: no plan to run; execution_failure: no step filled a
+    # value; input_failure: the user's dataset or reply can't be used
     error_type: Literal[
         'planning_failure',
-        'template_failure',
-        'code_failure',
-        'qc_failure',
-        'timeout',
-        'runtime_error',
-        'dispatch_failure',
-        'no_missing_values',
-        'not_implemented',
+        'execution_failure',
+        'input_failure',
     ]
     source_node: str  # which node produced the error
     step_id: Optional[str] = None  # which step it relates to, if applicable
-    reason: str  # human readable explanation
+    # what went wrong; shown to the user only for an input_failure, so
+    # there it is written for the user, elsewhere for the developer
+    reason: str
 
 
 class PipelineBuilderState(BaseModel):

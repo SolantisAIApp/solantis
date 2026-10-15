@@ -130,9 +130,12 @@ def load_null_profiler(state: FillGraphState) -> dict:
             'run_id': run_id,
             'user_id': user_id,
             'error': GraphError(
-                error_type='no_missing_values',
+                error_type='input_failure',
                 source_node='load_null_profiler',
-                reason='no missing values',
+                reason=(
+                    'Your dataset has no empty cells to fill. Upload a dataset '
+                    'with missing values.'
+                ),
             ),
         }
 

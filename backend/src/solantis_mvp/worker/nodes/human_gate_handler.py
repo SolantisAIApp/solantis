@@ -18,7 +18,9 @@ log = logging.getLogger('solantis.graph')
 
 # the reason the user sees for a reply the gate can't use; the details go
 # to the log
-UNSUPPORTED_REPLY_REASON = 'this reply is not supported'
+UNSUPPORTED_REPLY_REASON = (
+    'The reply to the plan could not be read. Start a new run.'
+)
 
 
 class HumanGateHandlerOutput(TypedDict, total=False):
@@ -39,12 +41,12 @@ def build_unsupported_reply_error() -> HumanGateHandlerOutput:
     """Build the error for a reply the gate can't use.
 
     Returns:
-        {'error': GraphError} with error_type 'runtime_error' and the
+        {'error': GraphError} with error_type 'input_failure' and the
         user-facing reason UNSUPPORTED_REPLY_REASON.
     """
     return {
         'error': GraphError(
-            error_type='runtime_error',
+            error_type='input_failure',
             source_node='human_gate_handler',
             reason=UNSUPPORTED_REPLY_REASON,
         )
@@ -62,7 +64,7 @@ def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
 
     Args:
         state: Current PipelineBuilderState with a planner-emitted
-            pending_plan.
+            pending_plan and a translator-emitted user_plan.
 
     Returns:
         On approval, the approved plan, a pending StepStatus per step and
@@ -78,6 +80,16 @@ def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
                 error_type='planning_failure',
                 source_node='human_gate_handler',
                 reason='the planner returned no plan',
+            )
+        }
+    # the translator always sets user_plan before this node, so a missing
+    # one is a bug too and ends the run with an error
+    if state.user_plan is None:
+        return {
+            'error': GraphError(
+                error_type='planning_failure',
+                source_node='human_gate_handler',
+                reason='the translator returned no user plan',
             )
         }
 
@@ -104,8 +116,8 @@ def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
                 required=True,
             )
         ],
-        # the plan the user reviews
-        data=state.pending_plan.model_dump(mode='json'),
+        # the plan the user reviews, in the version written for them
+        data=state.user_plan.model_dump(mode='json'),
     )
 
     # without a reply yet, interrupt() saves the state and pauses the run
@@ -143,9 +155,9 @@ def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
     if answer.decision == 'revise':
         return {
             'error': GraphError(
-                error_type='not_implemented',
+                error_type='input_failure',
                 source_node='human_gate_handler',
-                reason='plan revision is not implemented yet',
+                reason='Changing the plan is not available yet.',
             )
         }
 
