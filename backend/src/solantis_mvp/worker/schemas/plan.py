@@ -417,17 +417,22 @@ class Step(BaseModel):
     )
 
     # --- Mechanics ---
-    strategy: str = Field(
+    strategy: Literal[
+        'source_join',
+        'target_lookup',
+        'target_compute',
+        'web_lookup',
+        'general_knowledge',
+    ] = Field(
         description=(
-            'The recovery approach for this step. Must be a deterministic '
-            'value recovery method — never statistical estimation. '
-            'Examples: source_join (join source data on a shared key), '
-            'target_lookup (copy values from matching rows within the '
-            'target), target_compute (compute from other columns via known '
-            'relationship), web_lookup (retrieve factual data from the web), '
-            'general_knowledge (facts known with absolute certainty). Name '
-            'the approach specifically enough that a data engineer knows '
-            'what to implement.'
+            'The fill approach of this step, one per step. Every one is a '
+            'deterministic value recovery method — never statistical '
+            'estimation. source_join joins source data on a shared key. '
+            'target_lookup copies values from matching rows within the '
+            'target. target_compute computes values from other columns via '
+            'a known relationship. web_lookup retrieves factual data from '
+            'the web. general_knowledge states facts known with absolute '
+            'certainty.'
         )
     )
     retrieval_procedure: str = Field(
