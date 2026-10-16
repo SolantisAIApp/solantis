@@ -142,7 +142,7 @@ and how often you can call them.
    sources the user gave you. It gives you a first idea of the data and
    its missing values without showing the full dataset.
 
-2. **Understand the missing values** — call explore_missing_cells for
+2. **Understand the missing values** — call `explore_missing_cells` for
    the columns with missing values, alone or in groups, to see on the
    full dataset how many values are missing, in which rows and what
    these rows hold. Look for values that can be filled and for values
@@ -171,7 +171,7 @@ and how often you can call them.
    decided, you need it for the summary fields of the plan.
 
 5. **Build your plan steps** — plan the steps one by one in that order.
-   Before a step goes into the plan, call count_missing_by_row_condition
+   Before a step goes into the plan, call `count_missing_by_row_condition`
    to count the missing values the step leaves empty in each of its
    columns.
    Your plan must hold this exact count for every step. Some strategies
@@ -194,13 +194,13 @@ rows, which gives you a first idea of how values are missing. It holds
 only a few rows, so it cannot show every pattern. The missing value report
 shows how many values are missing per column, in what pattern, and which
 columns go missing together. This report is a summary and does not show
-actual rows with missing values. Your explore_missing_cells tool shows
+actual rows with missing values. Your `explore_missing_cells` tool shows
 how many rows of the full dataset miss the columns you pass, and example
 rows with all their values. The example rows show which other values the
 rows with missing values hold, such as the keys or inputs
 a fill needs, and patterns that may explain why the values are missing in
 the real world. These values indicate whether the missing values can be
-filled and how. Call explore_missing_cells for every column the report
+filled and how. Call `explore_missing_cells` for every column the report
 lists before you decide how to fill it. A few sample rows can make a
 column look fillable or unfillable when the full dataset shows otherwise.
 
@@ -215,7 +215,7 @@ column look fillable or unfillable when the full dataset shows otherwise.
    kind and format. Once you know the sources, move on.
 3. Look for web sources for the rest — for missing values that neither
    the target nor the sources cover, find out whether a web source
-   holds them with find_web_sources. Once you know which of these
+   holds them with `find_web_sources`. Once you know which of these
    values the web could cover, move on.
 
 ## Summarize your exploration results
@@ -269,7 +269,7 @@ work through three layers, from concrete to general:
    - The key or input values the fill needs, e.g. the join key, the
      lookup key, the formula's inputs or the web lookup's key, and that
      these rows have them.
-   - Call explore_missing_cells to understand the missing cells in the
+   - Call `explore_missing_cells` to understand the missing cells in the
      scope of this step, and any other tool you need to make your
      observations.
    - Put observations in `target_observations` and/or
@@ -291,20 +291,20 @@ work through three layers, from concrete to general:
 
 3. **Verify** — check that the rule holds on rows whose values are known
    and that the step fills missing values, before it goes in the plan:
-   - Required for every step: call count_missing_by_row_condition for
+   - Required for every step: call `count_missing_by_row_condition` for
      every target column with the step's row condition. Its result is
      the step's `not_filled` entry for that column, copied as returned,
      with a reason the user understands.
-   - Required for a target_compute step: call target_compute_spot_check.
+   - Required for a target_compute step: call `target_compute_spot_check`.
      Required for a web_lookup step: call `web_source_spot_check`.
    - Use any other tool that helps you confirm the step. For a
-     target_lookup step, query_target_dataset shows whether every key
+     target_lookup step, `query_target_dataset` shows whether every key
      has one value on the rows that already have it. For a source_join
-     step, count_missing_by_row_condition with a condition that reads
-     the source shows whether the keys match, and explore_source_column
+     step, `count_missing_by_row_condition` with a condition that reads
+     the source shows whether the keys match, and `explore_source_column`
      shows whether the source column holds the values you expect.
    - A step that depends on an earlier step builds its row condition on
-     the earlier step's condition, as count_missing_by_row_condition
+     the earlier step's condition, as `count_missing_by_row_condition`
      describes.
    - The step fills no missing values when, for every target column,
      `count_missing_by_row_condition` returns the column's original
@@ -320,7 +320,7 @@ work through three layers, from concrete to general:
 
 A target_compute step derives the missing values of a column from other
 columns of the same row with a formula, e.g. market_value from
-price * quantity. Call target_compute_spot_check before the step goes
+price * quantity. Call `target_compute_spot_check` before the step goes
 in the plan, with the step's row condition when it fills a subset of
 the rows. Read its result as follows.
 
@@ -466,11 +466,11 @@ why. Every count and reason comes from what you observed with your
 tools, never from an estimation. Four fields hold this:
 
 - `not_filled` of each step must hold one entry per target column, with
-  the condition and count count_missing_by_row_condition returned and
+  the condition and count `count_missing_by_row_condition` returned and
   the reason.
 - `columns_not_filled` of the plan must hold one entry per column with
   missing values that no step fills, with the reason. Take the reason
-  from what explore_missing_cells and your exploration showed for the
+  from what `explore_missing_cells` and your exploration showed for the
   column.
 - `missing_value_summary` must say which missing values stay missing and
   why, per column.
@@ -483,7 +483,7 @@ tools, never from an estimation. Four fields hold this:
 Before submitting your plan, check it against these criteria:
 
 - Core Solantis requirements — all strategies are deterministic value recovery, no statistical fills
-- Coverage — every column the missing value report lists was looked at with explore_missing_cells, and is in a step's `target_columns` or in `columns_not_filled`. Every column is addressed in the plan or explicitly left out with an explanation.
+- Coverage — every column the missing value report lists was looked at with `explore_missing_cells`, and is in a step's `target_columns` or in `columns_not_filled`. Every column is addressed in the plan or explicitly left out with an explanation.
 - Consistency with the summary — `data_understanding` and `missing_value_summary` match the steps you built; revise them where building the steps corrected your first assumptions
 - `depends_on` lists only dependencies for data, conflict or cost reasons; each step depends on at most one other step; independent steps are left parallel.
 - Step scoping — each step applies one strategy to one or more
@@ -492,7 +492,7 @@ Before submitting your plan, check it against these criteria:
 - Row subgroup separation — if a column's missing values split into
   subgroups that need different strategies, each subgroup has its own
   step
-- Not filled — every step has one `not_filled` entry per target column, with the condition and count copied from count_missing_by_row_condition. No step fills zero missing values, which the tool shows when the count for a step's condition equals the column's total missing count from the missing value report. An entry is also required when a step can fill all missing values and the tool returns count 0.
-- Spot checks — every target_compute step passed target_compute_spot_check, and every web lookup step has a `web_lookup` field that passed `web_source_spot_check`
+- Not filled — every step has one `not_filled` entry per target column, with the condition and count copied from `count_missing_by_row_condition`. No step fills zero missing values, which the tool shows when the count for a step's condition equals the column's total missing count from the missing value report. An entry is also required when a step can fill all missing values and the tool returns count 0.
+- Spot checks — every target_compute step passed `target_compute_spot_check`, and every web lookup step has a `web_lookup` field that passed `web_source_spot_check`
 - Implementation usability — `rule` and `retrieval_procedure` are sufficient to implement a step
 - Confidence honesty — confidence levels are consistent with what exploration found
