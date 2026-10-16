@@ -306,8 +306,13 @@ work through three layers, from concrete to general:
    - A step that depends on an earlier step builds its row condition on
      the earlier step's condition, as count_missing_by_row_condition
      describes.
-   - When the counts show that the step fills no missing values, change
-     the step or drop it and note its columns for `columns_not_filled`.
+   - The step fills no missing values when, for every target column,
+     `count_missing_by_row_condition` returns the column's original
+     missing count from the missing value report, or for a step that
+     depends on an earlier step, the count that earlier step's
+     `not_filled` entry holds for the column. Such a step cannot be
+     planned under any circumstance. Change it, or drop it and note its
+     columns for `columns_not_filled`.
      A step that passes is settled, and its values and tool results go
      into the plan unchanged when you write it.
 
