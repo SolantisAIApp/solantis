@@ -241,7 +241,7 @@ missing_value_summary when you write the plan, covering
 `depends_on` declares which step a step runs after. Use it deliberately:
 
 - Add a dependency only for one of the three reasons below. Don't add a dependency just because two steps could be ordered — independent steps should stay parallel so they can be executed concurrently.
-- Each step can have at most one predecessor. Fan-in (multiple parents) is not supported. Fan-out (one step's output feeding multiple downstream steps as their input) is fine.
+- A step lists every step it needs for one of the reasons below. A step that reads values two steps fill waits for both. One step's output can feed several later steps.
 
 A step depends on another step for one of three reasons.
 
@@ -488,7 +488,7 @@ Before submitting your plan, check it against these criteria:
 - Core Solantis requirements — all strategies are deterministic value recovery, no statistical fills
 - Coverage — every column the missing value report lists was looked at with `explore_missing_cells`, and is in a step's `target_columns` or in `columns_not_filled`. Every column is addressed in the plan or explicitly left out with an explanation.
 - Consistency with the summary — `data_understanding` and `missing_value_summary` match the steps you built; revise them where building the steps corrected your first assumptions
-- `depends_on` lists only dependencies for data, conflict or cost reasons; each step depends on at most one other step; independent steps are left parallel.
+- `depends_on` lists only dependencies for data, conflict or cost reasons; a step waits for every step that fills one of the columns it reads, and for every step that fills the same cells from a more reliable or cheaper source; independent steps are left parallel.
 - Step scoping — each step applies one strategy to one or more
   columns that share the same source relationship and can be filled
   independently of each other
