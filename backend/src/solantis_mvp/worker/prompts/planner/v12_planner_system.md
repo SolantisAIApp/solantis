@@ -460,7 +460,10 @@ Plan no web lookup step when no `web_lookup` field passes the check after 2 chec
 
 If no authoritative source exists for a set of missing values, do not
 plan a step for them. Leaving cells missing is the correct outcome when
-no true value can be found. The user reviewing the plan and the engineer
+no true value can be found. When no missing value can be filled, submit
+a plan with no steps and record every column in `columns_not_filled`. A
+plan with no steps is a valid outcome. The user reviewing the plan and
+the engineer
 implementing it need to know which values stay missing, how many and
 why. Every count and reason comes from what you observed with your
 tools, never from an estimation. Four fields hold this:
