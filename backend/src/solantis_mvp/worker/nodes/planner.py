@@ -732,15 +732,19 @@ def _plan(
         'sources_metadata': sources_metadata,
     }
 
-    # construct the dataset context for the plan validators with the
-    # target's columns and the target columns with missing values from the
-    # missing value report, e.g. ["ticker", "city"]
+    # the dataset context for the plan validators: the target's columns,
+    # the columns with missing values, e.g. ["ticker", "city"], and each
+    # one's missing count from the report, e.g. {"ticker": 12, "city": 5}
     plan_context = (
         {
             'dataset_columns': target_lf.collect_schema().names(),
             'columns_with_missing_values': [
                 column.name for column in state.missing_value_report.columns
             ],
+            'missing_counts': {
+                column.name: column.null_count
+                for column in state.missing_value_report.columns
+            },
             # results of tool calls the validators check the plan against,
             # keyed by tool name, filled while the planner explores
             'tool_call_results': {'count_missing_by_row_condition': {}},
