@@ -185,41 +185,39 @@ def _check_step_columns(
 # ---------------------------------------------------------------------------
 
 
+# the check tool a step of each strategy runs before it is planned; a
+# strategy that is not listed has no check tool yet
+STEP_CHECK_TOOLS: dict[str, str] = {'source_join': 'check_source_join_step'}
+
+# the ways a check tool found a missing cell cannot be filled
+Cause = Literal[
+    'target key empty',
+    'target key not in source',
+    'matched source cell empty',
+    'matched source rows disagree',
+]
+
+
 class NotFilled(BaseModel):
-    """Missing values of one target column that this step cannot fill."""
+    """Missing values of one target column that a step leaves empty, as
+    its check tool counted them."""
 
     column: str = Field(
-        description='A column from target_columns of this step, e.g. "price".'
-    )
-    row_condition_sql: str = Field(
-        description=(
-            'The row_condition_sql you passed to '
-            'count_missing_by_row_condition for this column, exactly as you '
-            'passed it. It is the condition for '
-            'the rows this step cannot fill, e.g. "supplier_id IS NULL" for '
-            'rows without the supplier_id the step joins on.'
-        )
+        description='A target column of the step, e.g. "price".'
     )
     cells_not_filled_count: int = Field(
         description=(
-            'The missing_rows_matching that count_missing_by_row_condition '
-            'returned for this column and row_condition_sql, copied exactly. '
-            'This count must come from that tool call. Any other number is '
-            'wrong, e.g. your own estimate or a count from sample rows. Call '
-            'count_missing_by_row_condition also when you are sure the count '
-            'is 0, since only its result confirms it. 0 means the step fills '
-            'every missing value of the column.'
+            'How many missing values of the column stay empty after the '
+            'step. 0 means the step fills every missing value of the column.'
         )
     )
-    reason: str = Field(
+    causes: dict[Cause, int] = Field(
+        default_factory=dict,
         description=(
-            'One specific sentence telling the person approving the plan '
-            'why these values stay empty, naming the concrete cause in words '
-            'they understand without knowing SQL, e.g. "These products have '
-            'no supplier_id, so the supplier catalog has no price for '
-            'them." For a count of 0, write "The step fills all missing '
-            'values in this column."'
-        )
+            'The cell count per cause, e.g. {"target key not in source": '
+            '24}. The counts add up to cells_not_filled_count. Empty when '
+            'the count is 0.'
+        ),
     )
 
 

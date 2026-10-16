@@ -328,8 +328,11 @@ def _name_error_location(
     Returns:
         The path joined with dots, with a step's position replaced by
         its step_id, e.g. "step_3.web_lookup". A plan-level path stays as
-        it is, e.g. "missing_value_summary".
+        it is, e.g. "missing_value_summary", and an error on the whole
+        plan, whose path is empty, is named "plan".
     """
+    if not location:
+        return 'plan'
     location_parts = [str(part) for part in location]
 
     # an error inside a step starts with "steps" and the step's position,
