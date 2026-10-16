@@ -3,7 +3,7 @@
 // Right-side header dropdown that holds socials, the theme switch and
 // policy links.
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useTheme } from 'next-themes';
 import { MoreHorizontal, Linkedin, Moon, Sun } from 'lucide-react';
@@ -35,10 +35,10 @@ const policies = [
   { label: 'Cookie Policy', href: '/cookie-policy' },
 ];
 
-// switches between light and dark; the theme follows the system until the
-// user clicks, then the choice is kept in the browser
+// switches between light and dark; picking the system's own theme goes back
+// to following the system, only the opposite theme is kept in the browser
 const ThemeMenuItem = () => {
-  const { resolvedTheme, setTheme } = useTheme();
+  const { resolvedTheme, systemTheme, setTheme } = useTheme();
   // the theme is only known in the browser, so the icon waits for it:
   // false on the server, true in the browser
   const inBrowser = useSyncExternalStore(
@@ -52,7 +52,8 @@ const ThemeMenuItem = () => {
       onSelect={(event) => {
         // keep the menu open, so the user sees the switch and closes it
         event.preventDefault();
-        setTheme(isDark ? 'light' : 'dark');
+        const nextTheme = isDark ? 'light' : 'dark';
+        setTheme(nextTheme === systemTheme ? 'system' : nextTheme);
       }}
     >
       {isDark ? <Sun className='h-4 w-4' /> : <Moon className='h-4 w-4' />}
@@ -62,6 +63,18 @@ const ThemeMenuItem = () => {
 };
 
 const HeaderMenu = () => {
+  const { systemTheme, setTheme } = useTheme();
+  // the system theme seen last, undefined until the browser reports it
+  const lastSystemTheme = useRef(systemTheme);
+  // when the system or browser theme changes, a manual choice is dropped
+  // and the app follows the system again
+  useEffect(() => {
+    if (lastSystemTheme.current && systemTheme !== lastSystemTheme.current) {
+      setTheme('system');
+    }
+    lastSystemTheme.current = systemTheme;
+  }, [systemTheme, setTheme]);
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
