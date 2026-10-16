@@ -93,6 +93,7 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # planner
     'v10_planner_system': _load_prompt('planner', 'v10_planner_system'),
     'v11_planner_system': _load_prompt('planner', 'v11_planner_system'),
+    'v12_planner_system': _load_prompt('planner', 'v12_planner_system'),
     'v0_planner_initial_user': _load_prompt(
         'planner', 'v0_planner_initial_user'
     ),

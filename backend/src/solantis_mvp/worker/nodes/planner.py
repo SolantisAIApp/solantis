@@ -14,7 +14,6 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolCall, ToolMessage
 from pydantic import ValidationError
 
-from solantis_mvp.config import Env
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.helpers.cost_and_runtime import (
@@ -783,10 +782,8 @@ def _plan(
             len(plan.steps),
             mode,
         )
-        # the full plan as JSON, locally only, so a test run's log shows
-        # what the planner wrote
-        if settings.app_env == Env.local:
-            log.info('🧠 [planner] plan: %s', plan.model_dump_json())
+        # the full plan as JSON, so a run's log keeps what the planner wrote
+        log.info('🧠 [planner] plan: %s', plan.model_dump_json())
         return {'pending_plan': plan}
 
     except Exception as exc:
