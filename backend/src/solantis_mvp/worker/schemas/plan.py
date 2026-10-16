@@ -336,8 +336,9 @@ class Step(BaseModel):
         description=(
             'List of step_ids that must complete before this step can run. '
             'Root steps (no prerequisites) have an empty list, and a step '
-            'with prerequisites lists exactly one step_id. Steps whose '
-            'dependency lists do not overlap run in parallel. '
+            'with prerequisites lists the step_id of every step it needs, '
+            'e.g. both step_ids when it reads values two steps fill. Steps '
+            'whose dependency lists do not overlap run in parallel. '
             'When two steps do not need to run in sequence, do not chain '
             'them: either give them the same predecessor so they run in '
             'parallel after it, or leave both with no predecessor so they '
@@ -578,6 +579,74 @@ class Step(BaseModel):
         return self
 
 
+def _check_steps_fill_values(
+    steps: list[Step],
+    plan_context: Optional[dict],
+) -> None:
+    """Check that every step fills at least one missing value.
+
+    Args:
+        steps: The plan's steps in run order.
+        plan_context: The plan context; its "missing_counts" hold each
+            column's missing count from the missing value report, e.g.
+            {"price": 37, "city": 5}. None when the plan is built without
+            it, and then nothing is checked.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: If a step's not_filled count equals, for every one of
+            its columns, the missing values still left before the step,
+            e.g. "step_3 fills no missing value: cost_basis has 3 missing
+            values before it and its not_filled says 3. ...".
+    """
+    if plan_context is None:
+        return
+    # the missing cells per column, e.g. {"price": 37}; every step lowers
+    # its columns to what it leaves missing
+    still_missing = dict(plan_context['missing_counts'])
+    problems = []
+    for step in steps:
+        # the missing cells of each step column before the step runs
+        missing_before_step = {
+            column: still_missing.get(column, 0)
+            for column in step.target_columns
+        }
+        # the missing cells of each step column after the step runs, from
+        # the step's own not_filled entries
+        missing_after_step = {
+            entry.column: entry.cells_not_filled_count
+            for entry in step.not_filled
+        }
+        # the step fills nothing when no column has fewer missing cells
+        # after it than before
+        if all(
+            missing_after_step.get(column, 0) >= missing_before
+            for column, missing_before in missing_before_step.items()
+        ):
+            details = ', '.join(
+                f'{column} has {missing_before} missing values before it '
+                f'and its not_filled says {missing_after_step.get(column)}'
+                for column, missing_before in missing_before_step.items()
+            )
+            problems.append(
+                f'{step.step_id} fills no missing value: {details}. A step '
+                'that fills nothing cannot be planned. Drop it and record '
+                'its columns in columns_not_filled with the reason.'
+            )
+        # what the step leaves missing is what the next step starts from; a
+        # count above the earlier one keeps the earlier one
+        for column, missing_before in missing_before_step.items():
+            missing_after = missing_after_step.get(column, missing_before)
+            still_missing[column] = min(missing_before, missing_after)
+    # TODO: when the planner submits a step that fills nothing again after
+    # this rejection, drop it in code together with every step that waits
+    # for it, and move their columns into columns_not_filled
+    if problems:
+        raise ValueError(' '.join(problems))
+
+
 class Plan(BaseModel):
     """Call this tool ONLY after you have finished exploring all target
     and source datasets. Every field must reflect your actual
@@ -635,3 +704,9 @@ class Plan(BaseModel):
             'acknowledged in the plan.'
         )
     )
+
+    @model_validator(mode='after')
+    def _check_fills(self, info: ValidationInfo) -> 'Plan':
+        """Check that every step fills at least one missing value."""
+        _check_steps_fill_values(self.steps, info.context)
+        return self
