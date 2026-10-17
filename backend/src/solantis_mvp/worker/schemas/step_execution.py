@@ -5,7 +5,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.plan import Step
+from solantis_mvp.worker.schemas.plan import EnrichedStep
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 
@@ -65,7 +65,7 @@ class StepWorkerState(BaseModel):
     pipeline.
     """
 
-    step: Step
+    step: EnrichedStep
     run_id: str
     user_id: str
     dataset_profile: Optional[DatasetProfile] = None
