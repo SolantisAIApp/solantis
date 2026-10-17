@@ -475,24 +475,6 @@ class Step(BaseModel):
         ),
     )
 
-    # --- Coverage ---
-    not_filled: list[NotFilled] = Field(
-        description=(
-            'Which missing values of each target column this step cannot '
-            'fill. Write exactly one entry for every column in '
-            'target_columns, also when the step fills all its missing '
-            'values. For each column, call count_missing_by_row_condition '
-            'with the condition for the rows this step cannot fill, e.g. '
-            'rows without the key the step joins on. Copy the '
-            'row_condition_sql and missing_rows_matching it returns into the '
-            'entry. Every count must come from a '
-            'count_missing_by_row_condition call, and a plan with a count '
-            'that does not match one is rejected. When the step depends on '
-            'an earlier step, write the condition as '
-            'count_missing_by_row_condition describes for dependent steps.'
-        )
-    )
-
     # --- Judgment ---
     expected_confidence: float = Field(
         ge=0.0,
@@ -528,14 +510,6 @@ class Step(BaseModel):
             'what changed and why; for newly added steps, explain why '
             'the step was added.'
         ),
-    )
-
-    # --- System-populated URIs (do not populate) ---
-    input_dataset_uri: Optional[str] = Field(
-        default=None, description='Do not populate.'
-    )
-    output_dataset_uri: Optional[str] = Field(
-        default=None, description='Do not populate.'
     )
 
     @model_validator(mode='after')
@@ -843,6 +817,9 @@ class EnrichedStep(Step):
             'leaves empty, copied from its check tool.'
         )
     )
+    # the dataset the step reads and the one it writes, set by the step
+    # dispatcher and added here, since the planner agent never needs to see
+    # or populate them
     input_dataset_uri: Optional[str] = None
     output_dataset_uri: Optional[str] = None
 
