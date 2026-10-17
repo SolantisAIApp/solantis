@@ -777,6 +777,11 @@ def _plan(
         # enrich each step with computed facts for what was left missing and
         # add dataset urls only used by downstream consumers of the plan
         enriched_plan = enrich_plan(plan, plan_context)
+        # TODO: drop steps whose check shows they fill nothing, take them out
+        # of other steps' depends_on and move their columns to
+        # columns_not_filled. Without it, an unvalidated forced plan can
+        # dispatch such a step, which fails its validation cell after paid
+        # engineer retries and fails every step that waits for it
 
         log.info(
             '🧠 [planner] plan emitted: %d steps, mode=%s',

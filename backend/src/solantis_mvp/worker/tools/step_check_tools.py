@@ -2,7 +2,7 @@
 
 import json
 import math
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 import polars as pl
 from langchain_core.tools import InjectedToolArg, tool
@@ -16,20 +16,20 @@ from solantis_mvp.worker.tools.exploration_tools import (
     _scan_source_file,
 )
 
-# share of a column's known values the join must reproduce for the column
-# to pass, since below it the source holds other values than the target
+# share of a column's known values a step must reproduce for the column to
+# pass, since below it the step's values differ from the target's
 KNOWN_VALUES_AGREEMENT_SHARE = 0.95
 # fewest known values compared for a column to count as verified, since
 # fewer cannot tell agreement from chance and the column passes unverified
 MIN_KNOWN_VALUES_COMPARED = 3
-# confidence of a passing join that could not compare known values, and the
+# confidence of a passing step that could not compare known values, and the
 # least a verified one gets, because its keys match and each cell has one value
-UNVERIFIED_JOIN_CONFIDENCE = 0.6
+UNVERIFIED_STEP_CONFIDENCE = 0.6
 # an unverified join that fills less than this share of a column's missing
 # values may match keys by coincidence, so it gets the lowest confidence
 RARE_MATCH_FILLED_SHARE = 0.1
 RARE_MATCH_CONFIDENCE = 0.4
-# z for 95 percent certainty, so a verified join's confidence is the agreement
+# z for 95 percent certainty, so a verified step's confidence is the agreement
 # rate its comparisons prove with that certainty (Wilson score lower bound)
 WILSON_Z = 1.96
 # rows shown in example_filled_rows and in example_known_rows, each
@@ -41,6 +41,12 @@ JOIN_NOT_FILLED_CAUSES = (
     'target key not in source',
     'matched source cell empty',
     'matched source rows disagree',
+)
+# why a missing cell stays empty after the lookup, checked in the same way
+LOOKUP_NOT_FILLED_CAUSES = (
+    'target key empty',
+    'no other row with the same key has a value',
+    'other rows with the same key disagree',
 )
 
 
@@ -354,14 +360,19 @@ def _count_source_join_results(
     return column_results
 
 
-def compute_join_confidence(column_results: list[dict]) -> float:
-    """Compute the expected confidence of a passing join step.
+def compute_check_confidence(
+    column_results: list[dict], use_rare_match_rule: bool
+) -> float:
+    """Compute the expected confidence of a step whose check passed.
 
     Args:
-        column_results: The counts per target column, as
-            _count_source_join_results returns them, e.g.
-            [{"column": "industry", "missing": 521, "filled": 472, ...,
-            "known_compared": 4341, "known_agreeing": 4341}].
+        column_results: The counts per target column, as the check's
+            counting function returns them, e.g. [{"column": "industry",
+            "missing": 521, "filled": 472, ..., "known_compared": 4341,
+            "known_agreeing": 4341}].
+        use_rare_match_rule: True for a join, whose keys can match by
+            coincidence across two files, False for a lookup within the
+            target, where a shared key always means the same thing.
 
     Returns:
         The confidence of the column with the weakest evidence, rounded
@@ -373,7 +384,7 @@ def compute_join_confidence(column_results: list[dict]) -> float:
         known_compared_count = column_result['known_compared']
         known_agreeing_count = column_result['known_agreeing']
         # with too few known values to compare, as in enrichment, how many
-        # missing values the join fills is the strongest signal. Under 10
+        # missing values a join fills is the strongest signal. Under 10
         # percent the matches may be coincidence, and above it likely right
         if known_compared_count < MIN_KNOWN_VALUES_COMPARED:
             filled_share = (
@@ -383,8 +394,9 @@ def compute_join_confidence(column_results: list[dict]) -> float:
             )
             confidences.append(
                 RARE_MATCH_CONFIDENCE
-                if filled_share < RARE_MATCH_FILLED_SHARE
-                else UNVERIFIED_JOIN_CONFIDENCE
+                if use_rare_match_rule
+                and filled_share < RARE_MATCH_FILLED_SHARE
+                else UNVERIFIED_STEP_CONFIDENCE
             )
             continue
         # with enough known values, the confidence is the lowest agreement
@@ -401,9 +413,9 @@ def compute_join_confidence(column_results: list[dict]) -> float:
                 + z_squared / (4 * known_compared_count**2)
             )
         ) / (1 + z_squared / known_compared_count)
-        # a verified join never ranks below an unverified one
+        # a verified step never ranks below an unverified one
         confidences.append(
-            max(UNVERIFIED_JOIN_CONFIDENCE, agreement_lower_bound)
+            max(UNVERIFIED_STEP_CONFIDENCE, agreement_lower_bound)
         )
     # the step is as trustworthy as its weakest column, and rounding down
     # keeps the confidence from claiming more than the evidence shows
@@ -470,23 +482,51 @@ def _write_source_join_summary(
     return '\n'.join(summary_lines)
 
 
-def _judge_source_join_step(
-    column_results: list[dict], source_handle: str
+def _judge_step_check(
+    column_results: list[dict],
+    strategy: Literal['source_join', 'target_lookup'],
+    source_handle: Optional[str] = None,
+    key_columns: Optional[list[str]] = None,
 ) -> tuple[str, str]:
-    """Decide whether a source join step can be planned as called and
-    write what the planner does next.
+    """Decide whether a checked step can be planned as called and write
+    what the planner does next.
 
     Args:
-        column_results: The counts per target column, as
-            _count_source_join_results returns them.
-        source_handle: The source's handle, e.g. "supplier_catalog".
+        column_results: The counts per target column, as the check's
+            counting function returns them.
+        strategy: The step's strategy, e.g. "source_join".
+        source_handle: The source a source_join step reads, e.g.
+            "supplier_catalog", or None for a lookup.
+        key_columns: The key columns of a target_lookup step, e.g.
+            ["instrument_id", "snapshot_date"], or None for a join.
 
     Returns:
         The result and the action, e.g. ("passed", "Plan this step as
-        called. Set `expected_confidence` to 0.99. 148 values are still
-        missing after this step ...") or ("failed", "This join does not
-        give the values of `unit_price_usd`, ...").
+        called. 148 values are still missing after this step ...") or
+        ("failed", "This join does not give the values of
+        `unit_price_usd`, ...").
+
+    Raises:
+        ValueError: For a strategy without a check tool.
     """
+    # the parts that go into the action's sentences, e.g. "{step_name} fills
+    # none of its 4 missing values", "known values agree with
+    # {source_reference} in only 1 of 11", "look for another way: {other_ways}"
+    if strategy == 'source_join':
+        step_name = 'this join'
+        source_reference = f'`{source_handle}`'
+        other_ways = (
+            'another key, another source column, another source, the '
+            'target itself or the web'
+        )
+    elif strategy == 'target_lookup':
+        step_name = 'this lookup'
+        keys_text = ', '.join(f'`{column}`' for column in key_columns or [])
+        source_reference = f'other rows with the same {keys_text}'
+        other_ways = 'another key, another source or the web'
+    else:
+        raise ValueError(f'no check tool for strategy {strategy!r}')
+
     # --- Columns the step cannot fill as called ---
     # each failed column with the reason, e.g. {"restocked_on":
     # "`restocked_on`: known values agree with `supplier_catalog` in only
@@ -497,7 +537,7 @@ def _judge_source_join_step(
         known_compared_count = column_result['known_compared']
         known_agreeing_count = column_result['known_agreeing']
         # with enough known values, under 95 percent agreeing means the
-        # source holds other values than the target
+        # step's values differ from the target's
         if known_compared_count >= MIN_KNOWN_VALUES_COMPARED:
             values_disagree = (
                 known_agreeing_count / known_compared_count
@@ -505,21 +545,21 @@ def _judge_source_join_step(
             )
         # with only one or two known values, one that disagrees fails the
         # column, since it is the only evidence there is and it says the
-        # source holds other values
+        # step's values differ
         else:
             values_disagree = known_agreeing_count < known_compared_count
-        # a join that gives none of a column's missing values a value
+        # a step that gives none of a column's missing values a value
         # cannot fill the column
         if column_result['filled'] == 0:
             failure_reasons[column] = (
-                f'`{column}`: this join fills none of its '
+                f'`{column}`: {step_name} fills none of its '
                 f'{column_result["missing"]:,} missing values.'
             )
-        # known values that disagree mean the values the join fills would
+        # known values that disagree mean the values the step fills would
         # be wrong too
         elif values_disagree:
             failure_reasons[column] = (
-                f'`{column}`: known values agree with `{source_handle}` in '
+                f'`{column}`: known values agree with {source_reference} in '
                 f'only {known_agreeing_count:,} of {known_compared_count:,}.'
             )
 
@@ -527,11 +567,7 @@ def _judge_source_join_step(
     # the step goes into the plan as called, and the values it leaves
     # missing are named so the planner looks for another step for them
     if not failure_reasons:
-        confidence = compute_join_confidence(column_results)
-        action = (
-            'Plan this step as called. Set `expected_confidence` to '
-            f'{confidence:.2f}.'
-        )
+        action = 'Plan this step as called.'
         still_missing_counts = {
             column_result['column']: column_result['cells_not_filled_count']
             for column_result in column_results
@@ -559,12 +595,11 @@ def _judge_source_join_step(
     # them and records a column as not fillable only when there is none
     if len(failure_reasons) == len(column_results):
         return 'failed', (
-            f'This join does not give the values of {failed_columns_text}. '
-            f'{reasons_text} Look for another way to fill them: another '
-            'key, another source column, another source, the target itself '
-            'or the web, and check that step. Record a column in '
-            '`columns_not_filled` only when you have found no way at all, '
-            'with what this check showed as the reason.'
+            f'{step_name.capitalize()} does not give the values of '
+            f'{failed_columns_text}. {reasons_text} Look for another way to '
+            f'fill them: {other_ways}, and check that step. Record a column '
+            'in `columns_not_filled` only when you have found no way at '
+            'all, with what this check showed as the reason.'
         )
     # some columns failed, so the planner checks the step again without
     # them and looks for another way to fill the failed ones
@@ -573,8 +608,7 @@ def _judge_source_join_step(
         f'{failed_columns_text} {verb} not done. {reasons_text} Take '
         f'{failed_columns_text} out of this step and call this check again '
         'with the other columns. Then look for another way to fill '
-        f'{failed_columns_text}: another key, another source column, '
-        'another source, the target itself or the web.'
+        f'{failed_columns_text}: {other_ways}.'
     )
 
 
@@ -821,7 +855,11 @@ def check_source_join_step(
     # count per column what the join fills and leaves empty, decide whether
     # the step passes and what the planner does next, and pick example rows
     column_results = _count_source_join_results(joined_lf, target_columns)
-    result, action = _judge_source_join_step(column_results, source_handle)
+    result, action = _judge_step_check(
+        column_results=column_results,
+        strategy='source_join',
+        source_handle=source_handle,
+    )
     filled_examples, known_examples = _pick_source_join_examples(
         joined_lf, target_columns, target_key_columns, source_columns
     )
