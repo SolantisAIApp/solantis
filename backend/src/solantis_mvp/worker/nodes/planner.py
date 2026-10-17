@@ -27,7 +27,12 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     format_missing_value_summary,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from solantis_mvp.worker.schemas.plan import STEP_CHECK_TOOLS, Plan
+from solantis_mvp.worker.schemas.plan import (
+    STEP_CHECK_TOOLS,
+    EnrichedPlan,
+    Plan,
+    enrich_plan,
+)
 from solantis_mvp.worker.schemas.state import (
     GraphError,
     PipelineBuilderState,
@@ -56,7 +61,7 @@ log = logging.getLogger('solantis.graph')
 class PlannerOutput(TypedDict, total=False):
     """Partial state update returned by the planner node."""
 
-    pending_plan: Plan
+    pending_plan: EnrichedPlan
     error: GraphError
 
 
@@ -301,22 +306,6 @@ def _build_messages(
         }
     # returns a list of langchain message objects, ready to be passed to the LLM
     return build_prompt_messages(prompt_ids, values_by_prompt)
-
-
-def _strip_uri_fields(plan: Plan) -> None:
-    """Reset URI tracking fields on each step to None in-place.
-
-    The LLM may populate `input_dataset_uri` / `output_dataset_uri`
-    even though these are runtime fields filled by the dispatcher
-    based on actual execution flow. Strip them here so downstream
-    code sees the canonical None sentinel.
-
-    Args:
-        plan: The planner's plan.
-    """
-    for step in plan.steps:
-        step.input_dataset_uri = None
-        step.output_dataset_uri = None
 
 
 def _name_error_location(
@@ -679,8 +668,8 @@ def _run_planner_agent_loop(
     # run's cost table yet, only counted as unmeasured
     record_unmeasured_call('planner')
     # TODO: validate the forced plan too; it skips every plan validator (web
-    # lookup rules, step columns, not_filled), so a broken plan can reach the
-    # gate
+    # lookup rules, step columns, passing checks, steps that fill nothing),
+    # so a broken plan can reach the gate
     forced_llm = llm.with_structured_output(plan_class)
     forced_plan = cast(
         Plan,
@@ -688,37 +677,6 @@ def _run_planner_agent_loop(
             messages + [HumanMessage(content='Submit your plan now.')]
         ),
     )
-    if plan_context is not None:
-        check_results = plan_context['tool_call_results'][
-            'count_missing_by_row_condition'
-        ]
-        # the forced plan skips the not_filled check: copy the count
-        # count_missing_by_row_condition returned where the planner called
-        # it, and log every entry whose count does not come from the tool
-        for step in forced_plan.steps:
-            for entry in step.not_filled:
-                returned_count = check_results.get(
-                    (entry.column, entry.row_condition_sql)
-                )
-                if returned_count is None:
-                    log.warning(
-                        '⚠️ [planner] forced plan: %s not_filled for %s has no '
-                        'count_missing_by_row_condition result, count %d '
-                        'unchecked',
-                        step.step_id,
-                        entry.column,
-                        entry.cells_not_filled_count,
-                    )
-                elif entry.cells_not_filled_count != returned_count:
-                    log.warning(
-                        '⚠️ [planner] forced plan: %s not_filled for %s count '
-                        '%d -> %d from count_missing_by_row_condition',
-                        step.step_id,
-                        entry.column,
-                        entry.cells_not_filled_count,
-                        returned_count,
-                    )
-                    entry.cells_not_filled_count = returned_count
     return forced_plan
 
 
@@ -816,18 +774,18 @@ def _plan(
                 )
             }
 
-        # strip URI fields the LLM may have populated; the dispatcher
-        # fills them based on actual execution flow
-        _strip_uri_fields(plan)
+        # enrich each step with computed facts for what was left missing and
+        # add dataset urls only used by downstream consumers of the plan
+        enriched_plan = enrich_plan(plan, plan_context)
 
         log.info(
             '🧠 [planner] plan emitted: %d steps, mode=%s',
-            len(plan.steps),
+            len(enriched_plan.steps),
             mode,
         )
         # the full plan as JSON, so a run's log keeps what the planner wrote
-        log.info('🧠 [planner] plan: %s', plan.model_dump_json())
-        return {'pending_plan': plan}
+        log.info('🧠 [planner] plan: %s', enriched_plan.model_dump_json())
+        return {'pending_plan': enriched_plan}
 
     except Exception as exc:
         log.exception('[planner] planning failed')
