@@ -1043,3 +1043,103 @@ def _group_target_by_key(
     # adds the new fill columns and replaces the two count columns, which
     # gives the frame this function returns
     return grouped_lf.with_columns(per_column_exprs)
+
+
+def _count_target_lookup_results(
+    grouped_lf: pl.LazyFrame, target_columns: list[str]
+) -> list[dict]:
+    """Count for each target column what the lookup fills, why the rest
+    stays empty, and how its known values agree with the other rows of
+    their key group.
+
+    Args:
+        grouped_lf: The target rows with the values of their key group, one
+            row per target row. Besides the target's columns it holds
+            - "__key_empty": True when a part of the row's key is empty.
+            and for each target column, e.g. "cost_basis",
+            - "__distinct_values_cost_basis": how many different values the
+              row's key group holds, 0 when none.
+            - "__rows_with_value_cost_basis": how many of the group's rows
+              hold a value.
+            - "__fill_cost_basis": the value that fills the cell, null
+              unless the group holds exactly one value.
+        target_columns: The target columns the step fills.
+
+    Returns:
+        One result per target column, e.g. [{"column": "cost_basis",
+        "missing": 3, "filled": 0, "cells_not_filled_count": 3, "causes":
+        {"no other row with the same key has a value": 3},
+        "known_compared": 9, "known_agreeing": 9}]. "causes" is left out
+        when every missing value is filled.
+    """
+    # one expression per target column, and each gives a struct of that
+    # column's counts, e.g. {"missing": 3, "filled": 0, ...}
+    column_count_exprs = []
+    for column in target_columns:
+        # --- Outcome of each missing cell ---
+        # expression for the column "__distinct_values_cost_basis", which
+        # holds per row the number of different values its key group has
+        distinct_values = pl.col(f'__distinct_values_{column}')
+        # expression giving one text label per row, the first cause that
+        # applies, or "filled" when the key group holds exactly one value.
+        # A missing cell stays empty for its cause
+        outcome = (
+            pl.when(pl.col('__key_empty'))
+            .then(pl.lit('target key empty'))
+            .when(distinct_values == 0)
+            .then(pl.lit('no other row with the same key has a value'))
+            .when(distinct_values > 1)
+            .then(pl.lit('other rows with the same key disagree'))
+            .otherwise(pl.lit('filled'))
+        )
+        missing = pl.col(column).is_null()
+        # per label, the number of missing cells with it, e.g. "filled"
+        label_count_exprs = [
+            (missing & (outcome == label)).sum().alias(label)
+            for label in ('filled', *LOOKUP_NOT_FILLED_CAUSES)
+        ]
+
+        # --- Known values compared with the other rows of their group ---
+        # a known value is compared when at least one other row of its
+        # group holds a value, since the group's count includes the cell
+        known_value_compared = pl.col(column).is_not_null() & (
+            pl.col(f'__rows_with_value_{column}') >= 2
+        )
+        # a compared value agrees only when its group holds one value. A
+        # group with several values cannot fill a cell, so none of its known
+        # values count as evidence that the lookup's values are right, even
+        # those that match each other, e.g. three "Lyon" next to one "Graz"
+        known_value_agrees = known_value_compared & (distinct_values == 1)
+        column_count_exprs.append(
+            pl.struct(
+                missing.sum().alias('missing'),
+                *label_count_exprs,
+                known_value_compared.sum().alias('known_compared'),
+                known_value_agrees.sum().alias('known_agreeing'),
+            ).alias(column)
+        )
+    # every column's counts in one pass, as one dict per column, e.g.
+    # {"cost_basis": {"missing": 3, "filled": 0, ...}, "unit_price": {...}}
+    counts = grouped_lf.select(column_count_exprs).collect().row(0, named=True)
+
+    # --- One result per column ---
+    column_results = []
+    for column in target_columns:
+        column_counts = counts[column]
+        causes = {
+            cause: column_counts[cause]
+            for cause in LOOKUP_NOT_FILLED_CAUSES
+            if column_counts[cause]
+        }
+        column_result = {
+            'column': column,
+            'missing': column_counts['missing'],
+            'filled': column_counts['filled'],
+            'cells_not_filled_count': sum(causes.values()),
+        }
+        if causes:
+            column_result['causes'] = causes
+        column_result['known_compared'] = column_counts['known_compared']
+        column_result['known_agreeing'] = column_counts['known_agreeing']
+        column_results.append(column_result)
+    return column_results
