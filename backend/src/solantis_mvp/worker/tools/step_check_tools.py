@@ -501,36 +501,42 @@ def _judge_step_check(
             ["instrument_id", "snapshot_date"], or None for a join.
 
     Returns:
-        The result and the action, e.g. ("passed", "Plan this step as
-        called. 148 values are still missing after this step ...") or
-        ("failed", "This join does not give the values of
+        The result and the action, e.g. ("passed", "This step can go into
+        your plan unchanged. 148 values are still missing after this step
+        ...") or ("failed", "This join does not give the values of
         `unit_price_usd`, ...").
 
     Raises:
         ValueError: For a strategy without a check tool.
     """
     # the parts that go into the action's sentences, e.g. "{step_name} fills
-    # none of its 4 missing values", "known values agree with
-    # {source_reference} in only 1 of 11", "look for another way: {other_ways}"
+    # none of its 4 missing values", "1 of 11 known values agree with
+    # {source_reference}", "look for another way: {other_ways}"
     if strategy == 'source_join':
         step_name = 'this join'
         source_reference = f'`{source_handle}`'
         other_ways = (
-            'another key, another source column, another source, the '
+            'another key, another source column, another source file, the '
             'target itself or the web'
         )
     elif strategy == 'target_lookup':
         step_name = 'this lookup'
-        keys_text = ', '.join(f'`{column}`' for column in key_columns or [])
-        source_reference = f'other rows with the same {keys_text}'
-        other_ways = 'another key, another source or the web'
+        # the key columns in backticks joined with commas and a final
+        # "and", e.g. "`instrument_id` and `snapshot_date`"
+        quoted_keys = [f'`{column}`' for column in key_columns or []]
+        keys_text = ' and '.join(
+            [', '.join(quoted_keys[:-1]), quoted_keys[-1]]
+            if len(quoted_keys) > 1
+            else quoted_keys
+        )
+        source_reference = f'other rows sharing the same {keys_text}'
+        other_ways = 'another key, a source file or the web'
     else:
         raise ValueError(f'no check tool for strategy {strategy!r}')
 
     # --- Columns the step cannot fill as called ---
     # each failed column with the reason, e.g. {"restocked_on":
-    # "`restocked_on`: known values agree with `supplier_catalog` in only
-    # 0 of 10."}
+    # "`restocked_on`: 0 of 10 known values agree with `supplier_catalog`."}
     failure_reasons = {}
     for column_result in column_results:
         column = column_result['column']
@@ -559,15 +565,16 @@ def _judge_step_check(
         # be wrong too
         elif values_disagree:
             failure_reasons[column] = (
-                f'`{column}`: known values agree with {source_reference} in '
-                f'only {known_agreeing_count:,} of {known_compared_count:,}.'
+                f'`{column}`: only {known_agreeing_count:,} of '
+                f'{known_compared_count:,} known values agree with '
+                f'{source_reference}.'
             )
 
     # --- Passed ---
-    # the step goes into the plan as called, and the values it leaves
+    # the step goes into the plan unchanged, and the values it leaves
     # missing are named so the planner looks for another step for them
     if not failure_reasons:
-        action = 'Plan this step as called.'
+        action = 'This step can go into your plan unchanged.'
         still_missing_counts = {
             column_result['column']: column_result['cells_not_filled_count']
             for column_result in column_results
@@ -603,9 +610,8 @@ def _judge_step_check(
         )
     # some columns failed, so the planner checks the step again without
     # them and looks for another way to fill the failed ones
-    verb = 'is' if len(failure_reasons) == 1 else 'are'
     return 'failed', (
-        f'{failed_columns_text} {verb} not done. {reasons_text} Take '
+        f'{failed_columns_text} cannot be filled this way. {reasons_text} Take '
         f'{failed_columns_text} out of this step and call this check again '
         'with the other columns. Then look for another way to fill '
         f'{failed_columns_text}: {other_ways}.'
