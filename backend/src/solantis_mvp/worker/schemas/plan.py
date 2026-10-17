@@ -853,3 +853,56 @@ class EnrichedPlan(Plan):
 
     # the one field it changes, its steps are EnrichedStep instead of Step
     steps: list[EnrichedStep]
+
+
+def enrich_plan(plan: Plan, plan_context: Optional[dict]) -> EnrichedPlan:
+    """Build the enriched plan from the plan the planner agent loop
+    returns, each step with the missing values its check found it leaves
+    empty.
+
+    Args:
+        plan: The validated plan the planner wrote.
+        plan_context: The plan context with the recorded check results,
+            as find_step_check reads them.
+
+    Returns:
+        The plan as an EnrichedPlan, each step with its not_filled, e.g.
+        [NotFilled(column="manager_name", cells_not_filled_count=13,
+        causes={"target key not in source": 9, ...})].
+    """
+    enriched_steps = []
+    for step in plan.steps:
+        # the newest recorded call of the step's check tool that names the
+        # step's target columns, source and source columns
+        check = find_step_check(step, plan_context)
+        # TODO: a strategy without a check tool yet (target_lookup,
+        # target_compute, web_lookup, general_knowledge) counts as filling
+        # every missing value until its tool records what it leaves empty
+        if check is None:
+            not_filled = [
+                NotFilled(column=column, cells_not_filled_count=0)
+                for column in step.target_columns
+            ]
+        # one item per target column, also count 0 for a column the step
+        # fills fully
+        else:
+            not_filled = [
+                NotFilled(
+                    column=column_result['column'],
+                    cells_not_filled_count=column_result[
+                        'cells_not_filled_count'
+                    ],
+                    causes=column_result.get('causes', {}),
+                )
+                for column_result in check['columns']
+            ]
+        # the step's fields with not_filled added; not passing a plan
+        # context skips the validation the step already passed
+        enriched_steps.append(
+            EnrichedStep(**step.model_dump(), not_filled=not_filled)
+        )
+    # the plan's fields with its steps replaced by the enriched steps, also
+    # built without a plan context
+    return EnrichedPlan(
+        **plan.model_dump(exclude={'steps'}), steps=enriched_steps
+    )
