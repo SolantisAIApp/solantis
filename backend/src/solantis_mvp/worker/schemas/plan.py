@@ -582,6 +582,102 @@ class Step(BaseModel):
         return self
 
 
+def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
+    """Find the recorded result of a step's check tool.
+
+    Args:
+        step: A plan step.
+        plan_context: The plan context; its "tool_call_results" hold,
+            under each check tool's name, the results the planner got in
+            call order, each {"args": the call's arguments, "result":
+            "passed" or "failed", "columns": one line per target column
+            with its counts}. None when the plan is built without it.
+
+    Returns:
+        The last result whose arguments name the step's target columns,
+        source handle and source columns, in any order, e.g. {"args":
+        {"target_columns": ["industry"], "source_handle":
+        "company_directory", ...}, "result": "passed", "columns": [...]}.
+        None when the step's strategy has no check tool, the context is
+        None or no call matches the step.
+    """
+    if plan_context is None:
+        return None
+    tool_name = STEP_CHECK_TOOLS.get(step.strategy)
+    if tool_name is None:
+        return None
+    # a check call belongs to the step whose target columns, source and
+    # source columns it names
+    step_values = {
+        'target_columns': set(step.target_columns),
+        'source_handle': step.source_handle,
+        'source_columns': set(step.source_columns),
+    }
+    checks = plan_context['tool_call_results'].get(tool_name, [])
+    # newest call first: after a failed check the planner calls again with
+    # the changed step, and that later call is the one that counts
+    for check in reversed(checks):
+        # the call's values of the arguments it shares with the step, e.g.
+        # {"target_columns": {"industry"}, "source_handle": "crm_source"}
+        call_values = {
+            name: set(value) if isinstance(value, list) else value
+            for name, value in check['args'].items()
+            if name in step_values
+        }
+        # the call checked this step when every shared argument agrees
+        if all(
+            step_values[name] == value for name, value in call_values.items()
+        ):
+            return check
+    return None
+
+
+def _require_passing_checks(
+    steps: list[Step],
+    plan_context: Optional[dict],
+) -> None:
+    """Check that every step whose strategy has a check tool passed it.
+
+    Args:
+        steps: The plan's steps.
+        plan_context: The plan context with the recorded check results, as
+            find_step_check reads it. None when the plan is built without
+            it, and then nothing is checked.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: If one or more steps have no recorded check or a
+            failed one. The message names every such step, one after the
+            other, e.g. "step_1 has no passing `check_source_join_step`
+            result for `industry`, `country` from `company_directory`. ...
+            step_3 has no passing ...".
+    """
+    if plan_context is None:
+        return
+    problems = []
+    for step in steps:
+        tool_name = STEP_CHECK_TOOLS.get(step.strategy)
+        if tool_name is None:
+            continue
+        # the newest call of the step's check tool with the step's target
+        # columns, source and source columns, or None
+        check = find_step_check(step, plan_context)
+        # the planner never checked the step as written, or its newest
+        # check failed
+        if check is None or check['result'] != 'passed':
+            columns = ', '.join(f'`{column}`' for column in step.target_columns)
+            problems.append(
+                f'{step.step_id} has no passing `{tool_name}` result for '
+                f'{columns} from `{step.source_handle}`. Call it with the '
+                'step as written and read its result. Plan the step only '
+                'when its result is passed, or drop the step.'
+            )
+    if problems:
+        raise ValueError(' '.join(problems))
+
+
 def _check_steps_fill_values(
     steps: list[Step],
     plan_context: Optional[dict],
@@ -592,17 +688,18 @@ def _check_steps_fill_values(
         steps: The plan's steps in run order.
         plan_context: The plan context; its "missing_counts" hold each
             column's missing count from the missing value report, e.g.
-            {"price": 37, "city": 5}. None when the plan is built without
-            it, and then nothing is checked.
+            {"price": 37, "city": 5}, and its "tool_call_results" hold the
+            recorded check results, as find_step_check reads them. None
+            when the plan is built without it, and then nothing is checked.
 
     Returns:
         None.
 
     Raises:
-        ValueError: If a step's not_filled count equals, for every one of
-            its columns, the missing values still left before the step,
-            e.g. "step_3 fills no missing value: cost_basis has 3 missing
-            values before it and its not_filled says 3. ...".
+        ValueError: If a step's check leaves, for every one of its
+            columns, at least the missing values still left before the
+            step, e.g. "step_3 fills no missing value: `cost_basis` has 3
+            missing values before it and its check leaves 3 empty. ...".
     """
     if plan_context is None:
         return
@@ -616,12 +713,17 @@ def _check_steps_fill_values(
             column: still_missing.get(column, 0)
             for column in step.target_columns
         }
+        check = find_step_check(step, plan_context)
         # the missing cells of each step column after the step runs, from
-        # the step's own not_filled entries
-        missing_after_step = {
-            entry.column: entry.cells_not_filled_count
-            for entry in step.not_filled
-        }
+        # its check; a step without a check counts as filling them all
+        missing_after_step = (
+            {
+                line['column']: line['cells_not_filled_count']
+                for line in check['columns']
+            }
+            if check
+            else {}
+        )
         # the step fills nothing when no column has fewer missing cells
         # after it than before
         if all(
@@ -629,14 +731,16 @@ def _check_steps_fill_values(
             for column, missing_before in missing_before_step.items()
         ):
             details = ', '.join(
-                f'{column} has {missing_before} missing values before it '
-                f'and its not_filled says {missing_after_step.get(column)}'
+                f'`{column}` has {missing_before} missing values before it '
+                f'and its check leaves {missing_after_step.get(column, 0)} '
+                'empty'
                 for column, missing_before in missing_before_step.items()
             )
+            columns = ', '.join(f'`{column}`' for column in step.target_columns)
             problems.append(
-                f'{step.step_id} fills no missing value: {details}. A step '
-                'that fills nothing cannot be planned. Drop it and record '
-                'its columns in columns_not_filled with the reason.'
+                f'{step.step_id} fills no missing value: {details}. Drop it. '
+                f'Fill {columns} with a different source or strategy, or '
+                "record it in `columns_not_filled` with the check's reason."
             )
         # what the step leaves missing is what the next step starts from; a
         # count above the earlier one keeps the earlier one
