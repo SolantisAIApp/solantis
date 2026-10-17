@@ -16,7 +16,7 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.plan import Plan
+from solantis_mvp.worker.schemas.plan import EnrichedPlan
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import DatasetProfile
 
@@ -512,7 +512,7 @@ def _resolve_source(
 
 
 def build_lookup_columns(
-    plan: Optional[Plan],
+    plan: Optional[EnrichedPlan],
     sources_metadata: list,
 ) -> dict[tuple[str, str], list[str]]:
     """Map each (source, target column) to the columns to look up in.

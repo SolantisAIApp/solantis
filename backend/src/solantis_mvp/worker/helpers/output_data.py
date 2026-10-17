@@ -23,7 +23,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.helpers.text_formatting import find_error_line
-from solantis_mvp.worker.schemas.plan import Plan, Step
+from solantis_mvp.worker.schemas.plan import EnrichedPlan, EnrichedStep
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import UncommittedFills
 from solantis_mvp.worker.schemas.step_execution import StepStatus
@@ -486,7 +486,7 @@ def validate_recovery_output_quality(
 # the list, so the covariant Sequence type accepts plan.steps directly
 # without a cast.
 def _format_step_descriptions(
-    steps: Sequence[Step],
+    steps: Sequence[EnrichedStep],
     step_statuses: Sequence[StepStatus],
 ) -> str:
     """Format plan steps with their status as context for the summary LLM.
@@ -528,7 +528,7 @@ def _format_step_descriptions(
 
 
 def _build_step_summary_fallback(
-    steps: Sequence[Step],
+    steps: Sequence[EnrichedStep],
     step_statuses: Sequence[StepStatus],
 ) -> str:
     """Deterministic fallback for step summary when LLM fails.
@@ -686,7 +686,7 @@ def _revert_handles(
 
 
 def build_text_summary_md(
-    plan: Optional[Plan],
+    plan: Optional[EnrichedPlan],
     run_stats: dict,
     uncommitted_fills: list[UncommittedFills],
     step_statuses: Sequence[StepStatus],
