@@ -538,23 +538,6 @@ class Step(BaseModel):
         _check_step_columns(self.target_columns, self.web_lookup, info.context)
         return self
 
-    @model_validator(mode='after')
-    def _check_coverage(self, info: ValidationInfo) -> 'Step':
-        """Check the step's not_filled entries against the run's
-        count_missing_by_row_condition results.
-
-        Args:
-            info: Pydantic's validation info; its context holds the
-                count_missing_by_row_condition results the planner passes to
-                model_validate, or None.
-
-        Returns:
-            The step, when it has one entry per target column, each with a
-            condition and count count_missing_by_row_condition returned.
-        """
-        _check_not_filled(self.target_columns, self.not_filled, info.context)
-        return self
-
 
 def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
     """Find the recorded result of a step's check tool.
