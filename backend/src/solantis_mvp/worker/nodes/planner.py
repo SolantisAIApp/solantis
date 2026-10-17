@@ -27,7 +27,7 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     format_missing_value_summary,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from solantis_mvp.worker.schemas.plan import Plan
+from solantis_mvp.worker.schemas.plan import STEP_CHECK_TOOLS, Plan
 from solantis_mvp.worker.schemas.state import (
     GraphError,
     PipelineBuilderState,
@@ -48,6 +48,7 @@ from solantis_mvp.worker.tools.exploration_tools import (
     target_compute_spot_check,
     web_source_spot_check,
 )
+from solantis_mvp.worker.tools.step_check_tools import check_source_join_step
 
 log = logging.getLogger('solantis.graph')
 
@@ -73,6 +74,8 @@ FINAL_TURN_TOOLS = (
     # every not_filled count comes from this tool, also when a rejected
     # plan has to be fixed in the last turns
     'count_missing_by_row_condition',
+    # a source join step needs a passing check before it goes into the plan
+    'check_source_join_step',
 )
 FINAL_TURNS_MESSAGE = (
     'You have explored enough. Build the plan from what you have learned '
@@ -181,6 +184,7 @@ EXPLORATION_TOOLS = [
     explore_missing_cells,
     count_missing_by_row_condition,
     target_compute_spot_check,
+    check_source_join_step,
     query_target_dataset,
     list_sources,
     explore_source_rows,
@@ -625,6 +629,32 @@ def _run_planner_agent_loop(
                         check_results[
                             (reply['column'], reply['row_condition_sql'])
                         ] = reply['missing_rows_matching']
+                if (
+                    tool_call['name'] in STEP_CHECK_TOOLS.values()
+                    and plan_context is not None
+                ):
+                    # an error reply, e.g. "Unknown target column ...", is
+                    # plain text, not JSON, and gives no check to record
+                    try:
+                        reply = json.loads(result)
+                    except json.JSONDecodeError:
+                        reply = None
+                    if reply:
+                        # the list in plan_context for this check tool, so
+                        # each call of a strategy's check tool is appended
+                        # to the context directly
+                        step_checks = plan_context['tool_call_results'][
+                            tool_call['name']
+                        ]
+                        # the call's args as the planner passed them, with
+                        # the result and column counts of its reply
+                        step_checks.append(
+                            {
+                                'args': tool_call['args'],
+                                'result': reply['result'],
+                                'columns': reply['columns'],
+                            }
+                        )
             messages.append(
                 ToolMessage(content=result, tool_call_id=tool_call['id'])
             )
@@ -750,7 +780,12 @@ def _plan(
             },
             # results of tool calls the validators check the plan against,
             # keyed by tool name, filled while the planner explores
-            'tool_call_results': {'count_missing_by_row_condition': {}},
+            'tool_call_results': {
+                'count_missing_by_row_condition': {},
+                # one entry per call, oldest first, with its args, result
+                # and column counts
+                'check_source_join_step': [],
+            },
         }
         if state.missing_value_report
         else None
