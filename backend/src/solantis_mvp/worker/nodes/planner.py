@@ -692,7 +692,7 @@ def _plan(
             after plan review feedback.
 
     Returns:
-        {'pending_plan': Plan} on success,
+        {'pending_plan': EnrichedPlan} on success,
         {'error': GraphError} on failure.
     """
     # validate required state
@@ -813,7 +813,7 @@ def planner(state: PipelineBuilderState) -> PlannerOutput:
         state: Current PipelineBuilderState.
 
     Returns:
-        {'pending_plan': Plan} on success,
+        {'pending_plan': EnrichedPlan} on success,
         {'error': GraphError} on failure.
     """
     # reviewer feedback revises the prior plan; otherwise plan from scratch

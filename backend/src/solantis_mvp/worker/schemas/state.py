@@ -9,7 +9,7 @@ from solantis_mvp.schemas.graph_response import RunResult
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.plan import Plan
+from solantis_mvp.worker.schemas.plan import EnrichedPlan
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -125,7 +125,7 @@ class PipelineBuilderState(BaseModel):
     user_context: Optional[str] = None
 
     # planner writes here, human_gate_handler shows it to the user
-    pending_plan: Optional[Plan] = None
+    pending_plan: Optional[EnrichedPlan] = None
     # translator writes the user-facing version of pending_plan here
     user_plan: Optional[UserPlan] = None
 
@@ -135,7 +135,7 @@ class PipelineBuilderState(BaseModel):
 
     # human_gate_handler writes here on the user's approval — this is the
     # official plan
-    plan: Optional[Plan] = None
+    plan: Optional[EnrichedPlan] = None
 
     # how many gates of each kind the user has answered
     gate_counts: dict[str, int] = {}
@@ -191,7 +191,7 @@ class FillGraphState(BaseModel):
     sample_json: Optional[str] = None
 
     # subgraph outputs (key-match writeback from PipelineBuilderState)
-    plan: Optional[Plan] = None
+    plan: Optional[EnrichedPlan] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
     result_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
