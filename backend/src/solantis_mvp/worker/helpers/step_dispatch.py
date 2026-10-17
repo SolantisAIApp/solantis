@@ -58,7 +58,7 @@ def find_ready_steps(state: PipelineBuilderState) -> list[EnrichedStep]:
             step_statuses populated.
 
     Returns:
-        A list of Step entries ready for dispatch. Empty if
+        A list of EnrichedStep entries ready for dispatch. Empty if
         no plan is set or no step currently satisfies the readiness
         conditions.
     """
