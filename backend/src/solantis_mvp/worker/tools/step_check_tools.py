@@ -933,3 +933,113 @@ def _validate_check_target_lookup_step_args(
                 'so the key cannot be one of the columns it fills.'
             )
     return None
+
+
+def _group_target_by_key(
+    target_lf: pl.LazyFrame,
+    target_columns: list[str],
+    key_columns: list[str],
+) -> pl.LazyFrame:
+    """Give every target row the values its key group holds.
+
+    A key group is all rows that share the same values in the key columns.
+
+    Args:
+        target_lf: The target dataset.
+        target_columns: The target columns the step fills.
+        key_columns: The target columns whose shared values make a group.
+
+    Returns:
+        The target rows in file order with these columns added:
+        "__key_empty", and for each target column, e.g. "city",
+        "__distinct_values_city", how many different values the row's key
+        group holds, "__rows_with_value_city", how many of the group's rows
+        hold a value, and "__fill_city", the value that fills the cell
+        when the group holds exactly one. Empty cells are left out of all
+        three. For target column "city" with key "office_id", shown as
+        two parts of one frame:
+
+        office_id  city  __key_empty  __distinct_values_city
+        K1         Lyon  false        1
+        K1         null  false        1
+        D1         Bern  false        2
+        D1         Genf  false        2
+        D1         null  false        2
+        X9         null  false        0
+        null       null  true         0
+
+        office_id  __rows_with_value_city  __fill_city
+        K1         1                       Lyon
+        K1         1                       Lyon
+        D1         2                       null
+        D1         2                       null
+        D1         2                       null
+        X9         0                       null
+        null       0                       null
+
+        The target's other columns and the group's own columns, e.g.
+        "__first_city", stay in the frame too.
+    """
+    # --- Values per key group ---
+    # per target column, the number of different values, the number of
+    # rows with a value and the first value, empty cells left out
+    distinct_value_exprs = [
+        pl.col(column)
+        .drop_nulls()
+        .n_unique()
+        .alias(f'__distinct_values_{column}')
+        for column in target_columns
+    ]
+    rows_with_value_exprs = [
+        pl.col(column).count().alias(f'__rows_with_value_{column}')
+        for column in target_columns
+    ]
+    first_value_exprs = [
+        pl.col(column).drop_nulls().first().alias(f'__first_{column}')
+        for column in target_columns
+    ]
+    key_groups_lf = (
+        target_lf.select(key_columns + target_columns)
+        # a row with an empty key part belongs to no key group
+        .drop_nulls(key_columns)
+        # one row per key group, e.g. {"office_id": "D1",
+        # "__distinct_values_city": 2, "__rows_with_value_city": 2,
+        # "__first_city": "Bern"}
+        .group_by(key_columns)
+        .agg(distinct_value_exprs + rows_with_value_exprs + first_value_exprs)
+    )
+
+    # --- Target rows with the values of their key group ---
+    grouped_lf = (
+        # a left join keeps every target row in file order, and a row with
+        # an empty key part finds no group, since a null key never matches
+        target_lf.join(
+            key_groups_lf, on=key_columns, how='left', maintain_order='left'
+        ).with_columns(
+            pl.any_horizontal(
+                [pl.col(column).is_null() for column in key_columns]
+            ).alias('__key_empty')
+        )
+    )
+    # three expressions per target column for with_columns below
+    per_column_exprs = []
+    for column in target_columns:
+        # the joined distinct value count with fill_null(0) turning the null
+        # of a row that found no group into 0, still unevaluated
+        distinct_values = pl.col(f'__distinct_values_{column}').fill_null(0)
+        per_column_exprs += [
+            # alias gives each count its joined column's name, so
+            # with_columns replaces that column with the 0-filled one
+            distinct_values.alias(f'__distinct_values_{column}'),
+            pl.col(f'__rows_with_value_{column}')
+            .fill_null(0)
+            .alias(f'__rows_with_value_{column}'),
+            # when/then takes the group's first value where the distinct
+            # count is 1, and gives null in every other row
+            pl.when(distinct_values == 1)
+            .then(pl.col(f'__first_{column}'))
+            .alias(f'__fill_{column}'),
+        ]
+    # adds the new fill columns and replaces the two count columns, which
+    # gives the frame this function returns
+    return grouped_lf.with_columns(per_column_exprs)
