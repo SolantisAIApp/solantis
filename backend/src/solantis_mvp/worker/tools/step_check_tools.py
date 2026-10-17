@@ -463,7 +463,7 @@ def _write_source_join_summary(
             for cause, count in column_result.get('causes', {}).items()
         )
         # a column with too few known values compared is named unverified,
-        # so the planner sees why its confidence is low
+        # so the planner sees its values could not be checked
         unverified_text = (
             ''
             if column_result['known_compared'] >= MIN_KNOWN_VALUES_COMPARED
@@ -510,7 +510,7 @@ def _judge_step_check(
         ValueError: For a strategy without a check tool.
     """
     # the parts that go into the action's sentences, e.g. "{step_name} fills
-    # none of its 4 missing values", "1 of 11 known values agree with
+    # none of its 4 missing values", "only 1 of 11 known values agree with
     # {source_reference}", "look for another way: {other_ways}"
     if strategy == 'source_join':
         step_name = 'this join'
@@ -534,9 +534,10 @@ def _judge_step_check(
     else:
         raise ValueError(f'no check tool for strategy {strategy!r}')
 
-    # --- Columns the step cannot fill as called ---
+    # --- Columns the step cannot fill unchanged ---
     # each failed column with the reason, e.g. {"restocked_on":
-    # "`restocked_on`: 0 of 10 known values agree with `supplier_catalog`."}
+    # "`restocked_on`: only 0 of 10 known values agree with
+    # `supplier_catalog`."}
     failure_reasons = {}
     for column_result in column_results:
         column = column_result['column']
@@ -888,3 +889,47 @@ def check_source_join_step(
         },
         default=str,
     )
+
+
+def _validate_check_target_lookup_step_args(
+    target_lf: pl.LazyFrame,
+    target_columns: list[str],
+    key_columns: list[str],
+) -> Optional[str]:
+    """Validate the arguments of a check_target_lookup_step call against
+    the data.
+
+    Args:
+        target_lf: The target dataset.
+        target_columns: The target columns the step fills.
+        key_columns: The target columns whose shared values make rows hold
+            the same values.
+
+    Returns:
+        One sentence naming the problem, e.g. "Unknown target column
+        'region'. The target has the columns [...].", or None when the
+        arguments fit the data.
+    """
+    if not target_columns or not key_columns:
+        return 'target_columns and key_columns need at least one column.'
+    target_names = [
+        name
+        for name in target_lf.collect_schema().names()
+        if name != 'solantis_idx'
+    ]
+    for name in [*target_columns, *key_columns]:
+        if name not in target_names:
+            return (
+                f'Unknown target column {name!r}. The target has the columns '
+                f'{target_names}.'
+            )
+    # a key column's missing values cannot be filled from rows that share
+    # the key, since the key is what the rows share
+    for name in target_columns:
+        if name in key_columns:
+            return (
+                f'{name!r} is in both target_columns and key_columns. A '
+                'lookup fills a column from other rows with the same key, '
+                'so the key cannot be one of the columns it fills.'
+            )
+    return None
