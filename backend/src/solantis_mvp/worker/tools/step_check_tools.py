@@ -1,0 +1,846 @@
+"""Checks the planner runs on a step before it plans the step."""
+
+import json
+import math
+from typing import Annotated, Optional
+
+import polars as pl
+from langchain_core.tools import InjectedToolArg, tool
+
+from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+from solantis_mvp.worker.tools.exploration_tools import (
+    _build_match_check,
+    _pick_random_rows,
+    _resolve_source,
+    _scan_source_file,
+)
+
+# share of a column's known values the join must reproduce for the column
+# to pass, since below it the source holds other values than the target
+KNOWN_VALUES_AGREEMENT_SHARE = 0.95
+# fewest known values compared for a column to count as verified, since
+# fewer cannot tell agreement from chance and the column passes unverified
+MIN_KNOWN_VALUES_COMPARED = 3
+# confidence of a passing join that could not compare known values, and the
+# least a verified one gets, because its keys match and each cell has one value
+UNVERIFIED_JOIN_CONFIDENCE = 0.6
+# an unverified join that fills less than this share of a column's missing
+# values may match keys by coincidence, so it gets the lowest confidence
+RARE_MATCH_FILLED_SHARE = 0.1
+RARE_MATCH_CONFIDENCE = 0.4
+# z for 95 percent certainty, so a verified join's confidence is the agreement
+# rate its comparisons prove with that certainty (Wilson score lower bound)
+WILSON_Z = 1.96
+# rows shown in example_filled_rows and in example_known_rows, each
+JOIN_EXAMPLE_ROW_COUNT = 5
+# why a missing cell stays empty after the join, in the order they are
+# checked, and a cell gets the first that applies so the counts never overlap
+JOIN_NOT_FILLED_CAUSES = (
+    'target key empty',
+    'target key not in source',
+    'matched source cell empty',
+    'matched source rows disagree',
+)
+
+
+def _validate_check_source_join_step_args(
+    target_lf: pl.LazyFrame,
+    source_lf: pl.LazyFrame,
+    target_columns: list[str],
+    source_handle: str,
+    target_key_columns: list[str],
+    source_key_columns: list[str],
+    source_columns: list[str],
+) -> Optional[str]:
+    """Validate the arguments of a check_source_join_step call against the
+    data.
+
+    Args:
+        target_lf: The target dataset.
+        source_lf: The source the step reads.
+        target_columns: The target columns the step fills.
+        source_handle: The source's handle, e.g. "company_directory".
+        target_key_columns: The target columns that find a row's match.
+        source_key_columns: The source columns they match, in order.
+        source_columns: The source column that fills each target column.
+
+    Returns:
+        One sentence naming the problem, e.g. "Unknown target column
+        'region'. The target has the columns [...].", or None when the
+        arguments fit the data.
+    """
+    if not target_columns or not target_key_columns:
+        return 'target_columns and target_key_columns need at least one column.'
+    # the source column that fills a target column and the source key that
+    # matches a target key are found by position
+    if len(target_columns) != len(source_columns):
+        return (
+            'target_columns and source_columns must have the same length: '
+            'source_columns names the source column that fills each target '
+            'column, in the same order.'
+        )
+    if len(target_key_columns) != len(source_key_columns):
+        return (
+            'target_key_columns and source_key_columns must have the same '
+            'length: source_key_columns names the source column that '
+            'matches each target key column, in the same order.'
+        )
+    target_names = [
+        name
+        for name in target_lf.collect_schema().names()
+        if name != 'solantis_idx'
+    ]
+    for name in [*target_columns, *target_key_columns]:
+        if name not in target_names:
+            return (
+                f'Unknown target column {name!r}. The target has the columns '
+                f'{target_names}.'
+            )
+    source_names = source_lf.collect_schema().names()
+    for name in [*source_columns, *source_key_columns]:
+        if name not in source_names:
+            return (
+                f'Unknown column {name!r} in {source_handle!r}. It has the '
+                f'columns {source_names}.'
+            )
+    return None
+
+
+def _join_target_to_source(
+    target_lf: pl.LazyFrame,
+    source_lf: pl.LazyFrame,
+    target_columns: list[str],
+    target_key_columns: list[str],
+    source_key_columns: list[str],
+    source_columns: list[str],
+) -> pl.LazyFrame:
+    """Join every target row to the source rows of its key.
+
+    Args:
+        target_lf: The target dataset.
+        source_lf: The source the step reads.
+        target_columns: The target columns the step fills.
+        target_key_columns: The target columns that find a row's match.
+        source_key_columns: The source columns they match, in order.
+        source_columns: The source column that fills each target column.
+
+    Returns:
+        The target rows with these columns added: "__key_empty" and
+        "__key_in_source", and for each target column, e.g. "industry",
+        "__source_values_industry", how many different values the
+        source rows of the key hold, "__fill_industry", the value that
+        fills the cell, and "__known_industry", the target's own value
+        in the form it is compared in. For target column "city" joined
+        on "office_id", shown as two parts of one frame:
+
+        office_id  city  __key_empty  __key_in_source
+        K1         Lyon  false        true
+        M1         null  false        true
+        D1         null  false        true
+        X9         null  false        false
+        null       null  true         false
+
+        office_id  __source_values_city  __fill_city  __known_city
+        K1         1                     Lyon         Lyon
+        M1         1                     Oslo         null
+        D1         2                     null         null
+        X9         0                     null         null
+        null       0                     null         null
+
+        The target's other columns and the join's own columns, e.g.
+        "__key_0", stay in the frame too.
+    """
+    # --- Key and value columns ---
+    # one shared name per pair of key columns, e.g. "__key_0" for target
+    # "company_domain" and source "domain", so both sides join on it
+    key_names = [f'__key_{index}' for index in range(len(target_key_columns))]
+    # the source column names the step reads, each once and in order, e.g.
+    # ["industry", "country"], since two target columns can read the same one
+    value_columns = list(dict.fromkeys(source_columns))
+
+    # --- Source values per key ---
+    # keys match as text, so an id read as a number in one file and as
+    # text in the other still matches
+    source_key_exprs = [
+        pl.col(column).cast(pl.String).alias(key_name)
+        for column, key_name in zip(source_key_columns, key_names)
+    ]
+    # several source rows of one key fill a cell only when they agree on one
+    # value, and empty source cells hold no value so they are skipped
+    value_count_exprs = [
+        pl.col(column).drop_nulls().n_unique().alias(f'__values_{column}')
+        for column in value_columns
+    ]
+    first_value_exprs = [
+        pl.col(column).drop_nulls().first().alias(f'__first_{column}')
+        for column in value_columns
+    ]
+    source_by_key_lf = (
+        # the source's keys under the shared key names, and its value columns
+        source_lf.select(source_key_exprs + value_columns)
+        # a source row with an empty key part matches no target row
+        .drop_nulls(key_names)
+        # one group per key, holding all source rows of that key
+        .group_by(key_names)
+        # one row per key with its source row count, and per value column
+        # the number of different values and the first value, e.g.
+        # {"__key_0": "lumen.io", "__source_rows": 2,
+        #  "__values_industry": 2, "__first_industry": "Retail"}
+        .agg(
+            [pl.len().alias('__source_rows')]
+            + value_count_exprs
+            + first_value_exprs
+        )
+    )
+
+    # --- Target rows joined to the source values of their key ---
+    target_key_exprs = [
+        pl.col(column).cast(pl.String).alias(key_name)
+        for column, key_name in zip(target_key_columns, key_names)
+    ]
+    joined_lf = (
+        # add the target's key columns under the shared key names
+        target_lf.with_columns(target_key_exprs)
+        # a left join keeps every target row, and a row whose key is not in
+        # the source gets nulls in the source columns. A null key never
+        # matches, so a row with an empty key part finds no source row either
+        .join(source_by_key_lf, on=key_names, how='left')
+        # flag the rows with an empty key part, and the rows whose key the
+        # source holds, read from the source row count the join added
+        .with_columns(
+            pl.any_horizontal(
+                [pl.col(key_name).is_null() for key_name in key_names]
+            ).alias('__key_empty'),
+            pl.col('__source_rows').is_not_null().alias('__key_in_source'),
+        )
+    )
+
+    # --- Fill and known values per target column ---
+    target_schema = target_lf.collect_schema()
+    source_schema = source_lf.collect_schema()
+    per_column_exprs = []
+    for target_column, source_column in zip(target_columns, source_columns):
+        source_values = pl.col(f'__values_{source_column}').fill_null(0)
+        fill_value = pl.when(source_values == 1).then(
+            pl.col(f'__first_{source_column}')
+        )
+        known_value = pl.col(target_column)
+        # a number written as text, e.g. "9.50" in a column that also holds
+        # "N/A", is compared as the number it means. Text that is no number
+        # is not compared, since the step only fills empty cells
+        if (
+            target_schema[target_column] == pl.String
+            and source_schema[source_column].is_numeric()
+        ):
+            known_value = known_value.cast(pl.Float64, strict=False)
+        if (
+            source_schema[source_column] == pl.String
+            and target_schema[target_column].is_numeric()
+        ):
+            fill_value = fill_value.cast(pl.Float64, strict=False)
+        per_column_exprs += [
+            source_values.alias(f'__source_values_{target_column}'),
+            fill_value.alias(f'__fill_{target_column}'),
+            known_value.alias(f'__known_{target_column}'),
+        ]
+    return joined_lf.with_columns(per_column_exprs)
+
+
+def _count_source_join_results(
+    joined_lf: pl.LazyFrame, target_columns: list[str]
+) -> list[dict]:
+    """Count for each target column what the join fills, why the rest
+    stays empty, and how its known values agree with the source.
+
+    Args:
+        joined_lf: The target joined to the source, one row per target
+            row. Besides the target's columns it holds
+            - "__key_empty": True when a part of the row's key is empty.
+            - "__key_in_source": True when the source has the row's key.
+            and for each target column, e.g. "industry",
+            - "__source_values_industry": how many different values the
+              source rows of the key hold, 0 when none.
+            - "__fill_industry": the value the join fills in, null unless
+              the source rows of the key hold exactly one value.
+            - "__known_industry": the target's own value in the form it
+              is compared in, null when the cell is missing.
+        target_columns: The target columns the step fills.
+
+    Returns:
+        One result per target column, e.g. [{"column": "industry",
+        "missing": 521, "filled": 472, "cells_not_filled_count": 49,
+        "causes": {"target key not in source": 24, "matched source rows
+        disagree": 25}, "known_compared": 4341, "known_agreeing": 4341}].
+        "causes" is left out when every missing value is filled.
+    """
+    # one expression per target column; each gives a struct of that
+    # column's counts, e.g. {"missing": 521, "filled": 472, ...}
+    column_count_exprs = []
+    for column in target_columns:
+        # --- Outcome of each missing cell ---
+        # expression for the column "__source_values_industry", which holds
+        # per row the number of different values the source has for its key
+        source_values = pl.col(f'__source_values_{column}')
+        # expression giving one text label per row, the first cause that
+        # applies, or "filled" when the source rows of its key hold exactly
+        # one value. A missing cell stays empty for its cause
+        outcome = (
+            pl.when(pl.col('__key_empty'))
+            .then(pl.lit('target key empty'))
+            .when(~pl.col('__key_in_source'))
+            .then(pl.lit('target key not in source'))
+            .when(source_values == 0)
+            .then(pl.lit('matched source cell empty'))
+            .when(source_values > 1)
+            .then(pl.lit('matched source rows disagree'))
+            .otherwise(pl.lit('filled'))
+        )
+        missing = pl.col(column).is_null()
+        # per label, the number of missing cells with it, e.g. "filled"
+        label_count_exprs = [
+            (missing & (outcome == label)).sum().alias(label)
+            for label in ('filled', *JOIN_NOT_FILLED_CAUSES)
+        ]
+
+        # --- Known values compared with the source ---
+        # a known value is compared when the target holds it and the source
+        # rows of its key hold exactly one value. Numbers agree at the
+        # column's usual number of decimals, and text agrees only exactly
+        compared = (
+            pl.col(f'__known_{column}').is_not_null()
+            & pl.col(f'__fill_{column}').is_not_null()
+        )
+        # expression that is True per row where the target's value equals
+        # the value the join gives, with the usual decimals read from the
+        # compared rows
+        agrees = _build_match_check(
+            joined_lf.filter(compared),
+            f'__known_{column}',
+            pl.col(f'__fill_{column}'),
+        )
+        column_count_exprs.append(
+            pl.struct(
+                missing.sum().alias('missing'),
+                *label_count_exprs,
+                compared.sum().alias('known_compared'),
+                (compared & agrees).sum().alias('known_agreeing'),
+            ).alias(column)
+        )
+    # every column's counts in one pass, as one dict per column, e.g.
+    # {"industry": {"missing": 521, "filled": 472, ...}, "country": {...}}
+    counts = joined_lf.select(column_count_exprs).collect().row(0, named=True)
+
+    # --- One result per column ---
+    column_results = []
+    for column in target_columns:
+        column_counts = counts[column]
+        causes = {
+            cause: column_counts[cause]
+            for cause in JOIN_NOT_FILLED_CAUSES
+            if column_counts[cause]
+        }
+        column_result = {
+            'column': column,
+            'missing': column_counts['missing'],
+            'filled': column_counts['filled'],
+            'cells_not_filled_count': sum(causes.values()),
+        }
+        if causes:
+            column_result['causes'] = causes
+        column_result['known_compared'] = column_counts['known_compared']
+        column_result['known_agreeing'] = column_counts['known_agreeing']
+        column_results.append(column_result)
+    return column_results
+
+
+def compute_join_confidence(column_results: list[dict]) -> float:
+    """Compute the expected confidence of a passing join step.
+
+    Args:
+        column_results: The counts per target column, as
+            _count_source_join_results returns them, e.g.
+            [{"column": "industry", "missing": 521, "filled": 472, ...,
+            "known_compared": 4341, "known_agreeing": 4341}].
+
+    Returns:
+        The confidence of the column with the weakest evidence, rounded
+        down to 2 decimals, e.g. 0.77 when one column has 13 of 13 known
+        values agreeing.
+    """
+    confidences = []
+    for column_result in column_results:
+        known_compared_count = column_result['known_compared']
+        known_agreeing_count = column_result['known_agreeing']
+        # with too few known values to compare, as in enrichment, how many
+        # missing values the join fills is the strongest signal. Under 10
+        # percent the matches may be coincidence, and above it likely right
+        if known_compared_count < MIN_KNOWN_VALUES_COMPARED:
+            filled_share = (
+                column_result['filled'] / column_result['missing']
+                if column_result['missing']
+                else 0
+            )
+            confidences.append(
+                RARE_MATCH_CONFIDENCE
+                if filled_share < RARE_MATCH_FILLED_SHARE
+                else UNVERIFIED_JOIN_CONFIDENCE
+            )
+            continue
+        # with enough known values, the confidence is the lowest agreement
+        # rate the comparisons prove with 95 percent certainty (Wilson score
+        # lower bound), so 13 of 13 proves 0.77 and 4,341 of 4,341 0.99
+        agreement_share = known_agreeing_count / known_compared_count
+        z_squared = WILSON_Z**2
+        agreement_lower_bound = (
+            agreement_share
+            + z_squared / (2 * known_compared_count)
+            - WILSON_Z
+            * math.sqrt(
+                agreement_share * (1 - agreement_share) / known_compared_count
+                + z_squared / (4 * known_compared_count**2)
+            )
+        ) / (1 + z_squared / known_compared_count)
+        # a verified join never ranks below an unverified one
+        confidences.append(
+            max(UNVERIFIED_JOIN_CONFIDENCE, agreement_lower_bound)
+        )
+    # the step is as trustworthy as its weakest column, and rounding down
+    # keeps the confidence from claiming more than the evidence shows
+    return math.floor(min(confidences) * 100 + 1e-9) / 100
+
+
+def _write_source_join_summary(
+    column_results: list[dict],
+    source_handle: str,
+    target_key_columns: list[str],
+    source_key_columns: list[str],
+    source_columns: list[str],
+) -> str:
+    """Write what check_source_join_step found, one line per target
+    column.
+
+    Args:
+        column_results: The counts per target column, as
+            _count_source_join_results returns them.
+        source_handle: The source's handle, e.g. "company_directory".
+        target_key_columns: The target columns that find a row's match.
+        source_key_columns: The source columns they match, in order.
+        source_columns: The source column that fills each target column.
+
+    Returns:
+        The summary, e.g.
+        "Joined target on `company_domain` to `company_directory` on
+        `company_domain`.
+        `industry` from `industry`: 472 of 521 missing values would be
+        filled. 24 empty: target key not in source. 25 empty: matched
+        source rows disagree. Known values: 4,341 of 4,341 agree.
+        ..."
+    """
+    target_keys = ', '.join(f'`{column}`' for column in target_key_columns)
+    source_keys = ', '.join(f'`{column}`' for column in source_key_columns)
+    summary_lines = [
+        f'Joined target on {target_keys} to `{source_handle}` on {source_keys}.'
+    ]
+    # each column's counts with the source column that fills it, paired by
+    # position, since both lists follow the planner's order of target_columns
+    # e.g. ({"column": "industry", "missing": 521, ...}, "industry")
+    for column_result, source_column in zip(column_results, source_columns):
+        cause_text = ''.join(
+            f' {count:,} empty: {cause}.'
+            for cause, count in column_result.get('causes', {}).items()
+        )
+        # a column with too few known values compared is named unverified,
+        # so the planner sees why its confidence is low
+        unverified_text = (
+            ''
+            if column_result['known_compared'] >= MIN_KNOWN_VALUES_COMPARED
+            else ', not verified'
+        )
+        # one line per column, e.g. "`unit_price_usd` from
+        # `catalog_price_usd`: 5 of 5 missing values would be filled. Known
+        # values: 8 of 8 agree."
+        summary_lines.append(
+            f'`{column_result["column"]}` from `{source_column}`: '
+            f'{column_result["filled"]:,} of {column_result["missing"]:,} '
+            f'missing values would be filled.{cause_text} Known values: '
+            f'{column_result["known_agreeing"]:,} of '
+            f'{column_result["known_compared"]:,} agree{unverified_text}.'
+        )
+    return '\n'.join(summary_lines)
+
+
+def _judge_source_join_step(
+    column_results: list[dict], source_handle: str
+) -> tuple[str, str]:
+    """Decide whether a source join step can be planned as called and
+    write what the planner does next.
+
+    Args:
+        column_results: The counts per target column, as
+            _count_source_join_results returns them.
+        source_handle: The source's handle, e.g. "supplier_catalog".
+
+    Returns:
+        The result and the action, e.g. ("passed", "Plan this step as
+        called. Set `expected_confidence` to 0.99. 148 values are still
+        missing after this step ...") or ("failed", "This join does not
+        give the values of `unit_price_usd`, ...").
+    """
+    # --- Columns the step cannot fill as called ---
+    # each failed column with the reason, e.g. {"restocked_on":
+    # "`restocked_on`: known values agree with `supplier_catalog` in only
+    # 0 of 10."}
+    failure_reasons = {}
+    for column_result in column_results:
+        column = column_result['column']
+        known_compared_count = column_result['known_compared']
+        known_agreeing_count = column_result['known_agreeing']
+        # with enough known values, under 95 percent agreeing means the
+        # source holds other values than the target
+        if known_compared_count >= MIN_KNOWN_VALUES_COMPARED:
+            values_disagree = (
+                known_agreeing_count / known_compared_count
+                < KNOWN_VALUES_AGREEMENT_SHARE
+            )
+        # with only one or two known values, one that disagrees fails the
+        # column, since it is the only evidence there is and it says the
+        # source holds other values
+        else:
+            values_disagree = known_agreeing_count < known_compared_count
+        # a join that gives none of a column's missing values a value
+        # cannot fill the column
+        if column_result['filled'] == 0:
+            failure_reasons[column] = (
+                f'`{column}`: this join fills none of its '
+                f'{column_result["missing"]:,} missing values.'
+            )
+        # known values that disagree mean the values the join fills would
+        # be wrong too
+        elif values_disagree:
+            failure_reasons[column] = (
+                f'`{column}`: known values agree with `{source_handle}` in '
+                f'only {known_agreeing_count:,} of {known_compared_count:,}.'
+            )
+
+    # --- Passed ---
+    # the step goes into the plan as called, and the values it leaves
+    # missing are named so the planner looks for another step for them
+    if not failure_reasons:
+        confidence = compute_join_confidence(column_results)
+        action = (
+            'Plan this step as called. Set `expected_confidence` to '
+            f'{confidence:.2f}.'
+        )
+        still_missing_counts = {
+            column_result['column']: column_result['cells_not_filled_count']
+            for column_result in column_results
+            if column_result['cells_not_filled_count']
+        }
+        if still_missing_counts:
+            per_column_text = ', '.join(
+                f'{count:,} in `{column}`'
+                for column, count in still_missing_counts.items()
+            )
+            action += (
+                f' {sum(still_missing_counts.values()):,} values are still '
+                f'missing after this step: {per_column_text}. Check whether '
+                'another step can fill them. If one can, plan it. If none '
+                'can, they stay missing and need nothing more from you. Do '
+                'not add them to `columns_not_filled`, which is only for '
+                'columns where no step fills a single missing value.'
+            )
+        return 'passed', action
+
+    # --- Failed ---
+    failed_columns_text = ', '.join(f'`{column}`' for column in failure_reasons)
+    reasons_text = ' '.join(failure_reasons.values())
+    # every column failed, so the planner looks for another way to fill
+    # them and records a column as not fillable only when there is none
+    if len(failure_reasons) == len(column_results):
+        return 'failed', (
+            f'This join does not give the values of {failed_columns_text}. '
+            f'{reasons_text} Look for another way to fill them: another '
+            'key, another source column, another source, the target itself '
+            'or the web, and check that step. Record a column in '
+            '`columns_not_filled` only when you have found no way at all, '
+            'with what this check showed as the reason.'
+        )
+    # some columns failed, so the planner checks the step again without
+    # them and looks for another way to fill the failed ones
+    verb = 'is' if len(failure_reasons) == 1 else 'are'
+    return 'failed', (
+        f'{failed_columns_text} {verb} not done. {reasons_text} Take '
+        f'{failed_columns_text} out of this step and call this check again '
+        'with the other columns. Then look for another way to fill '
+        f'{failed_columns_text}: another key, another source column, '
+        'another source, the target itself or the web.'
+    )
+
+
+def _build_source_join_example(
+    joined_row: dict,
+    target_key_columns: list[str],
+    target_columns: list[str],
+    source_columns: list[str],
+) -> dict:
+    """Build one example row of a source join step for the planner.
+
+    Args:
+        joined_row: A row of the joined frame, as _join_target_to_source
+            returns it, e.g. {"sku": "SKU-0004", "unit_price_usd": None,
+            "__fill_unit_price_usd": 62.57, ...}.
+        target_key_columns: The target columns that find a row's match.
+        target_columns: The target columns the step fills.
+        source_columns: The source column that fills each target column.
+
+    Returns:
+        The row's key and target values, and per source column the value
+        the join gives, e.g. {"target": {"sku": "SKU-0004",
+        "unit_price_usd": None}, "source": {"catalog_price_usd": 62.57}}.
+    """
+    # the row's values of all target key columns and all target columns the
+    # step fills, leaving out the target's other columns
+    target_values = {
+        column: joined_row[column]
+        for column in [*target_key_columns, *target_columns]
+    }
+    # the value each source column gives, read from the fill column of the
+    # target column it fills, paired by position like the planner passed them
+    source_values = {
+        source_column: joined_row[f'__fill_{target_column}']
+        for target_column, source_column in zip(target_columns, source_columns)
+    }
+    return {'target': target_values, 'source': source_values}
+
+
+def _pick_source_join_examples(
+    joined_lf: pl.LazyFrame,
+    target_columns: list[str],
+    target_key_columns: list[str],
+    source_columns: list[str],
+) -> tuple[list[dict], list[dict]]:
+    """Pick example rows of a source join step for the planner.
+
+    Args:
+        joined_lf: The target joined to the source, as
+            _join_target_to_source returns it.
+        target_columns: The target columns the step fills.
+        target_key_columns: The target columns that find a row's match.
+        source_columns: The source column that fills each target column.
+
+    Returns:
+        Rows the join would fill, and rows whose known values were
+        compared with the source, each as _build_source_join_example
+        builds it.
+    """
+    # the columns each picked row is read with, the target's key and fill
+    # columns, then the value the join gives for each target column
+    example_columns = list(
+        dict.fromkeys(
+            target_key_columns
+            + target_columns
+            + [f'__fill_{column}' for column in target_columns]
+        )
+    )
+
+    # --- Rows the join would fill ---
+    # a row the join fills has at least one target column that is empty
+    # while the join gives it a value
+    row_gets_a_value = pl.any_horizontal(
+        [
+            pl.col(column).is_null() & pl.col(f'__fill_{column}').is_not_null()
+            for column in target_columns
+        ]
+    )
+    filled_rows = _pick_random_rows(
+        joined_lf.filter(row_gets_a_value),
+        JOIN_EXAMPLE_ROW_COUNT,
+        example_columns,
+    )
+
+    # --- Rows whose known values were compared ---
+    known_value_compared_exprs = []
+    known_value_disagrees_exprs = []
+    for column in target_columns:
+        # True per row where the target holds a value and the join gives
+        # one, so the two can be compared
+        known_value_compared = (
+            pl.col(f'__known_{column}').is_not_null()
+            & pl.col(f'__fill_{column}').is_not_null()
+        )
+        # True per row where the two values are the same
+        known_value_agrees = _build_match_check(
+            joined_lf.filter(known_value_compared),
+            f'__known_{column}',
+            pl.col(f'__fill_{column}'),
+        )
+        known_value_compared_exprs.append(known_value_compared)
+        known_value_disagrees_exprs.append(
+            known_value_compared & ~known_value_agrees
+        )
+    # rows that disagree come first, so a failed column shows its evidence;
+    # without any, the rows are picked from all compared rows
+    known_rows = _pick_random_rows(
+        joined_lf.filter(pl.any_horizontal(known_value_disagrees_exprs)),
+        JOIN_EXAMPLE_ROW_COUNT,
+        example_columns,
+    )
+    if not known_rows:
+        known_rows = _pick_random_rows(
+            joined_lf.filter(pl.any_horizontal(known_value_compared_exprs)),
+            JOIN_EXAMPLE_ROW_COUNT,
+            example_columns,
+        )
+
+    filled_examples = [
+        _build_source_join_example(
+            row, target_key_columns, target_columns, source_columns
+        )
+        for row in filled_rows
+    ]
+    known_examples = [
+        _build_source_join_example(
+            row, target_key_columns, target_columns, source_columns
+        )
+        for row in known_rows
+    ]
+    return filled_examples, known_examples
+
+
+@tool
+def check_source_join_step(
+    target_columns: list[str],
+    target_key_columns: list[str],
+    source_handle: str,
+    source_key_columns: list[str],
+    source_columns: list[str],
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+    sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
+) -> str:
+    """Tests a source_join step you are considering, on the full data. Use
+    the result to decide whether the step goes into your plan, and to see
+    which missing values remain after it. It reads the full target dataset
+    and the full source.
+
+    It joins the target to a source on key columns. For each target column
+    it counts how many missing values the join would fill, names the cause
+    for each one it leaves empty, and compares the target's known values
+    with the values the join gives for them.
+
+    Call it once for every source_join step, with the step's columns, keys
+    and source as you would write them in the plan. Only a step whose
+    result is passed goes into your plan. The summary says what the check
+    found, and the action says what to do next.
+
+    Args:
+        target_columns: The target columns the step fills, e.g.
+            ["manager_name"], or several that the same join fills, e.g.
+            ["department_name", "manager_name"].
+        target_key_columns: The target columns that find a row's match in
+            the source, e.g. ["department_id"], or several for a combined
+            key, e.g. ["department_id", "location"] when the source lists
+            one manager per department and site.
+        source_handle: The source the step reads, by its handle from
+            `list_sources`, e.g. "departments".
+        source_key_columns: The source columns that match
+            target_key_columns. source_key_columns and target_key_columns
+            are paired by position, so the first source key column matches
+            the first target key column, and both have the same length,
+            e.g. ["dept_id"] for target_key_columns ["department_id"], or
+            ["dept_id", "site"] for ["department_id", "location"].
+        source_columns: The source column that fills each target column.
+            source_columns and target_columns are paired by position, so
+            the first source column fills the first target column, and both
+            have the same length, e.g. ["manager"] for target_columns
+            ["manager_name"], or ["dept_name", "manager"] for
+            ["department_name", "manager_name"].
+
+    Returns:
+        JSON with
+        - result: "passed" when the step can go into your plan unchanged,
+          "failed" when it cannot.
+        - summary: what the check found, one line per target column.
+        - action: what to do next. When the result is passed, it also
+          gives the expected_confidence to set.
+        - columns: for each target column, what the join would fill, what
+          it leaves empty and why, and how its known values agree with the
+          source, e.g.
+          {"column": "manager_name", "missing": 84, "filled": 71,
+          "cells_not_filled_count": 13, "causes": {"target key not in
+          source": 9, "matched source rows disagree": 4},
+          "known_compared": 316, "known_agreeing": 316}.
+        - example_filled_rows: up to 5 rows the join would fill.
+        - example_known_rows: up to 5 rows whose known values were
+          compared with the source, rows that disagree first if there are
+          any.
+        Each example row shows only the target's key columns and
+        target_columns, and the value each source column gives. In this
+        row the source column "manager" would fill the empty target column
+        "manager_name": {"target": {"department_id": "D12",
+        "manager_name": null}, "source": {"manager": "Mara Lind"}}.
+        Returns one sentence naming the problem instead when a column, key
+        or source does not exist, or when two paired lists differ in
+        length.
+    """
+    # --- Read the source and validate the arguments ---
+    try:
+        source = _resolve_source(source_handle, sources_metadata)
+    except ValueError as error:
+        return str(error)
+    if source.source_handle == TARGET_INTERNAL_HANDLE:
+        return (
+            f'{source_handle!r} is the target itself. A source join reads a '
+            'source from `list_sources`.'
+        )
+    try:
+        source_lf = _scan_source_file(source.uri)
+    except ValueError:
+        return f'{source_handle!r} is not a table, so it cannot be joined.'
+    args_error = _validate_check_source_join_step_args(
+        target_lf,
+        source_lf,
+        target_columns,
+        source_handle,
+        target_key_columns,
+        source_key_columns,
+        source_columns,
+    )
+    if args_error:
+        return args_error
+
+    # --- Join the target to the source and judge the step ---
+    joined_lf = _join_target_to_source(
+        target_lf,
+        source_lf,
+        target_columns,
+        target_key_columns,
+        source_key_columns,
+        source_columns,
+    )
+    # count per column what the join fills and leaves empty, decide whether
+    # the step passes and what the planner does next, and pick example rows
+    column_results = _count_source_join_results(joined_lf, target_columns)
+    result, action = _judge_source_join_step(column_results, source_handle)
+    filled_examples, known_examples = _pick_source_join_examples(
+        joined_lf, target_columns, target_key_columns, source_columns
+    )
+    return json.dumps(
+        {
+            'result': result,
+            # one line on the join and one per column with its counts, the
+            # text the planner reads to understand the result
+            'summary': _write_source_join_summary(
+                column_results,
+                source_handle,
+                target_key_columns,
+                source_key_columns,
+                source_columns,
+            ),
+            'action': action,
+            'columns': column_results,
+            'example_filled_rows': filled_examples,
+            'example_known_rows': known_examples,
+        },
+        default=str,
+    )
