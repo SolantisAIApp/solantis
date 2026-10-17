@@ -10,7 +10,7 @@ from solantis_mvp.schemas.gate_reply import GateReply
 from solantis_mvp.schemas.graph_response import GateField, HumanGatePayload
 from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
 from solantis_mvp.worker.schemas.human_gate import ReviewAnswer
-from solantis_mvp.worker.schemas.plan import Plan
+from solantis_mvp.worker.schemas.plan import EnrichedPlan
 from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.step_execution import StepStatus
 
@@ -31,7 +31,7 @@ class HumanGateHandlerOutput(TypedDict, total=False):
     other keys.
     """
 
-    plan: Plan
+    plan: EnrichedPlan
     step_statuses: list[StepStatus]
     gate_counts: dict[str, int]
     error: GraphError
@@ -68,7 +68,7 @@ def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
 
     Returns:
         On approval, the approved plan, a pending StepStatus per step and
-        the raised gate count, e.g. {'plan': Plan, 'step_statuses':
+        the raised gate count, e.g. {'plan': EnrichedPlan, 'step_statuses':
         [StepStatus(step_id='step_1', status='pending')], 'gate_counts':
         {'plan_approval': 1}}. Otherwise {'error': GraphError}.
     """

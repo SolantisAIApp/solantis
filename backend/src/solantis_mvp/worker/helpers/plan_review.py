@@ -9,7 +9,7 @@ from solantis_mvp.worker.constants import (
     TARGET_INTERNAL_HANDLE,
 )
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.plan import Plan
+from solantis_mvp.worker.schemas.plan import EnrichedPlan
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.user_plan import (
     ColumnFacts,
@@ -75,7 +75,7 @@ def replace_source_handles(
 
 
 def build_plan_facts(
-    plan: Plan,
+    plan: EnrichedPlan,
     report: MissingValueReport,
     sources_metadata: list[SourceMetadata],
 ) -> PlanFacts:
