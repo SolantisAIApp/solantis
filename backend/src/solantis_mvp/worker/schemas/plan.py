@@ -813,6 +813,12 @@ class Plan(BaseModel):
     )
 
     @model_validator(mode='after')
+    def _check_steps_passed_checks(self, info: ValidationInfo) -> 'Plan':
+        """Check that every step with a check tool passed its check."""
+        _require_passing_checks(self.steps, info.context)
+        return self
+
+    @model_validator(mode='after')
     def _check_fills(self, info: ValidationInfo) -> 'Plan':
         """Check that every step fills at least one missing value."""
         _check_steps_fill_values(self.steps, info.context)
