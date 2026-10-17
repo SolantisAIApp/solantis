@@ -1143,3 +1143,60 @@ def _count_target_lookup_results(
         column_result['known_agreeing'] = column_counts['known_agreeing']
         column_results.append(column_result)
     return column_results
+
+
+def _write_target_lookup_summary(
+    column_results: list[dict], key_columns: list[str]
+) -> str:
+    """Write what check_target_lookup_step found, one line per target
+    column.
+
+    Args:
+        column_results: The counts per target column, as
+            _count_target_lookup_results returns them.
+        key_columns: The target columns whose shared values make a group.
+
+    Returns:
+        The summary, e.g.
+        "Looked up `unit_price` in other rows sharing the same
+        `instrument_id` and `snapshot_date`.
+        `unit_price`: 2 of 2 missing values would be filled. Known values:
+        8 of 8 agree."
+    """
+    target_columns_text = ', '.join(
+        f'`{column_result["column"]}`' for column_result in column_results
+    )
+    # the key columns in backticks joined with commas and a final "and",
+    # e.g. "`instrument_id` and `snapshot_date`"
+    quoted_keys = [f'`{column}`' for column in key_columns]
+    keys_text = ' and '.join(
+        [', '.join(quoted_keys[:-1]), quoted_keys[-1]]
+        if len(quoted_keys) > 1
+        else quoted_keys
+    )
+    summary_lines = [
+        f'Looked up {target_columns_text} in other rows sharing the same '
+        f'{keys_text}.'
+    ]
+    for column_result in column_results:
+        cause_text = ''.join(
+            f' {count:,} empty: {cause}.'
+            for cause, count in column_result.get('causes', {}).items()
+        )
+        # a column with too few known values compared is named unverified,
+        # so the planner sees its values could not be checked
+        unverified_text = (
+            ''
+            if column_result['known_compared'] >= MIN_KNOWN_VALUES_COMPARED
+            else ', not verified'
+        )
+        # one line per column, e.g. "`unit_price`: 2 of 2 missing values
+        # would be filled. Known values: 8 of 8 agree."
+        summary_lines.append(
+            f'`{column_result["column"]}`: '
+            f'{column_result["filled"]:,} of {column_result["missing"]:,} '
+            f'missing values would be filled.{cause_text} Known values: '
+            f'{column_result["known_agreeing"]:,} of '
+            f'{column_result["known_compared"]:,} agree{unverified_text}.'
+        )
+    return '\n'.join(summary_lines)
