@@ -62,6 +62,7 @@ class PlannerOutput(TypedDict, total=False):
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
+
 # the planner's last turns, in which only the checks below or the plan run;
 # the planner reads a turn's tool results in the next turn, so 3 leave it
 # two turns to submit a valid plan

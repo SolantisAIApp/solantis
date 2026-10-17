@@ -823,3 +823,33 @@ class Plan(BaseModel):
         """Check that every step fills at least one missing value."""
         _check_steps_fill_values(self.steps, info.context)
         return self
+
+
+# ---------------------------------------------------------------------------
+# The planner's plan with the fields code adds
+# ---------------------------------------------------------------------------
+
+
+# a subclass of Step, so it has every Step field and adds not_filled and
+# the two dataset URIs below
+class EnrichedStep(Step):
+    """A planner step with the fields code adds once the planner agent loop
+    returns the validated plan, the missing values its check tool found it
+    leaves empty and the dataset URIs the dispatcher sets."""
+
+    not_filled: list[NotFilled] = Field(
+        description=(
+            'One item per target column with the missing values the step '
+            'leaves empty, copied from its check tool.'
+        )
+    )
+    input_dataset_uri: Optional[str] = None
+    output_dataset_uri: Optional[str] = None
+
+
+# a subclass of Plan, so it has every Plan field
+class EnrichedPlan(Plan):
+    """The plan with every step enriched."""
+
+    # the one field it changes, its steps are EnrichedStep instead of Step
+    steps: list[EnrichedStep]
