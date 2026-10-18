@@ -33,7 +33,7 @@ RARE_MATCH_CONFIDENCE = 0.4
 # rate its comparisons prove with that certainty (Wilson score lower bound)
 WILSON_Z = 1.96
 # rows shown in example_filled_rows and in example_known_rows, each
-JOIN_EXAMPLE_ROW_COUNT = 5
+CHECK_EXAMPLE_ROW_COUNT = 5
 # why a missing cell stays empty after the join, in the order they are
 # checked, and a cell gets the first that applies so the counts never overlap
 JOIN_NOT_FILLED_CAUSES = (
@@ -696,7 +696,7 @@ def _pick_source_join_examples(
     )
     filled_rows = _pick_random_rows(
         joined_lf.filter(row_gets_a_value),
-        JOIN_EXAMPLE_ROW_COUNT,
+        CHECK_EXAMPLE_ROW_COUNT,
         example_columns,
     )
 
@@ -724,13 +724,13 @@ def _pick_source_join_examples(
     # without any, the rows are picked from all compared rows
     known_rows = _pick_random_rows(
         joined_lf.filter(pl.any_horizontal(known_value_disagrees_exprs)),
-        JOIN_EXAMPLE_ROW_COUNT,
+        CHECK_EXAMPLE_ROW_COUNT,
         example_columns,
     )
     if not known_rows:
         known_rows = _pick_random_rows(
             joined_lf.filter(pl.any_horizontal(known_value_compared_exprs)),
-            JOIN_EXAMPLE_ROW_COUNT,
+            CHECK_EXAMPLE_ROW_COUNT,
             example_columns,
         )
 
@@ -769,10 +769,13 @@ def check_source_join_step(
     for each one it leaves empty, and compares the target's known values
     with the values the join gives for them.
 
-    Call it once for every source_join step, with the step's columns, keys
-    and source as you would write them in the plan. Only a step whose
-    result is passed goes into your plan. The summary says what the check
-    found, and the action says what to do next.
+    You must call it for every source_join step, with the step's columns,
+    keys and source as you would write them in the plan. Only a step whose
+    result is passed goes into your plan. A step passes only when it fills
+    at least one missing value and its known values agree. Agreeing known
+    values alone are not enough, since the source can lack every key of
+    the missing cells, and then the join has nothing to copy. The summary
+    says what the check found, and the action says what to do next.
 
     Args:
         target_columns: The target columns the step fills, e.g.
@@ -977,8 +980,10 @@ def _group_target_by_key(
         X9         0                       null
         null       0                       null
 
-        The target's other columns and the group's own columns, e.g.
-        "__first_city", stay in the frame too.
+        The group's distinct values also stay as a sorted list, e.g.
+        "__values_city" ["Bern", "Genf"] for D1, null for a row without a
+        group. The target's other columns and the group's own columns,
+        e.g. "__first_city", stay in the frame too.
     """
     # --- Values per key group ---
     # per target column, the number of different values, the number of
@@ -998,15 +1003,26 @@ def _group_target_by_key(
         pl.col(column).drop_nulls().first().alias(f'__first_{column}')
         for column in target_columns
     ]
+    # the group's distinct values as a sorted list, e.g. ["Bern", "Genf"],
+    # which the example rows show the planner
+    value_list_exprs = [
+        pl.col(column).drop_nulls().unique().sort().alias(f'__values_{column}')
+        for column in target_columns
+    ]
     key_groups_lf = (
         target_lf.select(key_columns + target_columns)
         # a row with an empty key part belongs to no key group
         .drop_nulls(key_columns)
         # one row per key group, e.g. {"office_id": "D1",
         # "__distinct_values_city": 2, "__rows_with_value_city": 2,
-        # "__first_city": "Bern"}
+        # "__first_city": "Bern", "__values_city": ["Bern", "Genf"]}
         .group_by(key_columns)
-        .agg(distinct_value_exprs + rows_with_value_exprs + first_value_exprs)
+        .agg(
+            distinct_value_exprs
+            + rows_with_value_exprs
+            + first_value_exprs
+            + value_list_exprs
+        )
     )
 
     # --- Target rows with the values of their key group ---
@@ -1200,3 +1216,230 @@ def _write_target_lookup_summary(
             f'{column_result["known_compared"]:,} agree{unverified_text}.'
         )
     return '\n'.join(summary_lines)
+
+
+def _build_target_lookup_example(
+    grouped_row: dict, key_columns: list[str], target_columns: list[str]
+) -> dict:
+    """Build one example row of a target lookup step for the planner.
+
+    Args:
+        grouped_row: A row of the grouped frame, as _group_target_by_key
+            returns it, e.g. {"instrument_id": "AAPL", "unit_price": None,
+            "__values_unit_price": [203.2], ...}.
+        key_columns: The target columns whose shared values make a group.
+        target_columns: The target columns the step fills.
+
+    Returns:
+        The row's key and target values, and per target column the
+        distinct values held by all rows of its key group, the row itself
+        included, e.g. {"target": {"instrument_id": "AAPL",
+        "snapshot_date": "2024-01-18", "unit_price": None},
+        "key_group_values": {"unit_price": [203.2]}}.
+    """
+    # the row's values of all key columns and all target columns the step
+    # fills, leaving out the target's other columns
+    target_values = {
+        column: grouped_row[column]
+        for column in [*key_columns, *target_columns]
+    }
+    # per target column the group's distinct values, where "or []" turns
+    # the null list of a row with an empty key into an empty list
+    key_group_values = {
+        column: grouped_row[f'__values_{column}'] or []
+        for column in target_columns
+    }
+    return {'target': target_values, 'key_group_values': key_group_values}
+
+
+def _pick_target_lookup_examples(
+    grouped_lf: pl.LazyFrame,
+    target_columns: list[str],
+    key_columns: list[str],
+) -> tuple[list[dict], list[dict]]:
+    """Pick example rows of a target lookup step for the planner.
+
+    Args:
+        grouped_lf: The target rows with the values of their key group, as
+            _group_target_by_key returns them.
+        target_columns: The target columns the step fills.
+        key_columns: The target columns whose shared values make a group.
+
+    Returns:
+        Rows the lookup would fill, and rows whose known values were
+        compared with the other rows of their group, each as
+        _build_target_lookup_example builds it.
+    """
+    # the columns each picked row is read with, the key and target columns,
+    # then each target column's list of the group's distinct values
+    example_columns = (
+        key_columns
+        + target_columns
+        + [f'__values_{column}' for column in target_columns]
+    )
+
+    # --- Rows the lookup would fill ---
+    # a row the lookup fills has at least one target column that is empty
+    # while its key group holds exactly one value
+    row_gets_a_value = pl.any_horizontal(
+        [
+            pl.col(column).is_null() & pl.col(f'__fill_{column}').is_not_null()
+            for column in target_columns
+        ]
+    )
+    fillable_rows_lf = grouped_lf.filter(row_gets_a_value)
+
+    # --- Rows with a known value to compare ---
+    known_value_comparable_exprs = []
+    known_value_disagrees_exprs = []
+    for column in target_columns:
+        # True per row where the row holds a value and at least one other
+        # row of its group does too, so the two can be compared
+        known_value_comparable = pl.col(column).is_not_null() & (
+            pl.col(f'__rows_with_value_{column}') >= 2
+        )
+        known_value_comparable_exprs.append(known_value_comparable)
+        # True per comparable row whose group holds more than one value
+        known_value_disagrees_exprs.append(
+            known_value_comparable & (pl.col(f'__distinct_values_{column}') > 1)
+        )
+    # a row qualifies when any of its target columns qualifies
+    disagreeing_rows_lf = grouped_lf.filter(
+        pl.any_horizontal(known_value_disagrees_exprs)
+    )
+    comparable_rows_lf = grouped_lf.filter(
+        pl.any_horizontal(known_value_comparable_exprs)
+    )
+
+    # --- Picking, one row per key group when there are enough groups ---
+    picked_rows = []
+    for rows_lf in (fillable_rows_lf, disagreeing_rows_lf, comparable_rows_lf):
+        # the first row of each key group in file order, so five examples
+        # show five different groups when at least five have rows
+        one_row_per_group_lf = rows_lf.unique(
+            subset=key_columns, keep='first', maintain_order=True
+        )
+        group_count = one_row_per_group_lf.select(pl.len()).collect().item()
+        if group_count >= CHECK_EXAMPLE_ROW_COUNT:
+            rows_lf = one_row_per_group_lf
+        picked_rows.append(
+            _pick_random_rows(rows_lf, CHECK_EXAMPLE_ROW_COUNT, example_columns)
+        )
+    filled_rows, disagreeing_rows, comparable_rows = picked_rows
+    # rows that disagree come first, so a failed column shows its evidence;
+    # an empty list counts as false, so without any the comparable rows show
+    known_rows = disagreeing_rows or comparable_rows
+
+    filled_examples = [
+        _build_target_lookup_example(row, key_columns, target_columns)
+        for row in filled_rows
+    ]
+    known_examples = [
+        _build_target_lookup_example(row, key_columns, target_columns)
+        for row in known_rows
+    ]
+    return filled_examples, known_examples
+
+
+@tool
+def check_target_lookup_step(
+    target_columns: list[str],
+    key_columns: list[str],
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+) -> str:
+    """Tests a target_lookup step you are considering, on the full data.
+    Use the result to decide whether the step goes into your plan, and to
+    see which missing values remain after it. It reads the full target
+    dataset.
+
+    A lookup fills a missing cell by copying the value from the other
+    target rows that share the same key. It copies only when all of those
+    rows hold one and the same value. For each target column the check
+    counts how many missing values the lookup would fill and names the
+    cause for each one it leaves empty. It also tests the known values. A
+    known value is a cell in a target column that already holds a value,
+    and it agrees when the other rows with its key hold exactly that value
+    too.
+
+    You must call it for every target_lookup step, with the step's columns
+    and key as you would write them in the plan. Only a step whose result
+    is passed goes into your plan. A step passes only when it fills at least
+    one missing value and its known values agree. Agreeing known values
+    alone are not enough, since the rows that share a missing cell's key
+    can all be empty too, and then the lookup has nothing to copy.
+    The summary says what the check found, and the action says what to do
+    next.
+
+    Args:
+        target_columns: The target columns the step fills, e.g.
+            ["manager_name"], or several that share the same key, e.g.
+            ["department_name", "manager_name"].
+        key_columns: The target columns whose shared values determine that
+            rows hold the same value in target_columns, e.g.
+            ["department_id"], or several for a combined key, e.g.
+            ["department_id", "location"].
+
+    Returns:
+        JSON with
+        - result: "passed" when the step can go into your plan unchanged,
+          "failed" when it cannot.
+        - summary: what the check found, one line per target column.
+        - action: what to do next.
+        - columns: for each target column, what the lookup would fill,
+          what it leaves empty and why, and its known values.
+          known_compared is the number of known values whose key has at
+          least one other row with a value, and known_agreeing how many of
+          those the other rows agree with, e.g. {"column": "manager_name",
+          "missing": 84, "filled": 71, "cells_not_filled_count": 13,
+          "causes": {"no other row with the same key has a value": 9,
+          "other rows with the same key disagree": 4}, "known_compared":
+          316, "known_agreeing": 316}.
+        - example_filled_rows: up to 5 rows the lookup would fill, for
+          missing values with different keys where possible.
+        - example_known_rows: up to 5 rows that hold a value and whose key
+          has at least one other row with a value.
+        Each example row shows only the key columns and target_columns,
+        and per target column the distinct values that all rows with its
+        key hold. In this row from example_filled_rows, the empty
+        "manager_name" would get "Mara Lind": {"target": {"department_id":
+        "D12", "manager_name": null}, "key_group_values": {"manager_name":
+        ["Mara Lind"]}}.
+        Returns one sentence naming the problem instead when a column does
+        not exist, a list is empty, or a column is in both lists.
+    """
+    # --- Validate the arguments ---
+    args_error = _validate_check_target_lookup_step_args(
+        target_lf, target_columns, key_columns
+    )
+    if args_error:
+        return args_error
+
+    # --- Group the target by key and judge the step ---
+    grouped_lf = _group_target_by_key(target_lf, target_columns, key_columns)
+    # count per column what the lookup fills and leaves empty, decide
+    # whether the step passes and what the planner does next, and pick
+    # example rows
+    column_results = _count_target_lookup_results(grouped_lf, target_columns)
+    result, action = _judge_step_check(
+        column_results=column_results,
+        strategy='target_lookup',
+        key_columns=key_columns,
+    )
+    filled_examples, known_examples = _pick_target_lookup_examples(
+        grouped_lf, target_columns, key_columns
+    )
+    return json.dumps(
+        {
+            'result': result,
+            # one line on the lookup and one per column with its counts,
+            # the text the planner reads to understand the result
+            'summary': _write_target_lookup_summary(
+                column_results, key_columns
+            ),
+            'action': action,
+            'columns': column_results,
+            'example_filled_rows': filled_examples,
+            'example_known_rows': known_examples,
+        },
+        default=str,
+    )
