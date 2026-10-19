@@ -34,6 +34,9 @@ RARE_MATCH_CONFIDENCE = 0.4
 WILSON_Z = 1.96
 # rows shown in example_filled_rows and in example_known_rows, each
 CHECK_EXAMPLE_ROW_COUNT = 5
+# the most disagreeing rows among the known examples, so the rest always
+# shows agreeing rows when there are any, also for a step that passes
+MAX_DISAGREEING_EXAMPLE_ROWS = 3
 # why a missing cell stays empty after the join, in the order they are
 # checked, and a cell gets the first that applies so the counts never overlap
 JOIN_NOT_FILLED_CAUSES = (
@@ -694,45 +697,58 @@ def _pick_source_join_examples(
             for column in target_columns
         ]
     )
-    filled_rows = _pick_random_rows(
-        joined_lf.filter(row_gets_a_value),
-        CHECK_EXAMPLE_ROW_COUNT,
-        example_columns,
-    )
+    fillable_rows_lf = joined_lf.filter(row_gets_a_value)
 
-    # --- Rows whose known values were compared ---
-    known_value_compared_exprs = []
+    # --- Rows with a known value to compare ---
+    known_value_comparable_exprs = []
     known_value_disagrees_exprs = []
     for column in target_columns:
         # True per row where the target holds a value and the join gives
         # one, so the two can be compared
-        known_value_compared = (
+        known_value_comparable = (
             pl.col(f'__known_{column}').is_not_null()
             & pl.col(f'__fill_{column}').is_not_null()
         )
         # True per row where the two values are the same
         known_value_agrees = _build_match_check(
-            joined_lf.filter(known_value_compared),
+            joined_lf.filter(known_value_comparable),
             f'__known_{column}',
             pl.col(f'__fill_{column}'),
         )
-        known_value_compared_exprs.append(known_value_compared)
+        known_value_comparable_exprs.append(known_value_comparable)
         known_value_disagrees_exprs.append(
-            known_value_compared & ~known_value_agrees
+            known_value_comparable & ~known_value_agrees
         )
-    # rows that disagree come first, so a failed column shows its evidence;
-    # without any, the rows are picked from all compared rows
-    known_rows = _pick_random_rows(
-        joined_lf.filter(pl.any_horizontal(known_value_disagrees_exprs)),
-        CHECK_EXAMPLE_ROW_COUNT,
-        example_columns,
+    # a row qualifies when any of its target columns qualifies
+    disagreeing_rows_lf = joined_lf.filter(
+        pl.any_horizontal(known_value_disagrees_exprs)
     )
-    if not known_rows:
-        known_rows = _pick_random_rows(
-            joined_lf.filter(pl.any_horizontal(known_value_compared_exprs)),
-            CHECK_EXAMPLE_ROW_COUNT,
-            example_columns,
+    # comparable rows without any disagreeing value, so no row is in both
+    agreeing_rows_lf = joined_lf.filter(
+        pl.any_horizontal(known_value_comparable_exprs)
+        & ~pl.any_horizontal(known_value_disagrees_exprs)
+    )
+
+    # --- Picking, one row per key when there are enough keys ---
+    picked_rows = []
+    for rows_lf in (fillable_rows_lf, disagreeing_rows_lf, agreeing_rows_lf):
+        # the first row of each target key in file order, so five examples
+        # show five different keys when at least five have rows
+        one_row_per_key_lf = rows_lf.unique(
+            subset=target_key_columns, keep='first', maintain_order=True
         )
+        key_count = one_row_per_key_lf.select(pl.len()).collect().item()
+        if key_count >= CHECK_EXAMPLE_ROW_COUNT:
+            rows_lf = one_row_per_key_lf
+        picked_rows.append(
+            _pick_random_rows(rows_lf, CHECK_EXAMPLE_ROW_COUNT, example_columns)
+        )
+    filled_rows, disagreeing_rows, agreeing_rows = picked_rows
+    # up to three disagreeing rows first, so a failed column shows its
+    # evidence, then agreeing ones, so a passing step shows what carried it
+    known_rows = (
+        disagreeing_rows[:MAX_DISAGREEING_EXAMPLE_ROWS] + agreeing_rows
+    )[:CHECK_EXAMPLE_ROW_COUNT]
 
     filled_examples = [
         _build_source_join_example(
@@ -1321,13 +1337,15 @@ def _pick_target_lookup_examples(
     disagreeing_rows_lf = grouped_lf.filter(
         pl.any_horizontal(known_value_disagrees_exprs)
     )
-    comparable_rows_lf = grouped_lf.filter(
+    # comparable rows without any disagreeing value, so no row is in both
+    agreeing_rows_lf = grouped_lf.filter(
         pl.any_horizontal(known_value_comparable_exprs)
+        & ~pl.any_horizontal(known_value_disagrees_exprs)
     )
 
     # --- Picking, one row per key group when there are enough groups ---
     picked_rows = []
-    for rows_lf in (fillable_rows_lf, disagreeing_rows_lf, comparable_rows_lf):
+    for rows_lf in (fillable_rows_lf, disagreeing_rows_lf, agreeing_rows_lf):
         # the first row of each key group in file order, so five examples
         # show five different groups when at least five have rows
         one_row_per_group_lf = rows_lf.unique(
@@ -1339,10 +1357,12 @@ def _pick_target_lookup_examples(
         picked_rows.append(
             _pick_random_rows(rows_lf, CHECK_EXAMPLE_ROW_COUNT, example_columns)
         )
-    filled_rows, disagreeing_rows, comparable_rows = picked_rows
-    # rows that disagree come first, so a failed column shows its evidence;
-    # an empty list counts as false, so without any the comparable rows show
-    known_rows = disagreeing_rows or comparable_rows
+    filled_rows, disagreeing_rows, agreeing_rows = picked_rows
+    # up to three disagreeing rows first, so a failed column shows its
+    # evidence, then agreeing ones, so a passing step shows what carried it
+    known_rows = (
+        disagreeing_rows[:MAX_DISAGREEING_EXAMPLE_ROWS] + agreeing_rows
+    )[:CHECK_EXAMPLE_ROW_COUNT]
 
     filled_examples = [
         _build_target_lookup_example(row, key_columns, target_columns)
