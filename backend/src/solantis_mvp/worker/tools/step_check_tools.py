@@ -804,9 +804,11 @@ def check_source_join_step(
         JSON with
         - result: "passed" when the step can go into your plan unchanged,
           "failed" when it cannot.
+        - estimated_confidence: for a passed result only, how likely the
+          values the step fills are right, from 0.0 to 1.0. When it is low,
+          consider changing the step or using another source.
         - summary: what the check found, one line per target column.
-        - action: what to do next. When the result is passed, it also
-          gives the expected_confidence to set.
+        - action: what to do next.
         - columns: for each target column, what the join would fill, what
           it leaves empty and why, and how its known values agree with the
           source, e.g.
@@ -873,9 +875,21 @@ def check_source_join_step(
     filled_examples, known_examples = _pick_source_join_examples(
         joined_lf, target_columns, target_key_columns, source_columns
     )
+    # the confidence the plan enrichment sets for the step, shown to the
+    # planner only for a passed result, since a failed step cannot be planned
+    confidence_part = (
+        {
+            'estimated_confidence': compute_check_confidence(
+                column_results, use_rare_match_rule=True
+            )
+        }
+        if result == 'passed'
+        else {}
+    )
     return json.dumps(
         {
             'result': result,
+            **confidence_part,
             # one line on the join and one per column with its counts, the
             # text the planner reads to understand the result
             'summary': _write_source_join_summary(
@@ -1383,6 +1397,9 @@ def check_target_lookup_step(
         JSON with
         - result: "passed" when the step can go into your plan unchanged,
           "failed" when it cannot.
+        - estimated_confidence: for a passed result only, how likely the
+          values the step fills are right, from 0.0 to 1.0. When it is low,
+          consider changing the step or using another source.
         - summary: what the check found, one line per target column.
         - action: what to do next.
         - columns: for each target column, what the lookup would fill,
@@ -1428,9 +1445,21 @@ def check_target_lookup_step(
     filled_examples, known_examples = _pick_target_lookup_examples(
         grouped_lf, target_columns, key_columns
     )
+    # the confidence the plan enrichment sets for the step, shown to the
+    # planner only for a passed result, since a failed step cannot be planned
+    confidence_part = (
+        {
+            'estimated_confidence': compute_check_confidence(
+                column_results, use_rare_match_rule=False
+            )
+        }
+        if result == 'passed'
+        else {}
+    )
     return json.dumps(
         {
             'result': result,
+            **confidence_part,
             # one line on the lookup and one per column with its counts,
             # the text the planner reads to understand the result
             'summary': _write_target_lookup_summary(
