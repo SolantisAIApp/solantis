@@ -1,6 +1,6 @@
 """The fill plan the planner emits and the steps it consists of."""
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
@@ -104,6 +104,28 @@ class WebLookupSpec(BaseModel):
             'together with the response, and must be able to use these '
             'instructions to extract the missing values from the response.'
         )
+    )
+    rows_covered: Optional[dict[str, list[Any]]] = Field(
+        default=None,
+        description=(
+            'Filters which rows this step looks up, for a source that holds '
+            'the values of only some rows. Each entry is a target column '
+            'with the values a row must have in it to be looked up. It can '
+            'name one column or several, each with one value or several. A '
+            "row matches when its value is one of a column's values, in "
+            'every column named. For a page that lists only Portuguese and '
+            'Spanish airports, {"country": ["Portugal", "Spain"]} looks up '
+            'the rows whose country is Portugal or Spain and skips every '
+            'other airport. For a page that lists only the international '
+            'and domestic airports in India, {"country": ["India"], '
+            '"airport_type": ["international", "domestic"]} looks up the '
+            'rows whose country is India and whose airport_type is '
+            'international or domestic, and skips the rows with any other '
+            'airport_type in the target dataset. Use columns that are '
+            'neither key columns nor target columns. Leave it out when the '
+            'source holds the values of every row. Rows outside the filter '
+            'stay missing for other steps.'
+        ),
     )
 
 
