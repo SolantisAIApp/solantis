@@ -109,8 +109,9 @@ class WebLookupSpec(BaseModel):
         default=None,
         description=(
             'Filters which rows this step looks up, for a source that holds '
-            'the values of only some rows. Each entry is a target column '
-            'with the values a row must have in it to be looked up. It can '
+            'the values of only some rows. It maps a column in the target '
+            'dataset to the values a row must have in that column to be '
+            'looked up. It can '
             'name one column or several, each with one value or several. A '
             "row matches when its value is one of a column's values, in "
             'every column named. For a page that lists only Portuguese and '
@@ -178,8 +179,10 @@ def _check_step_columns(
 
     Raises:
         ValueError: If a target column is not in the dataset or has no
-            missing values, or a key column is not in the dataset, e.g.
-            "target column 'founded_year' is not in the dataset. The
+            missing values, a key column is not in the dataset, or a web
+            lookup step filters the rows it looks up by a column that is
+            not in the dataset or is one of its key or target columns,
+            e.g. "target column 'founded_year' is not in the dataset. The
             dataset has the columns ['name', 'city']."
     """
     if plan_context is None:
@@ -187,6 +190,7 @@ def _check_step_columns(
     dataset_columns = plan_context['dataset_columns']
     columns_with_missing_values = plan_context['columns_with_missing_values']
     key_columns = web_lookup.key_columns if web_lookup else []
+    rows_covered = (web_lookup.rows_covered if web_lookup else None) or {}
 
     problems = []
     for column in target_columns:
@@ -207,6 +211,21 @@ def _check_step_columns(
                 f'key column {column!r} is not in the dataset. The dataset '
                 f'has the columns {dataset_columns}.'
             )
+    # The filter picks which rows the source can answer, so it uses columns
+    # that neither find the row in the source nor get filled by the step.
+    for column in rows_covered:
+        if column not in dataset_columns:
+            problems.append(
+                f'the filter column {column!r} you gave in rows_covered is '
+                'not in the target dataset. The dataset has the columns '
+                f'{dataset_columns}.'
+            )
+        elif column in key_columns or column in target_columns:
+            problems.append(
+                f'the filter column {column!r} you gave in rows_covered is '
+                'a key or target column of this web lookup step. Filter the '
+                'rows by a column that is neither.'
+            )
     if problems:
         raise ValueError(' '.join(problems))
 
@@ -224,7 +243,8 @@ STEP_CHECK_TOOLS: dict[str, str] = {
 }
 
 # the ways a check tool found a missing cell cannot be filled, the join's
-# first and then the lookup's, which shares "target key empty"
+# first, then the lookup's and the web lookup's, which share "target key
+# empty"
 Cause = Literal[
     'target key empty',
     'target key not in source',
@@ -232,6 +252,10 @@ Cause = Literal[
     'matched source rows disagree',
     'no other row with the same key has a value',
     'other rows with the same key disagree',
+    'row not covered by web source',
+    'over web request limit',
+    'no web page returned',
+    'value not found in web source',
 ]
 
 
