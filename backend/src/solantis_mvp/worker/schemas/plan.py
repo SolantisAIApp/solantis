@@ -4,6 +4,10 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
+from solantis_mvp.worker.constants import (
+    PUBLIC_WEB_HANDLE,
+    TARGET_INTERNAL_HANDLE,
+)
 from solantis_mvp.worker.tools.step_check_tools import (
     UNVERIFIED_STEP_CONFIDENCE,
     compute_check_confidence,
@@ -192,14 +196,20 @@ def _check_step_columns(
 
 # the check tool a step of each strategy runs before it is planned; a
 # strategy that is not listed has no check tool yet
-STEP_CHECK_TOOLS: dict[str, str] = {'source_join': 'check_source_join_step'}
+STEP_CHECK_TOOLS: dict[str, str] = {
+    'source_join': 'check_source_join_step',
+    'target_lookup': 'check_target_lookup_step',
+}
 
-# the ways a check tool found a missing cell cannot be filled
+# the ways a check tool found a missing cell cannot be filled, the join's
+# first and then the lookup's, which shares "target key empty"
 Cause = Literal[
     'target key empty',
     'target key not in source',
     'matched source cell empty',
     'matched source rows disagree',
+    'no other row with the same key has a value',
+    'other rows with the same key disagree',
 ]
 
 
@@ -531,11 +541,22 @@ def _require_passing_checks(
         # check failed
         if check is None or check['result'] != 'passed':
             columns = ', '.join(f'`{column}`' for column in step.target_columns)
+            # where the step's values come from, in words for the two handles
+            # that name no file, e.g. "the target dataset itself"
+            source_names = {
+                TARGET_INTERNAL_HANDLE: 'the target dataset itself',
+                PUBLIC_WEB_HANDLE: 'the public web',
+            }
+            # the source file's handle in backticks when the source is
+            # neither the target itself nor the web
+            source_text = ' from ' + source_names.get(
+                step.source_handle, f'`{step.source_handle}`'
+            )
             problems.append(
                 f'{step.step_id} has no passing `{tool_name}` result for '
-                f'{columns} from `{step.source_handle}`. Call it with the '
-                'step as written and read its result. Plan the step only '
-                'when its result is passed, or drop the step.'
+                f'{columns}{source_text}. Call it with the step as written '
+                'and read its result. Plan the step only when its result is '
+                'passed, or drop the step.'
             )
     if problems:
         raise ValueError(' '.join(problems))
