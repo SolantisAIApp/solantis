@@ -4,6 +4,11 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
+from solantis_mvp.worker.tools.step_check_tools import (
+    UNVERIFIED_STEP_CONFIDENCE,
+    compute_check_confidence,
+)
+
 # ---------------------------------------------------------------------------
 # Web lookup
 # ---------------------------------------------------------------------------
@@ -402,32 +407,6 @@ class Step(BaseModel):
         ),
     )
 
-    # --- Judgment ---
-    expected_confidence: float = Field(
-        ge=0.0,
-        le=1.0,
-        description=(
-            'Probability the recovered values will be correct, on a 0.0–1.0 '
-            'scale. Assess two factors and take the lower of the two: '
-            'determinism — how unambiguous is the mapping from source '
-            'information to recovered value? Is there exactly one correct '
-            'answer, or does it require interpretation? '
-            'and coverage — does the method produce correct results '
-            'consistently across all observable cases in the data, or are '
-            'there known gaps or exceptions? '
-            'Anchor your value to the rubric: '
-            '0.95+ when one correct answer is derivable with certainty and '
-            'the method is verified across all observable cases; '
-            '0.80–0.95 when sound but with some ambiguity, assumptions, or '
-            'incomplete coverage; '
-            '0.60–0.80 when relying on inference or patterns with known '
-            'exceptions; '
-            '0.40–0.60 when largely speculative but still grounded in some '
-            'observable signal. '
-            'Be honest — inflated confidence misleads downstream evaluation.'
-        ),
-    )
-
     # --- Revision ---
     revision_note: Optional[str] = Field(
         default=None,
@@ -727,6 +706,14 @@ class EnrichedStep(Step):
             'leaves empty, copied from its check tool.'
         )
     )
+    expected_confidence: float = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            'How likely the values the step fills are right, from 0.0 to '
+            '1.0, computed from its check tool counts.'
+        ),
+    )
     # the dataset the step reads and the one it writes, set by the step
     # dispatcher and added here, since the planner agent never needs to see
     # or populate them
@@ -762,14 +749,15 @@ def enrich_plan(plan: Plan, plan_context: Optional[dict]) -> EnrichedPlan:
         # the newest recorded call of the step's check tool that names the
         # step's target columns, source and source columns
         check = find_step_check(step, plan_context)
-        # TODO: a strategy without a check tool yet (target_lookup,
-        # target_compute, web_lookup, general_knowledge) counts as filling
-        # every missing value until its tool records what it leaves empty
+        # TODO: a strategy without a check tool yet (target_compute,
+        # web_lookup, general_knowledge) counts as filling every missing
+        # value at the unverified confidence until its tool records counts
         if check is None:
             not_filled = [
                 NotFilled(column=column, cells_not_filled_count=0)
                 for column in step.target_columns
             ]
+            expected_confidence = UNVERIFIED_STEP_CONFIDENCE
         # one item per target column, also count 0 for a column the step
         # fills fully
         else:
@@ -783,10 +771,27 @@ def enrich_plan(plan: Plan, plan_context: Optional[dict]) -> EnrichedPlan:
                 )
                 for column_result in check['columns']
             ]
-        # the step's fields with not_filled added; not passing a plan
-        # context skips the validation the step already passed
+            # a passing check's confidence comes from how its known values
+            # agree, and a failed check's values are not to be trusted at
+            # all, which only happens in a forced plan that skips validation
+            expected_confidence = (
+                compute_check_confidence(
+                    check['columns'],
+                    use_rare_match_rule=step.strategy == 'source_join',
+                )
+                if check['result'] == 'passed'
+                else 0.0
+            )
+        # the step's fields with not_filled and the confidence added; not
+        # passing a plan context skips the validation the step already passed
         enriched_steps.append(
-            EnrichedStep(**step.model_dump(), not_filled=not_filled)
+            EnrichedStep(
+                **{
+                    **step.model_dump(),
+                    'not_filled': not_filled,
+                    'expected_confidence': expected_confidence,
+                }
+            )
         )
     # the plan's fields with its steps replaced by the enriched steps, also
     # built without a plan context
