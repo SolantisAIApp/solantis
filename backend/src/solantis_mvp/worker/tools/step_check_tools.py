@@ -610,7 +610,8 @@ def _judge_step_check(
             f'{failed_columns_text}. {reasons_text} Look for another way to '
             f'fill them: {other_ways}, and check that step. Record a column '
             'in `columns_not_filled` only when you have found no way at '
-            'all, with what this check showed as the reason.'
+            "all. Give the column's line from this check's summary as its "
+            'reason.'
         )
     # some columns failed, so the planner checks the step again without
     # them and looks for another way to fill the failed ones
@@ -832,10 +833,10 @@ def check_source_join_step(
           "cells_not_filled_count": 13, "causes": {"target key not in
           source": 9, "matched source rows disagree": 4},
           "known_compared": 316, "known_agreeing": 316}.
-        - example_filled_rows: up to 5 rows the join would fill.
-        - example_known_rows: up to 5 rows whose known values were
-          compared with the source, rows that disagree first if there are
-          any.
+        - example_filled_rows: up to 5 rows the join would fill, for
+          missing values with different keys where possible.
+        - example_known_rows: up to 5 rows that hold a value and whose key
+          has one value in the source.
         Each example row shows only the target's key columns and
         target_columns, and the value each source column gives. In this
         row the source column "manager" would fill the empty target column
