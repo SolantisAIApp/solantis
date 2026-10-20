@@ -1728,8 +1728,9 @@ def _pick_web_test_keys(
     Returns:
         Random missing keys, with a missing cell in a target column, and
         random known keys, with a known value in one, both in the shape of
-        `keys_df`. Up to FIXED_PAGE_KEY_COUNT of each for a request without
-        braces, which all keys share, else up to WEB_SAMPLE_KEY_COUNT.
+        `keys_df`. Per target column up to FIXED_PAGE_KEY_COUNT of each for
+        a request without braces, which all keys share, else up to
+        WEB_SAMPLE_KEY_COUNT.
     """
     # True when the template has no key columns in braces, so it sends one
     # request that every key shares
@@ -1737,29 +1738,44 @@ def _pick_web_test_keys(
         placeholder is None
         for _, placeholder, _, _ in string.Formatter().parse(request_template)
     )
-    # how many keys of each kind to test. A shared request tests up to 50
-    # missing and 50 known keys for one request, and a request per key tests
-    # 8 missing and 8 known keys, 16 requests in all
+    # how many keys of each kind to test per column. A shared request tests
+    # up to 50 missing and 50 known keys for one request, and a request per
+    # key tests 8 missing and 8 known keys, 16 requests for one column
     test_key_count = (
         FIXED_PAGE_KEY_COUNT if sends_one_request else WEB_SAMPLE_KEY_COUNT
     )
-    # the keys with a missing cell in at least one target column
-    missing_keys_df = keys_df.filter(
-        pl.any_horizontal(
-            pl.col(f'__missing_count_{column}') > 0 for column in target_columns
-        )
+    # the keys numbered, so a key picked for one column is not picked again
+    numbered_keys_df = keys_df.with_row_index('__key_number')
+    picked_numbers: dict[str, list[int]] = {'missing': [], 'known': []}
+    # every column gets its own test keys, since a column few keys miss
+    # would otherwise often get none. A key picked for an earlier column
+    # counts here too, so columns empty in the same rows share their keys
+    for column in target_columns:
+        kind_conditions = {
+            'missing': pl.col(f'__missing_count_{column}') > 0,
+            'known': pl.col(f'__known_{column}').is_not_null(),
+        }
+        for kind, condition in kind_conditions.items():
+            # True for a key already picked as this kind for an earlier
+            # column, matched by its number in picked_numbers
+            is_picked = pl.col('__key_number').is_in(picked_numbers[kind])
+            candidates_df = numbered_keys_df.filter(condition)
+            already_picked_count = candidates_df.filter(is_picked).height
+            unpicked_df = candidates_df.filter(~is_picked)
+            new_key_count = min(
+                max(test_key_count - already_picked_count, 0),
+                unpicked_df.height,
+            )
+            picked_numbers[kind] += unpicked_df.sample(new_key_count)[
+                '__key_number'
+            ].to_list()
+    missing_keys_df, known_keys_df = (
+        numbered_keys_df.filter(
+            pl.col('__key_number').is_in(picked_numbers[kind])
+        ).drop('__key_number')
+        for kind in ('missing', 'known')
     )
-    # the keys with a known value in at least one target column
-    known_keys_df = keys_df.filter(
-        pl.any_horizontal(
-            pl.col(f'__known_{column}').is_not_null()
-            for column in target_columns
-        )
-    )
-    return (
-        missing_keys_df.sample(min(test_key_count, missing_keys_df.height)),
-        known_keys_df.sample(min(test_key_count, known_keys_df.height)),
-    )
+    return missing_keys_df, known_keys_df
 
 
 def _extract_test_key_values(
