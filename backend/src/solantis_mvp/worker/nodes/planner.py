@@ -625,6 +625,15 @@ def _run_planner_agent_loop(
                         check_results[
                             (reply['column'], reply['row_condition_sql'])
                         ] = reply['missing_rows_matching']
+                if tool_call['name'] in STEP_CHECK_TOOLS.values():
+                    # every step check with what the planner saw, so a run's
+                    # evidence for each step can be read back from the logs
+                    log.info(
+                        '🔎 [planner] step check tool=%s args=%s reply=%s',
+                        tool_call['name'],
+                        json.dumps(tool_call['args'], default=str),
+                        result,
+                    )
                 if (
                     tool_call['name'] in STEP_CHECK_TOOLS.values()
                     and plan_context is not None
