@@ -1638,3 +1638,63 @@ def _validate_check_web_lookup_step_args(
             'so this step has nothing to fill.'
         )
     return None
+
+
+def _group_target_by_web_key(
+    target_lf: pl.LazyFrame,
+    target_columns: list[str],
+    key_columns: list[str],
+    rows_covered: dict[str, list[Any]],
+) -> pl.DataFrame:
+    """Group the rows a web lookup step would look up by their key.
+
+    Gives one row per key, with per target column how many missing cells
+    the key's rows have and the known value they hold. The step sends one
+    request per key, so a key found fills all its missing cells, and its
+    known value is what the web's value gets compared with.
+
+    Args:
+        target_lf: The target dataset.
+        target_columns: The target columns the step fills, e.g.
+            ["elevation_m"].
+        key_columns: The target columns whose values find each row in the
+            web source, e.g. ["iata_code"].
+        rows_covered: The filter column values a row must have to be looked
+            up, e.g. {"country": ["Portugal", "Spain"]}; empty for every
+            row.
+
+    Returns:
+        One row per distinct key of the rows to look up. The known value is
+        null when the key's rows hold none or several different ones.
+        Example:
+            iata_code | __missing_count_elevation_m | __known_elevation_m
+            LIS       | 2                           | null
+            OPO       | 0                           | 69
+    """
+    # a row is looked up when every key column holds a value and each filter
+    # column holds one of its listed values
+    row_is_looked_up = pl.all_horizontal(pl.col(key_columns).is_not_null())
+    for name, values in rows_covered.items():
+        row_is_looked_up = row_is_looked_up & pl.col(name).is_in(values)
+    to_look_up_lf = target_lf.filter(row_is_looked_up)
+
+    # per target column, the key's missing count and its known value, each
+    # aggregated over the key's rows in the group_by below
+    missing_and_known_exprs = []
+    for column in target_columns:
+        known_values = pl.col(column).drop_nulls()
+        missing_and_known_exprs.append(
+            pl.col(column).is_null().sum().alias(f'__missing_count_{column}')
+        )
+        # a key whose rows hold different known values has no one value to
+        # compare with, so it compares none, as the lookup does
+        missing_and_known_exprs.append(
+            pl.when(known_values.n_unique() == 1)
+            .then(known_values.first())
+            .alias(f'__known_{column}')
+        )
+    return (
+        to_look_up_lf.group_by(key_columns, maintain_order=True)
+        .agg(missing_and_known_exprs)
+        .collect()
+    )
