@@ -22,8 +22,9 @@ EXTRACT_MODEL = 'claude-haiku-4-5-20251001'
 # calls sent at the same time; the Anthropic rate limit is shared with the
 # agents
 MAX_WORKERS = 8
-# most key values answered in one call, for pages many key values share
-KEY_VALUES_PER_CALL = 50
+# most key values one extract call answers from one shared response, e.g. a
+# page that lists all airports
+KEY_VALUES_EXTRACTED_PER_CALL = 50
 # most calls one step makes on full page text. A call costs at most about
 # $0.06 (a 200k-character page plus 50 answers), so 12 is about $0.72
 MAX_PAGE_READS = 12
@@ -288,7 +289,7 @@ def _extract_values_from_pages(
         llm: The extract LLM.
         key_columns: The key column names, e.g. ["ticker"].
         key_values: The key values to find values for, at most
-            KEY_VALUES_PER_CALL, e.g. [{"ticker": "SAP"}].
+            KEY_VALUES_EXTRACTED_PER_CALL, e.g. [{"ticker": "SAP"}].
         pages: The page texts to read, each with its URL.
         extract_instructions: What to find per target column, e.g.
             {"exchange": "Stock exchange the share is listed on"}.
@@ -592,7 +593,8 @@ def extract(
 
     Makes one extract LLM call per request, answering every key value
     that shares the request's pages, in groups of at most
-    KEY_VALUES_PER_CALL. Key values whose request returned no pages stay
+    KEY_VALUES_EXTRACTED_PER_CALL. Key values whose request returned no
+    pages stay
     null. A search's key values still null after its snippets are asked
     again on the top of its top results' pages, one result after the
     other until the values are found. At most MAX_PAGE_READS
@@ -636,8 +638,8 @@ def extract(
         pl.col('pages').first(),
     )
 
-    # split each group into calls of at most KEY_VALUES_PER_CALL key
-    # values; key values of a request without pages get null rows
+    # split each group into calls of at most KEY_VALUES_EXTRACTED_PER_CALL
+    # key values; key values of a request without pages get null rows
     # per call, the key values it answers: [[{"film_title": "Dune"}], ...]
     call_key_values: list[list[dict[str, Any]]] = []
     # per call, the pages it reads: [[{"url": ..., "text": ...}], ...]
@@ -659,9 +661,13 @@ def extract(
             continue
         # True for a page or API response, False for search snippets
         reads_page_text = group['pages'][0]['has_page_text']
-        for start in range(0, len(group['key_values']), KEY_VALUES_PER_CALL):
+        for start in range(
+            0, len(group['key_values']), KEY_VALUES_EXTRACTED_PER_CALL
+        ):
             # the key values this call answers, e.g. [{"film_title": "Dune"}]
-            batch = group['key_values'][start : start + KEY_VALUES_PER_CALL]
+            batch = group['key_values'][
+                start : start + KEY_VALUES_EXTRACTED_PER_CALL
+            ]
             # a page read over the cap is skipped: its key values get null
             # rows, as when a request returned no pages
             if reads_page_text and page_reads == MAX_PAGE_READS:

@@ -2,7 +2,7 @@
 
 import json
 import math
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 import polars as pl
 from langchain_core.tools import InjectedToolArg, tool
@@ -15,6 +15,8 @@ from solantis_mvp.worker.tools.exploration_tools import (
     _resolve_source,
     _scan_source_file,
 )
+from solantis_operators.web_lookup.extract import KEY_VALUES_EXTRACTED_PER_CALL
+from solantis_operators.web_lookup.fetch import _check_request_template
 
 # share of a column's known values a step must reproduce for the column to
 # pass, since below it the step's values differ from the target's
@@ -50,6 +52,33 @@ LOOKUP_NOT_FILLED_CAUSES = (
     'target key empty',
     'no other row with the same key has a value',
     'other rows with the same key disagree',
+)
+# missing keys and known keys tested on a source with one request per key,
+# so a check costs about $0.19 and still tells a good source from a poor one
+WEB_SAMPLE_KEY_COUNT = 8
+# missing keys and known keys read from a fixed page, one extract call each;
+# up to this many missing keys the counts are exact
+FIXED_PAGE_KEY_COUNT = KEY_VALUES_EXTRACTED_PER_CALL
+# a column passes only when at least this share of its tested missing keys
+# got a value, for a source with one request per key; finding fewer means
+# paying a request per key for little fill, usually from the wrong source
+PER_KEY_SOURCE_MIN_FOUND_SHARE = 0.5
+# the most in dollars a run's web lookups should cost together; a step above
+# it is planned only when no other strategy or source can fill its values
+WEB_BUDGET_PER_RUN_USD = 1.0
+# what the extract LLM costs in dollars to read one key's pages, measured on
+# searches
+EXTRACT_COST_PER_KEY_USD = 0.004
+# when a step needs more than this many requests, one per key, the action
+# asks the planner to look for a page or source file that lists the keys
+PER_KEY_REQUEST_NUDGE_COUNT = 20
+# why a missing cell stays empty after the web lookup, checked in the same
+# way; the first two need no request, the last two come from the requests
+WEB_NOT_FILLED_CAUSES = (
+    'row excluded by step filter',
+    'target key empty',
+    'no web page returned',
+    'value not found in web source',
 )
 
 
@@ -1493,3 +1522,119 @@ def check_target_lookup_step(
         },
         default=str,
     )
+
+
+def _validate_check_web_lookup_step_args(
+    target_lf: pl.LazyFrame,
+    target_columns: list[str],
+    key_columns: list[str],
+    request_template: str,
+    extract_instructions: dict[str, str],
+    rows_covered: dict[str, list[Any]],
+) -> Optional[str]:
+    """Validate the arguments of a check_web_lookup_step call against the
+    data.
+
+    Args:
+        target_lf: The target dataset.
+        target_columns: The target columns the step fills.
+        key_columns: The target columns whose values find each row in the
+            web source.
+        request_template: The search query or URL with key column names in
+            braces, e.g. "https://airports.example.com/{iata_code}".
+        extract_instructions: One instruction per target column, e.g.
+            {"elevation_m": "Elevation in meters, e.g. 114"}.
+        rows_covered: The filter column values a row must have to be looked
+            up, e.g. {"country": ["Portugal", "Spain"]}; empty for every
+            row.
+
+    Returns:
+        One sentence naming the problem, e.g. "'Portugl' is not a value of
+        the filter column 'country'.", or None when the arguments fit the
+        data.
+    """
+    if not target_columns or not key_columns:
+        return 'target_columns and key_columns need at least one column.'
+    target_names = [
+        name
+        for name in target_lf.collect_schema().names()
+        if name != 'solantis_idx'
+    ]
+    for name in [*target_columns, *key_columns, *rows_covered]:
+        if name not in target_names:
+            return (
+                f'Unknown target column {name!r}. The target has the columns '
+                f'{target_names}.'
+            )
+    for name in target_columns:
+        if name in key_columns:
+            return (
+                f'{name!r} is in both target_columns and key_columns. A web '
+                'lookup finds each row by its key, so the key cannot be one '
+                'of the columns it fills.'
+            )
+    if set(extract_instructions) != set(target_columns):
+        return (
+            'extract_instructions needs one instruction per target column, '
+            f'for {target_columns}, and has them for '
+            f'{list(extract_instructions)}.'
+        )
+    # the same template check the step's fetch runs, so the check and the
+    # step accept the same templates
+    try:
+        _check_request_template(request_template, key_columns)
+    except ValueError as exc:
+        return f'{exc}.'
+
+    # the filter picks which rows the source can answer, so it uses columns
+    # that neither find the row nor get filled, and names values the data has
+    for name, values in rows_covered.items():
+        if name in key_columns or name in target_columns:
+            return (
+                f'The filter column {name!r} you gave in rows_covered is a '
+                'key or target column of this step. Filter the rows by a '
+                'column that is neither.'
+            )
+        if not values:
+            return (
+                f'The filter column {name!r} you gave in rows_covered lists '
+                'no values. Give the values a row must have to be looked up.'
+            )
+        try:
+            present_values = (
+                target_lf.filter(pl.col(name).is_in(values))
+                .select(pl.col(name).unique())
+                .collect()
+                .to_series()
+                .to_list()
+            )
+        except pl.exceptions.PolarsError:
+            return (
+                f'The values of the filter column {name!r} do not match its '
+                'type. Give them as the column holds them.'
+            )
+        for value in values:
+            if value not in present_values:
+                return (
+                    f'{value!r} is not a value of the filter column {name!r}.'
+                )
+
+    # a filter that keeps no missing value leaves the step nothing to fill
+    filter_exprs = [
+        pl.col(name).is_in(values) for name, values in rows_covered.items()
+    ]
+    missing_in_filter_count = (
+        target_lf.filter(
+            pl.any_horizontal(pl.col(target_columns).is_null()),
+            *filter_exprs,
+        )
+        .select(pl.len())
+        .collect()
+        .item()
+    )
+    if missing_in_filter_count == 0:
+        return (
+            f'No row matching rows_covered misses a value in {target_columns}, '
+            'so this step has nothing to fill.'
+        )
+    return None

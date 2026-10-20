@@ -253,6 +253,8 @@ Cause = Literal[
     'no other row with the same key has a value',
     'other rows with the same key disagree',
     'row excluded by step filter',
+    # TODO: no check gives this cause yet. It is for a limit the user sets
+    # at plan review once billing exists, e.g. "spend at most $5 on this".
     'over web request limit',
     'no web page returned',
     'value not found in web source',
