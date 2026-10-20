@@ -2,6 +2,7 @@
 
 import json
 import math
+import string
 from typing import Annotated, Any, Literal, Optional
 
 import polars as pl
@@ -1697,4 +1698,57 @@ def _group_target_by_web_key(
         to_look_up_lf.group_by(key_columns, maintain_order=True)
         .agg(missing_and_known_exprs)
         .collect()
+    )
+
+
+def _pick_web_test_keys(
+    keys_df: pl.DataFrame,
+    target_columns: list[str],
+    request_template: str,
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Pick the missing keys and known keys a web lookup check tests.
+
+    Args:
+        keys_df: The rows to look up grouped by key, from
+            `_group_target_by_web_key`. Collected once, since the picks and
+            the counts all read it.
+        target_columns: The target columns the step fills, e.g.
+            ["elevation_m"].
+        request_template: The search query or URL with key column names in
+            braces, e.g. "https://airports.example.com/{iata_code}".
+
+    Returns:
+        Random missing keys, with a missing cell in a target column, and
+        random known keys, with a known value in one, both in the shape of
+        `keys_df`. Up to FIXED_PAGE_KEY_COUNT of each for a request without
+        braces, which all keys share, else up to WEB_SAMPLE_KEY_COUNT.
+    """
+    # True when the template has no key columns in braces, so it sends one
+    # request that every key shares
+    sends_one_request = all(
+        placeholder is None
+        for _, placeholder, _, _ in string.Formatter().parse(request_template)
+    )
+    # how many keys of each kind to test. A shared request tests up to 50
+    # missing and 50 known keys for one request, and a request per key tests
+    # 8 missing and 8 known keys, 16 requests in all
+    test_key_count = (
+        FIXED_PAGE_KEY_COUNT if sends_one_request else WEB_SAMPLE_KEY_COUNT
+    )
+    # the keys with a missing cell in at least one target column
+    missing_keys_df = keys_df.filter(
+        pl.any_horizontal(
+            pl.col(f'__missing_count_{column}') > 0 for column in target_columns
+        )
+    )
+    # the keys with a known value in at least one target column
+    known_keys_df = keys_df.filter(
+        pl.any_horizontal(
+            pl.col(f'__known_{column}').is_not_null()
+            for column in target_columns
+        )
+    )
+    return (
+        missing_keys_df.sample(min(test_key_count, missing_keys_df.height)),
+        known_keys_df.sample(min(test_key_count, known_keys_df.height)),
     )
