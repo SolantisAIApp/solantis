@@ -665,6 +665,26 @@ FETCH_WEB_PAGES = (
     "fetched.select('request', pl.col('pages').list.len().alias('pages'))"
     f'.head({PREVIEW_ROWS}).collect()',
 )
+# web lookup: the same fetch for a step that looks up only the rows its
+# source holds, the rows matching ROWS_COVERED
+FETCH_WEB_PAGES_WITH_ROWS_COVERED = (
+    '## Fetch web pages\n'
+    '\n'
+    '- One request per distinct key value, built from REQUEST_TEMPLATE\n'
+    '- Only the rows matching ROWS_COVERED are looked up\n'
+    f'- The preview shows the first {PREVIEW_ROWS} requests only, each with '
+    'how many pages it returned',
+    'fetched = fetch(\n'
+    '    df,\n'
+    '    TARGET_COLUMNS,\n'
+    '    KEY_COLUMNS,\n'
+    '    SOURCE_TYPE,\n'
+    '    REQUEST_TEMPLATE,\n'
+    '    ROWS_COVERED,\n'
+    ')\n'
+    "fetched.select('request', pl.col('pages').list.len().alias('pages'))"
+    f'.head({PREVIEW_ROWS}).collect()',
+)
 # web lookup: extract the missing values from the fetched pages
 EXTRACT_VALUES_FROM_WEB_PAGES = (
     '## Extract missing values from web pages\n'
@@ -725,14 +745,19 @@ def _find_operator_parameters(
     if operator == 'web_lookup':
         web_lookup = step.web_lookup
         assert web_lookup is not None, f'step {step.step_id} has no spec'
-        return {
+        parameters: dict[str, object] = {
             'TARGET_COLUMNS': step.target_columns,
             'KEY_COLUMNS': web_lookup.key_columns,
             'SOURCE_TYPE': web_lookup.source_type,
             'REQUEST_TEMPLATE': web_lookup.request_template,
-            'EXTRACT_INSTRUCTIONS': web_lookup.extract_instructions,
-            'SOURCE_HANDLE': PUBLIC_WEB_HANDLE,
         }
+        # the filter shows only when the step limits its rows, so a step
+        # that looks up every row reads as before
+        if web_lookup.rows_covered:
+            parameters['ROWS_COVERED'] = web_lookup.rows_covered
+        parameters['EXTRACT_INSTRUCTIONS'] = web_lookup.extract_instructions
+        parameters['SOURCE_HANDLE'] = PUBLIC_WEB_HANDLE
+        return parameters
     raise ValueError(f'unknown operator {operator!r}')
 
 
