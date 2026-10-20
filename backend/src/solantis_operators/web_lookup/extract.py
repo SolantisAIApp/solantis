@@ -65,9 +65,11 @@ country when the city is asked for.
 
 Match each key value only to text that names EXACTLY that key value. A \
 similar name is a different key value. "Hotel Avenida Palace" is not \
-"Hotel Avenida", and flight "TP1353" is not "TP1352". When no text on the \
-pages names this exact key value, return null for it, even when the pages \
-name similar ones.
+"Hotel Avenida", flight "TP1353" is not "TP1352", and product "iPhone 15 \
+Pro" is not "iPhone 15". When no text on the pages names this exact key \
+value, return null for it, even when the pages name similar ones. The \
+same item written another way is the same key value, such as "Apple Inc." \
+and "Apple", or ISBN "978-0-14-143951-8" and "9780141439518".
 
 Several pages can state the same value in different words, such as \
 "Lisbon" and "Lisbon, Portugal", or "1,200" and "1200". That is one \
