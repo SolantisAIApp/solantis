@@ -523,6 +523,23 @@ def _write_source_join_summary(
     return '\n'.join(summary_lines)
 
 
+def _sends_one_request(request_template: str) -> bool:
+    """Tell whether a web lookup step sends one request for all its keys.
+
+    Args:
+        request_template: The search query or URL with key column names in
+            braces, e.g. "https://airports.example.com/{iata_code}".
+
+    Returns:
+        True when the template has no key column in braces, e.g. for
+        "https://airports.example.com/europe", which every key shares.
+    """
+    return all(
+        placeholder is None
+        for _, placeholder, _, _ in string.Formatter().parse(request_template)
+    )
+
+
 def _judge_step_check(
     column_results: list[dict],
     strategy: Literal['source_join', 'target_lookup'],
@@ -1732,17 +1749,13 @@ def _pick_web_test_keys(
         a request without braces, which all keys share, else up to
         WEB_SAMPLE_KEY_COUNT.
     """
-    # True when the template has no key columns in braces, so it sends one
-    # request that every key shares
-    sends_one_request = all(
-        placeholder is None
-        for _, placeholder, _, _ in string.Formatter().parse(request_template)
-    )
     # how many keys of each kind to test per column. A shared request tests
     # up to 50 missing and 50 known keys for one request, and a request per
     # key tests 8 missing and 8 known keys, 16 requests for one column
     test_key_count = (
-        FIXED_PAGE_KEY_COUNT if sends_one_request else WEB_SAMPLE_KEY_COUNT
+        FIXED_PAGE_KEY_COUNT
+        if _sends_one_request(request_template)
+        else WEB_SAMPLE_KEY_COUNT
     )
     # the keys numbered, so a key picked for one column is not picked again
     numbered_keys_df = keys_df.with_row_index('__key_number')
@@ -1810,14 +1823,28 @@ def _extract_test_key_values(
     """
     # the fetched rows of these test keys only; a semi join keeps the rows
     # whose key is among them and adds no columns
-    test_fetched_lf = fetched_lf.join(
+    test_fetched_df = fetched_lf.join(
         test_keys_df.lazy().select(key_columns), on=key_columns, how='semi'
-    )
-    # one row per key with the found value and its URL per target column
-    found_lf = extract(test_fetched_lf, extract_instructions)
+    ).collect()
+    # the test keys' requests in batches of up to 8, one call of extract
+    # each, since one call reads at most 12 pages and skips the rest. A page
+    # all keys share is one request, so one batch
+    requests = test_fetched_df['request'].unique(maintain_order=True)
+    found_dfs = []
+    # at least one call, so no test keys still give extract's empty frame
+    for start in range(0, max(requests.len(), 1), WEB_SAMPLE_KEY_COUNT):
+        batch_requests = requests.slice(start, WEB_SAMPLE_KEY_COUNT).to_list()
+        batch_fetched_lf = test_fetched_df.lazy().filter(
+            pl.col('request').is_in(batch_requests)
+        )
+        # one row per key with the found value and its URL per target column
+        found_dfs.append(
+            extract(batch_fetched_lf, extract_instructions).collect()
+        )
+    found_lf = pl.concat(found_dfs).lazy()
     # every test key with whether any page came back for it, to tell "no web
     # page returned" from "value not found in web source"
-    page_returned_lf = test_fetched_lf.select(
+    page_returned_lf = test_fetched_df.lazy().select(
         *key_columns,
         (pl.col('pages').list.len() > 0).alias('__page_returned'),
     )
@@ -1870,9 +1897,8 @@ def _look_up_web_test_keys(
     fetched_lf = fetch(
         test_rows_lf, target_columns, key_columns, source_type, request_template
     )
-    # extract runs once per kind, so results stay apart and all test keys are
-    # read (one extract function run reads at most 12 full pages, and 8 + 8
-    # per-key pages would go over that)
+    # extract runs once per kind, so the missing and known keys' results
+    # stay apart
     return (
         _extract_test_key_values(
             fetched_lf, missing_keys_df, key_columns, extract_instructions
