@@ -16,8 +16,16 @@ from solantis_mvp.worker.tools.exploration_tools import (
     _resolve_source,
     _scan_source_file,
 )
-from solantis_operators.web_lookup.extract import KEY_VALUES_EXTRACTED_PER_CALL
-from solantis_operators.web_lookup.fetch import _check_request_template
+from solantis_operators.shared.fill import _cast_to_column
+from solantis_operators.web_lookup.extract import (
+    KEY_VALUES_EXTRACTED_PER_CALL,
+    extract,
+)
+from solantis_operators.web_lookup.fetch import (
+    SourceType,
+    _check_request_template,
+    fetch,
+)
 
 # share of a column's known values a step must reproduce for the column to
 # pass, since below it the step's values differ from the target's
@@ -1752,3 +1760,352 @@ def _pick_web_test_keys(
         missing_keys_df.sample(min(test_key_count, missing_keys_df.height)),
         known_keys_df.sample(min(test_key_count, known_keys_df.height)),
     )
+
+
+def _extract_test_key_values(
+    fetched_lf: pl.LazyFrame,
+    test_keys_df: pl.DataFrame,
+    key_columns: list[str],
+    extract_instructions: dict[str, str],
+) -> pl.LazyFrame:
+    """Read the values of some test keys out of their fetched pages.
+
+    Args:
+        fetched_lf: The output of `fetch` for all test keys, one row per
+            key with the key columns, the filled `request` and `pages`, the
+            url, text and has_page_text of each page it returned. Example:
+                model_slug      | request                  | pages
+                claude-opus-5-5 | https://docs.anthropic.. | [{url, text,
+                                                           |   has_page_text}]
+        test_keys_df: The missing test keys or the known test keys from
+            `_pick_web_test_keys`.
+        key_columns: The key columns, e.g. ["model_slug"].
+        extract_instructions: One instruction per target column, e.g.
+            {"context_window_tokens": "Context window in tokens, e.g.
+            200000"}.
+
+    Returns:
+        One row per test key with its key columns, `__page_returned`, and
+        per target column the found value (a string) and its URL, null
+        when not found. Example:
+            model_slug      | __page_returned | context_window_tokens
+            claude-opus-5-5 | true            | 200000
+            ... and context_window_tokens_url | https://docs.anthropic...
+    """
+    # the fetched rows of these test keys only; a semi join keeps the rows
+    # whose key is among them and adds no columns
+    test_fetched_lf = fetched_lf.join(
+        test_keys_df.lazy().select(key_columns), on=key_columns, how='semi'
+    )
+    # one row per key with the found value and its URL per target column
+    found_lf = extract(test_fetched_lf, extract_instructions)
+    # every test key with whether any page came back for it, to tell "no web
+    # page returned" from "value not found in web source"
+    page_returned_lf = test_fetched_lf.select(
+        *key_columns,
+        (pl.col('pages').list.len() > 0).alias('__page_returned'),
+    )
+    return page_returned_lf.join(found_lf, on=key_columns, how='left')
+
+
+def _look_up_web_test_keys(
+    missing_keys_df: pl.DataFrame,
+    known_keys_df: pl.DataFrame,
+    key_columns: list[str],
+    target_columns: list[str],
+    source_type: SourceType,
+    request_template: str,
+    extract_instructions: dict[str, str],
+) -> tuple[pl.LazyFrame, pl.LazyFrame]:
+    """Look up the test keys on the web, the way the step would.
+
+    Fetches once for the missing and known test keys together, so a page
+    all keys share opens once and a key of both kinds gets one request.
+    Then reads the values in one extract call per kind, which keeps each
+    call within the pages one extract call reads.
+
+    Args:
+        missing_keys_df: The missing test keys from `_pick_web_test_keys`.
+        known_keys_df: The known test keys from `_pick_web_test_keys`.
+        key_columns: The key columns, e.g. ["model_slug"].
+        target_columns: The target columns the step fills, e.g.
+            ["context_window_tokens"].
+        source_type: "api", "page" or "search".
+        request_template: The search query or URL with key column names in
+            braces, e.g. "{model_slug} context window".
+        extract_instructions: One instruction per target column, e.g.
+            {"context_window_tokens": "Context window in tokens, e.g.
+            200000"}.
+
+    Returns:
+        The found values of the missing test keys and of the known test
+        keys, each in the shape `_extract_test_key_values` returns.
+    """
+    # the missing and known test keys stacked into one list of keys, each key
+    # once, so a key of both kinds gets one request
+    test_keys_df = pl.concat(
+        [missing_keys_df.select(key_columns), known_keys_df.select(key_columns)]
+    ).unique(maintain_order=True)
+    # fetch looks up only rows with a missing target value, so every target
+    # column is empty here, which also hides the known keys' values
+    test_rows_lf = test_keys_df.lazy().with_columns(
+        pl.lit(None).alias(column) for column in target_columns
+    )
+    fetched_lf = fetch(
+        test_rows_lf, target_columns, key_columns, source_type, request_template
+    )
+    # extract runs once per kind, so results stay apart and all test keys are
+    # read (one extract function run reads at most 12 full pages, and 8 + 8
+    # per-key pages would go over that)
+    return (
+        _extract_test_key_values(
+            fetched_lf, missing_keys_df, key_columns, extract_instructions
+        ),
+        _extract_test_key_values(
+            fetched_lf, known_keys_df, key_columns, extract_instructions
+        ),
+    )
+
+
+def _count_web_lookup_results(
+    target_lf: pl.LazyFrame,
+    target_columns: list[str],
+    key_columns: list[str],
+    rows_covered: dict[str, list[Any]],
+    keys_df: pl.DataFrame,
+    missing_found_df: pl.DataFrame,
+    known_found_df: pl.DataFrame,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Count what a web lookup step would fill, per column and per site.
+
+    The causes that need no request are counted on every row. The others
+    come from the tested keys, exactly when every key with a missing value
+    was tested, else as an estimate from the tested keys' shares. A found
+    value counts only when it reads as the column's type, the way the
+    step reads it, so the check never counts a fill the step cannot make.
+
+    Args:
+        target_lf: The target dataset.
+        target_columns: The target columns the step fills, e.g.
+            ["context_window_tokens"].
+        key_columns: The key columns, e.g. ["model_slug"].
+        rows_covered: The filter column values a row must have to be looked
+            up, e.g. {"provider": ["Anthropic"]}; empty for every row.
+        keys_df: The rows to look up grouped by key, from
+            `_group_target_by_web_key`, with per column each key's missing
+            cells and known value.
+        missing_found_df: The missing test keys with what extract found,
+            from `_look_up_web_test_keys`, collected. Per test key
+            `__page_returned` and per column the found text and its URL in
+            `<column>_url`.
+        known_found_df: The known test keys with what extract found, the
+            same way.
+
+    Returns:
+        Per target column its counts, with the causes only when any, and
+        per site the found values it gave, the most first. Example:
+            ([{"column": "context_window_tokens", "missing": 10,
+               "filled": 9, "cells_not_filled_count": 1,
+               "causes": {"value not found in web source": 1},
+               "known_values_tested": 4, "known_compared": 4,
+               "known_agreeing": 4, "missing_values_to_look_up": 10,
+               "missing_values_tested": 8, "missing_values_found": 7}],
+             [{"site": "inworld.ai", "values_from_source": 4,
+               "known_values_from_source": 3,
+               "known_values_from_source_agreeing": 3}])
+    """
+    target_schema = target_lf.collect_schema()
+
+    # ============================================================
+    #  CAUSES THAT NEED NO SAMPLE — count per column the missing
+    #  cells outside the filter and with an empty key, over every
+    #  row of the target
+    # ============================================================
+    # True for a row whose value in every filter column is one of that
+    # column's listed values; True for every row when there is no filter
+    row_in_filter = pl.lit(True)
+    for filter_column, filter_values in rows_covered.items():
+        row_in_filter = row_in_filter & pl.col(filter_column).is_in(
+            filter_values
+        )
+    key_columns_not_null = pl.all_horizontal(pl.col(key_columns).is_not_null())
+    exact_count_exprs = []
+    for column in target_columns:
+        missing = pl.col(column).is_null()
+        missing_outside_filter = missing & ~row_in_filter
+        missing_with_empty_key = missing & row_in_filter & ~key_columns_not_null
+        exact_count_exprs.append(
+            pl.struct(
+                missing.sum().alias('missing'),
+                missing_outside_filter.sum().alias('outside filter'),
+                missing_with_empty_key.sum().alias('empty key'),
+            ).alias(column)
+        )
+    # every column's counts in one pass, as one dict per column
+    exact_counts = (
+        target_lf.select(exact_count_exprs).collect().row(0, named=True)
+    )
+
+    column_results = []
+    # one frame per column of its found values with their site and, for a
+    # known key, whether the value agreed, for the sources of the whole step
+    source_frames = []
+    for column in target_columns:
+        missing_count_column_name = f'__missing_count_{column}'
+        known_column_name = f'__known_{column}'
+        # extract's found text read as the column's type, the way the step
+        # reads it, and null when it does not read, e.g. "about 1M" for a
+        # number column
+        found_value = _cast_to_column(
+            pl.col(column), pl.String, target_schema[column]
+        ).alias('__found')
+        # the site of the page extract cites for the value, from the URL
+        # column extract returns next to it; the regex matches the host
+        # without "www.", e.g. "requesty.ai" from
+        # "https://www.requesty.ai/models/azure/gpt-4.1-nano"
+        site = (
+            pl.col(f'{column}_url')
+            .str.extract(r'^[a-z]+://(?:www\.)?([^/:?#]+)', 1)
+            .fill_null('no URL given')
+            .alias('site')
+        )
+
+        # ============================================================
+        #  KNOWN VALUES — join the known test keys' found values to
+        #  their known values and count how many agree
+        # ============================================================
+        # the known test keys that hold a known value in this column
+        known_df = (
+            known_found_df.join(
+                keys_df.select(*key_columns, known_column_name),
+                on=key_columns,
+                how='left',
+            )
+            .filter(pl.col(known_column_name).is_not_null())
+            .with_columns(found_value, site)
+        )
+        # a known value is compared when extract found a readable value
+        # for its key, and agrees when the two match (numbers at the
+        # column's usual decimals, text exactly)
+        compared_df = known_df.filter(pl.col('__found').is_not_null())
+        if compared_df.height:
+            agrees = _build_match_check(
+                compared_df.lazy(), known_column_name, pl.col('__found')
+            )
+        else:
+            agrees = pl.lit(False)
+        compared_df = compared_df.with_columns(agrees.alias('__agrees'))
+
+        # ============================================================
+        #  MISSING VALUES — count the missing cells the tested keys
+        #  fill, and scale the counts to all keys when only a sample
+        #  was tested
+        # ============================================================
+        # all keys with a missing cell in this column, and the tested ones
+        to_look_up_df = keys_df.filter(pl.col(missing_count_column_name) > 0)
+        tested_df = (
+            missing_found_df.join(
+                keys_df.select(*key_columns, missing_count_column_name),
+                on=key_columns,
+                how='left',
+            )
+            .filter(pl.col(missing_count_column_name) > 0)
+            .with_columns(found_value, site)
+        )
+        # a found key fills all its missing cells, so every count below is
+        # in cells, each key weighted by its missing count
+        requested_cells = to_look_up_df[missing_count_column_name].sum()
+        tested_cells = tested_df[missing_count_column_name].sum()
+        filled_tested_cells = tested_df.filter(pl.col('__found').is_not_null())[
+            missing_count_column_name
+        ].sum()
+        no_page_tested_cells = tested_df.filter(~pl.col('__page_returned'))[
+            missing_count_column_name
+        ].sum()
+        if tested_df.height == to_look_up_df.height or tested_cells == 0:
+            # every key with a missing value was tested, so the counts are
+            # exact; a column no tested key misses counts nothing as filled
+            filled = filled_tested_cells
+            no_page = no_page_tested_cells
+        else:
+            # a sample was tested, so each tested cell stands for this many
+            # requested cells, e.g. 15 when 8 tested keys hold 10 of the 150
+            # requested cells
+            cells_per_tested_cell = requested_cells / tested_cells
+            filled = round(filled_tested_cells * cells_per_tested_cell)
+            no_page = min(
+                round(no_page_tested_cells * cells_per_tested_cell),
+                requested_cells - filled,
+            )
+        # the rest of the requested cells, so filled and causes add up to
+        # the column's missing cells
+        not_found = requested_cells - filled - no_page
+
+        # ============================================================
+        #  COLUMN RESULT — build the column's counts, the fields every
+        #  check tool returns first, then the web lookup fields
+        # ============================================================
+        missing_count = exact_counts[column]['missing']
+        result: dict[str, Any] = {
+            'column': column,
+            'missing': missing_count,
+            'filled': filled,
+            'cells_not_filled_count': missing_count - filled,
+        }
+        # the causes in the order they are checked, only those with cells
+        cause_counts = {
+            'row excluded by step filter': exact_counts[column][
+                'outside filter'
+            ],
+            'target key empty': exact_counts[column]['empty key'],
+            'no web page returned': no_page,
+            'value not found in web source': not_found,
+        }
+        causes = {}
+        for cause, cell_count in cause_counts.items():
+            if cell_count:
+                causes[cause] = cell_count
+        if causes:
+            result['causes'] = causes
+        result['known_values_tested'] = known_df.height
+        result['known_compared'] = compared_df.height
+        result['known_agreeing'] = int(compared_df['__agrees'].sum())
+        result['missing_values_to_look_up'] = to_look_up_df.height
+        result['missing_values_tested'] = tested_df.height
+        result['missing_values_found'] = int(
+            tested_df['__found'].is_not_null().sum()
+        )
+        column_results.append(result)
+
+        # the found values of this column for the sources, missing then known
+        source_frames.append(
+            tested_df.filter(pl.col('__found').is_not_null()).select(
+                'site',
+                pl.lit(False).alias('is_known'),
+                pl.lit(False).alias('agrees'),
+            )
+        )
+        source_frames.append(
+            compared_df.select(
+                'site',
+                pl.lit(True).alias('is_known'),
+                pl.col('__agrees').alias('agrees'),
+            )
+        )
+
+    # ============================================================
+    #  SOURCES — group the found values of all columns by site and
+    #  count them per site
+    # ============================================================
+    # per site its found values over all columns, the most first
+    sources_df = (
+        pl.concat(source_frames)
+        .group_by('site')
+        .agg(
+            pl.len().alias('values_from_source'),
+            pl.col('is_known').sum().alias('known_values_from_source'),
+            pl.col('agrees').sum().alias('known_values_from_source_agreeing'),
+        )
+        .sort(['values_from_source', 'site'], descending=[True, False])
+    )
+    return column_results, sources_df.to_dicts()
