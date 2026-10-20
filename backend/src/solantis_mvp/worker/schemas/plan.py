@@ -252,7 +252,7 @@ Cause = Literal[
     'matched source rows disagree',
     'no other row with the same key has a value',
     'other rows with the same key disagree',
-    'row not covered by web source',
+    'row excluded by step filter',
     'over web request limit',
     'no web page returned',
     'value not found in web source',
