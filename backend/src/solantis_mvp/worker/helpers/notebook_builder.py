@@ -780,11 +780,16 @@ def _write_operator_parameters_code(parameters: dict[str, object]) -> str:
     )
 
 
-def _write_operator_call_cells(operator: str) -> list[nbformat.NotebookNode]:
+def _write_operator_call_cells(
+    operator: str, parameters: dict[str, object]
+) -> list[nbformat.NotebookNode]:
     """Write the operator function calls: the steps that run the operator.
 
     Args:
         operator: The operator the step runs, e.g. 'web_lookup'.
+        parameters: The operator parameters by name, e.g.
+            {'TARGET_COLUMNS': ['publisher'], 'KEY_COLUMNS': ['isbn'],
+             ..., 'SOURCE_HANDLE': 'public_web'}.
 
     Returns:
         Per call, in order, a markdown cell with a heading and a short
@@ -797,8 +802,16 @@ def _write_operator_call_cells(operator: str) -> list[nbformat.NotebookNode]:
     """
     # the calls the operator runs, in order
     if operator == 'web_lookup':
+        # a step that limits the rows its source covers has ROWS_COVERED as a
+        # parameter, and only then does the engineer see the fetch cell that
+        # passes it on
+        fetch_web_pages = (
+            FETCH_WEB_PAGES_WITH_ROWS_COVERED
+            if 'ROWS_COVERED' in parameters
+            else FETCH_WEB_PAGES
+        )
         calls = [
-            FETCH_WEB_PAGES,
+            fetch_web_pages,
             EXTRACT_VALUES_FROM_WEB_PAGES,
             MATCH_VALUES_TO_ROWS,
             FILL_EMPTY_CELLS,
@@ -859,7 +872,7 @@ def insert_operator_cells(notebook_path: str, step: EnrichedStep) -> None:
         task_cell,
         parameters_heading,
         parameters_cell,
-    ] + _write_operator_call_cells(operator)
+    ] + _write_operator_call_cells(operator, parameters)
 
     # insert the operator cells, in order, right before the validation cell
     nb = nbformat.read(notebook_path, as_version=4)
