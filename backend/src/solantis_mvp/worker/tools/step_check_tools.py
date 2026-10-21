@@ -512,12 +512,18 @@ def _write_source_join_summary(
             f' {count:,} empty: {cause}.'
             for cause, count in column_result.get('causes', {}).items()
         )
-        # a column with too few known values compared is named unverified,
-        # so the planner sees its values could not be checked
+        # a column whose few known values all agree is named unverified, with
+        # why; a disagreeing one fails, and the action says so instead
+        is_unverified = (
+            column_result['known_compared'] < MIN_KNOWN_VALUES_COMPARED
+            and column_result['known_agreeing']
+            == column_result['known_compared']
+        )
         unverified_text = (
-            ''
-            if column_result['known_compared'] >= MIN_KNOWN_VALUES_COMPARED
-            else ', not verified'
+            ', too few to verify the join, since fewer than '
+            f'{MIN_KNOWN_VALUES_COMPARED} agreeing values can be chance'
+            if is_unverified
+            else ''
         )
         # one line per column, e.g. "`unit_price_usd` from
         # `catalog_price_usd`: 5 of 5 missing values would be filled. Known
@@ -1386,12 +1392,18 @@ def _write_target_lookup_summary(
             f' {count:,} empty: {cause}.'
             for cause, count in column_result.get('causes', {}).items()
         )
-        # a column with too few known values compared is named unverified,
-        # so the planner sees its values could not be checked
+        # a column whose few known values all agree is named unverified, with
+        # why; a disagreeing one fails, and the action says so instead
+        is_unverified = (
+            column_result['known_compared'] < MIN_KNOWN_VALUES_COMPARED
+            and column_result['known_agreeing']
+            == column_result['known_compared']
+        )
         unverified_text = (
-            ''
-            if column_result['known_compared'] >= MIN_KNOWN_VALUES_COMPARED
-            else ', not verified'
+            ', too few to verify the lookup, since fewer than '
+            f'{MIN_KNOWN_VALUES_COMPARED} agreeing values can be chance'
+            if is_unverified
+            else ''
         )
         # one line per column, e.g. "`unit_price`: 2 of 2 missing values
         # would be filled. Known values: 8 of 8 agree."
@@ -3453,15 +3465,18 @@ def _write_target_compute_summary(column_results: list[dict[str, Any]]) -> str:
             cause_texts.append(
                 f' {no_value_count:,} empty: formula gives no value.'
             )
-        # a column with too few known values compared is named unverified,
-        # with why, so the planner sees its values could not be checked
+        # a column whose few known values all agree is named unverified, with
+        # why; a disagreeing one fails, and the action says so instead
+        is_unverified = (
+            column_result['known_compared'] < MIN_KNOWN_VALUES_COMPARED
+            and column_result['known_agreeing']
+            == column_result['known_compared']
+        )
         unverified_text = (
-            ''
-            if column_result['known_compared'] >= MIN_KNOWN_VALUES_COMPARED
-            else (
-                ', too few to verify the formula, since fewer than '
-                f'{MIN_KNOWN_VALUES_COMPARED} agreeing values can be chance'
-            )
+            ', too few to verify the formula, since fewer than '
+            f'{MIN_KNOWN_VALUES_COMPARED} agreeing values can be chance'
+            if is_unverified
+            else ''
         )
         summary_lines.append(
             f'`{column_result["column"]}` = `{column_result["formula"]}`: '
