@@ -130,6 +130,24 @@ class WebLookupSpec(BaseModel):
     )
 
 
+class TargetComputeSpec(BaseModel):
+    """How a target compute step computes its values. Set only on steps
+    whose strategy is target_compute."""
+
+    formulas: dict[str, str] = Field(
+        description=(
+            'One SQL expression for each column in target_columns, '
+            "computing the column's value from other columns of the same "
+            'row. The key is the target column and the value is the '
+            'expression, e.g. {"bmi": "weight_kg / (height_m * height_m)"}. '
+            'An expression reads only columns of the target dataset, never '
+            'the column it fills and never another target column of this '
+            'step. When a formula needs a value that another step fills, '
+            'put this step after it in depends_on.'
+        )
+    )
+
+
 def _check_extract_instruction_columns(
     target_columns: list[str], web_lookup: Optional[WebLookupSpec]
 ) -> None:
@@ -243,22 +261,27 @@ STEP_CHECK_TOOLS: dict[str, str] = {
     'web_lookup': 'check_web_lookup_step',
 }
 
-# why a check tool found that a missing cell stays empty, grouped by
-# strategy in the order source_join, target_lookup, web_lookup and
-# target_compute. "target key empty" is listed once and used by the first three
+# why a missing cell cannot be filled. The step check tools give each
+# missing cell a step cannot fill one cause and count them per column, the
+# counts that go into the step's not_filled
 Cause = Literal[
+    # used by source_join, target_lookup and web_lookup alike
     'target key empty',
+    # source_join
     'target key not in source',
     'matched source cell empty',
     'matched source rows disagree',
+    # target_lookup
     'no other row with the same key has a value',
     'other rows with the same key disagree',
+    # web_lookup
     'row excluded by step filter',
     # TODO: no check gives this cause yet. It is for a limit the user sets
     # at plan review once billing exists, e.g. "spend at most $5 on this".
     'over web request limit',
     'no web page returned',
     'value not found in web source',
+    # target_compute
     'formula input empty',
     'formula gives no value',
 ]
