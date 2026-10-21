@@ -11,6 +11,7 @@ from langchain_core.tools import InjectedToolArg, tool
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tools.exploration_tools import (
+    _build_match_check,
     _pick_random_rows,
     _resolve_source,
     _scan_source_file,
@@ -32,8 +33,6 @@ KNOWN_VALUES_AGREEMENT_SHARE = 0.95
 # fewest known values compared for a column to count as verified, since
 # fewer cannot tell agreement from chance and the column passes unverified
 MIN_KNOWN_VALUES_COMPARED = 3
-# the most decimals a computed value is compared at
-MAX_COMPARE_DECIMALS = 6
 # confidence of a passing step that could not compare known values, and the
 # least a verified one gets, because its keys match and each cell has one value
 UNVERIFIED_STEP_CONFIDENCE = 0.6
@@ -99,70 +98,6 @@ WEB_NOT_FILLED_CAUSES = (
     'no web page returned',
     'value not found in web source',
 )
-
-
-def _build_match_check(
-    known_lf: pl.LazyFrame, column: str, formula_expr: pl.Expr
-) -> pl.Expr:
-    """Build an expression that checks, for each row, that a formula
-    gives the column's actual value.
-
-    Numbers match when they agree at the most common number of decimals
-    of the column's known values, e.g. 6.333 matches 6.33 when most
-    values have 2 decimals. Anything else must be exactly equal.
-
-    Args:
-        known_lf: The rows whose column value and formula inputs are
-            known.
-        column: The column the formula computes, e.g. "market_value".
-        formula_expr: The formula, e.g. pl.sql_expr("price * quantity").
-
-    Returns:
-        An expression giving one True or False per row: True where the
-        formula's value matches the column's value, False where it does
-        not or either is null.
-    """
-    actual_expr = pl.col(column)
-    column_dtype = known_lf.collect_schema()[column]
-    # the type of the formula's result, e.g. Float64 for price * quantity,
-    # read from the query plan without computing any value
-    formula_dtype = known_lf.select(formula_expr).collect_schema().dtypes()[0]
-
-    if not (column_dtype.is_numeric() and formula_dtype.is_numeric()):
-        # not numbers, e.g. text: compare both as text, so "Ann Lee"
-        # matches only "Ann Lee". A comparison with null gives null,
-        # which fill_null turns into False, a mismatch
-        return (
-            formula_expr.cast(pl.String) == actual_expr.cast(pl.String)
-        ).fill_null(False)
-
-    # count the decimals each known value is written with: write the
-    # number as text ("1234.56"), split it at the decimal point
-    # (["1234", "56"]), take the part after it ("56", or null for a
-    # number without one, e.g. "12") and count its characters (2). A
-    # null count means no decimals, so it becomes 0
-    decimals_expr = (
-        actual_expr.cast(pl.String)
-        .str.split('.')
-        .list.get(1, null_on_oob=True)
-        .str.len_chars()
-        .fill_null(0)
-    )
-    # the most common decimal count over all known values, e.g. 2 when
-    # most are amounts like 1234.56. mode() returns every most common
-    # count on a tie, first() keeps one, and item() reads the single
-    # value; an empty known_lf gives None, read as 0
-    common_decimals = (
-        known_lf.select(decimals_expr.mode().first()).collect().item() or 0
-    )
-    # a value matches when it is at most half a unit of the last decimal
-    # away, i.e. when it rounds to the actual value: 0.005 for 2
-    # decimals, so 6.333 matches 6.33 but 6.0 does not match 6.01. The
-    # tiny margin absorbs float error, e.g. 6.335 stored as 6.33499999
-    tolerance = 0.5 * 10 ** -min(common_decimals, MAX_COMPARE_DECIMALS)
-    # a null on either side gives null, which fill_null turns into False
-    is_close = (formula_expr - actual_expr).abs() <= tolerance + 1e-9
-    return is_close.fill_null(False)
 
 
 def _validate_check_source_join_step_args(
@@ -3480,3 +3415,56 @@ def _count_target_compute_results(
             result['empty_inputs'] = empty_inputs
         column_results.append(result)
     return column_results
+
+
+def _write_target_compute_summary(column_results: list[dict[str, Any]]) -> str:
+    """Write what check_target_compute_step found, one line per target
+    column.
+
+    Args:
+        column_results: The counts per target column, as
+            `_count_target_compute_results` returns them.
+
+    Returns:
+        The summary, e.g.
+        "`market_value` = `unit_price * quantity`: 0 of 5 missing values
+        would be filled. 5 empty: formula input empty (`unit_price` 2,
+        `quantity` 3). Known values: 7 of 7 agree."
+    """
+    summary_lines = []
+    for column_result in column_results:
+        causes = column_result.get('causes', {})
+        cause_texts = []
+        input_empty_count = causes.get('formula input empty', 0)
+        if input_empty_count:
+            # which inputs are empty, with their counts, e.g. "`unit_price`
+            # 2, `quantity` 3"; one cell can lack several inputs, so these
+            # can add up to more than the cause's count
+            inputs_text = ', '.join(
+                f'`{name}` {count:,}'
+                for name, count in column_result.get('empty_inputs', {}).items()
+            )
+            cause_texts.append(
+                f' {input_empty_count:,} empty: formula input empty '
+                f'({inputs_text}).'
+            )
+        no_value_count = causes.get('formula gives no value', 0)
+        if no_value_count:
+            cause_texts.append(
+                f' {no_value_count:,} empty: formula gives no value.'
+            )
+        # a column with too few known values compared is named unverified,
+        # so the planner sees its values could not be checked
+        unverified_text = (
+            ''
+            if column_result['known_compared'] >= MIN_KNOWN_VALUES_COMPARED
+            else ', not verified'
+        )
+        summary_lines.append(
+            f'`{column_result["column"]}` = `{column_result["formula"]}`: '
+            f'{column_result["filled"]:,} of {column_result["missing"]:,} '
+            f'missing values would be filled.{"".join(cause_texts)} Known '
+            f'values: {column_result["known_agreeing"]:,} of '
+            f'{column_result["known_compared"]:,} agree{unverified_text}.'
+        )
+    return '\n'.join(summary_lines)
