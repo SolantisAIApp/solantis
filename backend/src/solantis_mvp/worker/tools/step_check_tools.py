@@ -2415,9 +2415,9 @@ def _write_web_lookup_summary(
         cost_usd: What the step would cost in dollars, e.g. 1.44.
 
     Returns:
-        The summary, with a section on the rows the step looks up, two per
-        column (Missing cells, Known values), one on requests and cost and
-        one on sources, e.g.
+        The summary, with a section on the rows the step looks up when
+        rows_covered limits them, two per column (Missing cells, Known
+        values), one on requests and cost and one on sources, e.g.
         "Rows covered by the filter
         The target dataset has 160 rows. `rows_covered` limits this step to
         the 130 rows whose `provider` is Anthropic or Google. ...
@@ -2470,12 +2470,6 @@ def _write_web_lookup_summary(
             f'{" and ".join(outside_texts)} are in the '
             f'{target_row_count - covered_row_count:,} rows this step does '
             'not look up.'
-        )
-    else:
-        sections.append(
-            'Rows covered\n'
-            f'This step looks up all {target_row_count:,} rows of the target '
-            'dataset.'
         )
 
     # ============================================================
@@ -2854,3 +2848,212 @@ def _pick_web_lookup_examples(
         for row in disagreeing_rows + agreeing_rows
     ]
     return filled_examples, known_examples
+
+
+@tool
+def check_web_lookup_step(
+    target_columns: list[str],
+    key_columns: list[str],
+    source_type: SourceType,
+    request_template: str,
+    extract_instructions: dict[str, str],
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+    rows_covered: Optional[dict[str, list[Any]]] = None,
+) -> str:
+    """Tests a web_lookup step you are considering, by looking up some of
+    its keys on the web the way the step would. Use the result to decide
+    whether the step goes into your plan, and to see which missing values
+    remain after it.
+
+    How many keys it looks up depends on the request. A request with a key
+    column in braces sends one request per key, so the check looks up a
+    random sample of up to 8 keys with a missing value and up to 8 keys
+    with a known value per target column. A request without braces is one
+    page for every key, so the check reads up to 50 keys of each kind from
+    it. Known values are hidden when they are looked up, and each value
+    found is compared with the known value. From the share of tested keys
+    that got a value, it estimates how many missing cells the step would
+    fill.
+
+    You must call it for every web_lookup step, with its columns and web
+    lookup spec as you will write them in the plan. Only a step whose
+    result is passed goes into your plan. A step passes only when enough
+    tested keys get a value and the values found for known keys agree.
+    Each call sends real web requests, so call it only for a step you are
+    ready to write. Find and compare candidate sources with your other
+    tools first. The summary says what the check found, and the action
+    says what to do next.
+
+    Args:
+        target_columns: The target columns the step fills, e.g.
+            ["arrival_city"], or several that the same request finds, e.g.
+            ["arrival_city", "arrival_country"].
+        key_columns: The key columns, as in the step's web lookup spec.
+        source_type: "api", "page" or "search", as in the spec.
+        request_template: The search query or URL with key columns in
+            braces, as in the spec.
+        extract_instructions: One instruction per target column, as in the
+            spec.
+        rows_covered: The filter on the rows the step looks up, as in the
+            spec, or left out to look up every row.
+
+    Returns:
+        JSON with
+        - result: "passed" when the step can go into your plan, "failed"
+          when it cannot.
+        - estimated_confidence: for a passed result only, how likely the
+          values the step fills are right, from 0.0 to 1.0. When it is low,
+          consider changing the step or using another source.
+        - summary: what the check found, in sections: the subset of rows
+          the step looks up when rows_covered limits them, per target
+          column how many tested missing keys got a value and how many
+          known values agree, the number of requests and the step's
+          estimated cost, and the sites most found values came from.
+        - action: what to do next.
+        - columns: for each target column the counts the summary is built
+          from: missing and filled cells, empty cells by cause, and how
+          many keys were looked up, got a value and agreed. When only a
+          sample was tested, filled and the causes "no web page returned"
+          and "value not found in web source" are estimates based on the
+          tested keys, and the other counts are exact. E.g. {"column":
+          "arrival_city", "missing": 150, "filled": 110,
+          "cells_not_filled_count": 40, "causes": {"row excluded by step
+          filter": 7, "value not found in web source": 33},
+          "known_values_to_look_up": 20, "known_values_tested": 8,
+          "known_compared": 7, "known_agreeing": 6,
+          "missing_values_to_look_up": 120, "missing_values_tested": 8,
+          "missing_values_found": 6}.
+        - example_filled_rows: up to 5 tested keys with a missing value
+          that the web found, each showing the target's values next to the
+          web's, e.g. {"target": {"arrival_airport_code": "LIS",
+          "arrival_city": null}, "web": {"arrival_city": "Lisbon",
+          "arrival_city_url": "https://airports.example.com/LIS"}}.
+        - example_known_rows: up to 5 tested keys with a known value that
+          the web found, the disagreeing ones first.
+        Returns one sentence naming the problem instead when an argument is
+        not valid.
+    """
+    rows_covered = rows_covered or {}
+
+    # --- Validate the arguments ---
+    args_error = _validate_check_web_lookup_step_args(
+        target_lf,
+        target_columns,
+        key_columns,
+        request_template,
+        extract_instructions,
+        rows_covered,
+    )
+    if args_error:
+        return args_error
+
+    # --- Price the full step ---
+    keys_df = _group_target_by_web_key(
+        target_lf, target_columns, key_columns, rows_covered
+    )
+    request_count = _count_web_requests(
+        keys_df, target_columns, request_template
+    )
+    # a search pays the search provider per request, and every request
+    # pays one extract call to read its pages
+    search_cost_usd = (
+        SEARCH_COST_PER_REQUEST_USD if source_type == 'search' else 0.0
+    )
+    cost_usd = request_count * (search_cost_usd + EXTRACT_COST_PER_REQUEST_USD)
+
+    # --- Look up the test keys on the web ---
+    missing_keys_df, known_keys_df = _pick_web_test_keys(
+        keys_df, target_columns, request_template
+    )
+    missing_found_lf, known_found_lf = _look_up_web_test_keys(
+        missing_keys_df,
+        known_keys_df,
+        key_columns,
+        target_columns,
+        source_type,
+        request_template,
+        extract_instructions,
+    )
+    # collected once, since the counts and the examples both read them
+    missing_found_df = missing_found_lf.collect()
+    known_found_df = known_found_lf.collect()
+
+    # --- Count, judge and pick examples ---
+    column_results, sources = _count_web_lookup_results(
+        target_lf,
+        target_columns,
+        key_columns,
+        rows_covered,
+        keys_df,
+        missing_found_df,
+        known_found_df,
+    )
+    notes = _write_web_lookup_notes(
+        column_results, request_template, request_count, cost_usd
+    )
+    result, action = _judge_step_check(
+        column_results=column_results,
+        strategy='web_lookup',
+        request_template=request_template,
+        notes=notes,
+    )
+    filled_examples, known_examples = _pick_web_lookup_examples(
+        keys_df,
+        missing_found_df,
+        known_found_df,
+        key_columns,
+        target_columns,
+        target_lf.collect_schema(),
+    )
+
+    # --- Write the summary ---
+    # the target's rows, and those the filter selects, for its first
+    # section; without a filter every row is looked up
+    target_row_count = target_lf.select(pl.len()).collect().item()
+    covered_row_count = target_row_count
+    if rows_covered:
+        covered_row_count = (
+            target_lf.filter(
+                pl.all_horizontal(
+                    pl.col(filter_column).is_in(filter_values)
+                    for filter_column, filter_values in rows_covered.items()
+                )
+            )
+            .select(pl.len())
+            .collect()
+            .item()
+        )
+    summary = _write_web_lookup_summary(
+        column_results,
+        sources,
+        rows_covered,
+        target_row_count,
+        covered_row_count,
+        request_template,
+        request_count,
+        cost_usd,
+    )
+
+    # the confidence the plan enrichment sets for the step, shown to the
+    # planner only for a passed result, since a failed step cannot be planned
+    confidence_part = (
+        {
+            'estimated_confidence': compute_check_confidence(
+                column_results, use_rare_match_rule=False
+            )
+        }
+        if result == 'passed'
+        else {}
+    )
+    return json.dumps(
+        {
+            'result': result,
+            **confidence_part,
+            'summary': summary,
+            'action': action,
+            'columns': column_results,
+            'example_filled_rows': filled_examples,
+            'example_known_rows': known_examples,
+        },
+        default=str,
+    )
