@@ -11,7 +11,6 @@ from langchain_core.tools import InjectedToolArg, tool
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tools.exploration_tools import (
-    _build_match_check,
     _pick_random_rows,
     _resolve_source,
     _scan_source_file,
@@ -33,6 +32,8 @@ KNOWN_VALUES_AGREEMENT_SHARE = 0.95
 # fewest known values compared for a column to count as verified, since
 # fewer cannot tell agreement from chance and the column passes unverified
 MIN_KNOWN_VALUES_COMPARED = 3
+# the most decimals a computed value is compared at
+MAX_COMPARE_DECIMALS = 6
 # confidence of a passing step that could not compare known values, and the
 # least a verified one gets, because its keys match and each cell has one value
 UNVERIFIED_STEP_CONFIDENCE = 0.6
@@ -61,6 +62,12 @@ LOOKUP_NOT_FILLED_CAUSES = (
     'target key empty',
     'no other row with the same key has a value',
     'other rows with the same key disagree',
+)
+# why a missing cell stays empty after the target compute step, checked in
+# the same way
+COMPUTE_NOT_FILLED_CAUSES = (
+    'formula input empty',
+    'formula gives no value',
 )
 # missing keys and known keys tested on a source with one request per key,
 # so a check costs about $0.19 and still tells a good source from a poor one
@@ -92,6 +99,70 @@ WEB_NOT_FILLED_CAUSES = (
     'no web page returned',
     'value not found in web source',
 )
+
+
+def _build_match_check(
+    known_lf: pl.LazyFrame, column: str, formula_expr: pl.Expr
+) -> pl.Expr:
+    """Build an expression that checks, for each row, that a formula
+    gives the column's actual value.
+
+    Numbers match when they agree at the most common number of decimals
+    of the column's known values, e.g. 6.333 matches 6.33 when most
+    values have 2 decimals. Anything else must be exactly equal.
+
+    Args:
+        known_lf: The rows whose column value and formula inputs are
+            known.
+        column: The column the formula computes, e.g. "market_value".
+        formula_expr: The formula, e.g. pl.sql_expr("price * quantity").
+
+    Returns:
+        An expression giving one True or False per row: True where the
+        formula's value matches the column's value, False where it does
+        not or either is null.
+    """
+    actual_expr = pl.col(column)
+    column_dtype = known_lf.collect_schema()[column]
+    # the type of the formula's result, e.g. Float64 for price * quantity,
+    # read from the query plan without computing any value
+    formula_dtype = known_lf.select(formula_expr).collect_schema().dtypes()[0]
+
+    if not (column_dtype.is_numeric() and formula_dtype.is_numeric()):
+        # not numbers, e.g. text: compare both as text, so "Ann Lee"
+        # matches only "Ann Lee". A comparison with null gives null,
+        # which fill_null turns into False, a mismatch
+        return (
+            formula_expr.cast(pl.String) == actual_expr.cast(pl.String)
+        ).fill_null(False)
+
+    # count the decimals each known value is written with: write the
+    # number as text ("1234.56"), split it at the decimal point
+    # (["1234", "56"]), take the part after it ("56", or null for a
+    # number without one, e.g. "12") and count its characters (2). A
+    # null count means no decimals, so it becomes 0
+    decimals_expr = (
+        actual_expr.cast(pl.String)
+        .str.split('.')
+        .list.get(1, null_on_oob=True)
+        .str.len_chars()
+        .fill_null(0)
+    )
+    # the most common decimal count over all known values, e.g. 2 when
+    # most are amounts like 1234.56. mode() returns every most common
+    # count on a tie, first() keeps one, and item() reads the single
+    # value; an empty known_lf gives None, read as 0
+    common_decimals = (
+        known_lf.select(decimals_expr.mode().first()).collect().item() or 0
+    )
+    # a value matches when it is at most half a unit of the last decimal
+    # away, i.e. when it rounds to the actual value: 0.005 for 2
+    # decimals, so 6.333 matches 6.33 but 6.0 does not match 6.01. The
+    # tiny margin absorbs float error, e.g. 6.335 stored as 6.33499999
+    tolerance = 0.5 * 10 ** -min(common_decimals, MAX_COMPARE_DECIMALS)
+    # a null on either side gives null, which fill_null turns into False
+    is_close = (formula_expr - actual_expr).abs() <= tolerance + 1e-9
+    return is_close.fill_null(False)
 
 
 def _validate_check_source_join_step_args(
@@ -3194,6 +3265,35 @@ def _find_formula_problems(
     return problems
 
 
+def _build_has_value_check(
+    value_expr: pl.Expr, value_dtype: pl.DataType
+) -> pl.Expr:
+    """Build an expression that is True for each row whose value is real.
+
+    What counts as no value depends on the type. A null never is a value,
+    blank text is a missing cell, and a NaN or an infinity is no number.
+
+    Args:
+        value_expr: A column or a formula, e.g. pl.col("unit_price") or
+            pl.sql_expr("unit_price * quantity").
+        value_dtype: Its type, e.g. pl.Float64.
+
+    Returns:
+        A True or False expression per row, e.g. False for null, "" and
+        "  " in a text column, and for NaN and inf in a Float64 one.
+    """
+    has_value = value_expr.is_not_null()
+    if value_dtype == pl.String:
+        # blank text, e.g. "" or "  ", fills nothing, the same as a null
+        has_value = has_value & (value_expr.str.strip_chars() != '')
+    elif value_dtype.is_float():
+        # a NaN or an infinity, e.g. from a division by zero, is no number;
+        # is_finite is False for both
+        has_value = has_value & value_expr.is_finite()
+    # a null compared above gives null, which fill_null turns into False
+    return has_value.fill_null(False)
+
+
 def _validate_check_target_compute_step_args(
     target_lf: pl.LazyFrame,
     target_columns: list[str],
@@ -3251,3 +3351,132 @@ def _validate_check_target_compute_step_args(
             'nothing to fill.'
         )
     return None
+
+
+def _count_target_compute_results(
+    target_lf: pl.LazyFrame,
+    target_columns: list[str],
+    formulas: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Count what a target compute step would fill, per column.
+
+    Exact over every row of the target. Each missing cell is filled, or
+    gets the first cause that applies, so filled and the causes add up to
+    the column's missing cells.
+
+    Args:
+        target_lf: The target dataset.
+        target_columns: The target columns the step fills, e.g.
+            ["market_value"].
+        formulas: One SQL expression per target column, e.g.
+            {"market_value": "unit_price * quantity"}.
+
+    Returns:
+        Per target column its counts, with the causes and the empty inputs
+        only when any. Example:
+            [{"column": "market_value", "missing": 5, "filled": 2,
+              "cells_not_filled_count": 3,
+              "causes": {"formula input empty": 3},
+              "known_compared": 7, "known_agreeing": 7,
+              "formula": "unit_price * quantity",
+              "empty_inputs": {"unit_price": 2, "quantity": 1}}]
+
+    Raises:
+        polars.exceptions.PolarsError: When a formula cannot run on the
+            data, e.g. one that multiplies text.
+    """
+    target_schema = target_lf.collect_schema()
+    column_results = []
+    for target_column in target_columns:
+        formula_sql = formulas[target_column]
+        formula_expr = pl.sql_expr(formula_sql)
+        # the columns the formula reads, each once, e.g. ["unit_price",
+        # "quantity"]
+        input_columns = list(dict.fromkeys(formula_expr.meta.root_names()))
+        # per input, True where it holds a value to compute with
+        input_has_value = {
+            name: _build_has_value_check(pl.col(name), target_schema[name])
+            for name in input_columns
+        }
+        all_inputs_have_values = pl.all_horizontal(input_has_value.values())
+        # the type of the formula's result, read from the query plan
+        # without computing any value, e.g. Float64 for unit_price * quantity
+        formula_result_dtype = (
+            target_lf.select(formula_expr).collect_schema().dtypes()[0]
+        )
+        # True in each row where the formula's result is a real value, e.g.
+        # False where it divides by a quantity of 0
+        formula_has_value = _build_has_value_check(
+            formula_expr, formula_result_dtype
+        )
+
+        # each missing cell is filled or gets one cause, in this order
+        is_missing = pl.col(target_column).is_null()
+        is_input_empty = is_missing & ~all_inputs_have_values
+        gives_no_value = (
+            is_missing & all_inputs_have_values & ~formula_has_value
+        )
+        is_filled = is_missing & all_inputs_have_values & formula_has_value
+        # a known value is compared where the formula gives a value for it
+        is_compared = ~is_missing & all_inputs_have_values & formula_has_value
+        # every count in one pass, e.g. {"missing": 5, "filled": 2, ...,
+        # "__empty_unit_price": 2}
+        counts = (
+            target_lf.select(
+                is_missing.sum().alias('missing'),
+                is_filled.sum().alias('filled'),
+                is_input_empty.sum().alias('formula input empty'),
+                gives_no_value.sum().alias('formula gives no value'),
+                is_compared.sum().alias('compared'),
+                # for each column the formula reads, how many missing cells
+                # have that column empty, as counts entries, e.g.
+                # {"__empty_unit_price": 2, "__empty_quantity": 1}
+                *[
+                    (is_missing & ~has_value).sum().alias(f'__empty_{name}')
+                    for name, has_value in input_has_value.items()
+                ],
+            )
+            .collect()
+            .row(0, named=True)
+        )
+        # the known values the formula reproduces, numbers at the column's
+        # usual decimals and text exactly, the same comparison as the
+        # other check tools; no compared row leaves nothing to agree
+        agreeing_count = 0
+        if counts['compared']:
+            compared_lf = target_lf.filter(is_compared)
+            # True in each compared row where the formula's value matches
+            # the known one, summed below into the agreeing count
+            agrees = _build_match_check(
+                compared_lf, target_column, formula_expr
+            )
+            agreeing_count = compared_lf.select(agrees.sum()).collect().item()
+
+        result: dict[str, Any] = {
+            'column': target_column,
+            'missing': counts['missing'],
+            'filled': counts['filled'],
+            'cells_not_filled_count': counts['missing'] - counts['filled'],
+        }
+        # the column's count per cause, only the causes some cells have,
+        # e.g. {"formula input empty": 3}
+        causes = {
+            cause: counts[cause]
+            for cause in COMPUTE_NOT_FILLED_CAUSES
+            if counts[cause]
+        }
+        if causes:
+            result['causes'] = causes
+        result['known_compared'] = counts['compared']
+        result['known_agreeing'] = agreeing_count
+        result['formula'] = formula_sql
+        # per input, the missing cells where it is empty, for the summary
+        empty_inputs = {
+            name: counts[f'__empty_{name}']
+            for name in input_columns
+            if counts[f'__empty_{name}']
+        }
+        if empty_inputs:
+            result['empty_inputs'] = empty_inputs
+        column_results.append(result)
+    return column_results
