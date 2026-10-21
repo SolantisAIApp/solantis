@@ -2,6 +2,7 @@
 
 from typing import Any, Literal, Optional
 
+import polars as pl
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
 from solantis_mvp.worker.constants import (
@@ -243,6 +244,116 @@ def _check_step_columns(
                 f'the filter column {column!r} you gave in rows_covered is '
                 'a key or target column of this web lookup step. Filter the '
                 'rows by a column that is neither.'
+            )
+    if problems:
+        raise ValueError(' '.join(problems))
+
+
+def _check_compute_formulas(
+    strategy: str,
+    target_columns: list[str],
+    target_compute: Optional[TargetComputeSpec],
+    plan_context: Optional[dict],
+) -> None:
+    """Check a target compute step's formulas.
+
+    Args:
+        strategy: The step's strategy, e.g. "target_compute".
+        target_columns: The step's target columns, e.g. ["bmi"].
+        target_compute: The step's target compute spec, or None.
+        plan_context: The dataset's columns, as _check_step_columns reads
+            them; None when the plan is built without it, and then the
+            formulas are checked without the dataset's columns.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: If a target compute step has no spec, another step has
+            one, the formulas do not match target_columns one to one, or a
+            formula does not parse, reads no column, reads a column the
+            dataset does not have or reads a target column of the step,
+            e.g. "the formula for 'bmi' reads ['bmi'], which this step
+            fills. ..."
+    """
+    # the spec belongs to target compute steps, and each one needs it, since
+    # its formulas are what the step's check tests and the step runs
+    if strategy != 'target_compute':
+        if target_compute is not None:
+            raise ValueError(
+                'target_compute is set only on steps whose strategy is '
+                'target_compute. Leave it out of this step.'
+            )
+        return
+    if target_compute is None:
+        raise ValueError(
+            'A target_compute step needs target_compute with one formula '
+            'for each column in target_columns.'
+        )
+    formulas = target_compute.formulas
+    # the formulas' keys are the columns they fill, compared as sets with
+    # target_columns, so the order of the columns does not matter
+    if set(formulas) != set(target_columns):
+        raise ValueError(
+            'target_compute.formulas holds one formula for each column in '
+            'target_columns, keyed by the column name. target_columns is '
+            f'{sorted(target_columns)}, but formulas has keys '
+            f'{sorted(formulas)}.'
+        )
+
+    dataset_columns = plan_context['dataset_columns'] if plan_context else None
+    problems = []
+    for target_column, formula_sql in formulas.items():
+        try:
+            # the columns the formula reads, e.g. ["weight_kg", "height_m"]
+            formula_columns = pl.sql_expr(formula_sql).meta.root_names()
+        except pl.exceptions.PolarsError as error:
+            problems.append(
+                f'the formula for {target_column!r} is not a valid SQL '
+                f'expression. The parser says {str(error).splitlines()[0]}'
+            )
+            continue
+        if not formula_columns:
+            problems.append(
+                f'the formula for {target_column!r} reads no column. Compute '
+                'it from other columns of the same row.'
+            )
+        if dataset_columns is not None:
+            unknown_columns = [
+                column
+                for column in formula_columns
+                if column not in dataset_columns
+            ]
+            if unknown_columns:
+                problems.append(
+                    f'the formula for {target_column!r} reads '
+                    f'{unknown_columns}, which are not in the target dataset. '
+                    f'The dataset has the columns {dataset_columns}.'
+                )
+        # a formula reading its own column computes from the very value it
+        # is meant to fill
+        if target_column in formula_columns:
+            problems.append(
+                f'the formula for {target_column!r} reads {target_column!r}, '
+                'the column it fills. Compute it from other columns of the '
+                'same row.'
+            )
+        # a formula reading another column this step fills would read it
+        # before the step fills it, so that formula belongs in a later step
+        other_step_columns_read = [
+            column
+            for column in formula_columns
+            if column in target_columns and column != target_column
+        ]
+        if other_step_columns_read:
+            problems.append(
+                f'the formula for {target_column!r} reads '
+                f'{other_step_columns_read}, which this step also fills. '
+                f'Compute {target_column!r} from other columns where you can. '
+                f'When it needs {other_step_columns_read}, split them into two '
+                f'steps. The first computes {other_step_columns_read}, and the '
+                f'second computes {target_column!r} with the first in '
+                'depends_on.'
             )
     if problems:
         raise ValueError(' '.join(problems))
