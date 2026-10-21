@@ -72,15 +72,18 @@ FIXED_PAGE_KEY_COUNT = KEY_VALUES_EXTRACTED_PER_CALL
 # got a value, for a source with one request per key; finding fewer means
 # paying a request per key for little fill, usually from the wrong source
 PER_KEY_SOURCE_MIN_FOUND_SHARE = 0.5
-# the most in dollars a run's web lookups should cost together; a step above
-# it is planned only when no other strategy or source can fill its values
-WEB_BUDGET_PER_RUN_USD = 1.0
-# what the extract LLM costs in dollars to read one key's pages, measured on
-# searches
-EXTRACT_COST_PER_KEY_USD = 0.004
-# when a step needs more than this many requests, one per key, the action
-# asks the planner to look for a page or source file that lists the keys
-PER_KEY_REQUEST_NUDGE_COUNT = 20
+# the most in dollars one web lookup step should usually cost; above it the
+# action asks the planner to try a cheaper way first
+WEB_STEP_COST_NUDGE_USD = 1.0
+# what one search request costs in dollars, one search provider credit;
+# a page or API download costs nothing
+SEARCH_COST_PER_REQUEST_USD = 0.008
+# what the extract LLM costs in dollars to read one request's pages,
+# measured on searches
+EXTRACT_COST_PER_REQUEST_USD = 0.004
+# when a step sends more than this many requests, the action asks the
+# planner to try a cheaper way first, as it does above the cost
+REQUEST_NUDGE_COUNT = 20
 # why a missing cell stays empty after the web lookup, checked in the same
 # way; the first two need no request, the last two come from the requests
 WEB_NOT_FILLED_CAUSES = (
@@ -542,9 +545,11 @@ def _sends_one_request(request_template: str) -> bool:
 
 def _judge_step_check(
     column_results: list[dict],
-    strategy: Literal['source_join', 'target_lookup'],
+    strategy: Literal['source_join', 'target_lookup', 'web_lookup'],
     source_handle: Optional[str] = None,
     key_columns: Optional[list[str]] = None,
+    request_template: Optional[str] = None,
+    notes: str = '',
 ) -> tuple[str, str]:
     """Decide whether a checked step can be planned as called and write
     what the planner does next.
@@ -557,6 +562,10 @@ def _judge_step_check(
             "supplier_catalog", or None for a lookup.
         key_columns: The key columns of a target_lookup step, e.g.
             ["instrument_id", "snapshot_date"], or None for a join.
+        request_template: The search query or URL of a web_lookup step,
+            e.g. "{iata_code} airport elevation", or None for the others.
+        notes: What a passed step could improve, from
+            `_write_web_lookup_notes`, or "" when nothing applies.
 
     Returns:
         The result and the action, e.g. ("passed", "This step can go into
@@ -589,6 +598,10 @@ def _judge_step_check(
         )
         source_reference = f'other rows sharing the same {keys_text}'
         other_ways = 'another key, a source file or the web'
+    elif strategy == 'web_lookup':
+        step_name = 'this web lookup'
+        source_reference = f'the results of `{request_template}`'
+        other_ways = 'another web source or another search, or another strategy'
     else:
         raise ValueError(f'no check tool for strategy {strategy!r}')
 
@@ -613,6 +626,55 @@ def _judge_step_check(
         # step's values differ
         else:
             values_disagree = known_agreeing_count < known_compared_count
+        # a web lookup column fails when too few tested missing keys got a
+        # value. A page all keys share needs only one found, since it is one
+        # request, and a request per key needs half its tested missing keys
+        missing_tested_count = column_result.get('missing_values_tested', 0)
+        missing_found_count = column_result.get('missing_values_found', 0)
+        if strategy == 'web_lookup' and missing_tested_count:
+            sends_one_request = _sends_one_request(request_template or '')
+            min_found_count = (
+                1
+                if sends_one_request
+                # half of the tested missing keys, e.g. 4 of 8
+                else math.ceil(
+                    missing_tested_count * PER_KEY_SOURCE_MIN_FOUND_SHARE
+                )
+            )
+            # which keys were tested, so the planner sees a small count is a
+            # sample on purpose, e.g. "this check tested a random sample of 8
+            # of the 120 keys with a missing `x`"
+            missing_to_look_up_count = column_result[
+                'missing_values_to_look_up'
+            ]
+            if missing_tested_count < missing_to_look_up_count:
+                tested_text = (
+                    f'this check tested a random sample of '
+                    f'{missing_tested_count} of the '
+                    f'{missing_to_look_up_count:,} keys with a missing '
+                    f'`{column}`'
+                )
+            else:
+                tested_text = (
+                    f'this check tested all {missing_tested_count} keys with '
+                    f'a missing `{column}`'
+                )
+            # the reason gives the count needed, so the planner knows how
+            # far the step fell short
+            if missing_found_count < min_found_count and sends_one_request:
+                failure_reasons[column] = (
+                    f'`{column}`: {tested_text}, and {step_name} found the '
+                    'value for none of them.'
+                )
+                continue
+            if missing_found_count < min_found_count:
+                failure_reasons[column] = (
+                    f'`{column}`: {tested_text}, and {step_name} found the '
+                    f'value for only {missing_found_count}. A step with one '
+                    f'request per key needs at least {min_found_count} of '
+                    f'the {missing_tested_count}.'
+                )
+                continue
         # a step that gives none of a column's missing values a value
         # cannot fill the column
         if column_result['filled'] == 0:
@@ -634,24 +696,49 @@ def _judge_step_check(
     # missing are named so the planner looks for another step for them
     if not failure_reasons:
         action = 'This step can go into your plan unchanged.'
+        # with notes the step passed but can likely be made better or
+        # cheaper, so the planner reads them before planning it
+        if notes:
+            action = (
+                'This step passed this check, but it can likely be improved. '
+                f'Read the notes that follow and improve the step where you '
+                f'can. {notes}'
+            )
         still_missing_counts = {
             column_result['column']: column_result['cells_not_filled_count']
             for column_result in column_results
             if column_result['cells_not_filled_count']
         }
+        # a web lookup that tested only a sample of keys estimates its
+        # counts, so the action says "About 47 values" instead of "47 values"
+        is_estimate = any(
+            # we are dealing with a sample only when the values that were
+            # looked up are fewer than the full values to be looked up
+            column_result.get('missing_values_tested', 0)
+            < column_result.get('missing_values_to_look_up', 0)
+            for column_result in column_results
+        )
         if still_missing_counts:
             per_column_text = ', '.join(
                 f'{count:,} in `{column}`'
                 for column, count in still_missing_counts.items()
             )
             action += (
-                f' {sum(still_missing_counts.values()):,} values are still '
+                f' {"About " if is_estimate else ""}'
+                f'{sum(still_missing_counts.values()):,} values are still '
                 f'missing after this step: {per_column_text}. Check whether '
                 'another step can fill them. If one can, plan it. If none '
                 'can, they stay missing and need nothing more from you. Do '
                 'not add them to `columns_not_filled`, which is only for '
                 'columns where no step fills a single missing value.'
             )
+        # the summary holds counted evidence for the step's observation
+        # fields, along with what the planner found while exploring
+        action += (
+            " Include this check's results in the step's "
+            '`target_observations` and `source_observations`, along with '
+            'what you found while exploring.'
+        )
         return 'passed', action
 
     # --- Failed ---
@@ -1726,6 +1813,149 @@ def _group_target_by_web_key(
     )
 
 
+def _count_web_requests(
+    keys_df: pl.DataFrame,
+    target_columns: list[str],
+    request_template: str,
+) -> int:
+    """Count the requests a web lookup step sends.
+
+    Fetch sends each distinct request once, so keys that fill the request
+    the same way share it, e.g. "https://airports.example.com/countries/
+    {country}" sends one request per country, not one per airport.
+
+    Args:
+        keys_df: The rows to look up grouped by key, from
+            `_group_target_by_web_key`.
+        target_columns: The target columns the step fills, e.g.
+            ["elevation_m"].
+        request_template: The search query or URL with key column names in
+            braces, e.g. "{iata_code} airport elevation".
+
+    Returns:
+        The number of distinct requests for the keys with a missing value,
+        e.g. 12 when 120 airports lie in 12 countries.
+    """
+    # the keys with a missing cell in a target column, the ones fetch
+    # looks up
+    missing_keys_df = keys_df.filter(
+        pl.any_horizontal(
+            pl.col(f'__missing_count_{column}') > 0 for column in target_columns
+        )
+    )
+    if missing_keys_df.height == 0:
+        return 0
+    # the columns the template names in braces, e.g. ["country"]
+    placeholder_columns = list(
+        dict.fromkeys(
+            placeholder
+            for _, placeholder, _, _ in string.Formatter().parse(
+                request_template
+            )
+            if placeholder
+        )
+    )
+    # a request without columns in braces is the same for every key, so one
+    # request serves all rows the step looks up, those in rows_covered or
+    # every row when it has none
+    if not placeholder_columns:
+        return 1
+    # each distinct combination of those columns' values fills one request
+    return missing_keys_df.select(placeholder_columns).n_unique()
+
+
+def _write_web_lookup_notes(
+    column_results: list[dict[str, Any]],
+    request_template: str,
+    request_count: int,
+    cost_usd: float,
+) -> str:
+    """Write the notes a passed web lookup step adds to its action.
+
+    Args:
+        column_results: The counts per target column, as
+            `_count_web_lookup_results` returns them.
+        request_template: The search query or URL with key column names in
+            braces, e.g. "{model_slug} context window".
+        request_count: The requests the step sends, from
+            `_count_web_requests`.
+        cost_usd: What the step would cost in dollars, e.g. 1.44.
+
+    Returns:
+        The notes, one per unverified column and one when the step sends
+        many requests or costs a lot, or "" when none applies, e.g.
+        "`max_output_tokens` could not be verified, because ..."
+    """
+    notes = []
+    # a column whose found values were never compared with a known value
+    # passes unverified, so the planner checks the values by common sense
+    for column_result in column_results:
+        # at least one known value was compared with a web value, so the
+        # column is verified and needs no note
+        if column_result['known_compared']:
+            continue
+        column = column_result['column']
+        known_tested_count = column_result['known_values_tested']
+        # known keys were tested but the web gave none of them a value, or
+        # no row this step looks up holds a known value to test
+        if known_tested_count:
+            because_text = (
+                f'this check also looked up {known_tested_count} keys that '
+                f'already have a `{column}` value, and this web lookup found '
+                'no value for any of them, so this check could not test '
+                'whether the values this step finds are correct'
+            )
+        else:
+            because_text = (
+                'none of the rows this step looks up holds a known '
+                f'`{column}` value'
+            )
+        notes.append(
+            f'`{column}` could not be verified, because {because_text}. Read '
+            '`example_filled_rows` before planning the step. Check that each '
+            'value fits its row, with the same unit and range as the known '
+            f'`{column}` values elsewhere in the target, and that it is a '
+            'plausible value for its key. Plan the step only if you are '
+            'confident the values it finds are correct.'
+        )
+
+    # many requests or a high cost, so the planner tries a cheaper way to
+    # fill the same values first
+    is_costly = cost_usd > WEB_STEP_COST_NUDGE_USD
+    if request_count > REQUEST_NUDGE_COUNT or is_costly:
+        # the columns the request names in braces, e.g. "`model_slug`"
+        placeholder_columns = dict.fromkeys(
+            placeholder
+            for _, placeholder, _, _ in string.Formatter().parse(
+                request_template
+            )
+            if placeholder
+        )
+        request_columns_text = ' and '.join(
+            f'`{column}`' for column in placeholder_columns
+        )
+        too_much_text = (
+            ', which is usually too much for one step' if is_costly else ''
+        )
+        notes.append(
+            f'This step sends {request_count:,} requests, one per '
+            f'{request_columns_text}, and would cost about ${cost_usd:.2f}'
+            f'{too_much_text}. Each request is a web search or a page '
+            'download and an LLM request to read its pages, so many requests '
+            'make the step slow and expensive to run. Try a cheaper way to '
+            'fill the missing values first. One page or source file that '
+            'lists all these values needs only one request. When no single '
+            'page lists them all, a page per group often does, where a group '
+            'is the rows that share a value in one column. When these pages '
+            'share one URL pattern, add that column to `key_columns` and to '
+            'the URL, so the step sends one request per group. When they are '
+            'on different sites, plan one step per site, each with '
+            '`rows_covered` set to its group. Plan the step as it is only '
+            'when you have checked these ways and verified that none works.'
+        )
+    return ' '.join(notes)
+
+
 def _pick_web_test_keys(
     keys_df: pl.DataFrame,
     target_columns: list[str],
@@ -1949,7 +2179,8 @@ def _count_web_lookup_results(
             ([{"column": "context_window_tokens", "missing": 10,
                "filled": 9, "cells_not_filled_count": 1,
                "causes": {"value not found in web source": 1},
-               "known_values_tested": 4, "known_compared": 4,
+               "known_values_to_look_up": 4, "known_values_tested": 4,
+               "known_compared": 4,
                "known_agreeing": 4, "missing_values_to_look_up": 10,
                "missing_values_tested": 8, "missing_values_found": 7}],
              [{"site": "inworld.ai", "values_from_source": 4,
@@ -2109,6 +2340,9 @@ def _count_web_lookup_results(
                 causes[cause] = cell_count
         if causes:
             result['causes'] = causes
+        result['known_values_to_look_up'] = keys_df.filter(
+            pl.col(known_column_name).is_not_null()
+        ).height
         result['known_values_tested'] = known_df.height
         result['known_compared'] = compared_df.height
         result['known_agreeing'] = int(compared_df['__agrees'].sum())
@@ -2151,3 +2385,472 @@ def _count_web_lookup_results(
         .sort(['values_from_source', 'site'], descending=[True, False])
     )
     return column_results, sources_df.to_dicts()
+
+
+def _write_web_lookup_summary(
+    column_results: list[dict[str, Any]],
+    sources: list[dict[str, Any]],
+    rows_covered: dict[str, list[Any]],
+    target_row_count: int,
+    covered_row_count: int,
+    request_template: str,
+    request_count: int,
+    cost_usd: float,
+) -> str:
+    """Write what check_web_lookup_step found, in sections.
+
+    Args:
+        column_results: The counts per target column, as
+            `_count_web_lookup_results` returns them.
+        sources: The found values per site, as it returns them.
+        rows_covered: The filter column values a row must have to be looked
+            up, e.g. {"provider": ["Anthropic"]}; empty for every row.
+        target_row_count: The rows of the target dataset, e.g. 160.
+        covered_row_count: The rows the filter selects, e.g. 130; equal to
+            target_row_count without a filter.
+        request_template: The search query or URL with key column names in
+            braces, e.g. "{model_slug} context window".
+        request_count: The requests the step sends, from
+            `_count_web_requests`.
+        cost_usd: What the step would cost in dollars, e.g. 1.44.
+
+    Returns:
+        The summary, with a section on the rows the step looks up, two per
+        column (Missing cells, Known values), one on requests and cost and
+        one on sources, e.g.
+        "Rows covered by the filter
+        The target dataset has 160 rows. `rows_covered` limits this step to
+        the 130 rows whose `provider` is Anthropic or Google. ...
+
+        `context_window_tokens`
+
+        Missing cells
+        The rows this step looks up hold 143 missing `context_window_tokens`
+        cells, under 120 keys. This check looked up a random sample of 8 of
+        these keys, and this web lookup step found the value for 6 of the 8.
+        Estimated from these shares, it would fill about 110 of the 143
+        cells and leave about 33 empty.
+        ..."
+    """
+    sections = []
+
+    # ============================================================
+    #  ROWS COVERED — the rows the filter selects and the missing
+    #  cells of each column inside and outside them
+    # ============================================================
+    if rows_covered:
+        # the filter as a sentence part, e.g. "`provider` is Anthropic or
+        # Google and `modality` is text"
+        filter_text = ' and '.join(
+            f'`{column}` is {" or ".join(str(value) for value in values)}'
+            for column, values in rows_covered.items()
+        )
+        # per column the missing cells inside the filter, e.g. "143 of the
+        # 150 missing `context_window_tokens` cells", and outside, e.g. "7
+        # `context_window_tokens` cells"
+        inside_texts, outside_texts = [], []
+        for column_result in column_results:
+            outside_count = column_result.get('causes', {}).get(
+                'row excluded by step filter', 0
+            )
+            inside_texts.append(
+                f'{column_result["missing"] - outside_count:,} of the '
+                f'{column_result["missing"]:,} missing '
+                f'`{column_result["column"]}` cells'
+            )
+            outside_texts.append(
+                f'{outside_count:,} `{column_result["column"]}` cells'
+            )
+        sections.append(
+            'Rows covered by the filter\n'
+            f'The target dataset has {target_row_count:,} rows. '
+            f'`rows_covered` limits this step to the {covered_row_count:,} '
+            f'rows whose {filter_text}. These {covered_row_count:,} rows hold '
+            f'{" and ".join(inside_texts)}. The other '
+            f'{" and ".join(outside_texts)} are in the '
+            f'{target_row_count - covered_row_count:,} rows this step does '
+            'not look up.'
+        )
+    else:
+        sections.append(
+            'Rows covered\n'
+            f'This step looks up all {target_row_count:,} rows of the target '
+            'dataset.'
+        )
+
+    # ============================================================
+    #  PER COLUMN — what the sampled missing keys and the sampled
+    #  known keys showed, with the fill estimated from the shares
+    # ============================================================
+    for column_result in column_results:
+        column = column_result['column']
+        causes = column_result.get('causes', {})
+        empty_key_count = causes.get('target key empty', 0)
+        # the missing cells under the keys the step looks up, so without
+        # the cells outside the filter and those with an empty key
+        looked_up_count = (
+            column_result['missing']
+            - causes.get('row excluded by step filter', 0)
+            - empty_key_count
+        )
+        key_count = column_result['missing_values_to_look_up']
+        tested_count = column_result['missing_values_tested']
+        found_count = column_result['missing_values_found']
+        filled = column_result['filled']
+        is_sample = tested_count < key_count
+        missing_lines = [
+            f'The rows this step looks up hold {looked_up_count:,} missing '
+            f'`{column}` cells, under {key_count:,} keys.'
+        ]
+        if is_sample:
+            missing_lines.append(
+                f'This check looked up a random sample of {tested_count} of '
+                f'these keys, and this web lookup step found the value for '
+                f'{found_count} of the {tested_count}. Estimated from these '
+                f'shares, it would fill about {filled:,} of the '
+                f'{looked_up_count:,} cells and leave about '
+                f'{looked_up_count - filled:,} empty.'
+            )
+        elif key_count:
+            missing_lines.append(
+                f'This check looked up all {tested_count} of these keys, and '
+                f'this web lookup step found the value for {found_count} of '
+                f'the {tested_count}, so it fills {filled:,} of the '
+                f'{looked_up_count:,} cells and leaves '
+                f'{looked_up_count - filled:,} empty.'
+            )
+        if empty_key_count:
+            missing_lines.append(
+                f'{empty_key_count:,} more missing cells are in rows with an '
+                'empty key, which cannot be looked up.'
+            )
+        # the column's heading and its full Missing cells section
+        sections.append(
+            f'`{column}`\n\nMissing cells\n' + ' '.join(missing_lines)
+        )
+
+        known_key_count = column_result['known_values_to_look_up']
+        known_tested_count = column_result['known_values_tested']
+        known_compared_count = column_result['known_compared']
+        known_agreeing_count = column_result['known_agreeing']
+        if not known_tested_count:
+            known_text = (
+                f'No row this step looks up holds a known `{column}`, so the '
+                'values it finds could not be verified.'
+            )
+        else:
+            sample_text = (
+                f'a random sample of {known_tested_count}'
+                if known_tested_count < known_key_count
+                else f'all {known_tested_count}'
+            )
+            known_text = (
+                f'This check also looked up {sample_text} keys with a known '
+                f'`{column}`, with the known values hidden. '
+            )
+            if known_compared_count:
+                known_text += (
+                    f'This web lookup step found a value for '
+                    f'{known_compared_count} of the {known_tested_count}, and '
+                    f'{known_agreeing_count} of those {known_compared_count} '
+                    'agree with the known values.'
+                )
+            else:
+                known_text += (
+                    'This web lookup step found no value for any of them, so '
+                    'the values it finds could not be verified.'
+                )
+        sections.append('Known values\n' + known_text)
+
+    # ============================================================
+    #  REQUESTS AND COST — how many requests the step sends and
+    #  what they cost
+    # ============================================================
+    # a step with several columns sends its requests for all of them, so
+    # the counts are said to cover all columns, e.g. "4 requests for all
+    # its columns"
+    has_several_columns = len(column_results) > 1
+    if _sends_one_request(request_template):
+        request_text = (
+            'one request for all its keys and columns'
+            if has_several_columns
+            else 'one request for all its keys'
+        )
+    else:
+        # the columns the request names in braces, e.g. "`model_slug`"
+        request_columns = dict.fromkeys(
+            placeholder
+            for _, placeholder, _, _ in string.Formatter().parse(
+                request_template
+            )
+            if placeholder
+        )
+        columns_text = ' for all its columns' if has_several_columns else ''
+        request_text = (
+            f'{request_count:,} requests{columns_text}, one per '
+            + ' and '.join(f'`{column}`' for column in request_columns)
+        )
+    sections.append(
+        'Requests and cost\n'
+        f'This step sends {request_text}, and would cost about ${cost_usd:.2f}.'
+    )
+
+    # ============================================================
+    #  SOURCES — the sites the found values came from, the most
+    #  first, with how their known values agreed
+    # ============================================================
+    if not sources:
+        sections.append('Sources\nNo values were found.')
+    else:
+        source_texts = []
+        for source in sources[:CHECK_EXAMPLE_ROW_COUNT]:
+            # e.g. "inworld.ai (4 values, 3 of 3 known values agreeing)"
+            known_text = (
+                f', {source["known_values_from_source_agreeing"]} of '
+                f'{source["known_values_from_source"]} known values agreeing'
+                if source['known_values_from_source']
+                else ''
+            )
+            source_texts.append(
+                f'{source["site"]} ({source["values_from_source"]} values'
+                f'{known_text})'
+            )
+        sources_text = (
+            'Across all columns, most' if has_several_columns else 'Most'
+        ) + f' found values came from {source_texts[0]}'
+        # the sites after the first joined with commas and a final "and",
+        # e.g. "requesty.ai (2 values) and prompthub.us (2 values)"
+        later_source_texts = source_texts[1:]
+        if later_source_texts:
+            later_sources_text = ' and '.join(
+                [', '.join(later_source_texts[:-1]), later_source_texts[-1]]
+                if len(later_source_texts) > 1
+                else later_source_texts
+            )
+            sources_text += f', then {later_sources_text}'
+        sections.append(f'Sources\n{sources_text}.')
+    return '\n\n'.join(sections)
+
+
+def _build_web_lookup_example(
+    tested_row: dict[str, Any],
+    key_columns: list[str],
+    target_columns: list[str],
+) -> dict[str, dict[str, Any]]:
+    """Build one example row of a web lookup step for the planner.
+
+    Args:
+        tested_row: A tested key's row, as `_pick_web_lookup_examples`
+            reads it, with per target column the key's known value in
+            `__known_<column>`, the found value read as the column's type in
+            `__found_<column>` and its URL in `<column>_url`.
+        key_columns: The key columns, e.g. ["model_slug"].
+        target_columns: The target columns the step fills, e.g.
+            ["context_window_tokens"].
+
+    Returns:
+        The key with the target's values, and per target column the value
+        the web gave with its URL, both null when nothing was found, e.g.
+        {"target": {"model_slug": "claude-opus-5-5",
+        "context_window_tokens": None}, "web": {"context_window_tokens":
+        1000000, "context_window_tokens_url": "https://platform..."}}.
+    """
+    # tested_row is one test key the picker chose, with what the check
+    # learned about it; the example starts with the key's own values
+    target_values = {
+        key_column: tested_row[key_column] for key_column in key_columns
+    }
+    web_values = {}
+    for target_column in target_columns:
+        target_values[target_column] = tested_row[f'__known_{target_column}']
+        found_value = tested_row[f'__found_{target_column}']
+        web_values[target_column] = found_value
+        # a URL only next to a value, since a found text the column cannot
+        # read counts as not found and its URL would point to nothing used
+        web_values[f'{target_column}_url'] = (
+            tested_row[f'{target_column}_url']
+            if found_value is not None
+            else None
+        )
+    # the example of one key, its target values next to what the web found
+    # for it
+    return {'target': target_values, 'web': web_values}
+
+
+def _pick_rows_column_by_column(
+    rows_df: pl.DataFrame,
+    conditions: list[pl.Expr],
+    row_count: int,
+) -> list[dict[str, Any]]:
+    """Pick rows taking the columns in turn, so each column shows up.
+
+    Args:
+        rows_df: The rows to pick from, one per tested key, in random order.
+        conditions: One filter per target column, which a row passes when
+            it is a good example for that column. E.g. for filled examples,
+            a key whose `context_window_tokens` is missing and was found on
+            the web.
+        row_count: The most rows to pick, e.g. 5.
+
+    Returns:
+        Up to row_count rows as dicts, each key once, in the order picked.
+        With columns A and B the first row shows A, the second B, the third
+        A again, as long as rows qualify.
+    """
+    # each row with a number and one true or false flag per column, telling
+    # whether the row can show that column, so each turn filters on a flag
+    flag_columns = [f'__shows_{index}' for index in range(len(conditions))]
+    flagged_rows_df = rows_df.with_row_index('__row_number').with_columns(
+        condition.alias(flag_column)
+        for condition, flag_column in zip(conditions, flag_columns)
+    )
+    picked_numbers: list[int] = []
+    # each pass gives every column one turn; a pass that picks nothing ends
+    # the picking, since no column has a row left
+    while len(picked_numbers) < row_count:
+        picked_in_pass = False
+        for flag_column in flag_columns:
+            if len(picked_numbers) == row_count:
+                break
+            candidates_df = flagged_rows_df.filter(
+                pl.col(flag_column)
+                & ~pl.col('__row_number').is_in(picked_numbers)
+            )
+            # the rows come in random order, so the first is a random pick
+            if candidates_df.height:
+                picked_numbers.append(candidates_df['__row_number'][0])
+                picked_in_pass = True
+        if not picked_in_pass:
+            break
+
+    # the picked rows by their number, without the number and the flags,
+    # e.g. {3: {"model_slug": "claude-opus-5-5", ...}}
+    helper_columns = {'__row_number', *flag_columns}
+    picked_rows_df = flagged_rows_df.filter(
+        pl.col('__row_number').is_in(picked_numbers)
+    )
+    picked_rows_by_number = {}
+    for row in picked_rows_df.iter_rows(named=True):
+        picked_rows_by_number[row['__row_number']] = {
+            name: value
+            for name, value in row.items()
+            if name not in helper_columns
+        }
+    # in the order picked, so the shown columns take turns
+    return [picked_rows_by_number[number] for number in picked_numbers]
+
+
+def _pick_web_lookup_examples(
+    keys_df: pl.DataFrame,
+    missing_found_df: pl.DataFrame,
+    known_found_df: pl.DataFrame,
+    key_columns: list[str],
+    target_columns: list[str],
+    target_schema: pl.Schema,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Pick example rows of a web lookup step for the planner.
+
+    Args:
+        keys_df: The rows to look up grouped by key, from
+            `_group_target_by_web_key`, with per column each key's missing
+            cells and known value.
+        missing_found_df: The missing test keys with what extract found,
+            from `_look_up_web_test_keys`, collected.
+        known_found_df: The known test keys with what extract found, the
+            same way.
+        key_columns: The key columns, e.g. ["model_slug"].
+        target_columns: The target columns the step fills, e.g.
+            ["context_window_tokens"].
+        target_schema: The target dataset's column types, to read the found
+            values the way the step writes them.
+
+    Returns:
+        Up to 5 tested missing keys the web found a value for, and up to 5
+        tested known keys the web found a value for, those that disagree
+        first, each as `_build_web_lookup_example` builds it.
+    """
+    tested_dfs = []
+    for found_df in (missing_found_df, known_found_df):
+        tested_dfs.append(
+            found_df.join(keys_df, on=key_columns, how='left')
+            .with_columns(
+                _cast_to_column(
+                    pl.col(target_column),
+                    pl.String,
+                    target_schema[target_column],
+                ).alias(f'__found_{target_column}')
+                for target_column in target_columns
+            )
+            .sample(fraction=1.0, shuffle=True)
+        )
+    missing_rows_df, known_rows_df = tested_dfs
+
+    # --- Filled examples ---
+    # per column, a key that misses the column and got a readable value
+    missing_filled_conditions = [
+        (pl.col(f'__missing_count_{target_column}') > 0)
+        & pl.col(f'__found_{target_column}').is_not_null()
+        for target_column in target_columns
+    ]
+    # up to 5 tested missing keys the web found a value for, each a dict of
+    # its row, taking the columns in turn so each found column shows
+    filled_rows = _pick_rows_column_by_column(
+        missing_rows_df, missing_filled_conditions, CHECK_EXAMPLE_ROW_COUNT
+    )
+
+    # --- Known examples ---
+    # per column, a key whose known value and found value can be compared,
+    # and one where they differ, using the same comparison as the counts
+    compared_conditions = []
+    disagreeing_conditions = []
+    for target_column in target_columns:
+        compared = (
+            pl.col(f'__known_{target_column}').is_not_null()
+            & pl.col(f'__found_{target_column}').is_not_null()
+        )
+        # the rows where __known_ and __found_ are both not null, so the
+        # known keys the web found a value for in this column
+        compared_rows_lf = known_rows_df.lazy().filter(compared)
+        if compared_rows_lf.select(pl.len()).collect().item():
+            # a boolean expression per row, True where __found_ equals
+            # __known_ (numbers at the column's usual decimals), so where the
+            # web's value is right
+            agrees = _build_match_check(
+                compared_rows_lf,
+                f'__known_{target_column}',
+                pl.col(f'__found_{target_column}'),
+            )
+        # no known key got a value from the web in this column, or the
+        # column has no known keys, so a constant False, since there are no
+        # compared rows to read the decimals from
+        else:
+            agrees = pl.lit(False)
+        compared_conditions.append(compared)
+        disagreeing_conditions.append(compared & ~agrees)
+    # an agreeing example disagrees in no column, so no key is in both lists
+    disagrees_anywhere = pl.any_horizontal(disagreeing_conditions)
+    agreeing_conditions = [
+        compared & ~disagrees_anywhere for compared in compared_conditions
+    ]
+    # up to three disagreeing keys first, so a failed column shows its
+    # evidence, then agreeing ones up to five in all
+    disagreeing_rows = _pick_rows_column_by_column(
+        known_rows_df, disagreeing_conditions, MAX_DISAGREEING_EXAMPLE_ROWS
+    )
+    agreeing_rows = _pick_rows_column_by_column(
+        known_rows_df,
+        agreeing_conditions,
+        CHECK_EXAMPLE_ROW_COUNT - len(disagreeing_rows),
+    )
+
+    # _build_web_lookup_example turns each picked row into one
+    # {"target", "web"} dict
+    filled_examples = [
+        _build_web_lookup_example(row, key_columns, target_columns)
+        for row in filled_rows
+    ]
+    known_examples = [
+        _build_web_lookup_example(row, key_columns, target_columns)
+        for row in disagreeing_rows + agreeing_rows
+    ]
+    return filled_examples, known_examples
