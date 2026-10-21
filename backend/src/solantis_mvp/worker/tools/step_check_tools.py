@@ -2951,6 +2951,9 @@ def check_web_lookup_step(
     keys_df = _group_target_by_web_key(
         target_lf, target_columns, key_columns, rows_covered
     )
+    # the distinct requests the step sends, one per distinct value of the
+    # request's brace columns among keys with a missing value, or one for
+    # a request without braces
     request_count = _count_web_requests(
         keys_df, target_columns, request_template
     )
@@ -2965,6 +2968,9 @@ def check_web_lookup_step(
     missing_keys_df, known_keys_df = _pick_web_test_keys(
         keys_df, target_columns, request_template
     )
+    # fetches the test keys' pages and extracts their values, giving one
+    # frame per kind of test key with each key's found value and URL per
+    # column
     missing_found_lf, known_found_lf = _look_up_web_test_keys(
         missing_keys_df,
         known_keys_df,
@@ -2974,11 +2980,15 @@ def check_web_lookup_step(
         request_template,
         extract_instructions,
     )
-    # collected once, since the counts and the examples both read them
+    # the web requests already ran; collecting runs the joins behind these
+    # frames once, since the counts and the example picks count and pick
+    # their rows column by column
     missing_found_df = missing_found_lf.collect()
     known_found_df = known_found_lf.collect()
 
     # --- Count, judge and pick examples ---
+    # per column the filled and empty cells and the tested keys' results,
+    # and per site how many found values came from it
     column_results, sources = _count_web_lookup_results(
         target_lf,
         target_columns,
@@ -2988,6 +2998,8 @@ def check_web_lookup_step(
         missing_found_df,
         known_found_df,
     )
+    # the notes for a passed step on unverified columns and on many
+    # requests or a high cost, or "" when none applies
     notes = _write_web_lookup_notes(
         column_results, request_template, request_count, cost_usd
     )
@@ -2997,6 +3009,8 @@ def check_web_lookup_step(
         request_template=request_template,
         notes=notes,
     )
+    # up to 5 tested missing keys the web found a value for, and up to 5
+    # tested known keys with their found values, as {"target", "web"} dicts
     filled_examples, known_examples = _pick_web_lookup_examples(
         keys_df,
         missing_found_df,
@@ -3034,26 +3048,17 @@ def check_web_lookup_step(
         cost_usd,
     )
 
+    # --- Check output ---
+    check_output: dict[str, Any] = {'result': result}
     # the confidence the plan enrichment sets for the step, shown to the
     # planner only for a passed result, since a failed step cannot be planned
-    confidence_part = (
-        {
-            'estimated_confidence': compute_check_confidence(
-                column_results, use_rare_match_rule=False
-            )
-        }
-        if result == 'passed'
-        else {}
-    )
-    return json.dumps(
-        {
-            'result': result,
-            **confidence_part,
-            'summary': summary,
-            'action': action,
-            'columns': column_results,
-            'example_filled_rows': filled_examples,
-            'example_known_rows': known_examples,
-        },
-        default=str,
-    )
+    if result == 'passed':
+        check_output['estimated_confidence'] = compute_check_confidence(
+            column_results, use_rare_match_rule=False
+        )
+    check_output['summary'] = summary
+    check_output['action'] = action
+    check_output['columns'] = column_results
+    check_output['example_filled_rows'] = filled_examples
+    check_output['example_known_rows'] = known_examples
+    return json.dumps(check_output, default=str)
