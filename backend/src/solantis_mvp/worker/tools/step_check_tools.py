@@ -3428,8 +3428,8 @@ def _write_target_compute_summary(column_results: list[dict[str, Any]]) -> str:
     Returns:
         The summary, e.g.
         "`market_value` = `unit_price * quantity`: 0 of 5 missing values
-        would be filled. 5 empty: formula input empty (`unit_price` 2,
-        `quantity` 3). Known values: 7 of 7 agree."
+        would be filled. 5 empty: formula input empty (`unit_price` empty
+        in 2, `quantity` empty in 3). Known values: 7 of 7 agree."
     """
     summary_lines = []
     for column_result in column_results:
@@ -3438,10 +3438,10 @@ def _write_target_compute_summary(column_results: list[dict[str, Any]]) -> str:
         input_empty_count = causes.get('formula input empty', 0)
         if input_empty_count:
             # which inputs are empty, with their counts, e.g. "`unit_price`
-            # 2, `quantity` 3"; one cell can lack several inputs, so these
-            # can add up to more than the cause's count
+            # empty in 2, `quantity` empty in 3"; one cell can lack several
+            # inputs, so these can add up to more than the cause's count
             inputs_text = ', '.join(
-                f'`{name}` {count:,}'
+                f'`{name}` empty in {count:,}'
                 for name, count in column_result.get('empty_inputs', {}).items()
             )
             cause_texts.append(
@@ -3454,11 +3454,14 @@ def _write_target_compute_summary(column_results: list[dict[str, Any]]) -> str:
                 f' {no_value_count:,} empty: formula gives no value.'
             )
         # a column with too few known values compared is named unverified,
-        # so the planner sees its values could not be checked
+        # with why, so the planner sees its values could not be checked
         unverified_text = (
             ''
             if column_result['known_compared'] >= MIN_KNOWN_VALUES_COMPARED
-            else ', not verified'
+            else (
+                ', too few to verify the formula, since fewer than '
+                f'{MIN_KNOWN_VALUES_COMPARED} agreeing values can be chance'
+            )
         )
         summary_lines.append(
             f'`{column_result["column"]}` = `{column_result["formula"]}`: '
