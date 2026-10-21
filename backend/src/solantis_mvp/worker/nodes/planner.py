@@ -56,6 +56,7 @@ from solantis_mvp.worker.tools.exploration_tools import (
 from solantis_mvp.worker.tools.step_check_tools import (
     check_source_join_step,
     check_target_lookup_step,
+    check_web_lookup_step,
 )
 
 log = logging.getLogger('solantis.graph')
@@ -87,6 +88,8 @@ FINAL_TURN_TOOLS = (
     'check_source_join_step',
     # a target lookup step needs a passing check before it goes into the plan
     'check_target_lookup_step',
+    # a web lookup step needs a passing check before it goes into the plan
+    'check_web_lookup_step',
 )
 FINAL_TURNS_MESSAGE = (
     'You have explored enough. Build the plan from what you have learned '
@@ -197,6 +200,7 @@ EXPLORATION_TOOLS = [
     target_compute_spot_check,
     check_source_join_step,
     check_target_lookup_step,
+    check_web_lookup_step,
     query_target_dataset,
     list_sources,
     explore_source_rows,
@@ -760,6 +764,7 @@ def _plan(
                 # and column counts
                 'check_source_join_step': [],
                 'check_target_lookup_step': [],
+                'check_web_lookup_step': [],
             },
         }
         if state.missing_value_report
