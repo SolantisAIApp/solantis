@@ -3104,3 +3104,150 @@ def check_web_lookup_step(
     check_output['example_filled_rows'] = filled_examples
     check_output['example_known_rows'] = known_examples
     return json.dumps(check_output, default=str)
+
+
+def _find_formula_problems(
+    target_columns: list[str],
+    formulas: dict[str, str],
+    dataset_columns: Optional[list[str]],
+) -> list[str]:
+    """Find what is wrong with a target compute step's formulas.
+
+    Used by the plan validator and by check_target_compute_step, so the
+    planner gets the same sentence for a formula in either place.
+
+    Args:
+        target_columns: The step's target columns, e.g. ["bmi"].
+        formulas: One SQL expression per target column, e.g. {"bmi":
+            "weight_kg / (height_m * height_m)"}.
+        dataset_columns: The target dataset's columns, or None to skip the
+            check that a formula reads only columns of the dataset.
+
+    Returns:
+        One sentence per problem, or an empty list when every formula is
+        valid, e.g. ["the formula for 'bmi' reads 'bmi', the column it
+        fills. Compute it from other columns of the same row."].
+    """
+    # the formulas' keys are the columns they fill, compared as sets with
+    # target_columns, so the order of the columns does not matter
+    if set(formulas) != set(target_columns):
+        return [
+            'formulas holds one formula for each column in target_columns, '
+            f'keyed by the column name. target_columns is '
+            f'{sorted(target_columns)}, but formulas has keys '
+            f'{sorted(formulas)}.'
+        ]
+
+    problems = []
+    for target_column, formula_sql in formulas.items():
+        try:
+            # the columns the formula reads, e.g. ["weight_kg", "height_m"]
+            formula_columns = pl.sql_expr(formula_sql).meta.root_names()
+        except pl.exceptions.PolarsError as error:
+            problems.append(
+                f'the formula for {target_column!r} is not a valid SQL '
+                f'expression. The parser says {str(error).splitlines()[0]}'
+            )
+            continue
+        if not formula_columns:
+            problems.append(
+                f'the formula for {target_column!r} reads no column. Compute '
+                'it from other columns of the same row.'
+            )
+        if dataset_columns is not None:
+            unknown_columns = [
+                column
+                for column in formula_columns
+                if column not in dataset_columns
+            ]
+            if unknown_columns:
+                problems.append(
+                    f'the formula for {target_column!r} reads '
+                    f'{unknown_columns}, which are not in the target dataset. '
+                    f'The dataset has the columns {dataset_columns}.'
+                )
+        # a formula reading its own column computes from the very value it
+        # is meant to fill
+        if target_column in formula_columns:
+            problems.append(
+                f'the formula for {target_column!r} reads {target_column!r}, '
+                'the column it fills. Compute it from other columns of the '
+                'same row.'
+            )
+        # a formula reading another column this step fills would read it
+        # before the step fills it, so that formula belongs in a later step
+        other_step_columns_read = [
+            column
+            for column in formula_columns
+            if column in target_columns and column != target_column
+        ]
+        if other_step_columns_read:
+            problems.append(
+                f'the formula for {target_column!r} reads '
+                f'{other_step_columns_read}, which this step also fills. '
+                f'Compute {target_column!r} from other columns where you can. '
+                f'When it needs {other_step_columns_read}, split them into two '
+                f'steps. The first computes {other_step_columns_read}, and the '
+                f'second computes {target_column!r} with the first in '
+                'depends_on.'
+            )
+    return problems
+
+
+def _validate_check_target_compute_step_args(
+    target_lf: pl.LazyFrame,
+    target_columns: list[str],
+    formulas: dict[str, str],
+) -> Optional[str]:
+    """Validate the arguments of a check_target_compute_step call against
+    the data.
+
+    Args:
+        target_lf: The target dataset.
+        target_columns: The target columns the step fills, e.g.
+            ["market_value"].
+        formulas: One SQL expression per target column, e.g.
+            {"market_value": "unit_price * quantity"}.
+
+    Returns:
+        The problems in one reply, e.g. "the formula for 'market_value'
+        reads ['price'], which are not in the target dataset. ...", or None
+        when the arguments fit the data.
+    """
+    if not target_columns:
+        return 'target_columns needs at least one column.'
+    target_names = [
+        name
+        for name in target_lf.collect_schema().names()
+        if name != 'solantis_idx'
+    ]
+    for name in target_columns:
+        if name not in target_names:
+            return (
+                f'Unknown target column {name!r}. The target has the columns '
+                f'{target_names}.'
+            )
+    # the same formula checks the plan validator runs, so a formula gets the
+    # same sentence here and in the plan. A list of sentences, one per
+    # problem, e.g. ["the formula for 'x' reads no column. ..."], or []
+    problems = _find_formula_problems(
+        target_columns=target_columns,
+        formulas=formulas,
+        dataset_columns=target_names,
+    )
+    if problems:
+        return ' '.join(problems)
+    # a step whose columns hold no missing value has nothing to fill
+    missing_count = (
+        target_lf.select(
+            pl.sum_horizontal(pl.col(target_columns).is_null().sum())
+        )
+        .collect()
+        .item()
+    )
+    if missing_count == 0:
+        return (
+            f'No column in {target_columns} misses a value, so this step has '
+            'nothing to fill.'
+        )
+    return None
