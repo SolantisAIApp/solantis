@@ -240,6 +240,7 @@ def _check_step_columns(
 STEP_CHECK_TOOLS: dict[str, str] = {
     'source_join': 'check_source_join_step',
     'target_lookup': 'check_target_lookup_step',
+    'web_lookup': 'check_web_lookup_step',
 }
 
 # the ways a check tool found a missing cell cannot be filled, the join's
@@ -503,6 +504,29 @@ class Step(BaseModel):
         return self
 
 
+def _normalize_rows_covered(
+    rows_covered: Optional[dict[str, list[Any]]],
+) -> dict[str, set[Any]]:
+    """Turn a rows_covered filter into a form that compares by meaning.
+
+    The same filter can be written in forms Python does not see as equal.
+    No filter is None when the planner leaves the field out and {} when it
+    writes an empty one, and the values of a filter column can come in any
+    order. This form makes both equal.
+
+    Args:
+        rows_covered: A web lookup step's filter, e.g. {"provider":
+            ["Google", "Anthropic"]}, or None or {} for every row.
+
+    Returns:
+        Each filter column with its values as a set, e.g. {"provider":
+        {"Anthropic", "Google"}}, and {} for no filter.
+    """
+    return {
+        column: set(values) for column, values in (rows_covered or {}).items()
+    }
+
+
 def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
     """Find the recorded result of a step's check tool.
 
@@ -516,7 +540,8 @@ def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
 
     Returns:
         The last result whose arguments name the step's target columns,
-        source handle and source columns, in any order, e.g. {"args":
+        source handle and source columns, in any order, and for a web
+        lookup step its whole web lookup spec, e.g. {"args":
         {"target_columns": ["industry"], "source_handle":
         "company_directory", ...}, "result": "passed", "columns": [...]}.
         None when the step's strategy has no check tool, the context is
@@ -534,15 +559,47 @@ def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
         'source_handle': step.source_handle,
         'source_columns': set(step.source_columns),
     }
+    # a web lookup step's check must match its whole web lookup spec, since
+    # the request, keys, filter and instructions decide which values it
+    # finds, e.g. a check of "{model_slug} specs" never counts for a step
+    # that searches "{model_slug} pricing"
+    if step.web_lookup is not None:
+        spec = step.web_lookup
+        step_values.update(
+            {
+                'key_columns': set(spec.key_columns),
+                'source_type': spec.source_type,
+                'request_template': spec.request_template,
+                'extract_instructions': spec.extract_instructions,
+                'rows_covered': _normalize_rows_covered(spec.rows_covered),
+            }
+        )
     checks = plan_context['tool_call_results'].get(tool_name, [])
     # newest call first: after a failed check the planner calls again with
     # the changed step, and that later call is the one that counts
     for check in reversed(checks):
+        # web lookup steps only. A call that left out rows_covered looked up
+        # every row, so it gets None, and that is compared with the step's
+        # rows_covered like the other arguments
+        call_args = (
+            {'rows_covered': None, **check['args']}
+            if step.web_lookup is not None
+            else check['args']
+        )
         # the call's values of the arguments it shares with the step, e.g.
         # {"target_columns": {"industry"}, "source_handle": "crm_source"}
         call_values = {
-            name: set(value) if isinstance(value, list) else value
-            for name, value in check['args'].items()
+            name: (
+                # rows_covered is a dict of lists, which set() would cut to
+                # its keys, so the helper keeps its values
+                _normalize_rows_covered(value)
+                if name == 'rows_covered'
+                # other lists become sets, so their order does not matter
+                else set(value)
+                if isinstance(value, list)
+                else value
+            )
+            for name, value in call_args.items()
             if name in step_values
         }
         # the call checked this step when every shared argument agrees
@@ -602,7 +659,9 @@ def _require_passing_checks(
             )
             problems.append(
                 f'{step.step_id} has no passing `{tool_name}` result for '
-                f'{columns}{source_text}. Call it with the step as written '
+                f'{columns}{source_text}. If you checked this step before, '
+                'write it exactly as you passed it to the check. If you did '
+                'not check it before, call the check with the step as written '
                 'and read its result. Plan the step only when its result is '
                 'passed, or drop the step.'
             )
