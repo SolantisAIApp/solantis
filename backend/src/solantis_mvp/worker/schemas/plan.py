@@ -243,9 +243,9 @@ STEP_CHECK_TOOLS: dict[str, str] = {
     'web_lookup': 'check_web_lookup_step',
 }
 
-# the ways a check tool found a missing cell cannot be filled, the join's
-# first, then the lookup's and the web lookup's, which share "target key
-# empty"
+# why a check tool found that a missing cell stays empty, grouped by
+# strategy in the order source_join, target_lookup, web_lookup and
+# target_compute. "target key empty" is listed once and used by the first three
 Cause = Literal[
     'target key empty',
     'target key not in source',
@@ -259,6 +259,8 @@ Cause = Literal[
     'over web request limit',
     'no web page returned',
     'value not found in web source',
+    'formula input empty',
+    'formula gives no value',
 ]
 
 
