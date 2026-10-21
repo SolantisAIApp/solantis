@@ -18,7 +18,7 @@ def find_operator(step: EnrichedStep) -> str | None:
         The name of the operator whose spec the step has, e.g.
         'web_lookup', or None for a step the engineer writes code for.
     """
-    if step.web_lookup is not None:
+    if step.web_lookup_spec is not None:
         return 'web_lookup'
     return None
 

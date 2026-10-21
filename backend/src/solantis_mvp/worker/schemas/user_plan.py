@@ -159,8 +159,9 @@ class StepDraft(BaseModel):
         description=(
             "Tells the user what the step does to fill the values. The step's "
             '`retrieval_procedure` field in the plan holds it. For a web '
-            "lookup, the step's `web_lookup` field adds the search query or "
-            'page and what is read from the results, so read both.\n\n'
+            "lookup, the step's `web_lookup_spec` field adds the search "
+            'query or page and what is read from the results, so read both.'
+            '\n\n'
             'Write one sentence with the strategy verb, "copy", "match", '
             '"calculate" or "look up". Add a second sentence only for a '
             'detail the user would ask about. When the `retrieval_procedure` '
@@ -219,7 +220,8 @@ class SourceUsage(BaseModel):
             "the source's `used` field in the plan facts to know whether it "
             "is used. Read the plan's `data_understanding` and `reasoning` "
             'fields for how the source is used in the plan, or why it is not '
-            "used. For the web, read the steps' `web_lookup` fields for what "
+            "used. For the web, read the steps' `web_lookup_spec` fields for "
+            'what '
             'is looked up where.\n\n'
             'Write two sentences. The first sentence names the source and '
             'says whether it is used. The second says how the plan uses it, '
@@ -321,7 +323,8 @@ class UserPlanDraft(BaseModel):
             '`retrieval_procedure` and `rule` fields say by which columns '
             "the source's values are matched to the rows of the user's "
             "dataset. For a web lookup, the `key_columns` of the step's "
-            "`web_lookup` field name these columns. The plan's `reasoning` "
+            "`web_lookup_spec` field name these columns. The plan's "
+            '`reasoning` '
             'field holds why the steps are split and ordered this way.\n\n'
             'For example, "First I\'ll copy instrument details and prices '
             'from other rows of the same instrument." followed by "Then '

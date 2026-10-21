@@ -743,19 +743,21 @@ def _find_operator_parameters(
              ..., 'SOURCE_HANDLE': 'public_web'}
     """
     if operator == 'web_lookup':
-        web_lookup = step.web_lookup
-        assert web_lookup is not None, f'step {step.step_id} has no spec'
+        web_lookup_spec = step.web_lookup_spec
+        assert web_lookup_spec is not None, f'step {step.step_id} has no spec'
         parameters: dict[str, object] = {
             'TARGET_COLUMNS': step.target_columns,
-            'KEY_COLUMNS': web_lookup.key_columns,
-            'SOURCE_TYPE': web_lookup.source_type,
-            'REQUEST_TEMPLATE': web_lookup.request_template,
+            'KEY_COLUMNS': web_lookup_spec.key_columns,
+            'SOURCE_TYPE': web_lookup_spec.source_type,
+            'REQUEST_TEMPLATE': web_lookup_spec.request_template,
         }
         # the filter shows only when the step limits its rows, so a step
         # that looks up every row reads as before
-        if web_lookup.rows_covered:
-            parameters['ROWS_COVERED'] = web_lookup.rows_covered
-        parameters['EXTRACT_INSTRUCTIONS'] = web_lookup.extract_instructions
+        if web_lookup_spec.rows_covered:
+            parameters['ROWS_COVERED'] = web_lookup_spec.rows_covered
+        parameters['EXTRACT_INSTRUCTIONS'] = (
+            web_lookup_spec.extract_instructions
+        )
         parameters['SOURCE_HANDLE'] = PUBLIC_WEB_HANDLE
         return parameters
     raise ValueError(f'unknown operator {operator!r}')

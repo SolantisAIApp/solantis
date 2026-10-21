@@ -150,13 +150,14 @@ class TargetComputeSpec(BaseModel):
 
 
 def _check_extract_instruction_columns(
-    target_columns: list[str], web_lookup: Optional[WebLookupSpec]
+    target_columns: list[str], web_lookup_spec: Optional[WebLookupSpec]
 ) -> None:
     """Check that a web lookup step has one instruction per target column.
 
     Args:
         target_columns: The step's target columns, e.g. ["city"].
-        web_lookup: The step's web lookup spec, or None for other steps.
+        web_lookup_spec: The step's web lookup spec, or None for other
+            steps.
 
     Returns:
         None.
@@ -166,28 +167,29 @@ def _check_extract_instruction_columns(
             `target_columns`, in any order, e.g. an instruction for
             "town" in a step that fills "city".
     """
-    if web_lookup is None:
+    if web_lookup_spec is None:
         return
     # compared as sets, so the order of the columns does not matter
-    if set(web_lookup.extract_instructions) != set(target_columns):
+    if set(web_lookup_spec.extract_instructions) != set(target_columns):
         raise ValueError(
-            'web_lookup.extract_instructions holds one instruction per '
+            'web_lookup_spec.extract_instructions holds one instruction per '
             'target column, keyed by the column name. target_columns is '
             f'{sorted(target_columns)}, but extract_instructions has keys '
-            f'{sorted(web_lookup.extract_instructions)}.'
+            f'{sorted(web_lookup_spec.extract_instructions)}.'
         )
 
 
 def _check_step_columns(
     target_columns: list[str],
-    web_lookup: Optional[WebLookupSpec],
+    web_lookup_spec: Optional[WebLookupSpec],
     plan_context: Optional[dict],
 ) -> None:
     """Check a step's columns against the dataset the plan is for.
 
     Args:
         target_columns: The step's target columns, e.g. ["city"].
-        web_lookup: The step's web lookup spec, or None for other steps.
+        web_lookup_spec: The step's web lookup spec, or None for other
+            steps.
         plan_context: The dataset's columns and its columns with missing
             values, e.g. {"dataset_columns": ["name", "city"],
             "columns_with_missing_values": ["city"]}; None when the plan
@@ -208,8 +210,10 @@ def _check_step_columns(
         return
     dataset_columns = plan_context['dataset_columns']
     columns_with_missing_values = plan_context['columns_with_missing_values']
-    key_columns = web_lookup.key_columns if web_lookup else []
-    rows_covered = (web_lookup.rows_covered if web_lookup else None) or {}
+    key_columns = web_lookup_spec.key_columns if web_lookup_spec else []
+    rows_covered = (
+        web_lookup_spec.rows_covered if web_lookup_spec else None
+    ) or {}
 
     problems = []
     for column in target_columns:
@@ -252,7 +256,7 @@ def _check_step_columns(
 def _check_compute_formulas(
     strategy: str,
     target_columns: list[str],
-    target_compute: Optional[TargetComputeSpec],
+    target_compute_spec: Optional[TargetComputeSpec],
     plan_context: Optional[dict],
 ) -> None:
     """Check a target compute step's formulas.
@@ -260,7 +264,7 @@ def _check_compute_formulas(
     Args:
         strategy: The step's strategy, e.g. "target_compute".
         target_columns: The step's target columns, e.g. ["bmi"].
-        target_compute: The step's target compute spec, or None.
+        target_compute_spec: The step's target compute spec, or None.
         plan_context: The dataset's columns, as _check_step_columns reads
             them; None when the plan is built without it, and then the
             formulas are checked without the dataset's columns.
@@ -272,30 +276,30 @@ def _check_compute_formulas(
         ValueError: If a target compute step has no spec, another step has
             one, the formulas do not match target_columns one to one, or a
             formula does not parse, reads no column, reads a column the
-            dataset does not have or reads a target column of the step,
-            e.g. "the formula for 'bmi' reads ['bmi'], which this step
-            fills. ..."
+            dataset does not have, reads its own column or reads another
+            target column of the step, e.g. "the formula for 'bmi' reads
+            'bmi', the column it fills. ..."
     """
     # the spec belongs to target compute steps, and each one needs it, since
     # its formulas are what the step's check tests and the step runs
     if strategy != 'target_compute':
-        if target_compute is not None:
+        if target_compute_spec is not None:
             raise ValueError(
-                'target_compute is set only on steps whose strategy is '
+                'target_compute_spec is set only on steps whose strategy is '
                 'target_compute. Leave it out of this step.'
             )
         return
-    if target_compute is None:
+    if target_compute_spec is None:
         raise ValueError(
-            'A target_compute step needs target_compute with one formula '
-            'for each column in target_columns.'
+            'A target_compute step needs target_compute_spec with one '
+            'formula for each column in target_columns.'
         )
-    formulas = target_compute.formulas
+    formulas = target_compute_spec.formulas
     # the formulas' keys are the columns they fill, compared as sets with
     # target_columns, so the order of the columns does not matter
     if set(formulas) != set(target_columns):
         raise ValueError(
-            'target_compute.formulas holds one formula for each column in '
+            'target_compute_spec.formulas holds one formula for each column in '
             'target_columns, keyed by the column name. target_columns is '
             f'{sorted(target_columns)}, but formulas has keys '
             f'{sorted(formulas)}.'
@@ -580,7 +584,7 @@ class Step(BaseModel):
             'page for its conservation status by its scientific name." or '
             '"Search the web for the city each airport serves by its '
             'airport code." Give only this one sentence here. The '
-            'web_lookup field holds the details of how the lookup is '
+            'web_lookup_spec field holds the details of how the lookup is '
             'performed and is required for every web-based step. '
             'Do not restate the rule — the rule says which relationship '
             'holds, this field says how to apply it to fill the missing '
@@ -589,7 +593,7 @@ class Step(BaseModel):
     )
 
     # --- Web lookup ---
-    web_lookup: Optional[WebLookupSpec] = Field(
+    web_lookup_spec: Optional[WebLookupSpec] = Field(
         default=None,
         description=(
             'How this step retrieves its values from the web. Set it only '
@@ -599,6 +603,15 @@ class Step(BaseModel):
             'in what is read from the response, and extract_instructions '
             'says that for each column. Put target columns that need a '
             'different key, source or request in separate steps.'
+        ),
+    )
+
+    # --- Target compute ---
+    target_compute_spec: Optional[TargetComputeSpec] = Field(
+        default=None,
+        description=(
+            'How this step computes its values. Set it only when the '
+            'strategy is target_compute.'
         ),
     )
 
@@ -620,7 +633,29 @@ class Step(BaseModel):
         Returns:
             The step, when the spec has one instruction per target column.
         """
-        _check_extract_instruction_columns(self.target_columns, self.web_lookup)
+        _check_extract_instruction_columns(
+            self.target_columns, self.web_lookup_spec
+        )
+        return self
+
+    @model_validator(mode='after')
+    def _check_target_compute(self, info: ValidationInfo) -> 'Step':
+        """Check the target compute spec against the step and the dataset.
+
+        Args:
+            info: Pydantic's validation info; its context is the dataset's
+                columns the planner passes to model_validate, or None.
+
+        Returns:
+            The step, when a target compute step has one valid formula per
+            target column and no other step has a target compute spec.
+        """
+        _check_compute_formulas(
+            self.strategy,
+            self.target_columns,
+            self.target_compute_spec,
+            info.context,
+        )
         return self
 
     @model_validator(mode='after')
@@ -636,7 +671,9 @@ class Step(BaseModel):
         """
         # check that each target column is in the dataset and has missing
         # values, and that each web lookup key column is in the dataset
-        _check_step_columns(self.target_columns, self.web_lookup, info.context)
+        _check_step_columns(
+            self.target_columns, self.web_lookup_spec, info.context
+        )
         return self
 
 
@@ -676,8 +713,9 @@ def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
 
     Returns:
         The last result whose arguments name the step's target columns,
-        source handle and source columns, in any order, and for a web
-        lookup step its whole web lookup spec, e.g. {"args":
+        source handle and source columns, in any order, for a web lookup
+        step its whole web lookup spec and for a target compute step its
+        formulas, e.g. {"args":
         {"target_columns": ["industry"], "source_handle":
         "company_directory", ...}, "result": "passed", "columns": [...]}.
         None when the step's strategy has no check tool, the context is
@@ -699,8 +737,8 @@ def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
     # the request, keys, filter and instructions decide which values it
     # finds, e.g. a check of "{model_slug} specs" never counts for a step
     # that searches "{model_slug} pricing"
-    if step.web_lookup is not None:
-        spec = step.web_lookup
+    if step.web_lookup_spec is not None:
+        spec = step.web_lookup_spec
         step_values.update(
             {
                 'key_columns': set(spec.key_columns),
@@ -710,6 +748,11 @@ def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
                 'rows_covered': _normalize_rows_covered(spec.rows_covered),
             }
         )
+    # a target compute step's check must test exactly the step's formulas,
+    # e.g. a check of "weight_kg / height_m" never counts for a step that
+    # computes "weight_kg / (height_m * height_m)"
+    if step.target_compute_spec is not None:
+        step_values['formulas'] = step.target_compute_spec.formulas
     checks = plan_context['tool_call_results'].get(tool_name, [])
     # newest call first: after a failed check the planner calls again with
     # the changed step, and that later call is the one that counts
@@ -719,7 +762,7 @@ def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
         # rows_covered like the other arguments
         call_args = (
             {'rows_covered': None, **check['args']}
-            if step.web_lookup is not None
+            if step.web_lookup_spec is not None
             else check['args']
         )
         # the call's values of the arguments it shares with the step, e.g.
