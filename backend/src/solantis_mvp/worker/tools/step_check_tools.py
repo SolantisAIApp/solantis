@@ -695,15 +695,9 @@ def _judge_step_check(
     # the step goes into the plan unchanged, and the values it leaves
     # missing are named so the planner looks for another step for them
     if not failure_reasons:
-        action = 'This step can go into your plan unchanged.'
-        # with notes the step passed but can likely be made better or
-        # cheaper, so the planner reads them before planning it
-        if notes:
-            action = (
-                'This step passed this check, but it can likely be improved. '
-                f'Read the notes that follow and improve the step where you '
-                f'can. {notes}'
-            )
+        # the sentences after the opener and the notes, on the values still
+        # missing and where the results go
+        closing_sentences = []
         still_missing_counts = {
             column_result['column']: column_result['cells_not_filled_count']
             for column_result in column_results
@@ -723,8 +717,8 @@ def _judge_step_check(
                 f'{count:,} in `{column}`'
                 for column, count in still_missing_counts.items()
             )
-            action += (
-                f' {"About " if is_estimate else ""}'
+            closing_sentences.append(
+                f'{"About " if is_estimate else ""}'
                 f'{sum(still_missing_counts.values()):,} values are still '
                 f'missing after this step: {per_column_text}. Check whether '
                 'another step can fill them. If one can, plan it. If none '
@@ -734,12 +728,26 @@ def _judge_step_check(
             )
         # the summary holds counted evidence for the step's observation
         # fields, along with what the planner found while exploring
-        action += (
-            " Include this check's results in the step's "
+        closing_sentences.append(
+            "Include this check's results in the step's "
             '`target_observations` and `source_observations`, along with '
             'what you found while exploring.'
         )
-        return 'passed', action
+        closing_text = ' '.join(closing_sentences)
+        # with notes the step passed but can likely be made better or
+        # cheaper, so the opener asks the planner to read them first, and
+        # opener, notes and the rest are paragraphs of their own
+        if notes:
+            opener = (
+                'This step passed the check, but it can likely be improved. '
+                'Read the notes that follow and improve the step where you '
+                'can.'
+            )
+            return 'passed', '\n\n'.join([opener, notes, closing_text])
+        return (
+            'passed',
+            f'This step can go into your plan unchanged. {closing_text}',
+        )
 
     # --- Failed ---
     failed_columns_text = ', '.join(f'`{column}`' for column in failure_reasons)
@@ -1882,41 +1890,71 @@ def _write_web_lookup_notes(
         cost_usd: What the step would cost in dollars, e.g. 1.44.
 
     Returns:
-        The notes, one per unverified column and one when the step sends
-        many requests or costs a lot, or "" when none applies, e.g.
-        "`max_output_tokens` could not be verified, because ..."
+        The notes separated by blank lines, one per reason why columns are
+        unverified and one when the step sends many requests or costs a
+        lot, or "" when none applies, e.g. "`max_output_tokens` could not be
+        verified, because ..."
     """
     notes = []
     # a column whose found values were never compared with a known value
-    # passes unverified, so the planner checks the values by common sense
+    # passes unverified, so the planner checks the values by common sense;
+    # the columns are grouped by why, so each reason is one note
+    no_known_value_found_columns, no_known_values_in_target_columns = [], []
     for column_result in column_results:
         # at least one known value was compared with a web value, so the
         # column is verified and needs no note
         if column_result['known_compared']:
             continue
-        column = column_result['column']
-        known_tested_count = column_result['known_values_tested']
-        # known keys were tested but the web gave none of them a value, or
-        # no row this step looks up holds a known value to test
-        if known_tested_count:
-            because_text = (
-                f'this check also looked up {known_tested_count} keys that '
-                f'already have a `{column}` value, and this web lookup found '
-                'no value for any of them, so this check could not test '
-                'whether the values this step finds are correct'
-            )
+        # known keys were looked up with their values hidden, but the web
+        # gave none of them a value
+        if column_result['known_values_tested']:
+            no_known_value_found_columns.append(column_result['column'])
+        # the target has no known value in this column in the rows this
+        # step looks up, so there was nothing to test
         else:
-            because_text = (
-                'none of the rows this step looks up holds a known '
-                f'`{column}` value'
-            )
+            no_known_values_in_target_columns.append(column_result['column'])
+    # per reason its columns, why they are unverified, and the detail that
+    # leads to it
+    unverified_groups = [
+        (
+            no_known_value_found_columns,
+            'this web lookup found none of their known values',
+            'The check looked up keys with a known value, hiding that value, '
+            'and the web gave none of them back. ',
+        ),
+        (
+            no_known_values_in_target_columns,
+            'no row this step looks up holds a known value in them',
+            '',
+        ),
+    ]
+    for columns, reason_text, detail_text in unverified_groups:
+        if not columns:
+            continue
+        # the columns in backticks joined with commas and a final "and",
+        # e.g. "`context_window_tokens` and `max_output_tokens`"
+        quoted_columns = [f'`{column}`' for column in columns]
+        columns_text = ' and '.join(
+            [', '.join(quoted_columns[:-1]), quoted_columns[-1]]
+            if len(quoted_columns) > 1
+            else quoted_columns
+        )
+        intro_paragraph = (
+            f'{columns_text} could not be verified, because {reason_text}.'
+        )
+        detail_paragraph = (
+            f'{detail_text}So the check could not test whether the values '
+            'this step finds are correct.'
+        )
+        action_paragraph = (
+            'Read `example_filled_rows` before planning the step. Check that '
+            'each value fits its row, with the same unit and range as the '
+            f'known values of {columns_text} elsewhere in the target, and '
+            'that it is a plausible value for its key. Plan the step only if '
+            'you are confident the values it finds are correct.'
+        )
         notes.append(
-            f'`{column}` could not be verified, because {because_text}. Read '
-            '`example_filled_rows` before planning the step. Check that each '
-            'value fits its row, with the same unit and range as the known '
-            f'`{column}` values elsewhere in the target, and that it is a '
-            'plausible value for its key. Plan the step only if you are '
-            'confident the values it finds are correct.'
+            '\n\n'.join([intro_paragraph, detail_paragraph, action_paragraph])
         )
 
     # many requests or a high cost, so the planner tries a cheaper way to
@@ -1953,7 +1991,7 @@ def _write_web_lookup_notes(
             '`rows_covered` set to its group. Plan the step as it is only '
             'when you have checked these ways and verified that none works.'
         )
-    return ' '.join(notes)
+    return '\n\n'.join(notes)
 
 
 def _pick_web_test_keys(
@@ -2494,7 +2532,7 @@ def _write_web_lookup_summary(
         is_sample = tested_count < key_count
         missing_lines = [
             f'The rows this step looks up hold {looked_up_count:,} missing '
-            f'`{column}` cells, under {key_count:,} keys.'
+            f'`{column}` cells, under {key_count:,} distinct keys.'
         ]
         if is_sample:
             missing_lines.append(
@@ -2584,9 +2622,13 @@ def _write_web_lookup_summary(
             f'{request_count:,} requests{columns_text}, one per '
             + ' and '.join(f'`{column}`' for column in request_columns)
         )
+    # a cost that rounds to $0.00, e.g. one page, reads as less than a cent
+    cost_text = (
+        f'about ${cost_usd:.2f}' if cost_usd >= 0.01 else 'less than $0.01'
+    )
     sections.append(
         'Requests and cost\n'
-        f'This step sends {request_text}, and would cost about ${cost_usd:.2f}.'
+        f'This step sends {request_text}, and would cost {cost_text}.'
     )
 
     # ============================================================
