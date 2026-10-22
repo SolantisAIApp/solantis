@@ -2080,13 +2080,19 @@ def _build_row_is_looked_up_check(
     Args:
         key_columns: The key columns, e.g. ["iata_code"].
         rows_covered: The filter column values a row must have, e.g.
-            {"country": ["Portugal", "Spain"]}; empty for every row.
+            {"country": ["Portugal", "Spain"]}, or {} for every row. The
+            planner may leave it out, i.e. None, which the tool turns into
+            {} before calling this.
 
     Returns:
         The expression, e.g. for the arguments above True for a Portuguese
         airport with an IATA code.
     """
+    # the key values fill the request, so only a row whose key columns all
+    # hold a value can be looked up
     row_is_looked_up = pl.all_horizontal(pl.col(key_columns).is_not_null())
+    # the web lookup filter, rows_covered, keeps only the rows with a listed
+    # value in every filter column; with {} it keeps every row
     for name, values in rows_covered.items():
         row_is_looked_up = row_is_looked_up & pl.col(name).is_in(values)
     return row_is_looked_up
@@ -3428,7 +3434,7 @@ def check_web_lookup_step(
         cost_usd,
     )
 
-    # --- Check output ---
+    # --- Build the reply and record the check ---
     check_output: dict[str, Any] = {'result': result}
     # the confidence the plan enrichment sets for the step, shown to the
     # planner only for a passed result, since a failed step cannot be planned
@@ -3441,6 +3447,33 @@ def check_web_lookup_step(
     check_output['columns'] = column_results
     check_output['example_filled_rows'] = filled_examples
     check_output['example_known_rows'] = known_examples
+    # record the call with its step id, parents, args, result and filled row
+    # ids, so the plan validators can match the planned step to it and the
+    # checks of later steps know which cells it fills
+    row_is_looked_up = _build_row_is_looked_up_check(key_columns, rows_covered)
+    _record_check_result(
+        plan_context,
+        tool_name='check_web_lookup_step',
+        step_id=step_id,
+        depends_on=depends_on,
+        args={
+            'target_columns': target_columns,
+            'key_columns': key_columns,
+            'source_type': source_type,
+            'request_template': request_template,
+            'extract_instructions': extract_instructions,
+            'rows_covered': rows_covered,
+        },
+        check_output=check_output,
+        rows_lf=target_lf,
+        # per target column, every missing row the step will look up, all
+        # counted as filled, which may be too high, so it is the upper bound
+        # of the possible fills
+        is_filled_exprs={
+            column: pl.col(column).is_null() & row_is_looked_up
+            for column in target_columns
+        },
+    )
     return json.dumps(check_output, default=str)
 
 
