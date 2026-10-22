@@ -3594,6 +3594,36 @@ def _build_has_value_check(
     return has_value.fill_null(False)
 
 
+def _build_formula_value_check(
+    target_lf: pl.LazyFrame, formula_expr: pl.Expr
+) -> pl.Expr:
+    """Build the expression that is True in a row where a formula gives a
+    value, so where every input column has a value and the result is one.
+
+    Args:
+        target_lf: The target dataset, for the column types.
+        formula_expr: The formula, e.g. pl.sql_expr("unit_price *
+            quantity").
+
+    Returns:
+        The expression, False in a row with an empty input or a result
+        that is no value, such as a division by zero.
+    """
+    target_schema = target_lf.collect_schema()
+    # True in a row where every column the formula reads holds a value,
+    # e.g. both unit_price and quantity for "unit_price * quantity"
+    inputs_have_values = pl.all_horizontal(
+        _build_has_value_check(pl.col(name), target_schema[name])
+        for name in dict.fromkeys(formula_expr.meta.root_names())
+    )
+    # the type of the formula's result, read from the query plan without
+    # computing any value
+    formula_dtype = target_lf.select(formula_expr).collect_schema().dtypes()[0]
+    return inputs_have_values & _build_has_value_check(
+        formula_expr, formula_dtype
+    )
+
+
 def _validate_check_target_compute_step_args(
     target_lf: pl.LazyFrame,
     target_columns: list[str],
@@ -3894,7 +3924,6 @@ def _pick_target_compute_examples(
         where a formula computes a known value, those that disagree first,
         each as `_build_target_compute_example` builds it.
     """
-    target_schema = target_lf.collect_schema()
     # per target column, the formula's value where every input has a value
     # and the formula gives one, else null, e.g. __computed_market_value
     computed_exprs = []
@@ -3903,20 +3932,17 @@ def _pick_target_compute_examples(
     formula_input_columns: list[str] = []
     for target_column in target_columns:
         formula_expr = pl.sql_expr(formulas[target_column])
-        formula_inputs = list(dict.fromkeys(formula_expr.meta.root_names()))
+        # add the columns this formula reads that no earlier formula read
         formula_input_columns.extend(
-            name for name in formula_inputs if name not in formula_input_columns
+            name
+            for name in dict.fromkeys(formula_expr.meta.root_names())
+            if name not in formula_input_columns
         )
-        inputs_have_values = pl.all_horizontal(
-            _build_has_value_check(pl.col(name), target_schema[name])
-            for name in formula_inputs
-        )
-        formula_dtype = (
-            target_lf.select(formula_expr).collect_schema().dtypes()[0]
-        )
-        formula_has_value = _build_has_value_check(formula_expr, formula_dtype)
+        # a __computed_<column> column with the formula's value in each row
+        # where it gives one, and null where an input is empty or the result
+        # is no value
         computed_exprs.append(
-            pl.when(inputs_have_values & formula_has_value)
+            pl.when(_build_formula_value_check(target_lf, formula_expr))
             .then(formula_expr)
             .alias(f'__computed_{target_column}')
         )
@@ -4006,9 +4032,12 @@ def _pick_target_compute_examples(
 
 @tool
 def check_target_compute_step(
+    step_id: str,
+    depends_on: list[str],
     target_columns: list[str],
     formulas: dict[str, str],
     target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+    plan_context: Annotated[Optional[dict], InjectedToolArg] = None,
 ) -> str:
     """Tests a target_compute step you are considering, on the full data.
     Use the result to decide whether the step goes into your plan, and to
@@ -4034,6 +4063,9 @@ def check_target_compute_step(
     and the action says what to do next.
 
     Args:
+        step_id: The step's id as you write it in the plan, e.g. "step_2".
+        depends_on: The ids of the steps this step waits for, as you write
+            them in the plan, e.g. ["step_1"], or [] when it waits for none.
         target_columns: The target columns the step fills, e.g.
             ["interest_due"], or several computed in the same step, e.g.
             ["interest_due", "balance_eur"].
@@ -4107,28 +4139,40 @@ def check_target_compute_step(
     result, action = _judge_step_check(
         column_results=column_results, strategy='target_compute'
     )
+
+    # --- Build the reply and record the check ---
+    check_output: dict[str, Any] = {'result': result}
     # the confidence the plan enrichment sets for the step, shown to the
     # planner only for a passed result, since a failed step cannot be planned
-    confidence_part = (
-        {
-            'estimated_confidence': compute_check_confidence(
-                column_results, use_rare_match_rule=False
-            )
-        }
-        if result == 'passed'
-        else {}
-    )
-    return json.dumps(
-        {
-            'result': result,
-            **confidence_part,
-            # one line per column with its formula and counts, the text the
-            # planner reads to understand the result
-            'summary': _write_target_compute_summary(column_results),
-            'action': action,
-            'columns': column_results,
-            'example_filled_rows': filled_examples,
-            'example_known_rows': known_examples,
+    if result == 'passed':
+        check_output['estimated_confidence'] = compute_check_confidence(
+            column_results, use_rare_match_rule=False
+        )
+    # one line per column with its formula and counts, the text the planner
+    # reads to understand the result
+    check_output['summary'] = _write_target_compute_summary(column_results)
+    check_output['action'] = action
+    check_output['columns'] = column_results
+    check_output['example_filled_rows'] = filled_examples
+    check_output['example_known_rows'] = known_examples
+    # record the call with its step id, parents, args, result and filled row
+    # ids, so the plan validators can match the planned step to it and the
+    # checks of later steps know which cells it fills
+    _record_check_result(
+        plan_context,
+        tool_name='check_target_compute_step',
+        step_id=step_id,
+        depends_on=depends_on,
+        args={'target_columns': target_columns, 'formulas': formulas},
+        check_output=check_output,
+        rows_lf=target_lf,
+        # per target column, the rows this check finds the formula can fill,
+        # missing cells where every input has a value and the formula's
+        # result is one
+        is_filled_exprs={
+            column: pl.col(column).is_null()
+            & _build_formula_value_check(target_lf, pl.sql_expr(formula))
+            for column, formula in formulas.items()
         },
-        default=str,
     )
+    return json.dumps(check_output, default=str)
