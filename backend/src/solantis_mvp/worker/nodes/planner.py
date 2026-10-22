@@ -609,10 +609,13 @@ def _run_planner_agent_loop(
                 # the call is over its tool's limit: the tool does not run
                 result = limit_message
             else:
-                # merge LLM-supplied args with node-injected args (target_uri
-                # etc). tools silently ignore args they don't declare, so a
-                # single shared injected_args dict works for all of them.
-                merged_args = {**tool_call['args'], **injected_args}
+                # merge LLM-supplied args with node-injected args. Tools
+                # ignore args they don't declare, so one dict serves them all
+                merged_args = {
+                    **tool_call['args'],
+                    **injected_args,
+                    'plan_context': plan_context,
+                }
                 result = tool_fn.invoke(merged_args)
                 if (
                     tool_call['name'] == 'count_missing_by_row_condition'
@@ -643,32 +646,6 @@ def _run_planner_agent_loop(
                         json.dumps(tool_call['args'], default=str),
                         result,
                     )
-                if (
-                    tool_call['name'] in STEP_CHECK_TOOLS.values()
-                    and plan_context is not None
-                ):
-                    # an error reply, e.g. "Unknown target column ...", is
-                    # plain text, not JSON, and gives no check to record
-                    try:
-                        reply = json.loads(result)
-                    except json.JSONDecodeError:
-                        reply = None
-                    if reply:
-                        # the list in plan_context for this check tool, so
-                        # each call of a strategy's check tool is appended
-                        # to the context directly
-                        step_checks = plan_context['tool_call_results'][
-                            tool_call['name']
-                        ]
-                        # the call's args as the planner passed them, with
-                        # the result and column counts of its reply
-                        step_checks.append(
-                            {
-                                'args': tool_call['args'],
-                                'result': reply['result'],
-                                'columns': reply['columns'],
-                            }
-                        )
             messages.append(
                 ToolMessage(content=result, tool_call_id=tool_call['id'])
             )
