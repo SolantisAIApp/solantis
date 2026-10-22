@@ -575,6 +575,71 @@ def _join_column_names(columns: list[str], conjunction: str) -> str:
     )
 
 
+def _record_check_result(
+    plan_context: Optional[dict],
+    tool_name: str,
+    step_id: str,
+    depends_on: list[str],
+    args: dict[str, Any],
+    check_output: dict[str, Any],
+    rows_lf: pl.LazyFrame,
+    is_filled_exprs: dict[str, pl.Expr],
+) -> None:
+    """Record a check call in the plan context, for the plan validators
+    and for checks of steps that depend on this one.
+
+    Args:
+        plan_context: The planner's context dict, or None outside the
+            planner, when nothing is recorded.
+        tool_name: The check tool's name, e.g. "check_source_join_step".
+        step_id: The step id the planner gave the check, e.g. "step_2".
+        depends_on: The step ids the planner gave as the step's parents,
+            e.g. ["step_1"].
+        args: The planner's arguments of the call, e.g. {"target_columns":
+            ["city"], "key_columns": ["office_id"]}.
+        check_output: The reply dict, read for its result and columns.
+        rows_lf: The target rows with solantis_idx and the columns the check
+            added for its counts, e.g. "__fill_city" for a join.
+        is_filled_exprs: Per target column the expression that is True in a
+            row the step fills, e.g. {"city": pl.col("city").is_null() &
+            pl.col("__fill_city").is_not_null()}.
+
+    Returns:
+        None. Appends to plan_context["tool_call_results"][tool_name] one
+        dict with step_id, depends_on, args, result, columns and
+        filled_row_ids, the ids per column as a UInt32 Series.
+    """
+    if plan_context is None:
+        return
+    # the ids of the rows the step would fill, per column, e.g. {"city":
+    # Series([3, 8, 11])}
+    filled_row_ids = {
+        column: (
+            rows_lf.filter(is_filled)
+            .select('solantis_idx')
+            .collect()
+            .to_series()
+            .cast(pl.UInt32)
+        )
+        for column, is_filled in is_filled_exprs.items()
+    }
+    # one record per check call, kept in the plan context. The plan
+    # validators find a planned step's check by its step_id and compare the
+    # args and depends_on with the step, and a check of a step that depends
+    # on this one reads filled_row_ids to count these cells as filled
+    plan_context['tool_call_results'].setdefault(tool_name, []).append(
+        {
+            'step_id': step_id,
+            'depends_on': depends_on,
+            # the args as the planner agent passed them to the check tool
+            'args': args,
+            'result': check_output['result'],
+            'columns': check_output['columns'],
+            'filled_row_ids': filled_row_ids,
+        }
+    )
+
+
 def _judge_step_check(
     column_results: list[dict],
     strategy: Literal[
@@ -1106,6 +1171,8 @@ def _pick_source_join_examples(
 
 @tool
 def check_source_join_step(
+    step_id: str,
+    depends_on: list[str],
     target_columns: list[str],
     target_key_columns: list[str],
     source_handle: str,
@@ -1113,6 +1180,7 @@ def check_source_join_step(
     source_columns: list[str],
     target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
     sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
+    plan_context: Annotated[Optional[dict], InjectedToolArg] = None,
 ) -> str:
     """Tests a source_join step you are considering, on the full data. Use
     the result to decide whether the step goes into your plan, and to see
@@ -1133,6 +1201,9 @@ def check_source_join_step(
     says what the check found, and the action says what to do next.
 
     Args:
+        step_id: The step's id as you write it in the plan, e.g. "step_2".
+        depends_on: The ids of the steps this step waits for, as you write
+            them in the plan, e.g. ["step_1"], or [] when it waits for none.
         target_columns: The target columns the step fills, e.g.
             ["manager_name"], or several that the same join fills, e.g.
             ["department_name", "manager_name"].
@@ -1234,37 +1305,55 @@ def check_source_join_step(
     filled_examples, known_examples = _pick_source_join_examples(
         joined_lf, target_columns, target_key_columns, source_columns
     )
+
+    # --- Build the reply and record the check ---
+    check_output: dict[str, Any] = {'result': result}
     # the confidence the plan enrichment sets for the step, shown to the
     # planner only for a passed result, since a failed step cannot be planned
-    confidence_part = (
-        {
-            'estimated_confidence': compute_check_confidence(
-                column_results, use_rare_match_rule=True
-            )
-        }
-        if result == 'passed'
-        else {}
+    if result == 'passed':
+        check_output['estimated_confidence'] = compute_check_confidence(
+            column_results, use_rare_match_rule=True
+        )
+    # one line on the join and one per column with its counts, the text the
+    # planner reads to understand the result
+    check_output['summary'] = _write_source_join_summary(
+        column_results,
+        source_handle,
+        target_key_columns,
+        source_key_columns,
+        source_columns,
     )
-    return json.dumps(
-        {
-            'result': result,
-            **confidence_part,
-            # one line on the join and one per column with its counts, the
-            # text the planner reads to understand the result
-            'summary': _write_source_join_summary(
-                column_results,
-                source_handle,
-                target_key_columns,
-                source_key_columns,
-                source_columns,
-            ),
-            'action': action,
-            'columns': column_results,
-            'example_filled_rows': filled_examples,
-            'example_known_rows': known_examples,
+    check_output['action'] = action
+    check_output['columns'] = column_results
+    check_output['example_filled_rows'] = filled_examples
+    check_output['example_known_rows'] = known_examples
+    # record the call with its step id, parents, args, result and filled row
+    # ids, so the plan validators can match the planned step to it and the
+    # checks of later steps know which cells it fills
+    _record_check_result(
+        plan_context,
+        tool_name='check_source_join_step',
+        step_id=step_id,
+        depends_on=depends_on,
+        args={
+            'target_columns': target_columns,
+            'target_key_columns': target_key_columns,
+            'source_handle': source_handle,
+            'source_key_columns': source_key_columns,
+            'source_columns': source_columns,
         },
-        default=str,
+        check_output=check_output,
+        # the target rows with the value the join would fill per column in
+        # __fill_<column>, which the fill filters below run on
+        rows_lf=joined_lf,
+        # per target column, the rows this check finds the join can fill
+        is_filled_exprs={
+            column: pl.col(column).is_null()
+            & pl.col(f'__fill_{column}').is_not_null()
+            for column in target_columns
+        },
     )
+    return json.dumps(check_output, default=str)
 
 
 def _validate_check_target_lookup_step_args(
@@ -1726,9 +1815,12 @@ def _pick_target_lookup_examples(
 
 @tool
 def check_target_lookup_step(
+    step_id: str,
+    depends_on: list[str],
     target_columns: list[str],
     key_columns: list[str],
     target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+    plan_context: Annotated[Optional[dict], InjectedToolArg] = None,
 ) -> str:
     """Tests a target_lookup step you are considering, on the full data.
     Use the result to decide whether the step goes into your plan, and to
@@ -1754,6 +1846,9 @@ def check_target_lookup_step(
     next.
 
     Args:
+        step_id: The step's id as you write it in the plan, e.g. "step_2".
+        depends_on: The ids of the steps this step waits for, as you write
+            them in the plan, e.g. ["step_1"], or [] when it waits for none.
         target_columns: The target columns the step fills, e.g.
             ["manager_name"], or several that share the same key, e.g.
             ["department_name", "manager_name"].
@@ -1818,33 +1913,45 @@ def check_target_lookup_step(
     filled_examples, known_examples = _pick_target_lookup_examples(
         grouped_lf, target_columns, key_columns
     )
+
+    # --- Build the reply and record the check ---
+    check_output: dict[str, Any] = {'result': result}
     # the confidence the plan enrichment sets for the step, shown to the
     # planner only for a passed result, since a failed step cannot be planned
-    confidence_part = (
-        {
-            'estimated_confidence': compute_check_confidence(
-                column_results, use_rare_match_rule=False
-            )
-        }
-        if result == 'passed'
-        else {}
+    if result == 'passed':
+        check_output['estimated_confidence'] = compute_check_confidence(
+            column_results, use_rare_match_rule=False
+        )
+    # one line on the lookup and one per column with its counts, the text
+    # the planner reads to understand the result
+    check_output['summary'] = _write_target_lookup_summary(
+        column_results, key_columns
     )
-    return json.dumps(
-        {
-            'result': result,
-            **confidence_part,
-            # one line on the lookup and one per column with its counts,
-            # the text the planner reads to understand the result
-            'summary': _write_target_lookup_summary(
-                column_results, key_columns
-            ),
-            'action': action,
-            'columns': column_results,
-            'example_filled_rows': filled_examples,
-            'example_known_rows': known_examples,
+    check_output['action'] = action
+    check_output['columns'] = column_results
+    check_output['example_filled_rows'] = filled_examples
+    check_output['example_known_rows'] = known_examples
+    # record the call with its step id, parents, args, result and filled row
+    # ids, so the plan validators can match the planned step to it and the
+    # checks of later steps know which cells it fills
+    _record_check_result(
+        plan_context,
+        tool_name='check_target_lookup_step',
+        step_id=step_id,
+        depends_on=depends_on,
+        args={'target_columns': target_columns, 'key_columns': key_columns},
+        check_output=check_output,
+        # the target rows with the value the lookup would fill per column in
+        # __fill_<column>, which the fill filters below run on
+        rows_lf=grouped_lf,
+        # per target column, the rows this check finds the lookup can fill
+        is_filled_exprs={
+            column: pl.col(column).is_null()
+            & pl.col(f'__fill_{column}').is_not_null()
+            for column in target_columns
         },
-        default=str,
     )
+    return json.dumps(check_output, default=str)
 
 
 def _validate_check_web_lookup_step_args(
@@ -1963,6 +2070,28 @@ def _validate_check_web_lookup_step_args(
     return None
 
 
+def _build_row_is_looked_up_check(
+    key_columns: list[str], rows_covered: dict[str, list[Any]]
+) -> pl.Expr:
+    """Build the expression that is True in a row a web lookup step looks
+    up, one whose key columns all hold a value and whose filter columns
+    each hold one of their listed values.
+
+    Args:
+        key_columns: The key columns, e.g. ["iata_code"].
+        rows_covered: The filter column values a row must have, e.g.
+            {"country": ["Portugal", "Spain"]}; empty for every row.
+
+    Returns:
+        The expression, e.g. for the arguments above True for a Portuguese
+        airport with an IATA code.
+    """
+    row_is_looked_up = pl.all_horizontal(pl.col(key_columns).is_not_null())
+    for name, values in rows_covered.items():
+        row_is_looked_up = row_is_looked_up & pl.col(name).is_in(values)
+    return row_is_looked_up
+
+
 def _group_target_by_web_key(
     target_lf: pl.LazyFrame,
     target_columns: list[str],
@@ -1994,12 +2123,9 @@ def _group_target_by_web_key(
             LIS       | 2                           | null
             OPO       | 0                           | 69
     """
-    # a row is looked up when every key column holds a value and each filter
-    # column holds one of its listed values
-    row_is_looked_up = pl.all_horizontal(pl.col(key_columns).is_not_null())
-    for name, values in rows_covered.items():
-        row_is_looked_up = row_is_looked_up & pl.col(name).is_in(values)
-    to_look_up_lf = target_lf.filter(row_is_looked_up)
+    to_look_up_lf = target_lf.filter(
+        _build_row_is_looked_up_check(key_columns, rows_covered)
+    )
 
     # per target column, the key's missing count and its known value, each
     # aggregated over the key's rows in the group_by below
@@ -3096,6 +3222,8 @@ def _pick_web_lookup_examples(
 
 @tool
 def check_web_lookup_step(
+    step_id: str,
+    depends_on: list[str],
     target_columns: list[str],
     key_columns: list[str],
     source_type: SourceType,
@@ -3103,6 +3231,7 @@ def check_web_lookup_step(
     extract_instructions: dict[str, str],
     target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
     rows_covered: Optional[dict[str, list[Any]]] = None,
+    plan_context: Annotated[Optional[dict], InjectedToolArg] = None,
 ) -> str:
     """Tests a web_lookup step you are considering, by looking up some of
     its keys on the web the way the step would. Use the result to decide
@@ -3129,6 +3258,9 @@ def check_web_lookup_step(
     says what to do next.
 
     Args:
+        step_id: The step's id as you write it in the plan, e.g. "step_2".
+        depends_on: The ids of the steps this step waits for, as you write
+            them in the plan, e.g. ["step_1"], or [] when it waits for none.
         target_columns: The target columns the step fills, e.g.
             ["arrival_city"], or several that the same request finds, e.g.
             ["arrival_city", "arrival_country"].

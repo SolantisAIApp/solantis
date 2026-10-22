@@ -537,6 +537,9 @@ class Step(BaseModel):
         )
     )
 
+    # TODO: add a source_join_spec with target_key_columns and
+    # source_key_columns, as check_source_join_step takes them, so the plan
+    # holds the join keys the check tested for a join operator built later
     # --- Web lookup ---
     web_lookup_spec: Optional[WebLookupSpec] = Field(
         default=None,
