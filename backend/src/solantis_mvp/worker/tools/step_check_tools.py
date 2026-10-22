@@ -3825,3 +3825,129 @@ def _pick_target_compute_examples(
         for row in disagreeing_rows + agreeing_rows
     ]
     return filled_examples, known_examples
+
+
+@tool
+def check_target_compute_step(
+    target_columns: list[str],
+    formulas: dict[str, str],
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+) -> str:
+    """Tests a target_compute step you are considering, on the full data.
+    Use the result to decide whether the step goes into your plan, and to
+    see which missing values remain after it. It reads the full target
+    dataset.
+
+    A target_compute step fills a missing cell with the value of a formula
+    over other columns of the same row. For each target column the check
+    runs its formula on every row and counts how many missing values it
+    would fill. It names the cause for each one it leaves empty. A cause is
+    an input column without a value, or a formula that gives none, such as
+    a division by zero. It also tests the known values. A known value is a
+    cell in a target column that already holds a value, and it agrees when
+    the formula gives that value for its row, numbers at the column's usual
+    decimals and text exactly.
+
+    You must call it for every target_compute step, with the step's columns
+    and formulas as you would write them in the plan. Only a step whose
+    result is passed goes into your plan. A step passes only when it fills
+    at least one missing value and its known values agree. When a formula
+    needs a value that another step fills, check that step first and name
+    it in this step's depends_on. The summary says what the check found,
+    and the action says what to do next.
+
+    Args:
+        target_columns: The target columns the step fills, e.g.
+            ["interest_due"], or several computed in the same step, e.g.
+            ["interest_due", "balance_eur"].
+        formulas: One SQL expression per column in target_columns, keyed
+            by the column name, e.g. {"interest_due": "principal *
+            annual_rate / 12"}. An expression reads only other columns of
+            the target dataset, never the column it fills and never another
+            column of this step. A formula reads one row at a time, so
+            aggregates over rows such as AVG or SUM are not accepted.
+
+    Returns:
+        JSON with
+        - result: "passed" when the step can go into your plan unchanged,
+          "failed" when it cannot.
+        - estimated_confidence: for a passed result only, how likely the
+          values the step fills are right, from 0.0 to 1.0. When it is low,
+          consider changing the step or using another source.
+        - summary: what the check found, one line per target column.
+        - action: what to do next.
+        - columns: for each target column, what its formula would fill,
+          what it leaves empty and why, its known values and its empty
+          inputs, if any. known_compared is the number of known values
+          whose row lets the formula compute a value, and known_agreeing
+          how many of those the formula gives, e.g. {"column":
+          "interest_due", "missing": 40, "filled": 31,
+          "cells_not_filled_count": 9, "causes": {"formula input empty":
+          9}, "known_compared": 210, "known_agreeing": 210, "formula":
+          "principal * annual_rate / 12", "empty_inputs": {"annual_rate":
+          9}}.
+        - example_filled_rows: up to 5 rows the step would fill, taking
+          the target columns in turn.
+        - example_known_rows: up to 5 rows that hold a value the formula
+          computes, those where it disagrees first, if any.
+        Each example row shows the formulas' input columns and
+        target_columns, and per target column the value its formula
+        computes. In this row from example_filled_rows, the empty
+        "interest_due" would get 50.0: {"target": {"principal": 12000.0,
+        "annual_rate": 0.05, "interest_due": null}, "computed":
+        {"interest_due": 50.0}}.
+        Returns one sentence naming the problem instead when a column does
+        not exist, a formula is not valid, no column misses a value, or a
+        formula cannot run on the data.
+    """
+    # --- Validate the arguments ---
+    args_error = _validate_check_target_compute_step_args(
+        target_lf, target_columns, formulas
+    )
+    if args_error:
+        return args_error
+
+    # --- Count, judge and pick examples ---
+    # a formula that parses but cannot run on the data, e.g. one that
+    # multiplies text, fails here, and the planner gets the engine's words
+    try:
+        column_results = _count_target_compute_results(
+            target_lf, target_columns, formulas
+        )
+        filled_examples, known_examples = _pick_target_compute_examples(
+            target_lf, target_columns, formulas
+        )
+    except pl.exceptions.PolarsError as error:
+        return (
+            'A formula cannot run on the data. Polars says: '
+            f'{str(error).strip()} Correct the formula and call this check '
+            'again.'
+        )
+    result, action = _judge_step_check(
+        column_results=column_results, strategy='target_compute'
+    )
+    # the confidence the plan enrichment sets for the step, shown to the
+    # planner only for a passed result, since a failed step cannot be planned
+    confidence_part = (
+        {
+            'estimated_confidence': compute_check_confidence(
+                column_results, use_rare_match_rule=False
+            )
+        }
+        if result == 'passed'
+        else {}
+    )
+    return json.dumps(
+        {
+            'result': result,
+            **confidence_part,
+            # one line per column with its formula and counts, the text the
+            # planner reads to understand the result
+            'summary': _write_target_compute_summary(column_results),
+            'action': action,
+            'columns': column_results,
+            'example_filled_rows': filled_examples,
+            'example_known_rows': known_examples,
+        },
+        default=str,
+    )
