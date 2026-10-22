@@ -555,9 +555,31 @@ def _sends_one_request(request_template: str) -> bool:
     )
 
 
+def _join_column_names(columns: list[str], conjunction: str) -> str:
+    """Name columns in backticks, joined with commas and a last word.
+
+    Args:
+        columns: The column names, e.g. ["unit_price", "quantity"].
+        conjunction: The word before the last name, e.g. "or".
+
+    Returns:
+        The names, e.g. "`unit_price` or `quantity`", or
+        "`account_id`, `instrument_id` and `snapshot_date`" for three names
+        joined with "and".
+    """
+    quoted_names = [f'`{column}`' for column in columns]
+    return f' {conjunction} '.join(
+        [', '.join(quoted_names[:-1]), quoted_names[-1]]
+        if len(quoted_names) > 1
+        else quoted_names
+    )
+
+
 def _judge_step_check(
     column_results: list[dict],
-    strategy: Literal['source_join', 'target_lookup', 'web_lookup'],
+    strategy: Literal[
+        'source_join', 'target_lookup', 'web_lookup', 'target_compute'
+    ],
     source_handle: Optional[str] = None,
     key_columns: Optional[list[str]] = None,
     request_template: Optional[str] = None,
@@ -600,20 +622,18 @@ def _judge_step_check(
         )
     elif strategy == 'target_lookup':
         step_name = 'this lookup'
-        # the key columns in backticks joined with commas and a final
-        # "and", e.g. "`instrument_id` and `snapshot_date`"
-        quoted_keys = [f'`{column}`' for column in key_columns or []]
-        keys_text = ' and '.join(
-            [', '.join(quoted_keys[:-1]), quoted_keys[-1]]
-            if len(quoted_keys) > 1
-            else quoted_keys
-        )
+        keys_text = _join_column_names(key_columns or [], conjunction='and')
         source_reference = f'other rows sharing the same {keys_text}'
         other_ways = 'another key, a source file or the web'
     elif strategy == 'web_lookup':
         step_name = 'this web lookup'
         source_reference = f'the results of `{request_template}`'
         other_ways = 'another web source or another search, or another strategy'
+    elif strategy == 'target_compute':
+        step_name = 'this computation'
+        # each column is compared with its own formula, set in the loop
+        source_reference = ''
+        other_ways = 'a source file, a lookup in the target or the web'
     else:
         raise ValueError(f'no check tool for strategy {strategy!r}')
 
@@ -622,6 +642,7 @@ def _judge_step_check(
     # "`restocked_on`: only 0 of 10 known values agree with
     # `supplier_catalog`."}
     failure_reasons = {}
+    columns_with_disagreeing_known_values = set()
     for column_result in column_results:
         column = column_result['column']
         known_compared_count = column_result['known_compared']
@@ -687,21 +708,61 @@ def _judge_step_check(
                     f'the {missing_tested_count}.'
                 )
                 continue
+        # a target compute column also says why it fills none, its inputs
+        # are empty, its formula gives no value, or both, e.g. ", because
+        # the input columns `unit_price` or `quantity` are empty in all of
+        # them"
+        causes_text = ''
+        if strategy == 'target_compute':
+            formula_text = f'`{column_result["formula"]}`'
+            source_reference = f'the output of {formula_text}'
+            causes = column_result.get('causes', {})
+            input_empty_count = causes.get('formula input empty', 0)
+            no_value_count = causes.get('formula gives no value', 0)
+            empty_inputs = list(column_result.get('empty_inputs', {}))
+            input_columns_text = (
+                f'the input column{"" if len(empty_inputs) == 1 else "s"} '
+                f'{_join_column_names(empty_inputs, conjunction="or")} '
+                f'{"is" if len(empty_inputs) == 1 else "are"} empty'
+            )
+            no_value_text = f'{formula_text} gives no value for'
+            if input_empty_count and no_value_count:
+                causes_text = (
+                    f', because {input_columns_text} in '
+                    f'{input_empty_count:,} of them, and {no_value_text} the '
+                    f'other {no_value_count:,}'
+                )
+            elif input_empty_count:
+                causes_text = f', because {input_columns_text} in all of them'
+            elif no_value_count:
+                causes_text = (
+                    f', because {no_value_text} them, although their inputs '
+                    'have values'
+                )
+        disagreement_text = (
+            f'only {known_agreeing_count:,} of {known_compared_count:,} known '
+            f'values agree with {source_reference}'
+        )
+        if values_disagree:
+            columns_with_disagreeing_known_values.add(column)
         # a step that gives none of a column's missing values a value
-        # cannot fill the column
+        # cannot fill the column. A target compute column adds its
+        # disagreeing known values, so a wrong formula is not hidden behind
+        # empty inputs
         if column_result['filled'] == 0:
             failure_reasons[column] = (
                 f'`{column}`: {step_name} fills none of its '
-                f'{column_result["missing"]:,} missing values.'
+                f'{column_result["missing"]:,} missing values{causes_text}'
+                + (
+                    f', and {disagreement_text}.'
+                    if strategy == 'target_compute' and values_disagree
+                    else '.'
+                )
             )
         # known values that disagree mean the values the step fills would
         # be wrong too
         elif values_disagree:
-            failure_reasons[column] = (
-                f'`{column}`: only {known_agreeing_count:,} of '
-                f'{known_compared_count:,} known values agree with '
-                f'{source_reference}.'
-            )
+            failure_reasons[column] = f'`{column}`: {disagreement_text}.'
 
     # --- Passed ---
     # the step goes into the plan unchanged, and the values it leaves
@@ -733,10 +794,42 @@ def _judge_step_check(
                 f'{"About " if is_estimate else ""}'
                 f'{sum(still_missing_counts.values()):,} values are still '
                 f'missing after this step: {per_column_text}. Check whether '
-                'another step can fill them. If one can, plan it. If none '
-                'can, they stay missing and need nothing more from you. Do '
-                'not add them to `columns_not_filled`, which is only for '
-                'columns where no step fills a single missing value.'
+                'another step can fill them.'
+            )
+            # a target compute step leaves values with empty inputs that an
+            # earlier step may fill, e.g. "3 of them have an empty
+            # `unit_price` or `quantity`. ..."
+            input_empty_count = sum(
+                column_result.get('causes', {}).get('formula input empty', 0)
+                for column_result in column_results
+            )
+            if strategy == 'target_compute' and input_empty_count:
+                # every input column empty in at least one missing cell of
+                # any target column, each once, e.g. ["unit_price",
+                # "quantity", "cost_basis"]
+                empty_input_columns = list(
+                    dict.fromkeys(
+                        name
+                        for column_result in column_results
+                        for name in column_result.get('empty_inputs', {})
+                    )
+                )
+                empty_inputs_text = _join_column_names(
+                    empty_input_columns, conjunction='or'
+                )
+                closing_sentences.append(
+                    f'{input_empty_count:,} of them have an empty '
+                    f'{empty_inputs_text}. Explore whether another step can '
+                    'fill these inputs. If one can, plan and check it, then '
+                    'check this step again with its id in `depends_on`.'
+                )
+            # the inputs sentence already says what to do when a step can
+            else:
+                closing_sentences.append('If one can, plan it.')
+            closing_sentences.append(
+                'If none can, they stay missing and need nothing more from '
+                'you. Do not add them to `columns_not_filled`, which is only '
+                'for columns where no step fills a single missing value.'
             )
         # the summary holds counted evidence for the step's observation
         # fields, along with what the planner found while exploring
@@ -764,16 +857,99 @@ def _judge_step_check(
     # --- Failed ---
     failed_columns_text = ', '.join(f'`{column}`' for column in failure_reasons)
     reasons_text = ' '.join(failure_reasons.values())
+    every_column_failed = len(failure_reasons) == len(column_results)
+    # the last sentence of every failed action, so the planner records a
+    # column as not fillable only when it has no way to fill it
+    not_fillable_text = (
+        'Only when you find no other way to fill a column, plan no step for '
+        'it and record it in `columns_not_filled`, with its line from this '
+        "check's summary as its reason."
+    )
+
+    # a target compute column can be fixed in two ways, so the action
+    # names the fixes that fit its failed columns, then the option to take
+    # them out, then the other ways
+    if strategy == 'target_compute':
+        failed_results = [
+            column_result
+            for column_result in column_results
+            if column_result['column'] in failure_reasons
+        ]
+        # True if a target column fails this check because none of its
+        # missing values can be filled, and some of these rows have at least
+        # one empty input column
+        has_empty_inputs = any(
+            column_result['filled'] == 0
+            and 'formula input empty' in column_result.get('causes', {})
+            for column_result in failed_results
+        )
+        # True if a target column fails this check because its formula
+        # computes values that disagree with the known ones, or computes no
+        # value where the column is missing although every input has a value
+        has_wrong_formula = any(
+            column_result['column'] in columns_with_disagreeing_known_values
+            or 'formula gives no value' in column_result.get('causes', {})
+            for column_result in failed_results
+        )
+        fix_sentences = []
+        if has_empty_inputs:
+            fix_sentences.append(
+                'For a column with empty inputs, add another step that fills '
+                "those inputs first, then name it in this step's `depends_on`."
+            )
+        if has_wrong_formula:
+            fix_sentences.append(
+                'For a column whose formula gives no value or wrong values, '
+                'correct its formula in this step.'
+            )
+        sentences_if_check_failed = [
+            (
+                f'{step_name.capitalize()} does not give the values of '
+                f'{failed_columns_text}.'
+                if every_column_failed
+                else f'{failed_columns_text} cannot be filled this way.'
+            ),
+            reasons_text,
+        ]
+        if fix_sentences:
+            sentences_if_check_failed.append(
+                'Depending on what the target and the sources hold, '
+                f'{"these fixes" if len(fix_sentences) > 1 else "this fix"} '
+                'may work:'
+            )
+            sentences_if_check_failed.extend(fix_sentences)
+        # with some columns passing, the failed ones can also leave the step
+        if not every_column_failed:
+            passed_columns = [
+                column_result['column']
+                for column_result in column_results
+                if column_result['column'] not in failure_reasons
+            ]
+            sentences_if_check_failed.append(
+                f'Alternatively, take {failed_columns_text} out of this step '
+                'and call this check again with only '
+                f'{_join_column_names(passed_columns, conjunction="and")} in '
+                '`target_columns`.'
+            )
+        sentences_if_check_failed.extend(
+            [
+                'If this target compute step cannot be fixed for a column, '
+                f'look for another strategy to fill it: {other_ways}.',
+                'Try a fix or another strategy only when your exploration '
+                'suggests it can work.',
+                not_fillable_text,
+            ]
+        )
+        return 'failed', ' '.join(sentences_if_check_failed)
+
     # every column failed, so the planner looks for another way to fill
     # them and records a column as not fillable only when there is none
-    if len(failure_reasons) == len(column_results):
+    if every_column_failed:
         return 'failed', (
             f'{step_name.capitalize()} does not give the values of '
             f'{failed_columns_text}. {reasons_text} Look for another way to '
-            f'fill them: {other_ways}, and check that step. Record a column '
-            'in `columns_not_filled` only when you have found no way at '
-            "all. Give the column's line from this check's summary as its "
-            'reason.'
+            f'fill them: {other_ways}, and check that step. '
+            f'{not_fillable_text}'
         )
     # some columns failed, so the planner checks the step again without
     # them and looks for another way to fill the failed ones
@@ -781,7 +957,7 @@ def _judge_step_check(
         f'{failed_columns_text} cannot be filled this way. {reasons_text} Take '
         f'{failed_columns_text} out of this step and call this check again '
         'with the other columns. Then look for another way to fill '
-        f'{failed_columns_text}: {other_ways}.'
+        f'{failed_columns_text}: {other_ways}. {not_fillable_text}'
     )
 
 
