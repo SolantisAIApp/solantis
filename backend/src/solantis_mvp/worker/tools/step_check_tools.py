@@ -3662,3 +3662,166 @@ def _write_target_compute_summary(column_results: list[dict[str, Any]]) -> str:
             f'{column_result["known_compared"]:,} agree{unverified_text}.'
         )
     return '\n'.join(summary_lines)
+
+
+def _build_target_compute_example(
+    picked_row: dict[str, Any],
+    target_columns: list[str],
+    input_columns: list[str],
+) -> dict[str, dict[str, Any]]:
+    """Build one example row of a target compute step for the planner.
+
+    Args:
+        picked_row: A row of the target, as `_pick_target_compute_examples`
+            reads it, with per target column the formula's value in
+            `__computed_<column>`.
+        target_columns: The target columns the step fills, e.g.
+            ["market_value"].
+        input_columns: The columns the step's formulas read, e.g.
+            ["unit_price", "quantity"].
+
+    Returns:
+        The row's inputs and target values, and per target column what its
+        formula computes, null where it computes nothing, e.g.
+        {"target": {"unit_price": 181.6, "quantity": 500.0,
+        "market_value": None}, "computed": {"market_value": 90800.1}}.
+    """
+    return {
+        'target': {
+            column: picked_row[column]
+            for column in [*input_columns, *target_columns]
+        },
+        'computed': {
+            column: picked_row[f'__computed_{column}']
+            for column in target_columns
+        },
+    }
+
+
+def _pick_target_compute_examples(
+    target_lf: pl.LazyFrame,
+    target_columns: list[str],
+    formulas: dict[str, str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Pick example rows of a target compute step for the planner.
+
+    Args:
+        target_lf: The target dataset.
+        target_columns: The target columns the step fills, e.g.
+            ["market_value"].
+        formulas: One SQL expression per target column, e.g.
+            {"market_value": "unit_price * quantity"}.
+
+    Returns:
+        Up to 5 rows where a formula fills a missing value, and up to 5 rows
+        where a formula computes a known value, those that disagree first,
+        each as `_build_target_compute_example` builds it.
+    """
+    target_schema = target_lf.collect_schema()
+    # per target column, the formula's value where every input has a value
+    # and the formula gives one, else null, e.g. __computed_market_value
+    computed_exprs = []
+    # the columns all formulas read, each once, e.g. ["unit_price",
+    # "quantity", "cost_basis"]
+    formula_input_columns: list[str] = []
+    for target_column in target_columns:
+        formula_expr = pl.sql_expr(formulas[target_column])
+        formula_inputs = list(dict.fromkeys(formula_expr.meta.root_names()))
+        formula_input_columns.extend(
+            name for name in formula_inputs if name not in formula_input_columns
+        )
+        inputs_have_values = pl.all_horizontal(
+            _build_has_value_check(pl.col(name), target_schema[name])
+            for name in formula_inputs
+        )
+        formula_dtype = (
+            target_lf.select(formula_expr).collect_schema().dtypes()[0]
+        )
+        formula_has_value = _build_has_value_check(formula_expr, formula_dtype)
+        computed_exprs.append(
+            pl.when(inputs_have_values & formula_has_value)
+            .then(formula_expr)
+            .alias(f'__computed_{target_column}')
+        )
+    # one row per target row with the input columns, the target columns and
+    # one computed column per target column, e.g. unit_price, quantity,
+    # market_value, __computed_market_value
+    computed_lf = target_lf.select(
+        *formula_input_columns, *target_columns, *computed_exprs
+    )
+
+    # per column, a row that misses the column and gets a computed value
+    filled_conditions = [
+        pl.col(target_column).is_null()
+        & pl.col(f'__computed_{target_column}').is_not_null()
+        for target_column in target_columns
+    ]
+    # per column, a row whose known value gets a computed value, and one
+    # where they differ, using the same comparison as the counts
+    compared_conditions = []
+    disagreeing_conditions = []
+    for target_column in target_columns:
+        compared = (
+            pl.col(target_column).is_not_null()
+            & pl.col(f'__computed_{target_column}').is_not_null()
+        )
+        compared_rows_lf = computed_lf.filter(compared)
+        if compared_rows_lf.select(pl.len()).collect().item():
+            agrees = _build_match_check(
+                compared_rows_lf,
+                target_column,
+                pl.col(f'__computed_{target_column}'),
+            )
+        # no known value gets a computed value in this column, so a
+        # constant False, since there are no compared rows to read the
+        # decimals from
+        else:
+            agrees = pl.lit(False)
+        compared_conditions.append(compared)
+        disagreeing_conditions.append(compared & ~agrees)
+    # an agreeing example disagrees in no column, so no row is in both lists
+    disagrees_anywhere = pl.any_horizontal(disagreeing_conditions)
+    agreeing_conditions = [
+        compared & ~disagrees_anywhere for compared in compared_conditions
+    ]
+
+    # only the rows that can be an example, in random order
+    example_rows_df = (
+        computed_lf.filter(
+            pl.any_horizontal([*filled_conditions, *compared_conditions])
+        )
+        .collect()
+        .sample(fraction=1.0, shuffle=True)
+    )
+    # up to five rows where a formula fills a missing value, taking the
+    # target columns in turn so each filled column shows, each a dict of
+    # the row with its computed columns
+    filled_rows = _pick_rows_column_by_column(
+        example_rows_df, filled_conditions, CHECK_EXAMPLE_ROW_COUNT
+    )
+    # up to three rows where a formula disagrees with the known value first,
+    # so a failed column shows its evidence, then agreeing rows up to five
+    # in all, the same dicts
+    disagreeing_rows = _pick_rows_column_by_column(
+        example_rows_df, disagreeing_conditions, MAX_DISAGREEING_EXAMPLE_ROWS
+    )
+    agreeing_rows = _pick_rows_column_by_column(
+        example_rows_df,
+        agreeing_conditions,
+        CHECK_EXAMPLE_ROW_COUNT - len(disagreeing_rows),
+    )
+    # each picked row becomes one {"target", "computed"} dict, the inputs
+    # and target values next to what the formulas compute
+    filled_examples = [
+        _build_target_compute_example(
+            row, target_columns, formula_input_columns
+        )
+        for row in filled_rows
+    ]
+    known_examples = [
+        _build_target_compute_example(
+            row, target_columns, formula_input_columns
+        )
+        for row in disagreeing_rows + agreeing_rows
+    ]
+    return filled_examples, known_examples
