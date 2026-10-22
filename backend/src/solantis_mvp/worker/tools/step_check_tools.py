@@ -1159,9 +1159,13 @@ def check_source_join_step(
         JSON with
         - result: "passed" when the step can go into your plan unchanged,
           "failed" when it cannot.
-        - estimated_confidence: for a passed result only, how likely the
-          values the step fills are right, from 0.0 to 1.0. When it is low,
-          consider changing the step or using another source.
+        - estimated_confidence: for a passed result only. How likely the
+          values the step fills are right, from 0.0 to 1.0. The more known
+          values were compared, the higher it can get. 7 of 7 agreeing give
+          0.64, and 100 of 100 give 0.96. So a low value with few known
+          values is fine, and a low value with many known values, some
+          disagreeing with what this step would fill in, means you should
+          check whether the step can be improved.
         - summary: what the check found, one line per target column.
         - action: what to do next.
         - columns: for each target column, what the join would fill, what
@@ -1762,9 +1766,13 @@ def check_target_lookup_step(
         JSON with
         - result: "passed" when the step can go into your plan unchanged,
           "failed" when it cannot.
-        - estimated_confidence: for a passed result only, how likely the
-          values the step fills are right, from 0.0 to 1.0. When it is low,
-          consider changing the step or using another source.
+        - estimated_confidence: for a passed result only. How likely the
+          values the step fills are right, from 0.0 to 1.0. The more known
+          values were compared, the higher it can get. 7 of 7 agreeing give
+          0.64, and 100 of 100 give 0.96. So a low value with few known
+          values is fine, and a low value with many known values, some
+          disagreeing with what this step would fill in, means you should
+          check whether the step can be improved.
         - summary: what the check found, one line per target column.
         - action: what to do next.
         - columns: for each target column, what the lookup would fill,
@@ -3137,9 +3145,13 @@ def check_web_lookup_step(
         JSON with
         - result: "passed" when the step can go into your plan, "failed"
           when it cannot.
-        - estimated_confidence: for a passed result only, how likely the
-          values the step fills are right, from 0.0 to 1.0. When it is low,
-          consider changing the step or using another source.
+        - estimated_confidence: for a passed result only. How likely the
+          values the step fills are right, from 0.0 to 1.0. The more known
+          values were compared, the higher it can get. 7 of 7 agreeing give
+          0.64, and 100 of 100 give 0.96. So a low value with few known
+          values is fine, and a low value with many known values, some
+          disagreeing with what this step would fill in, means you should
+          check whether the step can be improved.
         - summary: what the check found, in sections: the subset of rows
           the step looks up when rows_covered limits them, per target
           column how many tested missing keys got a value and how many
@@ -3871,9 +3883,13 @@ def check_target_compute_step(
         JSON with
         - result: "passed" when the step can go into your plan unchanged,
           "failed" when it cannot.
-        - estimated_confidence: for a passed result only, how likely the
-          values the step fills are right, from 0.0 to 1.0. When it is low,
-          consider changing the step or using another source.
+        - estimated_confidence: for a passed result only. How likely the
+          values the step fills are right, from 0.0 to 1.0. The more known
+          values were compared, the higher it can get. 7 of 7 agreeing give
+          0.64, and 100 of 100 give 0.96. So a low value with few known
+          values is fine, and a low value with many known values, some
+          disagreeing with what this step would fill in, means you should
+          check whether the step can be improved.
         - summary: what the check found, one line per target column.
         - action: what to do next.
         - columns: for each target column, what its formula would fill,
