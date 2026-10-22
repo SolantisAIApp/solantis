@@ -318,6 +318,7 @@ STEP_CHECK_TOOLS: dict[str, str] = {
     'source_join': 'check_source_join_step',
     'target_lookup': 'check_target_lookup_step',
     'web_lookup': 'check_web_lookup_step',
+    'target_compute': 'check_target_compute_step',
 }
 
 # why a missing cell cannot be filled. The step check tools give each
@@ -1000,9 +1001,9 @@ def enrich_plan(plan: Plan, plan_context: Optional[dict]) -> EnrichedPlan:
         # the newest recorded call of the step's check tool that names the
         # step's target columns, source and source columns
         check = find_step_check(step, plan_context)
-        # TODO: a strategy without a check tool yet (target_compute,
-        # web_lookup, general_knowledge) counts as filling every missing
-        # value at the unverified confidence until its tool records counts
+        # TODO: a strategy without a check tool (general_knowledge, which
+        # step 5 of the fix round removes) counts as filling every missing
+        # value at the unverified confidence
         if check is None:
             not_filled = [
                 NotFilled(column=column, cells_not_filled_count=0)
