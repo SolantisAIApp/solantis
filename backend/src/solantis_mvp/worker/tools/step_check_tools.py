@@ -801,13 +801,13 @@ def _write_parent_fill_texts(
         "; 5 depend on values that step_1 and step_2 fill"), or ("", "")
         when no filled cell depends on a parent.
     """
-    from_parents_count = column_result.get('filled_from_parents', 0)
-    if not from_parents_count:
+    using_parent_values_count = column_result.get('filled_from_parents', 0)
+    if not using_parent_values_count:
         return '', ''
     verb = 'fills' if len(depends_on) == 1 else 'fill'
     return (
         'up to ',
-        f'; {from_parents_count:,} depend on values that '
+        f'; {using_parent_values_count:,} depend on values that '
         f'{_join_step_ids(depends_on)} {verb}',
     )
 
@@ -1811,7 +1811,7 @@ def _count_target_lookup_results(
         outcome = (
             # the key comes from a parent, an upper bound
             pl.when(pl.col('__key_filled_by_parent'))
-            .then(pl.lit('filled from parents'))
+            .then(pl.lit('filled using parent values'))
             # excludes keys a parent fills, already labeled above
             .when(pl.col('__key_empty'))
             .then(pl.lit('target key empty'))
@@ -1821,7 +1821,7 @@ def _count_target_lookup_results(
                 (distinct_values == 0)
                 & pl.col(f'__any_value_for_key_filled_by_parent_{column}')
             )
-            .then(pl.lit('filled from parents'))
+            .then(pl.lit('filled using parent values'))
             # excludes keys that get a value from a parent, already labeled
             # above
             .when(distinct_values == 0)
@@ -1838,14 +1838,14 @@ def _count_target_lookup_results(
         # the label is set in known cells too, so only missing cells with a
         # filling label count as filled
         is_filled_exprs[column] = missing & outcome.is_in(
-            ['filled', 'filled from parents']
+            ['filled', 'filled using parent values']
         )
         # per label, the number of missing cells with it, e.g. "filled"
         label_count_exprs = [
             (missing & (outcome == label)).sum().alias(label)
             for label in (
                 'filled',
-                'filled from parents',
+                'filled using parent values',
                 *LOOKUP_NOT_FILLED_CAUSES,
             )
         ]
@@ -1882,14 +1882,14 @@ def _count_target_lookup_results(
             for cause in LOOKUP_NOT_FILLED_CAUSES
             if column_counts[cause]
         }
-        from_parents_count = column_counts['filled from parents']
+        using_parent_values_count = column_counts['filled using parent values']
         column_result = {
             'column': column,
             'missing': column_counts['missing'],
-            'filled': column_counts['filled'] + from_parents_count,
+            'filled': column_counts['filled'] + using_parent_values_count,
         }
-        if from_parents_count:
-            column_result['filled_from_parents'] = from_parents_count
+        if using_parent_values_count:
+            column_result['filled_from_parents'] = using_parent_values_count
         column_result['cells_not_filled_count'] = sum(causes.values())
         if causes:
             column_result['causes'] = causes
@@ -1897,7 +1897,7 @@ def _count_target_lookup_results(
         column_result['known_agreeing'] = column_counts['known_agreeing']
         # cells filled with a key or value a parent fills make the count an
         # upper bound, which the plan shows as "up to"
-        if from_parents_count:
+        if using_parent_values_count:
             column_result['estimated'] = True
         column_results.append(column_result)
     return column_results, is_filled_exprs
