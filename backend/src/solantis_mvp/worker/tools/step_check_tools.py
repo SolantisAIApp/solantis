@@ -791,7 +791,7 @@ def _write_parent_fill_texts(
     depends on parent steps, so it is an upper bound.
 
     Args:
-        column_result: The column's counts, with filled_from_parents when
+        column_result: The column's counts, with filled_using_parent_values when
             some filled cells depend on a parent's fill.
         depends_on: The step's parents, e.g. ["step_1", "step_2"], or []
             without parents.
@@ -801,7 +801,9 @@ def _write_parent_fill_texts(
         "; 5 depend on values that step_1 and step_2 fill"), or ("", "")
         when no filled cell depends on a parent.
     """
-    using_parent_values_count = column_result.get('filled_from_parents', 0)
+    using_parent_values_count = column_result.get(
+        'filled_using_parent_values', 0
+    )
     if not using_parent_values_count:
         return '', ''
     verb = 'fills' if len(depends_on) == 1 else 'fill'
@@ -1788,7 +1790,7 @@ def _count_target_lookup_results(
         "missing": 3, "filled": 0, "cells_not_filled_count": 3, "causes":
         {"no other row with the same key has a value": 3},
         "known_compared": 9, "known_agreeing": 9}]. "causes" is left out
-        when every missing value is filled. filled_from_parents and
+        when every missing value is filled. filled_using_parent_values and
         estimated are there only when some filled cells depend on a key or
         value a parent fills, which the lookup cannot see yet, so the count
         is an upper bound.
@@ -1889,7 +1891,9 @@ def _count_target_lookup_results(
             'filled': column_counts['filled'] + using_parent_values_count,
         }
         if using_parent_values_count:
-            column_result['filled_from_parents'] = using_parent_values_count
+            column_result['filled_using_parent_values'] = (
+                using_parent_values_count
+            )
         column_result['cells_not_filled_count'] = sum(causes.values())
         if causes:
             column_result['causes'] = causes
@@ -4104,11 +4108,11 @@ def _count_target_compute_results(
 
     Returns:
         Per target column its counts, with the causes and the empty inputs
-        only when any. filled_from_parents and estimated are there only
+        only when any. filled_using_parent_values and estimated are there only
         when some filled cells have an input a parent fills, which the
         formula cannot run on yet, so the count is an upper bound. Example:
             [{"column": "market_value", "missing": 5, "filled": 2,
-              "filled_from_parents": 2, "cells_not_filled_count": 3,
+              "filled_using_parent_values": 2, "cells_not_filled_count": 3,
               "causes": {"formula input empty": 3},
               "known_compared": 7, "known_agreeing": 7,
               "formula": "unit_price * quantity",
@@ -4163,7 +4167,7 @@ def _count_target_compute_results(
         is_input_empty = is_missing & ~all_inputs_have_values
         # filled with an input a parent fills, an upper bound, since the
         # parent may fill fewer cells than its check claims once it runs
-        is_filled_from_parents = (
+        is_filled_using_parent_values = (
             is_missing & all_inputs_have_values & input_from_parent
         )
         gives_no_value = (
@@ -4192,7 +4196,9 @@ def _count_target_compute_results(
             target_lf.select(
                 is_missing.sum().alias('missing'),
                 is_filled.sum().alias('filled'),
-                is_filled_from_parents.sum().alias('filled_from_parents'),
+                is_filled_using_parent_values.sum().alias(
+                    'filled_using_parent_values'
+                ),
                 is_input_empty.sum().alias('formula input empty'),
                 gives_no_value.sum().alias('formula gives no value'),
                 is_compared.sum().alias('compared'),
@@ -4225,8 +4231,10 @@ def _count_target_compute_results(
             'missing': counts['missing'],
             'filled': counts['filled'],
         }
-        if counts['filled_from_parents']:
-            result['filled_from_parents'] = counts['filled_from_parents']
+        if counts['filled_using_parent_values']:
+            result['filled_using_parent_values'] = counts[
+                'filled_using_parent_values'
+            ]
         result['cells_not_filled_count'] = counts['missing'] - counts['filled']
         # the column's count per cause, only the causes some cells have,
         # e.g. {"formula input empty": 3}
@@ -4250,7 +4258,7 @@ def _count_target_compute_results(
             result['empty_inputs'] = empty_inputs
         # cells filled with an input a parent fills make the count an upper
         # bound, which the plan shows as "up to"
-        if counts['filled_from_parents']:
+        if counts['filled_using_parent_values']:
             result['estimated'] = True
         column_results.append(result)
     return column_results, is_filled_exprs
@@ -4662,8 +4670,8 @@ def check_target_compute_step(
           9}}. estimated is true when filled is an upper bound. Some filled
           cells depend on a value a parent step fills, which this check
           cannot see yet, and the parent may fill fewer cells than its
-          check claims once it runs. filled_from_parents says how many such
-          cells there are.
+          check claims once it runs. filled_using_parent_values says how
+          many such cells there are.
         - example_filled_rows: up to 5 rows the step would fill, taking
           the target columns in turn.
         - example_known_rows: up to 5 rows that hold a value the formula
