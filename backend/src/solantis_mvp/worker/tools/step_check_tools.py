@@ -472,6 +472,46 @@ def compute_check_confidence(
     return math.floor(min(confidences) * 100 + 1e-9) / 100
 
 
+def _write_known_values_text(
+    column_result: dict[str, Any], step_name: str
+) -> str:
+    """Write the sentence of a summary line describing one step column's
+    known values.
+
+    Args:
+        column_result: The column's counts, with known_compared and
+            known_agreeing.
+        step_name: What the step is called in the sentence, e.g. "join",
+            "lookup" or "formula".
+
+    Returns:
+        The sentence, e.g. "Known values: 7 of 7 agree.", or with no known
+        value compared "Known values: none could be compared, so this join
+        is not verified on any known value.", or with one or two that all
+        agree "Known values: 2 of 2 agree, too few to verify the join,
+        since fewer than 3 agreeing values can be chance."
+    """
+    compared_count = column_result['known_compared']
+    agreeing_count = column_result['known_agreeing']
+    if compared_count == 0:
+        return (
+            'Known values: none could be compared, so this '
+            f'{step_name} is not verified on any known value.'
+        )
+    # a column whose few known values all agree is named unverified, with
+    # why; a disagreeing one fails, and the action says so instead
+    if (
+        compared_count < MIN_KNOWN_VALUES_COMPARED
+        and agreeing_count == compared_count
+    ):
+        return (
+            f'Known values: {agreeing_count:,} of {compared_count:,} agree, '
+            f'too few to verify the {step_name}, since fewer than '
+            f'{MIN_KNOWN_VALUES_COMPARED} agreeing values can be chance.'
+        )
+    return f'Known values: {agreeing_count:,} of {compared_count:,} agree.'
+
+
 def _write_source_join_summary(
     column_results: list[dict],
     source_handle: str,
@@ -495,8 +535,8 @@ def _write_source_join_summary(
         "Joined target on `company_domain` to `company_directory` on
         `company_domain`.
         `industry` from `industry`: 472 of 521 missing values would be
-        filled. 24 empty: target key not in source. 25 empty: matched
-        source rows disagree. Known values: 4,341 of 4,341 agree.
+        filled. 24 left empty: target key not in source. 25 left empty:
+        matched source rows disagree. Known values: 4,341 of 4,341 agree.
         ..."
     """
     target_keys = ', '.join(f'`{column}`' for column in target_key_columns)
@@ -509,21 +549,8 @@ def _write_source_join_summary(
     # e.g. ({"column": "industry", "missing": 521, ...}, "industry")
     for column_result, source_column in zip(column_results, source_columns):
         cause_text = ''.join(
-            f' {count:,} empty: {cause}.'
+            f' {count:,} left empty: {cause}.'
             for cause, count in column_result.get('causes', {}).items()
-        )
-        # a column whose few known values all agree is named unverified, with
-        # why; a disagreeing one fails, and the action says so instead
-        is_unverified = (
-            column_result['known_compared'] < MIN_KNOWN_VALUES_COMPARED
-            and column_result['known_agreeing']
-            == column_result['known_compared']
-        )
-        unverified_text = (
-            ', too few to verify the join, since fewer than '
-            f'{MIN_KNOWN_VALUES_COMPARED} agreeing values can be chance'
-            if is_unverified
-            else ''
         )
         # one line per column, e.g. "`unit_price_usd` from
         # `catalog_price_usd`: 5 of 5 missing values would be filled. Known
@@ -531,9 +558,8 @@ def _write_source_join_summary(
         summary_lines.append(
             f'`{column_result["column"]}` from `{source_column}`: '
             f'{column_result["filled"]:,} of {column_result["missing"]:,} '
-            f'missing values would be filled.{cause_text} Known values: '
-            f'{column_result["known_agreeing"]:,} of '
-            f'{column_result["known_compared"]:,} agree{unverified_text}.'
+            f'missing values would be filled.{cause_text} '
+            f'{_write_known_values_text(column_result, "join")}'
         )
     return '\n'.join(summary_lines)
 
@@ -1030,10 +1056,18 @@ def _judge_step_check(
                 for column, count in still_missing_counts.items()
             )
             still_missing_count = sum(still_missing_counts.values())
+            # one value still missing reads in the singular, e.g. "1 value
+            # is still missing ... fill it"
+            is_one_value = still_missing_count == 1 and not is_estimate
+            values_text = (
+                '1 value is'
+                if is_one_value
+                else f'{still_missing_count:,} values are'
+            )
+            them_text = 'it' if is_one_value else 'them'
             closing_sentences.append(
-                f'{"About " if is_estimate else ""}'
-                f'{still_missing_count:,} values are still missing after '
-                f'this step: {per_column_text}.'
+                f'{"About " if is_estimate else ""}{values_text} still '
+                f'missing after this step: {per_column_text}.'
             )
             # a target compute step leaves values with empty inputs that an
             # earlier step may fill, e.g. "3 of them have an empty
@@ -1062,29 +1096,47 @@ def _judge_step_check(
                 empty_inputs_text = _join_column_names(
                     empty_input_columns, conjunction='or'
                 )
+                # e.g. "3 of them have an empty `cost_basis`", or "It has an
+                # empty `cost_basis`" for the one value still missing
+                has_empty_text = (
+                    'It has'
+                    if is_one_value
+                    else f'{input_empty_count:,} of them '
+                    f'{"has" if input_empty_count == 1 else "have"}'
+                )
+                inputs_text = (
+                    'this input'
+                    if len(empty_input_columns) == 1
+                    else 'these inputs'
+                )
                 closing_sentences.append(
-                    f'{input_empty_count:,} of them have an empty '
-                    f'{empty_inputs_text}. Explore whether another step can '
-                    'fill these inputs. If one can, plan and check it, then '
-                    'check this step again with its id in `depends_on`.'
+                    f'{has_empty_text} an empty {empty_inputs_text}. Explore '
+                    f'whether another step can fill {inputs_text}. If one '
+                    'can, plan and check it, then check this step again with '
+                    'its id in `depends_on`.'
                 )
             # the values still missing for another reason than an empty
             # input, all of them for the other strategies
             other_missing_count = still_missing_count - input_empty_count
             if other_missing_count == still_missing_count:
                 closing_sentences.append(
-                    'Check whether another step can fill them. If one can, '
-                    'plan it.'
+                    f'Check whether another step can fill {them_text}. If '
+                    'one can, plan it.'
                 )
             elif other_missing_count:
                 closing_sentences.append(
                     'Check whether another step can fill the other '
                     f'{other_missing_count:,}. If one can, plan it.'
                 )
+            stays_text = (
+                'it stays missing and needs'
+                if is_one_value
+                else 'they stay missing and need'
+            )
             closing_sentences.append(
-                'If none can, they stay missing and need nothing more from '
-                'you. Do not add them to `columns_not_filled`, which is only '
-                'for columns where no step fills a single missing value.'
+                f'If none can, {stays_text} nothing more from you. Do not add '
+                f'{them_text} to `columns_not_filled`, which is only for '
+                'columns where no step fills a single missing value.'
             )
         # the summary holds counted evidence for the step's observation
         # fields, along with what the planner found while exploring
@@ -1946,21 +1998,8 @@ def _write_target_lookup_summary(
     ]
     for column_result in column_results:
         cause_text = ''.join(
-            f' {count:,} empty: {cause}.'
+            f' {count:,} left empty: {cause}.'
             for cause, count in column_result.get('causes', {}).items()
-        )
-        # a column whose few known values all agree is named unverified, with
-        # why; a disagreeing one fails, and the action says so instead
-        is_unverified = (
-            column_result['known_compared'] < MIN_KNOWN_VALUES_COMPARED
-            and column_result['known_agreeing']
-            == column_result['known_compared']
-        )
-        unverified_text = (
-            ', too few to verify the lookup, since fewer than '
-            f'{MIN_KNOWN_VALUES_COMPARED} agreeing values can be chance'
-            if is_unverified
-            else ''
         )
         # a count that holds cells filled with a parent's key or value is an
         # upper bound, e.g. "up to 4 of 6 ...; 2 depend on values that
@@ -1974,8 +2013,7 @@ def _write_target_lookup_summary(
             f'`{column_result["column"]}`: {bound_text}'
             f'{column_result["filled"]:,} of {column_result["missing"]:,} '
             f'missing values would be filled{parents_text}.{cause_text} '
-            f'Known values: {column_result["known_agreeing"]:,} of '
-            f'{column_result["known_compared"]:,} agree{unverified_text}.'
+            f'{_write_known_values_text(column_result, "lookup")}'
         )
     return '\n'.join(summary_lines)
 
@@ -4279,7 +4317,7 @@ def _write_target_compute_summary(
     Returns:
         The summary, e.g.
         "`market_value` = `unit_price * quantity`: 0 of 5 missing values
-        would be filled. 5 empty: formula input empty (`unit_price` empty
+        would be filled. 5 left empty: formula input empty (`unit_price` empty
         in 2, `quantity` empty in 3). Known values: 7 of 7 agree.", or for
         a count that depends on parents "... up to 5 of 5 missing values
         would be filled; 5 depend on values that step_1 and step_2 fill.
@@ -4299,27 +4337,14 @@ def _write_target_compute_summary(
                 for name, count in column_result.get('empty_inputs', {}).items()
             )
             cause_texts.append(
-                f' {input_empty_count:,} empty: formula input empty '
+                f' {input_empty_count:,} left empty: formula input empty '
                 f'({inputs_text}).'
             )
         no_value_count = causes.get('formula gives no value', 0)
         if no_value_count:
             cause_texts.append(
-                f' {no_value_count:,} empty: formula gives no value.'
+                f' {no_value_count:,} left empty: formula gives no value.'
             )
-        # a column whose few known values all agree is named unverified, with
-        # why; a disagreeing one fails, and the action says so instead
-        is_unverified = (
-            column_result['known_compared'] < MIN_KNOWN_VALUES_COMPARED
-            and column_result['known_agreeing']
-            == column_result['known_compared']
-        )
-        unverified_text = (
-            ', too few to verify the formula, since fewer than '
-            f'{MIN_KNOWN_VALUES_COMPARED} agreeing values can be chance'
-            if is_unverified
-            else ''
-        )
         # a count that holds cells filled with a parent's input is an upper
         # bound, e.g. "up to 5 of 5 ...; 5 depend on values that step_1
         # and step_2 fill"
@@ -4330,9 +4355,8 @@ def _write_target_compute_summary(
             f'`{column_result["column"]}` = `{column_result["formula"]}`: '
             f'{bound_text}{column_result["filled"]:,} of '
             f'{column_result["missing"]:,} missing values would be filled'
-            f'{parents_text}.{"".join(cause_texts)} Known values: '
-            f'{column_result["known_agreeing"]:,} of '
-            f'{column_result["known_compared"]:,} agree{unverified_text}.'
+            f'{parents_text}.{"".join(cause_texts)} '
+            f'{_write_known_values_text(column_result, "formula")}'
         )
     return '\n'.join(summary_lines)
 
