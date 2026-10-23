@@ -570,11 +570,12 @@ def _write_parent_fill_texts(
     )
     if not using_parent_values_count:
         return '', ''
-    verb = 'fills' if len(depends_on) == 1 else 'fill'
+    depend_verb = 'depends' if using_parent_values_count == 1 else 'depend'
+    fill_verb = 'fills' if len(depends_on) == 1 else 'fill'
     return (
         'up to ',
-        f'; {using_parent_values_count:,} depend on values that '
-        f'{_join_step_ids(depends_on)} {verb}',
+        f'; {using_parent_values_count:,} {depend_verb} on values that '
+        f'{_join_step_ids(depends_on)} {fill_verb}',
     )
 
 
@@ -921,6 +922,7 @@ def _judge_step_check(
     key_columns: Optional[list[str]] = None,
     request_template: Optional[str] = None,
     notes: str = '',
+    parent_steps: Optional[dict[str, list[str]]] = None,
 ) -> tuple[str, str]:
     """Decide whether a checked step can be planned as called and write
     what the planner does next.
@@ -937,6 +939,9 @@ def _judge_step_check(
             e.g. "{iata_code} airport elevation", or None for the others.
         notes: What a passed step could improve, from
             `_write_web_lookup_notes`, or "" when nothing applies.
+        parent_steps: Per column the parent step_ids that fill it, from
+            `_read_parent_fills`, e.g. {"quantity": ["step_1"]}, named when
+            they leave a column nothing to fill; None or {} without parents.
 
     Returns:
         The result and the action, e.g. ("passed", "This step can go into
@@ -980,10 +985,27 @@ def _judge_step_check(
     # `supplier_catalog`."}
     failure_reasons = {}
     columns_with_disagreeing_known_values = set()
+    # columns without a missing value for this step, which fail with their
+    # own reason, since no other way to fill them is needed
+    nothing_left_columns = []
     for column_result in column_results:
         column = column_result['column']
         known_compared_count = column_result['known_compared']
         known_agreeing_count = column_result['known_agreeing']
+        if column_result['missing'] == 0:
+            nothing_left_columns.append(column)
+            # the parents that fill this column, or [] when it had no
+            # missing value in the data to begin with
+            column_parents = (parent_steps or {}).get(column, [])
+            failure_reasons[column] = (
+                f'`{column}`: {_join_step_ids(column_parents)} already '
+                f'{"fills" if len(column_parents) == 1 else "fill"} every '
+                'missing value, so this step has none left to fill.'
+                if column_parents
+                else f'`{column}` has no missing value, so this step has '
+                'nothing to fill in it.'
+            )
+            continue
         # with enough known values, under 95 percent agreeing means the
         # step's values differ from the target's
         if known_compared_count >= MIN_KNOWN_VALUES_COMPARED:
@@ -1237,6 +1259,21 @@ def _judge_step_check(
     failed_columns_text = ', '.join(f'`{column}`' for column in failure_reasons)
     reasons_text = ' '.join(failure_reasons.values())
     every_column_failed = len(failure_reasons) == len(column_results)
+
+    # each nothing-left column is in failure_reasons too, so equal lengths
+    # mean every failed column failed only for having nothing left, and the
+    # step or those columns leave the plan with no other way to look for
+    if len(nothing_left_columns) == len(failure_reasons):
+        if every_column_failed:
+            return 'failed', (
+                f'This step has nothing left to fill. {reasons_text} Leave '
+                'it out of your plan.'
+            )
+        return 'failed', (
+            f'{failed_columns_text} have nothing left to fill in this step. '
+            f'{reasons_text} Take {failed_columns_text} out of this step and '
+            'call this check again with the other columns.'
+        )
     # the last sentence of every failed action, so the planner records a
     # column as not fillable only when it has no way to fill it
     not_fillable_text = (
@@ -1715,6 +1752,7 @@ def check_source_join_step(
         column_results=column_results,
         strategy='source_join',
         source_handle=source_handle,
+        parent_steps=parent_steps,
     )
     filled_examples, known_examples = _pick_source_join_examples(
         joined_lf,
@@ -2535,6 +2573,7 @@ def check_target_lookup_step(
         column_results=column_results,
         strategy='target_lookup',
         key_columns=key_columns,
+        parent_steps=parent_steps,
     )
     filled_examples, known_examples = _pick_target_lookup_examples(
         grouped_lf, target_columns, key_columns, parent_steps
@@ -4945,7 +4984,9 @@ def check_target_compute_step(
             'again.'
         )
     result, action = _judge_step_check(
-        column_results=column_results, strategy='target_compute'
+        column_results=column_results,
+        strategy='target_compute',
+        parent_steps=parent_steps,
     )
 
     # --- Build the reply and record the check ---
