@@ -3815,7 +3815,7 @@ def _count_target_compute_results(
     target_lf: pl.LazyFrame,
     target_columns: list[str],
     formulas: dict[str, str],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], dict[str, pl.Expr]]:
     """Count what a target compute step would fill, per column.
 
     Exact over every row of the target. Each missing cell is filled, or
@@ -3844,6 +3844,9 @@ def _count_target_compute_results(
               "formula": "unit_price * quantity",
               "empty_inputs": {"unit_price": 2, "quantity": 1},
               "estimated": True}]
+        And per target column the expression this function counts the
+        cells the step fills with, True in a row where it fills the cell,
+        for the check's record, e.g. {"market_value": <expression>}.
 
     Raises:
         polars.exceptions.PolarsError: When a formula cannot run on the
@@ -3851,6 +3854,7 @@ def _count_target_compute_results(
     """
     target_schema = target_lf.collect_schema()
     column_results = []
+    is_filled_exprs = {}
     for target_column in target_columns:
         formula_sql = formulas[target_column]
         formula_expr = pl.sql_expr(formula_sql)
@@ -3903,6 +3907,7 @@ def _count_target_compute_results(
             & all_inputs_have_values
             & (input_from_parent | formula_has_value)
         )
+        is_filled_exprs[target_column] = is_filled
         # a known value is compared where the formula gives a value for it.
         # formula_has_value runs on the row's real values, so a row with an
         # input only a parent fills is never compared
@@ -3978,7 +3983,7 @@ def _count_target_compute_results(
         if counts['filled_from_parents']:
             result['estimated'] = True
         column_results.append(result)
-    return column_results
+    return column_results, is_filled_exprs
 
 
 def _write_target_compute_summary(
@@ -4314,15 +4319,36 @@ def check_target_compute_step(
     if args_error:
         return args_error
 
+    # --- Read what the parent steps fill ---
+    # a sentence when a parent has no passing check, else per column the
+    # ids of the rows the parents fill, e.g. {"unit_price": Series([1, 5])}
+    parent_error, parent_fills = _read_parent_fills(
+        plan_context, step_id, depends_on
+    )
+    if parent_error:
+        return parent_error
+    # the columns the formulas read, e.g. ["unit_price", "quantity"]
+    formula_input_columns = [
+        name
+        for formula in formulas.values()
+        for name in pl.sql_expr(formula).meta.root_names()
+    ]
+    # the target with a boolean helper column __parent_filled_<column> per
+    # target and formula input column, True in the rows where a parent step
+    # fills that column and False otherwise
+    parent_filled_lf = _mark_parent_fills(
+        target_lf, parent_fills, [*target_columns, *formula_input_columns]
+    )
+
     # --- Count, judge and pick examples ---
     # a formula that parses but cannot run on the data, e.g. one that
     # multiplies text, fails here, and the planner gets the engine's words
     try:
-        column_results = _count_target_compute_results(
-            target_lf, target_columns, formulas
+        column_results, is_filled_exprs = _count_target_compute_results(
+            parent_filled_lf, target_columns, formulas
         )
         filled_examples, known_examples = _pick_target_compute_examples(
-            target_lf, target_columns, formulas
+            parent_filled_lf, target_columns, formulas
         )
     except pl.exceptions.PolarsError as error:
         return (
@@ -4344,7 +4370,9 @@ def check_target_compute_step(
         )
     # one line per column with its formula and counts, the text the planner
     # reads to understand the result
-    check_output['summary'] = _write_target_compute_summary(column_results)
+    check_output['summary'] = _write_target_compute_summary(
+        column_results, depends_on
+    )
     check_output['action'] = action
     check_output['columns'] = column_results
     check_output['example_filled_rows'] = filled_examples
@@ -4359,14 +4387,10 @@ def check_target_compute_step(
         depends_on=depends_on,
         args={'target_columns': target_columns, 'formulas': formulas},
         check_output=check_output,
-        rows_lf=target_lf,
-        # per target column, the rows this check finds the formula can fill,
-        # missing cells where every input has a value and the formula's
-        # result is one
-        is_filled_exprs={
-            column: pl.col(column).is_null()
-            & _build_formula_value_check(target_lf, pl.sql_expr(formula))
-            for column, formula in formulas.items()
-        },
+        rows_lf=parent_filled_lf,
+        # per target column, the condition the counts above used for the
+        # cells this step fills, without the cells parent steps fill, so the
+        # record holds exactly those
+        is_filled_exprs=is_filled_exprs,
     )
     return json.dumps(check_output, default=str)
