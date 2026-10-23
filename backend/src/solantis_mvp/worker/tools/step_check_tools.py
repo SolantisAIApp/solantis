@@ -722,6 +722,38 @@ def _read_parent_fills(
     }
 
 
+def _mark_parent_fills(
+    target_lf: pl.LazyFrame,
+    parent_fills: dict[str, pl.Series],
+    columns: list[str],
+) -> pl.LazyFrame:
+    """Add to the target one flag per column that is True in the rows a
+    parent step fills.
+
+    Args:
+        target_lf: The target dataset, with solantis_idx.
+        parent_fills: Per column the ids of the rows the parents fill, from
+            `_read_parent_fills`, e.g. {"unit_price": Series([1, 5])}.
+        columns: The columns the check reads or fills, each getting a flag,
+            e.g. ["market_value", "unit_price", "quantity"].
+
+    Returns:
+        The target with a "__parent_filled_<column>" column per column,
+        False everywhere for a column no parent fills, e.g.
+        "__parent_filled_unit_price" True in rows 1 and 5.
+    """
+    # implode turns the ids into one list value, so is_in checks each row's
+    # id against the whole list, e.g. Series([1, 5]) into Series([[1, 5]])
+    return target_lf.with_columns(
+        (
+            pl.col('solantis_idx').is_in(parent_fills[column].implode())
+            if column in parent_fills
+            else pl.lit(False)
+        ).alias(f'__parent_filled_{column}')
+        for column in dict.fromkeys(columns)
+    )
+
+
 def _judge_step_check(
     column_results: list[dict],
     strategy: Literal[
@@ -3774,10 +3806,13 @@ def _count_target_compute_results(
 
     Exact over every row of the target. Each missing cell is filled, or
     gets the first cause that applies, so filled and the causes add up to
-    the column's missing cells.
+    the column's missing cells. A cell the step's parents fill is not
+    missing, and an input cell they fill counts as having a value.
 
     Args:
-        target_lf: The target dataset.
+        target_lf: The target dataset, with a "__parent_filled_<column>"
+            flag for every target and input column, from
+            `_mark_parent_fills`.
         target_columns: The target columns the step fills, e.g.
             ["market_value"].
         formulas: One SQL expression per target column, e.g.
@@ -3785,13 +3820,16 @@ def _count_target_compute_results(
 
     Returns:
         Per target column its counts, with the causes and the empty inputs
-        only when any. Example:
+        only when any. filled_from_parents and estimated are there only
+        when some filled cells have an input a parent fills, which the
+        formula cannot run on yet, so the count is an upper bound. Example:
             [{"column": "market_value", "missing": 5, "filled": 2,
-              "cells_not_filled_count": 3,
+              "filled_from_parents": 2, "cells_not_filled_count": 3,
               "causes": {"formula input empty": 3},
               "known_compared": 7, "known_agreeing": 7,
               "formula": "unit_price * quantity",
-              "empty_inputs": {"unit_price": 2, "quantity": 1}}]
+              "empty_inputs": {"unit_price": 2, "quantity": 1},
+              "estimated": True}]
 
     Raises:
         polars.exceptions.PolarsError: When a formula cannot run on the
@@ -3805,12 +3843,19 @@ def _count_target_compute_results(
         # the columns the formula reads, each once, e.g. ["unit_price",
         # "quantity"]
         input_columns = list(dict.fromkeys(formula_expr.meta.root_names()))
-        # per input, True where it holds a value to compute with
+        # per input, True where it holds a value to compute with, or where a
+        # parent step fills it
         input_has_value = {
             name: _build_has_value_check(pl.col(name), target_schema[name])
+            | pl.col(f'__parent_filled_{name}')
             for name in input_columns
         }
         all_inputs_have_values = pl.all_horizontal(input_has_value.values())
+        # True where an input's value comes from a parent, which does not
+        # exist yet, so the formula cannot run on that row
+        input_from_parent = pl.any_horizontal(
+            pl.col(f'__parent_filled_{name}') for name in input_columns
+        )
         # the type of the formula's result, read from the query plan
         # without computing any value, e.g. Float64 for unit_price * quantity
         formula_result_dtype = (
@@ -3822,21 +3867,43 @@ def _count_target_compute_results(
             formula_expr, formula_result_dtype
         )
 
-        # each missing cell is filled or gets one cause, in this order
-        is_missing = pl.col(target_column).is_null()
-        is_input_empty = is_missing & ~all_inputs_have_values
-        gives_no_value = (
-            is_missing & all_inputs_have_values & ~formula_has_value
+        # each missing cell is filled or gets one cause, in this order. A cell
+        # a parent fills is not missing for this step
+        is_missing = pl.col(target_column).is_null() & ~pl.col(
+            f'__parent_filled_{target_column}'
         )
-        is_filled = is_missing & all_inputs_have_values & formula_has_value
-        # a known value is compared where the formula gives a value for it
-        is_compared = ~is_missing & all_inputs_have_values & formula_has_value
+        is_input_empty = is_missing & ~all_inputs_have_values
+        # filled with an input a parent fills, an upper bound, since the
+        # parent may fill fewer cells than its check claims once it runs
+        is_filled_from_parents = (
+            is_missing & all_inputs_have_values & input_from_parent
+        )
+        gives_no_value = (
+            is_missing
+            & all_inputs_have_values
+            & ~input_from_parent
+            & ~formula_has_value
+        )
+        is_filled = (
+            is_missing
+            & all_inputs_have_values
+            & (input_from_parent | formula_has_value)
+        )
+        # a known value is compared where the formula gives a value for it.
+        # formula_has_value runs on the row's real values, so a row with an
+        # input only a parent fills is never compared
+        is_compared = (
+            pl.col(target_column).is_not_null()
+            & all_inputs_have_values
+            & formula_has_value
+        )
         # every count in one pass, e.g. {"missing": 5, "filled": 2, ...,
         # "__empty_unit_price": 2}
         counts = (
             target_lf.select(
                 is_missing.sum().alias('missing'),
                 is_filled.sum().alias('filled'),
+                is_filled_from_parents.sum().alias('filled_from_parents'),
                 is_input_empty.sum().alias('formula input empty'),
                 gives_no_value.sum().alias('formula gives no value'),
                 is_compared.sum().alias('compared'),
@@ -3868,8 +3935,10 @@ def _count_target_compute_results(
             'column': target_column,
             'missing': counts['missing'],
             'filled': counts['filled'],
-            'cells_not_filled_count': counts['missing'] - counts['filled'],
         }
+        if counts['filled_from_parents']:
+            result['filled_from_parents'] = counts['filled_from_parents']
+        result['cells_not_filled_count'] = counts['missing'] - counts['filled']
         # the column's count per cause, only the causes some cells have,
         # e.g. {"formula input empty": 3}
         causes = {
@@ -3890,6 +3959,10 @@ def _count_target_compute_results(
         }
         if empty_inputs:
             result['empty_inputs'] = empty_inputs
+        # cells filled with an input a parent fills make the count an upper
+        # bound, which the plan shows as "up to"
+        if counts['filled_from_parents']:
+            result['estimated'] = True
         column_results.append(result)
     return column_results
 
