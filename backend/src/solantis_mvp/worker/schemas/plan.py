@@ -368,6 +368,15 @@ class NotFilled(BaseModel):
             'the count is 0.'
         ),
     )
+    estimated: bool = Field(
+        default=False,
+        description=(
+            'True when the counts are estimates, e.g. from a web lookup '
+            'check that tested a sample of keys, or from a step whose fills '
+            'wait for values a parent step fills. The plan review page then '
+            'marks the counts as estimates.'
+        ),
+    )
 
 
 class ColumnNotFilled(BaseModel):
@@ -1023,6 +1032,9 @@ def enrich_plan(plan: Plan, plan_context: Optional[dict]) -> EnrichedPlan:
                         'cells_not_filled_count'
                     ],
                     causes=column_result.get('causes', {}),
+                    # copied from the check, so the plan review page can mark
+                    # this column's counts as estimates instead of exact ones
+                    estimated=column_result.get('estimated', False),
                 )
                 for column_result in check['columns']
             ]
