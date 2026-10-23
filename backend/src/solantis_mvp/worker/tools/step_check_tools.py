@@ -1977,7 +1977,10 @@ def _write_target_lookup_summary(
 
 
 def _build_target_lookup_example(
-    grouped_row: dict, key_columns: list[str], target_columns: list[str]
+    grouped_row: dict,
+    key_columns: list[str],
+    target_columns: list[str],
+    parent_steps: dict[str, list[str]],
 ) -> dict:
     """Build one example row of a target lookup step for the planner.
 
@@ -1987,26 +1990,64 @@ def _build_target_lookup_example(
             "__values_unit_price": [203.2], ...}.
         key_columns: The target columns whose shared values make a group.
         target_columns: The target columns the step fills.
+        parent_steps: Per column the parent step_ids that fill it, e.g.
+            {"department_id": ["step_1"]}, or {} without parents.
 
     Returns:
         The row's key and target values, and per target column the
         distinct values held by all rows of its key group, the row itself
         included, e.g. {"target": {"instrument_id": "AAPL",
         "snapshot_date": "2024-01-18", "unit_price": None},
-        "key_group_values": {"unit_price": [203.2]}}.
+        "key_group_values": {"unit_price": [203.2]}}. A cell a parent fills
+        shows "<filled by step_1>" in target, and a value list that waits
+        for a parent ["<filled once step_1 fills department_id>"].
     """
+    # per column a parent fills, the text its cells show, e.g.
+    # {"department_id": "<filled by step_1>"}
+    parent_markers = {
+        column: f'<filled by {" or ".join(step_ids)}>'
+        for column, step_ids in parent_steps.items()
+    }
     # the row's values of all key columns and all target columns the step
-    # fills, leaving out the target's other columns
+    # fills, leaving out the target's other columns, or the parent's
+    # marker where a parent fills the cell
     target_values = {
-        column: grouped_row[column]
+        column: (
+            parent_markers[column]
+            if grouped_row[f'__parent_filled_{column}']
+            else grouped_row[column]
+        )
         for column in [*key_columns, *target_columns]
     }
-    # per target column the group's distinct values, where "or []" turns
-    # the null list of a row with an empty key into an empty list
-    key_group_values = {
-        column: grouped_row[f'__values_{column}'] or []
-        for column in target_columns
-    }
+    # the key parts a parent fills, e.g. "step_1 fills department_id", for
+    # a row whose key comes from a parent
+    key_from_parents_text = ' and '.join(
+        f'{" or ".join(parent_steps[column])} fills {column}'
+        for column in key_columns
+        if grouped_row[f'__parent_filled_{column}']
+    )
+    # per target column what the lookup can copy from, always a list
+    key_group_values = {}
+    for column in target_columns:
+        # the key comes from a parent, so which group it joins is not known
+        if grouped_row['__key_filled_by_parent']:
+            key_group_values[column] = [
+                f'<filled once {key_from_parents_text}>'
+            ]
+        # the key has no value of its own, but a parent fills one in another
+        # row with the same key
+        elif (
+            not grouped_row[f'__values_{column}']
+            and grouped_row[f'__any_value_for_key_filled_by_parent_{column}']
+        ):
+            key_group_values[column] = [
+                f'<filled once {" or ".join(parent_steps[column])} fills '
+                f'{column}>'
+            ]
+        # the group's distinct values, where "or []" turns the null list of
+        # a row with an empty key into an empty list
+        else:
+            key_group_values[column] = grouped_row[f'__values_{column}'] or []
     return {'target': target_values, 'key_group_values': key_group_values}
 
 
@@ -2014,6 +2055,7 @@ def _pick_target_lookup_examples(
     grouped_lf: pl.LazyFrame,
     target_columns: list[str],
     key_columns: list[str],
+    parent_steps: dict[str, list[str]],
 ) -> tuple[list[dict], list[dict]]:
     """Pick example rows of a target lookup step for the planner.
 
@@ -2022,30 +2064,64 @@ def _pick_target_lookup_examples(
             _group_target_by_key returns them.
         target_columns: The target columns the step fills.
         key_columns: The target columns whose shared values make a group.
+        parent_steps: Per column the parent step_ids that fill it, e.g.
+            {"department_id": ["step_1"]}, or {} without parents.
 
     Returns:
-        Rows the lookup would fill, and rows whose known values were
-        compared with the other rows of their group, each as
-        _build_target_lookup_example builds it.
+        Rows the lookup would fill, those it fills from values in the data
+        first, then those that wait for a parent's key or value, and rows
+        whose known values were compared with the other rows of their
+        group, each as _build_target_lookup_example builds it.
     """
     # the columns each picked row is read with, the key and target columns,
-    # then each target column's list of the group's distinct values
+    # each target column's list of the group's distinct values, and the
+    # flags for what the parents fill
     example_columns = (
         key_columns
         + target_columns
         + [f'__values_{column}' for column in target_columns]
+        + [
+            f'__parent_filled_{column}'
+            for column in [*key_columns, *target_columns]
+        ]
+        + ['__key_filled_by_parent']
+        + [
+            f'__any_value_for_key_filled_by_parent_{column}'
+            for column in target_columns
+        ]
     )
 
     # --- Rows the lookup would fill ---
-    # a row the lookup fills has at least one target column that is empty
-    # while its key group holds exactly one value
+    # a row the lookup fills has at least one target column that is empty,
+    # not filled by a parent, while its key group holds exactly one value
     row_gets_a_value = pl.any_horizontal(
         [
-            pl.col(column).is_null() & pl.col(f'__fill_{column}').is_not_null()
+            pl.col(column).is_null()
+            & ~pl.col(f'__parent_filled_{column}')
+            & pl.col(f'__fill_{column}').is_not_null()
             for column in target_columns
         ]
     )
     fillable_rows_lf = grouped_lf.filter(row_gets_a_value)
+    # a row the lookup fills once a parent fills its key, or a value for its
+    # key, in at least one empty target column
+    row_waits_for_parent = pl.any_horizontal(
+        [
+            pl.col(column).is_null()
+            # a cell a parent fills itself is the parent's work, not this
+            # step's, so it is never shown in this step's filled examples
+            & ~pl.col(f'__parent_filled_{column}')
+            & (
+                pl.col('__key_filled_by_parent')
+                | (
+                    (pl.col(f'__distinct_values_{column}') == 0)
+                    & pl.col(f'__any_value_for_key_filled_by_parent_{column}')
+                )
+            )
+            for column in target_columns
+        ]
+    )
+    waiting_rows_lf = grouped_lf.filter(row_waits_for_parent)
 
     # --- Rows with a known value to compare ---
     known_value_comparable_exprs = []
@@ -2086,6 +2162,15 @@ def _pick_target_lookup_examples(
             _pick_random_rows(rows_lf, CHECK_EXAMPLE_ROW_COUNT, example_columns)
         )
     filled_rows, disagreeing_rows, agreeing_rows = picked_rows
+    # rows filled from values in the data show real values, so they come
+    # first; rows that wait for a parent only fill up the five, which still
+    # beats showing no example at all
+    if len(filled_rows) < CHECK_EXAMPLE_ROW_COUNT:
+        filled_rows += _pick_random_rows(
+            waiting_rows_lf,
+            CHECK_EXAMPLE_ROW_COUNT - len(filled_rows),
+            example_columns,
+        )
     # up to three disagreeing rows first, so a failed column shows its
     # evidence, then agreeing ones, so a passing step shows what carried it
     known_rows = (
@@ -2093,11 +2178,15 @@ def _pick_target_lookup_examples(
     )[:CHECK_EXAMPLE_ROW_COUNT]
 
     filled_examples = [
-        _build_target_lookup_example(row, key_columns, target_columns)
+        _build_target_lookup_example(
+            row, key_columns, target_columns, parent_steps
+        )
         for row in filled_rows
     ]
     known_examples = [
-        _build_target_lookup_example(row, key_columns, target_columns)
+        _build_target_lookup_example(
+            row, key_columns, target_columns, parent_steps
+        )
         for row in known_rows
     ]
     return filled_examples, known_examples
@@ -2189,19 +2278,40 @@ def check_target_lookup_step(
     if args_error:
         return args_error
 
+    # --- Read what the parent steps fill ---
+    # a sentence when a parent has no passing check, else per column the
+    # ids of the rows the parents fill, e.g. {"department_id": Series([3])},
+    # and the parent step_ids that fill it, e.g. {"department_id":
+    # ["step_1"]}
+    parent_error, parent_fills, parent_steps = _read_parent_fills(
+        plan_context, step_id, depends_on
+    )
+    if parent_error:
+        return parent_error
+    # the target with a boolean helper column __parent_filled_<column> per
+    # key and target column, True in the rows where a parent step fills
+    # that column and False otherwise
+    parent_filled_lf = _mark_parent_fills(
+        target_lf, parent_fills, [*key_columns, *target_columns]
+    )
+
     # --- Group the target by key and judge the step ---
-    grouped_lf = _group_target_by_key(target_lf, target_columns, key_columns)
+    grouped_lf = _group_target_by_key(
+        parent_filled_lf, target_columns, key_columns
+    )
     # count per column what the lookup fills and leaves empty, decide
     # whether the step passes and what the planner does next, and pick
     # example rows
-    column_results = _count_target_lookup_results(grouped_lf, target_columns)
+    column_results, is_filled_exprs = _count_target_lookup_results(
+        grouped_lf, target_columns
+    )
     result, action = _judge_step_check(
         column_results=column_results,
         strategy='target_lookup',
         key_columns=key_columns,
     )
     filled_examples, known_examples = _pick_target_lookup_examples(
-        grouped_lf, target_columns, key_columns
+        grouped_lf, target_columns, key_columns, parent_steps
     )
 
     # --- Build the reply and record the check ---
@@ -2215,7 +2325,7 @@ def check_target_lookup_step(
     # one line on the lookup and one per column with its counts, the text
     # the planner reads to understand the result
     check_output['summary'] = _write_target_lookup_summary(
-        column_results, key_columns
+        column_results, key_columns, depends_on
     )
     check_output['action'] = action
     check_output['columns'] = column_results
@@ -2234,12 +2344,10 @@ def check_target_lookup_step(
         # the target rows with the value the lookup would fill per column in
         # __fill_<column>, which the fill filters below run on
         rows_lf=grouped_lf,
-        # per target column, the rows this check finds the lookup can fill
-        is_filled_exprs={
-            column: pl.col(column).is_null()
-            & pl.col(f'__fill_{column}').is_not_null()
-            for column in target_columns
-        },
+        # per target column, the condition the counts above used for the
+        # cells this step fills, without the cells parent steps fill, so the
+        # record holds exactly those
+        is_filled_exprs=is_filled_exprs,
     )
     return json.dumps(check_output, default=str)
 
