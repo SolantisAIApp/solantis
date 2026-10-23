@@ -646,6 +646,22 @@ def _record_check_result(
     )
 
 
+def _join_step_ids(step_ids: list[str]) -> str:
+    """Name step ids joined with commas and a last "and".
+
+    Args:
+        step_ids: The step ids, e.g. ["step_1", "step_2", "step_4"].
+
+    Returns:
+        The ids, e.g. "step_1, step_2 and step_4", or "step_1" for one.
+    """
+    return ' and '.join(
+        [', '.join(step_ids[:-1]), step_ids[-1]]
+        if len(step_ids) > 1
+        else step_ids
+    )
+
+
 def _read_parent_fills(
     plan_context: Optional[dict], step_id: str, depends_on: list[str]
 ) -> tuple[Optional[str], dict[str, pl.Series]]:
@@ -689,23 +705,21 @@ def _read_parent_fills(
             newest_records[parent_id] = max(
                 parent_records, key=lambda record: record['call_number']
             )
-    parents_without_pass = [
+    parent_steps_without_pass = [
         parent_id
         for parent_id in depends_on
         if parent_id not in newest_records
         or newest_records[parent_id]['result'] != 'passed'
     ]
-    if parents_without_pass:
-        names = ' and '.join(
-            [', '.join(parents_without_pass[:-1]), parents_without_pass[-1]]
-            if len(parents_without_pass) > 1
-            else parents_without_pass
-        )
-        verb = 'has' if len(parents_without_pass) == 1 else 'have'
+    if parent_steps_without_pass:
+        # e.g. "step_1 and step_2"
+        parent_steps_text = _join_step_ids(parent_steps_without_pass)
+        verb = 'has' if len(parent_steps_without_pass) == 1 else 'have'
         return (
-            f'{names} {verb} no passing check. Check {names} first, then '
-            f'check this step again. If {names} cannot pass, change this '
-            f'step so it no longer needs {names}, and check it again.',
+            f'{parent_steps_text} {verb} no passing check. Check '
+            f'{parent_steps_text} first, then check this step again. If '
+            f'{parent_steps_text} cannot pass, change this step so it no '
+            f'longer needs {parent_steps_text}, and check it again.',
             {},
         )
     # every parent passed its own check, so their fills count. Per column
@@ -3967,19 +3981,26 @@ def _count_target_compute_results(
     return column_results
 
 
-def _write_target_compute_summary(column_results: list[dict[str, Any]]) -> str:
+def _write_target_compute_summary(
+    column_results: list[dict[str, Any]], depends_on: list[str]
+) -> str:
     """Write what check_target_compute_step found, one line per target
     column.
 
     Args:
         column_results: The counts per target column, as
             `_count_target_compute_results` returns them.
+        depends_on: The step's parents, named where a count depends on
+            their fills, e.g. ["step_1", "step_2"].
 
     Returns:
         The summary, e.g.
         "`market_value` = `unit_price * quantity`: 0 of 5 missing values
         would be filled. 5 empty: formula input empty (`unit_price` empty
-        in 2, `quantity` empty in 3). Known values: 7 of 7 agree."
+        in 2, `quantity` empty in 3). Known values: 7 of 7 agree.", or for
+        a count that depends on parents "... up to 5 of 5 missing values
+        would be filled; 5 depend on values that step_1 and step_2 fill.
+        ..."
     """
     summary_lines = []
     for column_result in column_results:
@@ -4016,11 +4037,23 @@ def _write_target_compute_summary(column_results: list[dict[str, Any]]) -> str:
             if is_unverified
             else ''
         )
+        # a count that holds cells filled with a parent's input is an upper
+        # bound, e.g. "up to 5 of 5 ...; 5 depend on values that step_1
+        # and step_2 fill"
+        from_parents_count = column_result.get('filled_from_parents', 0)
+        bound_text = 'up to ' if from_parents_count else ''
+        parents_text = (
+            f'; {from_parents_count:,} depend on values that '
+            f'{_join_step_ids(depends_on)} fill'
+            if from_parents_count
+            else ''
+        )
         summary_lines.append(
             f'`{column_result["column"]}` = `{column_result["formula"]}`: '
-            f'{column_result["filled"]:,} of {column_result["missing"]:,} '
-            f'missing values would be filled.{"".join(cause_texts)} Known '
-            f'values: {column_result["known_agreeing"]:,} of '
+            f'{bound_text}{column_result["filled"]:,} of '
+            f'{column_result["missing"]:,} missing values would be filled'
+            f'{parents_text}.{"".join(cause_texts)} Known values: '
+            f'{column_result["known_agreeing"]:,} of '
             f'{column_result["known_compared"]:,} agree{unverified_text}.'
         )
     return '\n'.join(summary_lines)
