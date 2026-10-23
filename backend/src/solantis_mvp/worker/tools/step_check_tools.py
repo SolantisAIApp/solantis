@@ -793,7 +793,7 @@ def _record_check_result(
 
 def _read_parent_fills(
     plan_context: Optional[dict], step_id: str, depends_on: list[str]
-) -> tuple[Optional[str], dict[str, pl.Series], dict[str, list[str]]]:
+) -> tuple[Optional[str], dict[str, pl.Series], dict[str, list[str]], set[str]]:
     """Read which cells a checked step's parents fill, from their newest
     check records.
 
@@ -804,7 +804,7 @@ def _read_parent_fills(
         depends_on: The ids of its parents, e.g. ["step_1", "step_2"].
 
     Returns:
-        Three values:
+        Four values:
         - error: None when every parent can be used, else the sentence the
           tool returns to the planner instead of checking, e.g. "step_1
           has no passing check. ...".
@@ -814,14 +814,20 @@ def _read_parent_fills(
         - parent_steps: per column the parent step_ids that fill it, e.g.
           {"unit_price": ["step_1"]}; {} with an error or when no parent
           fills a cell.
+        - estimated_columns: the set of columns in which a parent's fills
+          are estimated, e.g. {"context_window_tokens"}. That is when the
+          parent is a web lookup that tested a sample of keys, or its fills
+          wait for a value its own parent fills or estimates. Empty with an
+          error or when every parent's fills are exact.
     """
     if plan_context is None or not depends_on:
-        return None, {}, {}
+        return None, {}, {}, set()
     if step_id in depends_on:
         return (
             f'{step_id} cannot wait for itself. Leave it out of depends_on.',
             {},
             {},
+            set(),
         )
     # every check record of every tool
     all_records = [
@@ -858,18 +864,28 @@ def _read_parent_fills(
             f'longer needs {parent_steps_text}, and check it again.',
             {},
             {},
+            set(),
         )
     # every parent passed its own check, so their fills count. Per column
     # the row id lists of every parent that fills it, and those parents
     row_id_lists: dict[str, list[pl.Series]] = {}
     parent_steps: dict[str, list[str]] = {}
+    estimated_columns: set[str] = set()
     for parent_id in depends_on:
-        for column, row_ids in newest_records[parent_id][
-            'filled_row_ids'
-        ].items():
+        parent_record = newest_records[parent_id]
+        # the parent's columns whose counts are estimated, e.g. a sampled
+        # web lookup, so the cells it fills there are estimated too
+        parent_estimated_columns = {
+            column_result['column']
+            for column_result in parent_record['columns']
+            if column_result.get('estimated')
+        }
+        for column, row_ids in parent_record['filled_row_ids'].items():
             row_id_lists.setdefault(column, []).append(row_ids)
             if len(row_ids):
                 parent_steps.setdefault(column, []).append(parent_id)
+                if column in parent_estimated_columns:
+                    estimated_columns.add(column)
     # per column its parents' id lists joined into one Series, ids in more
     # than one list kept once and in order, e.g. [3, 4] and [4, 9] into
     # [3, 4, 9]. parent_fills and parent_steps are both {} when no parent
@@ -878,7 +894,7 @@ def _read_parent_fills(
         column: pl.concat(lists).unique().sort()
         for column, lists in row_id_lists.items()
     }
-    return None, parent_fills, parent_steps
+    return None, parent_fills, parent_steps, estimated_columns
 
 
 def _mark_parent_fills(
@@ -911,6 +927,47 @@ def _mark_parent_fills(
         ).alias(f'__parent_filled_{column}')
         for column in dict.fromkeys(columns)
     )
+
+
+def _mark_estimated_columns(
+    column_results: list[dict[str, Any]],
+    estimated_columns: set[str],
+    input_columns: dict[str, list[str]],
+) -> None:
+    """Mark a target column's counts as estimated when they depend on
+    a parent step's estimated fills.
+
+    That is the case when a parent fills some of the column's cells with
+    an estimated count, or fills one of the column's input columns, a key
+    or formula input, with an estimated count.
+
+    Args:
+        column_results: The counts per target column, as the check's
+            counting function returns them.
+        estimated_columns: The columns in which a parent's fills are
+            estimated, from `_read_parent_fills`, e.g.
+            {"context_window_tokens"}.
+        input_columns: Per target column the columns the step uses to fill
+            it, its keys or formula inputs, e.g. {"market_value":
+            ["unit_price", "quantity"]}.
+
+    Returns:
+        None. Adds "estimated": True to the counts dict of each marked
+        column, e.g. {"column": "market_value", "missing": 5, ...,
+        "estimated": True}. The tool then returns these dicts to the planner
+        agent in the JSON field `columns`, and `_record_check_result` stores
+        them in plan_context["tool_call_results"], where the checks of child
+        steps read the flag from.
+    """
+    for column_result in column_results:
+        column = column_result['column']
+        # the step leaves out the cells a parent is estimated to fill, or
+        # fills cells from values a parent is estimated to fill
+        if column in estimated_columns or any(
+            input_column in estimated_columns
+            for input_column in input_columns.get(column, [])
+        ):
+            column_result['estimated'] = True
 
 
 def _judge_step_check(
@@ -985,26 +1042,26 @@ def _judge_step_check(
     # `supplier_catalog`."}
     failure_reasons = {}
     columns_with_disagreeing_known_values = set()
-    # columns without a missing value for this step, which fail with their
-    # own reason, since no other way to fill them is needed
-    nothing_left_columns = []
+    # per column without a missing value for this step, its reason without
+    # the period, e.g. "step_1 already fills every missing value in
+    # `quantity`"; it fails, but needs no other way to be filled
+    nothing_left_reasons = {}
     for column_result in column_results:
         column = column_result['column']
         known_compared_count = column_result['known_compared']
         known_agreeing_count = column_result['known_agreeing']
         if column_result['missing'] == 0:
-            nothing_left_columns.append(column)
             # the parents that fill this column, or [] when it had no
             # missing value in the data to begin with
             column_parents = (parent_steps or {}).get(column, [])
-            failure_reasons[column] = (
-                f'`{column}`: {_join_step_ids(column_parents)} already '
+            nothing_left_reasons[column] = (
+                f'{_join_step_ids(column_parents)} already '
                 f'{"fills" if len(column_parents) == 1 else "fill"} every '
-                'missing value, so this step has none left to fill.'
+                f'missing value in `{column}`'
                 if column_parents
-                else f'`{column}` has no missing value, so this step has '
-                'nothing to fill in it.'
+                else f'`{column}` has no missing value'
             )
+            failure_reasons[column] = f'{nothing_left_reasons[column]}.'
             continue
         # with enough known values, under 95 percent agreeing means the
         # step's values differ from the target's
@@ -1256,24 +1313,45 @@ def _judge_step_check(
         )
 
     # --- Failed ---
+    # columns with nothing left leave the step with their own sentences, so
+    # the advice below covers only the columns that failed for their own
+    # reason
+    for column in nothing_left_reasons:
+        del failure_reasons[column]
+    if not failure_reasons:
+        nothing_left_text = ' '.join(
+            f'{reason}.' for reason in nothing_left_reasons.values()
+        )
+        # every column of the step has nothing left, so the step leaves the
+        # plan
+        if len(nothing_left_reasons) == len(column_results):
+            return 'failed', (
+                f'This step has nothing left to fill. {nothing_left_text} '
+                'Leave it out of your plan.'
+            )
+        # the other columns passed, so only these columns leave the step
+        nothing_left_columns_text = _join_column_names(
+            list(nothing_left_reasons), conjunction='and'
+        )
+        verb = 'has' if len(nothing_left_reasons) == 1 else 'have'
+        return 'failed', (
+            f'{nothing_left_columns_text} {verb} nothing left to fill in this '
+            f'step. {nothing_left_text} Take {nothing_left_columns_text} out '
+            'of this step and call this check again with the other columns.'
+        )
+    # other columns failed too, so each column with nothing left is named
+    # and taken out first, e.g. "step_1 already fills every missing value in
+    # `quantity`, so take it out of this step. "
+    take_out_text = ''.join(
+        f'{reason}, so take it out of this step. '
+        for reason in nothing_left_reasons.values()
+    )
     failed_columns_text = ', '.join(f'`{column}`' for column in failure_reasons)
     reasons_text = ' '.join(failure_reasons.values())
-    every_column_failed = len(failure_reasons) == len(column_results)
-
-    # each nothing-left column is in failure_reasons too, so equal lengths
-    # mean every failed column failed only for having nothing left, and the
-    # step or those columns leave the plan with no other way to look for
-    if len(nothing_left_columns) == len(failure_reasons):
-        if every_column_failed:
-            return 'failed', (
-                f'This step has nothing left to fill. {reasons_text} Leave '
-                'it out of your plan.'
-            )
-        return 'failed', (
-            f'{failed_columns_text} have nothing left to fill in this step. '
-            f'{reasons_text} Take {failed_columns_text} out of this step and '
-            'call this check again with the other columns.'
-        )
+    # every column that still had missing values failed
+    every_column_failed = len(failure_reasons) == len(column_results) - len(
+        nothing_left_reasons
+    )
     # the last sentence of every failed action, so the planner records a
     # column as not fillable only when it has no way to fill it
     not_fillable_text = (
@@ -1340,6 +1418,7 @@ def _judge_step_check(
                 column_result['column']
                 for column_result in column_results
                 if column_result['column'] not in failure_reasons
+                and column_result['column'] not in nothing_left_reasons
             ]
             sentences_if_check_failed.append(
                 f'Alternatively, take {failed_columns_text} out of this step '
@@ -1356,24 +1435,24 @@ def _judge_step_check(
                 not_fillable_text,
             ]
         )
-        return 'failed', ' '.join(sentences_if_check_failed)
+        return 'failed', take_out_text + ' '.join(sentences_if_check_failed)
 
     # every column failed, so the planner looks for another way to fill
     # them and records a column as not fillable only when there is none
     if every_column_failed:
         return 'failed', (
-            f'{step_name.capitalize()} does not give the values of '
-            f'{failed_columns_text}. {reasons_text} Look for another way to '
-            f'fill them: {other_ways}, and check that step. '
+            f'{take_out_text}{step_name.capitalize()} does not give the '
+            f'values of {failed_columns_text}. {reasons_text} Look for '
+            f'another way to fill them: {other_ways}, and check that step. '
             f'{not_fillable_text}'
         )
     # some columns failed, so the planner checks the step again without
     # them and looks for another way to fill the failed ones
     return 'failed', (
-        f'{failed_columns_text} cannot be filled this way. {reasons_text} Take '
-        f'{failed_columns_text} out of this step and call this check again '
-        'with the other columns. Then look for another way to fill '
-        f'{failed_columns_text}: {other_ways}. {not_fillable_text}'
+        f'{take_out_text}{failed_columns_text} cannot be filled this way. '
+        f'{reasons_text} Take {failed_columns_text} out of this step and call '
+        'this check again with the other columns. Then look for another way '
+        f'to fill {failed_columns_text}: {other_ways}. {not_fillable_text}'
     )
 
 
@@ -1734,9 +1813,10 @@ def check_source_join_step(
     # --- Read what the parent steps fill ---
     # a sentence when a parent has no passing check, else per column the
     # ids of the rows the parents fill, e.g. {"domain": Series([3])}, and
-    # the parent step_ids that fill it, e.g. {"domain": ["step_1"]}
-    parent_error, parent_fills, parent_steps = _read_parent_fills(
-        plan_context, step_id, depends_on
+    # the parent step_ids that fill it, e.g. {"domain": ["step_1"]}, and
+    # the columns whose parent fills are estimated
+    parent_error, parent_fills, parent_steps, estimated_columns = (
+        _read_parent_fills(plan_context, step_id, depends_on)
     )
     if parent_error:
         return parent_error
@@ -1760,6 +1840,14 @@ def check_source_join_step(
     # the step passes and what the planner does next, and pick example rows
     column_results, is_filled_exprs = _count_source_join_results(
         joined_lf, target_columns
+    )
+    # adds "estimated": True to the counts dict of each column whose count
+    # rests on a parent's estimated fills, in the column or a target key;
+    # the planner agent gets the flag in `columns`, the record below too
+    _mark_estimated_columns(
+        column_results,
+        estimated_columns,
+        input_columns={column: target_key_columns for column in target_columns},
     )
     result, action = _judge_step_check(
         column_results=column_results,
@@ -2572,9 +2660,9 @@ def check_target_lookup_step(
     # a sentence when a parent has no passing check, else per column the
     # ids of the rows the parents fill, e.g. {"department_id": Series([3])},
     # and the parent step_ids that fill it, e.g. {"department_id":
-    # ["step_1"]}
-    parent_error, parent_fills, parent_steps = _read_parent_fills(
-        plan_context, step_id, depends_on
+    # ["step_1"]}, and the columns whose parent fills are estimated
+    parent_error, parent_fills, parent_steps, estimated_columns = (
+        _read_parent_fills(plan_context, step_id, depends_on)
     )
     if parent_error:
         return parent_error
@@ -2594,6 +2682,14 @@ def check_target_lookup_step(
     # example rows
     column_results, is_filled_exprs = _count_target_lookup_results(
         grouped_lf, target_columns
+    )
+    # adds "estimated": True to the counts dict of each column whose count
+    # rests on a parent's estimated fills, in the column or a key column;
+    # the planner agent gets the flag in `columns`, the record below too
+    _mark_estimated_columns(
+        column_results,
+        estimated_columns,
+        input_columns={column: key_columns for column in target_columns},
     )
     result, action = _judge_step_check(
         column_results=column_results,
@@ -4982,9 +5078,10 @@ def check_target_compute_step(
     # --- Read what the parent steps fill ---
     # a sentence when a parent has no passing check, else per column the
     # ids of the rows the parents fill, e.g. {"unit_price": Series([1, 5])},
-    # and the parent step_ids that fill it, e.g. {"unit_price": ["step_1"]}
-    parent_error, parent_fills, parent_steps = _read_parent_fills(
-        plan_context, step_id, depends_on
+    # and the parent step_ids that fill it, e.g. {"unit_price": ["step_1"]},
+    # and the columns whose parent fills are estimated
+    parent_error, parent_fills, parent_steps, estimated_columns = (
+        _read_parent_fills(plan_context, step_id, depends_on)
     )
     if parent_error:
         return parent_error
@@ -5017,6 +5114,17 @@ def check_target_compute_step(
             f'{str(error).strip()} Correct the formula and call this check '
             'again.'
         )
+    # adds "estimated": True to the counts dict of each column whose count
+    # rests on a parent's estimated fills, in the column or a formula input;
+    # the planner agent gets the flag in `columns`, the record below too
+    _mark_estimated_columns(
+        column_results,
+        estimated_columns,
+        input_columns={
+            column: pl.sql_expr(formulas[column]).meta.root_names()
+            for column in target_columns
+        },
+    )
     result, action = _judge_step_check(
         column_results=column_results,
         strategy='target_compute',
