@@ -1542,6 +1542,14 @@ def _pick_source_join_examples(
     # --- Picking, one row per key when there are enough keys ---
     picked_rows = []
     for rows_lf in (fillable_rows_lf, disagreeing_rows_lf, agreeing_rows_lf):
+        # subset compares rows only on the key and target columns, the ones
+        # an example shows, so the examples never show the same row twice;
+        # only the first of equal rows is kept
+        rows_lf = rows_lf.unique(
+            subset=[*target_key_columns, *target_columns],
+            keep='first',
+            maintain_order=True,
+        )
         # the first row of each target key in file order, so five examples
         # show five different keys when at least five have rows
         one_row_per_key_lf = rows_lf.unique(
@@ -1559,7 +1567,12 @@ def _pick_source_join_examples(
     # showing no example at all
     if len(filled_rows) < CHECK_EXAMPLE_ROW_COUNT:
         filled_rows += _pick_random_rows(
-            waiting_rows_lf,
+            # rows that repeat the key and target columns look the same
+            waiting_rows_lf.unique(
+                subset=[*target_key_columns, *target_columns],
+                keep='first',
+                maintain_order=True,
+            ),
             CHECK_EXAMPLE_ROW_COUNT - len(filled_rows),
             example_columns,
         )
@@ -2405,6 +2418,14 @@ def _pick_target_lookup_examples(
     # --- Picking, one row per key group when there are enough groups ---
     picked_rows = []
     for rows_lf in (fillable_rows_lf, disagreeing_rows_lf, agreeing_rows_lf):
+        # subset compares rows only on the key and target columns, the ones
+        # an example shows, so the examples never show the same row twice;
+        # only the first of equal rows is kept
+        rows_lf = rows_lf.unique(
+            subset=[*key_columns, *target_columns],
+            keep='first',
+            maintain_order=True,
+        )
         # the first row of each key group in file order, so five examples
         # show five different groups when at least five have rows
         one_row_per_group_lf = rows_lf.unique(
@@ -2422,7 +2443,12 @@ def _pick_target_lookup_examples(
     # beats showing no example at all
     if len(filled_rows) < CHECK_EXAMPLE_ROW_COUNT:
         filled_rows += _pick_random_rows(
-            waiting_rows_lf,
+            # rows that repeat the key and target columns look the same
+            waiting_rows_lf.unique(
+                subset=[*key_columns, *target_columns],
+                keep='first',
+                maintain_order=True,
+            ),
             CHECK_EXAMPLE_ROW_COUNT - len(filled_rows),
             example_columns,
         )
@@ -4793,7 +4819,10 @@ def _pick_target_compute_examples(
         compared & ~disagrees_anywhere for compared in compared_conditions
     ]
 
-    # only the rows that can be an example, in random order
+    # only the rows that can be an example, in random order. An example
+    # shows only the input and target columns, and the computed value
+    # follows from the inputs, so rows that repeat them would look the same;
+    # only the first is kept
     example_rows_df = (
         computed_lf.filter(
             pl.any_horizontal(
@@ -4803,6 +4832,11 @@ def _pick_target_compute_examples(
                     *compared_conditions,
                 ]
             )
+        )
+        .unique(
+            subset=[*formula_input_columns, *target_columns],
+            keep='first',
+            maintain_order=True,
         )
         .collect()
         .sample(fraction=1.0, shuffle=True)
