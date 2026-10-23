@@ -999,20 +999,26 @@ def _judge_step_check(
                 f'{count:,} in `{column}`'
                 for column, count in still_missing_counts.items()
             )
+            still_missing_count = sum(still_missing_counts.values())
             closing_sentences.append(
                 f'{"About " if is_estimate else ""}'
-                f'{sum(still_missing_counts.values()):,} values are still '
-                f'missing after this step: {per_column_text}. Check whether '
-                'another step can fill them.'
+                f'{still_missing_count:,} values are still missing after '
+                f'this step: {per_column_text}.'
             )
             # a target compute step leaves values with empty inputs that an
             # earlier step may fill, e.g. "3 of them have an empty
-            # `unit_price` or `quantity`. ..."
-            input_empty_count = sum(
-                column_result.get('causes', {}).get('formula input empty', 0)
-                for column_result in column_results
+            # `unit_price` or `quantity`. ..."; 0 for the other strategies
+            input_empty_count = (
+                sum(
+                    column_result.get('causes', {}).get(
+                        'formula input empty', 0
+                    )
+                    for column_result in column_results
+                )
+                if strategy == 'target_compute'
+                else 0
             )
-            if strategy == 'target_compute' and input_empty_count:
+            if input_empty_count:
                 # every input column empty in at least one missing cell of
                 # any target column, each once, e.g. ["unit_price",
                 # "quantity", "cost_basis"]
@@ -1032,9 +1038,19 @@ def _judge_step_check(
                     'fill these inputs. If one can, plan and check it, then '
                     'check this step again with its id in `depends_on`.'
                 )
-            # the inputs sentence already says what to do when a step can
-            else:
-                closing_sentences.append('If one can, plan it.')
+            # the values still missing for another reason than an empty
+            # input, all of them for the other strategies
+            other_missing_count = still_missing_count - input_empty_count
+            if other_missing_count == still_missing_count:
+                closing_sentences.append(
+                    'Check whether another step can fill them. If one can, '
+                    'plan it.'
+                )
+            elif other_missing_count:
+                closing_sentences.append(
+                    'Check whether another step can fill the other '
+                    f'{other_missing_count:,}. If one can, plan it.'
+                )
             closing_sentences.append(
                 'If none can, they stay missing and need nothing more from '
                 'you. Do not add them to `columns_not_filled`, which is only '
