@@ -664,7 +664,7 @@ def _join_step_ids(step_ids: list[str]) -> str:
 
 def _read_parent_fills(
     plan_context: Optional[dict], step_id: str, depends_on: list[str]
-) -> tuple[Optional[str], dict[str, pl.Series]]:
+) -> tuple[Optional[str], dict[str, pl.Series], dict[str, list[str]]]:
     """Read which cells a checked step's parents fill, from their newest
     check records.
 
@@ -675,16 +675,23 @@ def _read_parent_fills(
         depends_on: The ids of its parents, e.g. ["step_1", "step_2"].
 
     Returns:
-        A sentence for the planner and {} when a parent cannot be used,
-        else None and per column the ids of the rows any parent fills, e.g.
-        (None, {"unit_price": Series([1, 5]), "quantity": Series([6, 7,
-        8])}).
+        Three values:
+        - error: None when every parent can be used, else the sentence the
+          tool returns to the planner instead of checking, e.g. "step_1
+          has no passing check. ...".
+        - parent_fills: per column the ids of the rows the parents fill,
+          e.g. {"unit_price": Series([1, 5]), "quantity": Series([6, 7,
+          8])}; {} with an error or when no parent fills a cell.
+        - parent_steps: per column the parent step_ids that fill it, e.g.
+          {"unit_price": ["step_1"]}; {} with an error or when no parent
+          fills a cell.
     """
     if plan_context is None or not depends_on:
-        return None, {}
+        return None, {}, {}
     if step_id in depends_on:
         return (
             f'{step_id} cannot wait for itself. Leave it out of depends_on.',
+            {},
             {},
         )
     # every check record of every tool
@@ -721,19 +728,28 @@ def _read_parent_fills(
             f'{parent_steps_text} cannot pass, change this step so it no '
             f'longer needs {parent_steps_text}, and check it again.',
             {},
+            {},
         )
     # every parent passed its own check, so their fills count. Per column
-    # the ids of all parents that fill it, each id once
-    parent_fills: dict[str, list[pl.Series]] = {}
+    # the row id lists of every parent that fills it, and those parents
+    row_id_lists: dict[str, list[pl.Series]] = {}
+    parent_steps: dict[str, list[str]] = {}
     for parent_id in depends_on:
         for column, row_ids in newest_records[parent_id][
             'filled_row_ids'
         ].items():
-            parent_fills.setdefault(column, []).append(row_ids)
-    return None, {
-        column: pl.concat(row_id_series).unique().sort()
-        for column, row_id_series in parent_fills.items()
+            row_id_lists.setdefault(column, []).append(row_ids)
+            if len(row_ids):
+                parent_steps.setdefault(column, []).append(parent_id)
+    # per column its parents' id lists joined into one Series, ids in more
+    # than one list kept once and in order, e.g. [3, 4] and [4, 9] into
+    # [3, 4, 9]. parent_fills and parent_steps are both {} when no parent
+    # fills any cell
+    parent_fills = {
+        column: pl.concat(lists).unique().sort()
+        for column, lists in row_id_lists.items()
     }
+    return None, parent_fills, parent_steps
 
 
 def _mark_parent_fills(
@@ -4049,7 +4065,8 @@ def _write_target_compute_summary(
         bound_text = 'up to ' if from_parents_count else ''
         parents_text = (
             f'; {from_parents_count:,} depend on values that '
-            f'{_join_step_ids(depends_on)} fill'
+            f'{_join_step_ids(depends_on)} '
+            f'{"fills" if len(depends_on) == 1 else "fill"}'
             if from_parents_count
             else ''
         )
@@ -4098,55 +4115,173 @@ def _build_target_compute_example(
     }
 
 
+def _build_target_compute_filled_example(
+    picked_row: dict[str, Any],
+    formula_inputs: dict[str, list[str]],
+    parent_steps: dict[str, list[str]],
+) -> dict[str, dict[str, Any]]:
+    """Build one example row a target compute step fills, as the row will
+    look after the step.
+
+    Args:
+        picked_row: A row of the target, as `_pick_target_compute_examples`
+            reads it, with per target column the formula's value in
+            `__computed_<column>`, and the `__parent_filled_<column>` and
+            `__filled_once_parents_<column>` flags it adds.
+        formula_inputs: Per target column the columns its formula reads,
+            e.g. {"market_value": ["unit_price", "quantity"]}.
+        parent_steps: Per column the parent step_ids that fill it, e.g.
+            {"unit_price": ["step_1"]}.
+
+    Returns:
+        The row's inputs and target values, each target column holding
+        the value the step fills, e.g. {"target": {"unit_price": 2.0,
+        "quantity": 3.0, "line_total": 6.0}}. A cell a parent fills holds
+        "<filled by step_1>", and a cell this step fills from it holds
+        "<filled once step_1 fills unit_price>".
+    """
+    # per column a parent fills, the text its cells show, e.g. {"unit_price":
+    # "<filled by step_1>"}, or "<filled by step_1 or step_2>" for two
+    parent_markers = {
+        column: f'<filled by {" or ".join(step_ids)}>'
+        for column, step_ids in parent_steps.items()
+    }
+    # the columns all formulas read, each once, e.g. ["unit_price",
+    # "quantity", "cost_basis"]
+    all_input_columns = list(
+        dict.fromkeys(
+            input_column
+            for column_inputs in formula_inputs.values()
+            for input_column in column_inputs
+        )
+    )
+    # the input columns first, each holding its value, or the parent's
+    # marker where a parent fills the cell
+    target_values = {
+        input_column: (
+            parent_markers[input_column]
+            if picked_row[f'__parent_filled_{input_column}']
+            else picked_row[input_column]
+        )
+        for input_column in all_input_columns
+    }
+    # then the target columns, each as it will be after this step
+    for target_column, column_inputs in formula_inputs.items():
+        # a parent fills this cell, so this step leaves it to the parent
+        if picked_row[f'__parent_filled_{target_column}']:
+            target_values[target_column] = parent_markers[target_column]
+        # the formula computes a value now, the value this step fills
+        elif picked_row[f'__computed_{target_column}'] is not None:
+            target_values[target_column] = picked_row[
+                f'__computed_{target_column}'
+            ]
+        # this step fills the cell once its parents fill the inputs, e.g.
+        # "<filled once step_1 fills unit_price and step_2 fills quantity>"
+        elif picked_row[f'__filled_once_parents_{target_column}']:
+            waits_for_text = ' and '.join(
+                f'{" or ".join(parent_steps[input_column])} fills '
+                f'{input_column}'
+                for input_column in column_inputs
+                if picked_row[f'__parent_filled_{input_column}']
+            )
+            target_values[target_column] = f'<filled once {waits_for_text}>'
+        # none of these, so the cell keeps its known value, or stays empty
+        # when this step cannot fill it
+        else:
+            target_values[target_column] = picked_row[target_column]
+    return {'target': target_values}
+
+
 def _pick_target_compute_examples(
     target_lf: pl.LazyFrame,
     target_columns: list[str],
     formulas: dict[str, str],
+    parent_steps: dict[str, list[str]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Pick example rows of a target compute step for the planner.
 
     Args:
         target_lf: The target dataset, with a "__parent_filled_<column>"
-            flag per target column, from `_mark_parent_fills`.
+            flag per target and formula input column, from
+            `_mark_parent_fills`.
         target_columns: The target columns the step fills, e.g.
             ["market_value"].
         formulas: One SQL expression per target column, e.g.
             {"market_value": "unit_price * quantity"}.
+        parent_steps: Per column the parent step_ids that fill it, e.g.
+            {"unit_price": ["step_1"]}.
 
     Returns:
-        Up to 5 rows where a formula fills a missing value, and up to 5 rows
-        where a formula computes a known value, those that disagree first,
-        each as `_build_target_compute_example` builds it.
+        Up to 5 rows where a formula fills a missing value, those it
+        computes now first, then those that need a parent's value first,
+        each as `_build_target_compute_filled_example` builds it. And up to
+        5 rows where a formula computes a known value, those that disagree
+        first, each as `_build_target_compute_example` builds it.
     """
-    # per target column, the formula's value where every input has a value
-    # and the formula gives one, else null, e.g. __computed_market_value
+    target_schema = target_lf.collect_schema()
+    # two columns per target column: __computed_<column>, the formula's
+    # value where it gives one, and __filled_once_parents_<column>, True
+    # in the cells it fills once its parents fill an input
     computed_exprs = []
-    # the columns all formulas read, each once, e.g. ["unit_price",
-    # "quantity", "cost_basis"]
-    formula_input_columns: list[str] = []
+    # per target column the columns its formula reads, e.g.
+    # {"market_value": ["unit_price", "quantity"]}
+    formula_inputs: dict[str, list[str]] = {}
     for target_column in target_columns:
         formula_expr = pl.sql_expr(formulas[target_column])
-        # add the columns this formula reads that no earlier formula read
-        formula_input_columns.extend(
-            name
-            for name in dict.fromkeys(formula_expr.meta.root_names())
-            if name not in formula_input_columns
+        formula_inputs[target_column] = list(
+            dict.fromkeys(formula_expr.meta.root_names())
         )
-        # a __computed_<column> column with the formula's value in each row
-        # where it gives one, and null where an input is empty or the result
-        # is no value
+        # the formula's value in each row where it gives one, and null where
+        # an input is empty or the result is no value
         computed_exprs.append(
             pl.when(_build_formula_value_check(target_lf, formula_expr))
             .then(formula_expr)
             .alias(f'__computed_{target_column}')
         )
-    # one row per target row with the input columns, the target columns,
-    # their parent flags and one computed column per target column, e.g.
-    # unit_price, quantity, market_value, __computed_market_value
+        # True in a missing cell whose inputs all have a value or get one
+        # from a parent, with at least one from a parent, so this step
+        # fills it once the parent has run
+        inputs_have_values = pl.all_horizontal(
+            _build_has_value_check(
+                pl.col(input_column), target_schema[input_column]
+            )
+            | pl.col(f'__parent_filled_{input_column}')
+            for input_column in formula_inputs[target_column]
+        )
+        input_from_parent = pl.any_horizontal(
+            pl.col(f'__parent_filled_{input_column}')
+            for input_column in formula_inputs[target_column]
+        )
+        computed_exprs.append(
+            (
+                pl.col(target_column).is_null()
+                & ~pl.col(f'__parent_filled_{target_column}')
+                & inputs_have_values
+                & input_from_parent
+            ).alias(f'__filled_once_parents_{target_column}')
+        )
+    # the columns all formulas read, each once, e.g. ["unit_price",
+    # "quantity", "cost_basis"]
+    formula_input_columns = list(
+        dict.fromkeys(
+            input_column
+            for column_inputs in formula_inputs.values()
+            for input_column in column_inputs
+        )
+    )
+    # one row per target row with its id, the input columns, the target
+    # columns, their parent flags and the two columns per target column
+    # from above
     computed_lf = target_lf.select(
+        'solantis_idx',
         *formula_input_columns,
         *target_columns,
-        *[f'__parent_filled_{column}' for column in target_columns],
+        *[
+            f'__parent_filled_{column}'
+            for column in dict.fromkeys(
+                [*formula_input_columns, *target_columns]
+            )
+        ],
         *computed_exprs,
     )
 
@@ -4156,6 +4291,12 @@ def _pick_target_compute_examples(
         pl.col(target_column).is_null()
         & ~pl.col(f'__parent_filled_{target_column}')
         & pl.col(f'__computed_{target_column}').is_not_null()
+        for target_column in target_columns
+    ]
+    # per column, a row this step fills once its parents fill an input,
+    # read from the __filled_once_parents_<column> column added above
+    filled_once_parents_filled = [
+        pl.col(f'__filled_once_parents_{target_column}')
         for target_column in target_columns
     ]
     # per column, a row whose known value gets a computed value, and one
@@ -4190,16 +4331,31 @@ def _pick_target_compute_examples(
     # only the rows that can be an example, in random order
     example_rows_df = (
         computed_lf.filter(
-            pl.any_horizontal([*filled_conditions, *compared_conditions])
+            pl.any_horizontal(
+                [
+                    *filled_conditions,
+                    *filled_once_parents_filled,
+                    *compared_conditions,
+                ]
+            )
         )
         .collect()
         .sample(fraction=1.0, shuffle=True)
     )
-    # up to five rows where a formula fills a missing value, taking the
-    # target columns in turn so each filled column shows, each a dict of
-    # the row with its computed columns
+    # up to five rows where the formula computes the missing value now,
+    # taking the target columns in turn so each filled column shows, each a
+    # dict of the row with its computed columns
     filled_rows = _pick_rows_column_by_column(
         example_rows_df, filled_conditions, CHECK_EXAMPLE_ROW_COUNT
+    )
+    picked_ids = [row['solantis_idx'] for row in filled_rows]
+    # rows that wait for a parent's value show no computed value, so they
+    # only fill up the five when too few rows compute now, which still
+    # beats showing no example at all
+    filled_rows += _pick_rows_column_by_column(
+        example_rows_df.filter(~pl.col('solantis_idx').is_in(picked_ids)),
+        filled_once_parents_filled,
+        CHECK_EXAMPLE_ROW_COUNT - len(filled_rows),
     )
     # up to three rows where a formula disagrees with the known value first,
     # so a failed column shows its evidence, then agreeing rows up to five
@@ -4212,12 +4368,11 @@ def _pick_target_compute_examples(
         agreeing_conditions,
         CHECK_EXAMPLE_ROW_COUNT - len(disagreeing_rows),
     )
-    # each picked row becomes one {"target", "computed"} dict, the inputs
-    # and target values next to what the formulas compute
+    # each filled row becomes one {"target"} dict as the row will look after
+    # the step, and each known row one {"target", "computed"} dict, the
+    # known values next to what the formulas compute
     filled_examples = [
-        _build_target_compute_example(
-            row, target_columns, formula_input_columns
-        )
+        _build_target_compute_filled_example(row, formula_inputs, parent_steps)
         for row in filled_rows
     ]
     known_examples = [
@@ -4321,8 +4476,9 @@ def check_target_compute_step(
 
     # --- Read what the parent steps fill ---
     # a sentence when a parent has no passing check, else per column the
-    # ids of the rows the parents fill, e.g. {"unit_price": Series([1, 5])}
-    parent_error, parent_fills = _read_parent_fills(
+    # ids of the rows the parents fill, e.g. {"unit_price": Series([1, 5])},
+    # and the parent step_ids that fill it, e.g. {"unit_price": ["step_1"]}
+    parent_error, parent_fills, parent_steps = _read_parent_fills(
         plan_context, step_id, depends_on
     )
     if parent_error:
@@ -4348,7 +4504,7 @@ def check_target_compute_step(
             parent_filled_lf, target_columns, formulas
         )
         filled_examples, known_examples = _pick_target_compute_examples(
-            parent_filled_lf, target_columns, formulas
+            parent_filled_lf, target_columns, formulas, parent_steps
         )
     except pl.exceptions.PolarsError as error:
         return (
