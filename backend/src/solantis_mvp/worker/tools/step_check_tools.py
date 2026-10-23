@@ -1570,7 +1570,8 @@ def _group_target_by_key(
     A key group is all rows that share the same values in the key columns.
 
     Args:
-        target_lf: The target dataset.
+        target_lf: The target dataset, with a "__parent_filled_<column>"
+            flag per target and key column, from `_mark_parent_fills`.
         target_columns: The target columns the step fills.
         key_columns: The target columns whose shared values make a group.
 
@@ -1606,6 +1607,13 @@ def _group_target_by_key(
         "__values_city" ["Bern", "Genf"] for D1, null for a row without a
         group. The target's other columns and the group's own columns,
         e.g. "__first_city", stay in the frame too.
+
+        Two True/False columns say what parent steps add:
+        - "__key_filled_by_parent": the row's key is empty, and a parent
+          fills it.
+        - "__any_value_for_key_filled_by_parent_city", per target column:
+          a parent fills "city" in at least one row with this row's key,
+          so this step can copy that value into this row's empty "city".
     """
     # --- Values per key group ---
     # per target column, the number of different values, the number of
@@ -1631,19 +1639,34 @@ def _group_target_by_key(
         pl.col(column).drop_nulls().unique().sort().alias(f'__values_{column}')
         for column in target_columns
     ]
+    # per target column, True for a key where a parent step fills at least
+    # one of its rows' cells, e.g. a parent fills "city" in one row of D7,
+    # so the lookup can copy that value to D7's other empty "city" cells
+    parent_value_exprs = [
+        pl.col(f'__parent_filled_{column}')
+        .any()
+        .alias(f'__any_value_for_key_filled_by_parent_{column}')
+        for column in target_columns
+    ]
     key_groups_lf = (
-        target_lf.select(key_columns + target_columns)
+        target_lf.select(
+            key_columns
+            + target_columns
+            + [f'__parent_filled_{column}' for column in target_columns]
+        )
         # a row with an empty key part belongs to no key group
         .drop_nulls(key_columns)
         # one row per key group, e.g. {"office_id": "D1",
         # "__distinct_values_city": 2, "__rows_with_value_city": 2,
-        # "__first_city": "Bern", "__values_city": ["Bern", "Genf"]}
+        # "__first_city": "Bern", "__values_city": ["Bern", "Genf"],
+        # "__any_value_for_key_filled_by_parent_city": False}
         .group_by(key_columns)
         .agg(
             distinct_value_exprs
             + rows_with_value_exprs
             + first_value_exprs
             + value_list_exprs
+            + parent_value_exprs
         )
     )
 
@@ -1656,7 +1679,25 @@ def _group_target_by_key(
         ).with_columns(
             pl.any_horizontal(
                 [pl.col(column).is_null() for column in key_columns]
-            ).alias('__key_empty')
+            ).alias('__key_empty'),
+            # True in every row where at least one key part is filled by a
+            # parent step and the rest is there already, so the row has a full
+            # key at run time
+            (
+                # at least one key part is empty in the data now
+                pl.any_horizontal(
+                    [pl.col(column).is_null() for column in key_columns]
+                )
+                # and every key part holds a value or a parent fills it, so
+                # all rows with a full key once the parents have run
+                & pl.all_horizontal(
+                    [
+                        pl.col(column).is_not_null()
+                        | pl.col(f'__parent_filled_{column}')
+                        for column in key_columns
+                    ]
+                )
+            ).alias('__key_filled_by_parent'),
         )
     )
     # three expressions per target column for with_columns below
@@ -1677,6 +1718,11 @@ def _group_target_by_key(
             pl.when(distinct_values == 1)
             .then(pl.col(f'__first_{column}'))
             .alias(f'__fill_{column}'),
+            # a row with an empty key found no key group in the join and got
+            # null here, which becomes False
+            pl.col(f'__any_value_for_key_filled_by_parent_{column}')
+            .fill_null(False)
+            .alias(f'__any_value_for_key_filled_by_parent_{column}'),
         ]
     # adds the new fill columns and replaces the two count columns, which
     # gives the frame this function returns
@@ -1685,15 +1731,17 @@ def _group_target_by_key(
 
 def _count_target_lookup_results(
     grouped_lf: pl.LazyFrame, target_columns: list[str]
-) -> list[dict]:
+) -> tuple[list[dict], dict[str, pl.Expr]]:
     """Count for each target column what the lookup fills, why the rest
     stays empty, and how its known values agree with the other rows of
-    their key group.
+    their key group. A cell a parent step fills is not missing.
 
     Args:
         grouped_lf: The target rows with the values of their key group, one
             row per target row. Besides the target's columns it holds
             - "__key_empty": True when a part of the row's key is empty.
+            - "__key_filled_by_parent": True when a parent fills the empty
+              key parts.
             and for each target column, e.g. "cost_basis",
             - "__distinct_values_cost_basis": how many different values the
               row's key group holds, 0 when none.
@@ -1701,6 +1749,10 @@ def _count_target_lookup_results(
               hold a value.
             - "__fill_cost_basis": the value that fills the cell, null
               unless the group holds exactly one value.
+            - "__parent_filled_cost_basis": True where a parent fills the
+              cell.
+            - "__any_value_for_key_filled_by_parent_cost_basis": True where
+              a parent fills the column in a row with the same key.
         target_columns: The target columns the step fills.
 
     Returns:
@@ -1708,33 +1760,66 @@ def _count_target_lookup_results(
         "missing": 3, "filled": 0, "cells_not_filled_count": 3, "causes":
         {"no other row with the same key has a value": 3},
         "known_compared": 9, "known_agreeing": 9}]. "causes" is left out
-        when every missing value is filled.
+        when every missing value is filled. filled_from_parents and
+        estimated are there only when some filled cells depend on a key or
+        value a parent fills, which the lookup cannot see yet, so the count
+        is an upper bound.
+        And per target column the expression this function counts the
+        cells the step fills with, True in a row where it fills the cell,
+        for the check's record, e.g. {"cost_basis": <expression>}.
     """
     # one expression per target column, and each gives a struct of that
     # column's counts, e.g. {"missing": 3, "filled": 0, ...}
     column_count_exprs = []
+    is_filled_exprs = {}
     for column in target_columns:
         # --- Outcome of each missing cell ---
         # expression for the column "__distinct_values_cost_basis", which
         # holds per row the number of different values its key group has
         distinct_values = pl.col(f'__distinct_values_{column}')
-        # expression giving one text label per row, the first cause that
-        # applies, or "filled" when the key group holds exactly one value.
-        # A missing cell stays empty for its cause
+        # one text label per row, a cause or a fill; the first condition
+        # that holds sets it, so each later condition only sees the rows the
+        # earlier ones left
         outcome = (
-            pl.when(pl.col('__key_empty'))
+            # the key comes from a parent, an upper bound
+            pl.when(pl.col('__key_filled_by_parent'))
+            .then(pl.lit('filled from parents'))
+            # excludes keys a parent fills, already labeled above
+            .when(pl.col('__key_empty'))
             .then(pl.lit('target key empty'))
+            # a key without a value of its own gets one from a parent, an
+            # upper bound
+            .when(
+                (distinct_values == 0)
+                & pl.col(f'__any_value_for_key_filled_by_parent_{column}')
+            )
+            .then(pl.lit('filled from parents'))
+            # excludes keys that get a value from a parent, already labeled
+            # above
             .when(distinct_values == 0)
             .then(pl.lit('no other row with the same key has a value'))
             .when(distinct_values > 1)
             .then(pl.lit('other rows with the same key disagree'))
+            # the key holds exactly one value
             .otherwise(pl.lit('filled'))
         )
-        missing = pl.col(column).is_null()
+        # a cell a parent fills is not missing for this step
+        missing = pl.col(column).is_null() & ~pl.col(
+            f'__parent_filled_{column}'
+        )
+        # the label is set in known cells too, so only missing cells with a
+        # filling label count as filled
+        is_filled_exprs[column] = missing & outcome.is_in(
+            ['filled', 'filled from parents']
+        )
         # per label, the number of missing cells with it, e.g. "filled"
         label_count_exprs = [
             (missing & (outcome == label)).sum().alias(label)
-            for label in ('filled', *LOOKUP_NOT_FILLED_CAUSES)
+            for label in (
+                'filled',
+                'filled from parents',
+                *LOOKUP_NOT_FILLED_CAUSES,
+            )
         ]
 
         # --- Known values compared with the other rows of their group ---
@@ -1769,18 +1854,25 @@ def _count_target_lookup_results(
             for cause in LOOKUP_NOT_FILLED_CAUSES
             if column_counts[cause]
         }
+        from_parents_count = column_counts['filled from parents']
         column_result = {
             'column': column,
             'missing': column_counts['missing'],
-            'filled': column_counts['filled'],
-            'cells_not_filled_count': sum(causes.values()),
+            'filled': column_counts['filled'] + from_parents_count,
         }
+        if from_parents_count:
+            column_result['filled_from_parents'] = from_parents_count
+        column_result['cells_not_filled_count'] = sum(causes.values())
         if causes:
             column_result['causes'] = causes
         column_result['known_compared'] = column_counts['known_compared']
         column_result['known_agreeing'] = column_counts['known_agreeing']
+        # cells filled with a key or value a parent fills make the count an
+        # upper bound, which the plan shows as "up to"
+        if from_parents_count:
+            column_result['estimated'] = True
         column_results.append(column_result)
-    return column_results
+    return column_results, is_filled_exprs
 
 
 def _write_target_lookup_summary(
