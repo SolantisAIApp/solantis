@@ -4083,45 +4083,10 @@ def _write_target_compute_summary(
 
 def _build_target_compute_example(
     picked_row: dict[str, Any],
-    target_columns: list[str],
-    input_columns: list[str],
-) -> dict[str, dict[str, Any]]:
-    """Build one example row of a target compute step for the planner.
-
-    Args:
-        picked_row: A row of the target, as `_pick_target_compute_examples`
-            reads it, with per target column the formula's value in
-            `__computed_<column>`.
-        target_columns: The target columns the step fills, e.g.
-            ["market_value"].
-        input_columns: The columns the step's formulas read, e.g.
-            ["unit_price", "quantity"].
-
-    Returns:
-        The row's inputs and target values, and per target column what its
-        formula computes, null where it computes nothing, e.g.
-        {"target": {"unit_price": 181.6, "quantity": 500.0,
-        "market_value": None}, "computed": {"market_value": 90800.1}}.
-    """
-    return {
-        'target': {
-            column: picked_row[column]
-            for column in [*input_columns, *target_columns]
-        },
-        'computed': {
-            column: picked_row[f'__computed_{column}']
-            for column in target_columns
-        },
-    }
-
-
-def _build_target_compute_filled_example(
-    picked_row: dict[str, Any],
     formula_inputs: dict[str, list[str]],
     parent_steps: dict[str, list[str]],
 ) -> dict[str, dict[str, Any]]:
-    """Build one example row a target compute step fills, as the row will
-    look after the step.
+    """Build one example row of a target compute step for the planner.
 
     Args:
         picked_row: A row of the target, as `_pick_target_compute_examples`
@@ -4134,11 +4099,13 @@ def _build_target_compute_filled_example(
             {"unit_price": ["step_1"]}.
 
     Returns:
-        The row's inputs and target values, each target column holding
-        the value the step fills, e.g. {"target": {"unit_price": 2.0,
-        "quantity": 3.0, "line_total": 6.0}}. A cell a parent fills holds
-        "<filled by step_1>", and a cell this step fills from it holds
-        "<filled once step_1 fills unit_price>".
+        The row's inputs and target values, and per target column what its
+        formula computes, null where it computes nothing, e.g.
+        {"target": {"unit_price": 181.6, "quantity": 500.0,
+        "market_value": None}, "computed": {"market_value": 90800.1}}. A
+        cell a parent fills shows "<filled by step_1>" in target, and a
+        value this step computes from it "<filled once step_1 fills
+        unit_price>" in computed.
     """
     # per column a parent fills, the text its cells show, e.g. {"unit_price":
     # "<filled by step_1>"}, or "<filled by step_1 or step_2>" for two
@@ -4146,36 +4113,32 @@ def _build_target_compute_filled_example(
         column: f'<filled by {" or ".join(step_ids)}>'
         for column, step_ids in parent_steps.items()
     }
-    # the columns all formulas read, each once, e.g. ["unit_price",
-    # "quantity", "cost_basis"]
-    all_input_columns = list(
-        dict.fromkeys(
-            input_column
-            for column_inputs in formula_inputs.values()
-            for input_column in column_inputs
-        )
-    )
-    # the input columns first, each holding its value, or the parent's
-    # marker where a parent fills the cell
+    # the columns the formulas read, each once, then the target columns,
+    # e.g. ["unit_price", "quantity", "market_value"]
+    shown_columns = []
+    for column_inputs in formula_inputs.values():
+        for input_column in column_inputs:
+            if input_column not in shown_columns:
+                shown_columns.append(input_column)
+    shown_columns += list(formula_inputs)
+    # each column's value in the row, or the parent's marker where a parent
+    # fills the cell
     target_values = {
-        input_column: (
-            parent_markers[input_column]
-            if picked_row[f'__parent_filled_{input_column}']
-            else picked_row[input_column]
+        column: (
+            parent_markers[column]
+            if picked_row[f'__parent_filled_{column}']
+            else picked_row[column]
         )
-        for input_column in all_input_columns
+        for column in shown_columns
     }
-    # then the target columns, each as it will be after this step
+    computed_values = {}
     for target_column, column_inputs in formula_inputs.items():
-        # a parent fills this cell, so this step leaves it to the parent
-        if picked_row[f'__parent_filled_{target_column}']:
-            target_values[target_column] = parent_markers[target_column]
-        # the formula computes a value now, the value this step fills
-        elif picked_row[f'__computed_{target_column}'] is not None:
-            target_values[target_column] = picked_row[
+        # the formula computes a value now
+        if picked_row[f'__computed_{target_column}'] is not None:
+            computed_values[target_column] = picked_row[
                 f'__computed_{target_column}'
             ]
-        # this step fills the cell once its parents fill the inputs, e.g.
+        # the formula computes it once the parents fill its inputs, e.g.
         # "<filled once step_1 fills unit_price and step_2 fills quantity>"
         elif picked_row[f'__filled_once_parents_{target_column}']:
             waits_for_text = ' and '.join(
@@ -4184,12 +4147,11 @@ def _build_target_compute_filled_example(
                 for input_column in column_inputs
                 if picked_row[f'__parent_filled_{input_column}']
             )
-            target_values[target_column] = f'<filled once {waits_for_text}>'
-        # none of these, so the cell keeps its known value, or stays empty
-        # when this step cannot fill it
+            computed_values[target_column] = f'<filled once {waits_for_text}>'
+        # the formula gives no value in this row
         else:
-            target_values[target_column] = picked_row[target_column]
-    return {'target': target_values}
+            computed_values[target_column] = None
+    return {'target': target_values, 'computed': computed_values}
 
 
 def _pick_target_compute_examples(
@@ -4214,7 +4176,7 @@ def _pick_target_compute_examples(
     Returns:
         Up to 5 rows where a formula fills a missing value, those it
         computes now first, then those that need a parent's value first,
-        each as `_build_target_compute_filled_example` builds it. And up to
+        each as `_build_target_compute_example` builds it. And up to
         5 rows where a formula computes a known value, those that disagree
         first, each as `_build_target_compute_example` builds it.
     """
@@ -4368,17 +4330,14 @@ def _pick_target_compute_examples(
         agreeing_conditions,
         CHECK_EXAMPLE_ROW_COUNT - len(disagreeing_rows),
     )
-    # each filled row becomes one {"target"} dict as the row will look after
-    # the step, and each known row one {"target", "computed"} dict, the
-    # known values next to what the formulas compute
+    # each picked row becomes one {"target", "computed"} dict, the inputs
+    # and target values next to what the formulas compute
     filled_examples = [
-        _build_target_compute_filled_example(row, formula_inputs, parent_steps)
+        _build_target_compute_example(row, formula_inputs, parent_steps)
         for row in filled_rows
     ]
     known_examples = [
-        _build_target_compute_example(
-            row, target_columns, formula_input_columns
-        )
+        _build_target_compute_example(row, formula_inputs, parent_steps)
         for row in disagreeing_rows + agreeing_rows
     ]
     return filled_examples, known_examples
@@ -4452,7 +4411,11 @@ def check_target_compute_step(
           "cells_not_filled_count": 9, "causes": {"formula input empty":
           9}, "known_compared": 210, "known_agreeing": 210, "formula":
           "principal * annual_rate / 12", "empty_inputs": {"annual_rate":
-          9}}.
+          9}}. estimated is true when filled is an upper bound. Some filled
+          cells depend on a value a parent step fills, which this check
+          cannot see yet, and the parent may fill fewer cells than its
+          check claims once it runs. filled_from_parents says how many such
+          cells there are.
         - example_filled_rows: up to 5 rows the step would fill, taking
           the target columns in turn.
         - example_known_rows: up to 5 rows that hold a value the formula
@@ -4462,7 +4425,9 @@ def check_target_compute_step(
         computes. In this row from example_filled_rows, the empty
         "interest_due" would get 50.0: {"target": {"principal": 12000.0,
         "annual_rate": 0.05, "interest_due": null}, "computed":
-        {"interest_due": 50.0}}.
+        {"interest_due": 50.0}}. A cell a parent step fills shows
+        "<filled by step_1>" in target, and a value this step computes
+        from it "<filled once step_1 fills annual_rate>" in computed.
         Returns one sentence naming the problem instead when a column does
         not exist, a formula is not valid, no column misses a value, or a
         formula cannot run on the data.
