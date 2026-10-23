@@ -174,7 +174,9 @@ def _join_target_to_source(
     """Join every target row to the source rows of its key.
 
     Args:
-        target_lf: The target dataset.
+        target_lf: The target dataset, with a "__parent_filled_<column>"
+            flag per target key and target column, from
+            `_mark_parent_fills`.
         source_lf: The source the step reads.
         target_columns: The target columns the step fills.
         target_key_columns: The target columns that find a row's match.
@@ -205,7 +207,9 @@ def _join_target_to_source(
         null       0                     null         null
 
         The target's other columns and the join's own columns, e.g.
-        "__key_0", stay in the frame too.
+        "__key_0", stay in the frame too. One more True/False column,
+        "__key_filled_by_parent", says the row's key is empty and a parent
+        step fills it.
     """
     # --- Key and value columns ---
     # one shared name per pair of key columns, e.g. "__key_0" for target
@@ -269,6 +273,24 @@ def _join_target_to_source(
                 [pl.col(key_name).is_null() for key_name in key_names]
             ).alias('__key_empty'),
             pl.col('__source_rows').is_not_null().alias('__key_in_source'),
+            # True in every row where at least one key part is filled by a
+            # parent step and the rest is there already, so the row has a full
+            # key at run time
+            (
+                # at least one key part is empty in the data now
+                pl.any_horizontal(
+                    [pl.col(key_name).is_null() for key_name in key_names]
+                )
+                # and every key part holds a value or a parent fills it, so
+                # all rows with a full key once the parents have run
+                & pl.all_horizontal(
+                    [
+                        pl.col(column).is_not_null()
+                        | pl.col(f'__parent_filled_{column}')
+                        for column in target_key_columns
+                    ]
+                )
+            ).alias('__key_filled_by_parent'),
         )
     )
 
@@ -305,15 +327,18 @@ def _join_target_to_source(
 
 def _count_source_join_results(
     joined_lf: pl.LazyFrame, target_columns: list[str]
-) -> list[dict]:
+) -> tuple[list[dict], dict[str, pl.Expr]]:
     """Count for each target column what the join fills, why the rest
-    stays empty, and how its known values agree with the source.
+    stays empty, and how its known values agree with the source. A cell a
+    parent step fills is not missing.
 
     Args:
         joined_lf: The target joined to the source, one row per target
             row. Besides the target's columns it holds
             - "__key_empty": True when a part of the row's key is empty.
             - "__key_in_source": True when the source has the row's key.
+            - "__key_filled_by_parent": True when a parent fills the empty
+              key parts.
             and for each target column, e.g. "industry",
             - "__source_values_industry": how many different values the
               source rows of the key hold, 0 when none.
@@ -321,6 +346,8 @@ def _count_source_join_results(
               the source rows of the key hold exactly one value.
             - "__known_industry": the target's own value in the form it
               is compared in, null when the cell is missing.
+            - "__parent_filled_industry": True where a parent fills the
+              cell.
         target_columns: The target columns the step fills.
 
     Returns:
@@ -329,20 +356,31 @@ def _count_source_join_results(
         "causes": {"target key not in source": 24, "matched source rows
         disagree": 25}, "known_compared": 4341, "known_agreeing": 4341}].
         "causes" is left out when every missing value is filled.
+        filled_using_parent_values and estimated are there only when some
+        filled cells depend on a key a parent fills, which the join cannot
+        see yet, so the count is an upper bound.
+        And per target column the expression this function counts the
+        cells the step fills with, True in a row where it fills the cell,
+        for the check's record, e.g. {"industry": <expression>}.
     """
     # one expression per target column; each gives a struct of that
     # column's counts, e.g. {"missing": 521, "filled": 472, ...}
     column_count_exprs = []
+    is_filled_exprs = {}
     for column in target_columns:
         # --- Outcome of each missing cell ---
         # expression for the column "__source_values_industry", which holds
         # per row the number of different values the source has for its key
         source_values = pl.col(f'__source_values_{column}')
-        # expression giving one text label per row, the first cause that
-        # applies, or "filled" when the source rows of its key hold exactly
-        # one value. A missing cell stays empty for its cause
+        # one text label per row, a cause or a fill; the first condition
+        # that holds sets it, so each later condition only sees the rows the
+        # earlier ones left
         outcome = (
-            pl.when(pl.col('__key_empty'))
+            # the key comes from a parent, an upper bound
+            pl.when(pl.col('__key_filled_by_parent'))
+            .then(pl.lit('filled using parent values'))
+            # excludes keys a parent fills, already labeled above
+            .when(pl.col('__key_empty'))
             .then(pl.lit('target key empty'))
             .when(~pl.col('__key_in_source'))
             .then(pl.lit('target key not in source'))
@@ -350,13 +388,26 @@ def _count_source_join_results(
             .then(pl.lit('matched source cell empty'))
             .when(source_values > 1)
             .then(pl.lit('matched source rows disagree'))
+            # the source rows of the key hold exactly one value
             .otherwise(pl.lit('filled'))
         )
-        missing = pl.col(column).is_null()
+        # a cell a parent fills is not missing for this step
+        missing = pl.col(column).is_null() & ~pl.col(
+            f'__parent_filled_{column}'
+        )
+        # the label is set in known cells too, so only missing cells with a
+        # filling label count as filled
+        is_filled_exprs[column] = missing & outcome.is_in(
+            ['filled', 'filled using parent values']
+        )
         # per label, the number of missing cells with it, e.g. "filled"
         label_count_exprs = [
             (missing & (outcome == label)).sum().alias(label)
-            for label in ('filled', *JOIN_NOT_FILLED_CAUSES)
+            for label in (
+                'filled',
+                'filled using parent values',
+                *JOIN_NOT_FILLED_CAUSES,
+            )
         ]
 
         # --- Known values compared with the source ---
@@ -396,18 +447,27 @@ def _count_source_join_results(
             for cause in JOIN_NOT_FILLED_CAUSES
             if column_counts[cause]
         }
+        using_parent_values_count = column_counts['filled using parent values']
         column_result = {
             'column': column,
             'missing': column_counts['missing'],
-            'filled': column_counts['filled'],
-            'cells_not_filled_count': sum(causes.values()),
+            'filled': column_counts['filled'] + using_parent_values_count,
         }
+        if using_parent_values_count:
+            column_result['filled_using_parent_values'] = (
+                using_parent_values_count
+            )
+        column_result['cells_not_filled_count'] = sum(causes.values())
         if causes:
             column_result['causes'] = causes
         column_result['known_compared'] = column_counts['known_compared']
         column_result['known_agreeing'] = column_counts['known_agreeing']
+        # cells filled with a key a parent fills make the count an upper
+        # bound, which the plan shows as "up to"
+        if using_parent_values_count:
+            column_result['estimated'] = True
         column_results.append(column_result)
-    return column_results
+    return column_results, is_filled_exprs
 
 
 def compute_check_confidence(
@@ -472,6 +532,52 @@ def compute_check_confidence(
     return math.floor(min(confidences) * 100 + 1e-9) / 100
 
 
+def _join_step_ids(step_ids: list[str]) -> str:
+    """Name step ids joined with commas and a last "and".
+
+    Args:
+        step_ids: The step ids, e.g. ["step_1", "step_2", "step_4"].
+
+    Returns:
+        The ids, e.g. "step_1, step_2 and step_4", or "step_1" for one.
+    """
+    return ' and '.join(
+        [', '.join(step_ids[:-1]), step_ids[-1]]
+        if len(step_ids) > 1
+        else step_ids
+    )
+
+
+def _write_parent_fill_texts(
+    column_result: dict[str, Any], depends_on: list[str]
+) -> tuple[str, str]:
+    """Write the two parts of a summary line that say a column's count
+    depends on parent steps, so it is an upper bound.
+
+    Args:
+        column_result: The column's counts, with filled_using_parent_values
+            when some filled cells depend on a parent's fill.
+        depends_on: The step's parents, e.g. ["step_1", "step_2"], or []
+            without parents.
+
+    Returns:
+        The text before the count and the text after it, e.g. ("up to ",
+        "; 5 depend on values that step_1 and step_2 fill"), or ("", "")
+        when no filled cell depends on a parent.
+    """
+    using_parent_values_count = column_result.get(
+        'filled_using_parent_values', 0
+    )
+    if not using_parent_values_count:
+        return '', ''
+    verb = 'fills' if len(depends_on) == 1 else 'fill'
+    return (
+        'up to ',
+        f'; {using_parent_values_count:,} depend on values that '
+        f'{_join_step_ids(depends_on)} {verb}',
+    )
+
+
 def _write_known_values_text(
     column_result: dict[str, Any], step_name: str
 ) -> str:
@@ -518,6 +624,7 @@ def _write_source_join_summary(
     target_key_columns: list[str],
     source_key_columns: list[str],
     source_columns: list[str],
+    depends_on: list[str],
 ) -> str:
     """Write what check_source_join_step found, one line per target
     column.
@@ -529,6 +636,8 @@ def _write_source_join_summary(
         target_key_columns: The target columns that find a row's match.
         source_key_columns: The source columns they match, in order.
         source_columns: The source column that fills each target column.
+        depends_on: The step's parents, named where a count depends on
+            their fills, e.g. ["step_1"], or [] without parents.
 
     Returns:
         The summary, e.g.
@@ -537,7 +646,9 @@ def _write_source_join_summary(
         `industry` from `industry`: 472 of 521 missing values would be
         filled. 24 left empty: target key not in source. 25 left empty:
         matched source rows disagree. Known values: 4,341 of 4,341 agree.
-        ..."
+        ...", or for a count that depends on parents "... up to 474 of 521
+        missing values would be filled; 2 depend on values that step_1
+        fills. ..."
     """
     target_keys = ', '.join(f'`{column}`' for column in target_key_columns)
     source_keys = ', '.join(f'`{column}`' for column in source_key_columns)
@@ -552,13 +663,20 @@ def _write_source_join_summary(
             f' {count:,} left empty: {cause}.'
             for cause, count in column_result.get('causes', {}).items()
         )
+        # a count that holds cells filled with a key a parent fills is an
+        # upper bound, e.g. "up to 474 of 521 ...; 2 depend on values that
+        # step_1 fills"
+        bound_text, parents_text = _write_parent_fill_texts(
+            column_result, depends_on
+        )
         # one line per column, e.g. "`unit_price_usd` from
         # `catalog_price_usd`: 5 of 5 missing values would be filled. Known
         # values: 8 of 8 agree."
         summary_lines.append(
             f'`{column_result["column"]}` from `{source_column}`: '
-            f'{column_result["filled"]:,} of {column_result["missing"]:,} '
-            f'missing values would be filled.{cause_text} '
+            f'{bound_text}{column_result["filled"]:,} of '
+            f'{column_result["missing"]:,} missing values would be filled'
+            f'{parents_text}.{cause_text} '
             f'{_write_known_values_text(column_result, "join")}'
         )
     return '\n'.join(summary_lines)
@@ -669,22 +787,6 @@ def _record_check_result(
             'columns': check_output['columns'],
             'filled_row_ids': filled_row_ids,
         }
-    )
-
-
-def _join_step_ids(step_ids: list[str]) -> str:
-    """Name step ids joined with commas and a last "and".
-
-    Args:
-        step_ids: The step ids, e.g. ["step_1", "step_2", "step_4"].
-
-    Returns:
-        The ids, e.g. "step_1, step_2 and step_4", or "step_1" for one.
-    """
-    return ' and '.join(
-        [', '.join(step_ids[:-1]), step_ids[-1]]
-        if len(step_ids) > 1
-        else step_ids
     )
 
 
@@ -807,36 +909,6 @@ def _mark_parent_fills(
             else pl.lit(False)
         ).alias(f'__parent_filled_{column}')
         for column in dict.fromkeys(columns)
-    )
-
-
-def _write_parent_fill_texts(
-    column_result: dict[str, Any], depends_on: list[str]
-) -> tuple[str, str]:
-    """Write the two parts of a summary line that say a column's count
-    depends on parent steps, so it is an upper bound.
-
-    Args:
-        column_result: The column's counts, with filled_using_parent_values when
-            some filled cells depend on a parent's fill.
-        depends_on: The step's parents, e.g. ["step_1", "step_2"], or []
-            without parents.
-
-    Returns:
-        The text before the count and the text after it, e.g. ("up to ",
-        "; 5 depend on values that step_1 and step_2 fill"), or ("", "")
-        when no filled cell depends on a parent.
-    """
-    using_parent_values_count = column_result.get(
-        'filled_using_parent_values', 0
-    )
-    if not using_parent_values_count:
-        return '', ''
-    verb = 'fills' if len(depends_on) == 1 else 'fill'
-    return (
-        'up to ',
-        f'; {using_parent_values_count:,} depend on values that '
-        f'{_join_step_ids(depends_on)} {verb}',
     )
 
 
@@ -1273,6 +1345,7 @@ def _build_source_join_example(
     target_key_columns: list[str],
     target_columns: list[str],
     source_columns: list[str],
+    parent_steps: dict[str, list[str]],
 ) -> dict:
     """Build one example row of a source join step for the planner.
 
@@ -1283,24 +1356,54 @@ def _build_source_join_example(
         target_key_columns: The target columns that find a row's match.
         target_columns: The target columns the step fills.
         source_columns: The source column that fills each target column.
+        parent_steps: Per column the parent step_ids that fill it, e.g.
+            {"domain": ["step_1"]}, or {} without parents.
 
     Returns:
         The row's key and target values, and per source column the value
         the join gives, e.g. {"target": {"sku": "SKU-0004",
         "unit_price_usd": None}, "source": {"catalog_price_usd": 62.57}}.
+        A cell a parent fills shows "<filled by step_1>" in target, and a
+        source value that waits for a parent's key "<filled once step_1
+        fills domain>".
     """
+    # per column a parent fills, the text its cells show, e.g. {"domain":
+    # "<filled by step_1>"}
+    parent_markers = {
+        column: f'<filled by {" or ".join(step_ids)}>'
+        for column, step_ids in parent_steps.items()
+    }
     # the row's values of all target key columns and all target columns the
-    # step fills, leaving out the target's other columns
+    # step fills, leaving out the target's other columns, or the parent's
+    # marker where a parent fills the cell
     target_values = {
-        column: joined_row[column]
+        column: (
+            parent_markers[column]
+            if joined_row[f'__parent_filled_{column}']
+            else joined_row[column]
+        )
         for column in [*target_key_columns, *target_columns]
     }
     # the value each source column gives, read from the fill column of the
-    # target column it fills, paired by position like the planner passed them
-    source_values = {
-        source_column: joined_row[f'__fill_{target_column}']
-        for target_column, source_column in zip(target_columns, source_columns)
-    }
+    # target column it fills, paired by position like the planner passed
+    # them, or a marker when the row's key comes from a parent
+    if joined_row['__key_filled_by_parent']:
+        key_from_parents_text = ' and '.join(
+            f'{" or ".join(parent_steps[column])} fills {column}'
+            for column in target_key_columns
+            if joined_row[f'__parent_filled_{column}']
+        )
+        source_values = {
+            source_column: f'<filled once {key_from_parents_text}>'
+            for source_column in source_columns
+        }
+    else:
+        source_values = {
+            source_column: joined_row[f'__fill_{target_column}']
+            for target_column, source_column in zip(
+                target_columns, source_columns
+            )
+        }
     return {'target': target_values, 'source': source_values}
 
 
@@ -1309,6 +1412,7 @@ def _pick_source_join_examples(
     target_columns: list[str],
     target_key_columns: list[str],
     source_columns: list[str],
+    parent_steps: dict[str, list[str]],
 ) -> tuple[list[dict], list[dict]]:
     """Pick example rows of a source join step for the planner.
 
@@ -1318,32 +1422,55 @@ def _pick_source_join_examples(
         target_columns: The target columns the step fills.
         target_key_columns: The target columns that find a row's match.
         source_columns: The source column that fills each target column.
+        parent_steps: Per column the parent step_ids that fill it, e.g.
+            {"domain": ["step_1"]}, or {} without parents.
 
     Returns:
-        Rows the join would fill, and rows whose known values were
-        compared with the source, each as _build_source_join_example
-        builds it.
+        Rows the join would fill, those it fills from the source now first,
+        then those that wait for a parent's key, and rows whose known
+        values were compared with the source, each as
+        _build_source_join_example builds it.
     """
     # the columns each picked row is read with, the target's key and fill
-    # columns, then the value the join gives for each target column
+    # columns, the value the join gives for each target column, and the
+    # flags for what the parents fill
     example_columns = list(
         dict.fromkeys(
             target_key_columns
             + target_columns
             + [f'__fill_{column}' for column in target_columns]
+            + [
+                f'__parent_filled_{column}'
+                for column in [*target_key_columns, *target_columns]
+            ]
+            + ['__key_filled_by_parent']
         )
     )
 
     # --- Rows the join would fill ---
-    # a row the join fills has at least one target column that is empty
-    # while the join gives it a value
+    # a row the join fills has at least one target column that is empty,
+    # not filled by a parent, while the join gives it a value
     row_gets_a_value = pl.any_horizontal(
         [
-            pl.col(column).is_null() & pl.col(f'__fill_{column}').is_not_null()
+            pl.col(column).is_null()
+            & ~pl.col(f'__parent_filled_{column}')
+            & pl.col(f'__fill_{column}').is_not_null()
             for column in target_columns
         ]
     )
     fillable_rows_lf = joined_lf.filter(row_gets_a_value)
+    # a row the join fills once a parent fills its key, in at least one
+    # empty target column
+    row_waits_for_parent = pl.col('__key_filled_by_parent') & pl.any_horizontal(
+        [
+            pl.col(column).is_null()
+            # a cell a parent fills itself is the parent's work, not this
+            # step's, so it is never shown in this step's filled examples
+            & ~pl.col(f'__parent_filled_{column}')
+            for column in target_columns
+        ]
+    )
+    waiting_rows_lf = joined_lf.filter(row_waits_for_parent)
 
     # --- Rows with a known value to compare ---
     known_value_comparable_exprs = []
@@ -1390,6 +1517,15 @@ def _pick_source_join_examples(
             _pick_random_rows(rows_lf, CHECK_EXAMPLE_ROW_COUNT, example_columns)
         )
     filled_rows, disagreeing_rows, agreeing_rows = picked_rows
+    # rows filled from the source now show real values, so they come first;
+    # rows that wait for a parent only fill up the five, which still beats
+    # showing no example at all
+    if len(filled_rows) < CHECK_EXAMPLE_ROW_COUNT:
+        filled_rows += _pick_random_rows(
+            waiting_rows_lf,
+            CHECK_EXAMPLE_ROW_COUNT - len(filled_rows),
+            example_columns,
+        )
     # up to three disagreeing rows first, so a failed column shows its
     # evidence, then agreeing ones, so a passing step shows what carried it
     known_rows = (
@@ -1398,13 +1534,21 @@ def _pick_source_join_examples(
 
     filled_examples = [
         _build_source_join_example(
-            row, target_key_columns, target_columns, source_columns
+            row,
+            target_key_columns,
+            target_columns,
+            source_columns,
+            parent_steps,
         )
         for row in filled_rows
     ]
     known_examples = [
         _build_source_join_example(
-            row, target_key_columns, target_columns, source_columns
+            row,
+            target_key_columns,
+            target_columns,
+            source_columns,
+            parent_steps,
         )
         for row in known_rows
     ]
@@ -1487,7 +1631,14 @@ def check_source_join_step(
           {"column": "manager_name", "missing": 84, "filled": 71,
           "cells_not_filled_count": 13, "causes": {"target key not in
           source": 9, "matched source rows disagree": 4},
-          "known_compared": 316, "known_agreeing": 316}.
+          "known_compared": 316, "known_agreeing": 316}. estimated is true
+          when filled is an upper bound. Some filled cells depend on a value
+          a parent step fills, which this check cannot see yet, and the
+          parent may fill fewer cells than its check claims once it runs.
+          filled_using_parent_values says how many such cells there are.
+          missing counts the empty cells this step is responsible for, not
+          those a parent step fills. filled counts the cells this step
+          fills, including those that wait for a parent's value.
         - example_filled_rows: up to 5 rows the join would fill, for
           missing values with different keys where possible.
         - example_known_rows: up to 5 rows that hold a value and whose key
@@ -1496,7 +1647,10 @@ def check_source_join_step(
         target_columns, and the value each source column gives. In this
         row the source column "manager" would fill the empty target column
         "manager_name": {"target": {"department_id": "D12",
-        "manager_name": null}, "source": {"manager": "Mara Lind"}}.
+        "manager_name": null}, "source": {"manager": "Mara Lind"}}. A cell
+        a parent step fills shows "<filled by step_1>" in target, and a
+        source value that waits for a parent "<filled once step_1 fills
+        department_id>".
         Returns one sentence naming the problem instead when a column, key
         or source does not exist, or when two paired lists differ in
         length.
@@ -1527,9 +1681,25 @@ def check_source_join_step(
     if args_error:
         return args_error
 
+    # --- Read what the parent steps fill ---
+    # a sentence when a parent has no passing check, else per column the
+    # ids of the rows the parents fill, e.g. {"domain": Series([3])}, and
+    # the parent step_ids that fill it, e.g. {"domain": ["step_1"]}
+    parent_error, parent_fills, parent_steps = _read_parent_fills(
+        plan_context, step_id, depends_on
+    )
+    if parent_error:
+        return parent_error
+    # the target with a boolean helper column __parent_filled_<column> per
+    # target key and target column, True in the rows where a parent step
+    # fills that column and False otherwise
+    parent_filled_lf = _mark_parent_fills(
+        target_lf, parent_fills, [*target_key_columns, *target_columns]
+    )
+
     # --- Join the target to the source and judge the step ---
     joined_lf = _join_target_to_source(
-        target_lf,
+        parent_filled_lf,
         source_lf,
         target_columns,
         target_key_columns,
@@ -1538,14 +1708,20 @@ def check_source_join_step(
     )
     # count per column what the join fills and leaves empty, decide whether
     # the step passes and what the planner does next, and pick example rows
-    column_results = _count_source_join_results(joined_lf, target_columns)
+    column_results, is_filled_exprs = _count_source_join_results(
+        joined_lf, target_columns
+    )
     result, action = _judge_step_check(
         column_results=column_results,
         strategy='source_join',
         source_handle=source_handle,
     )
     filled_examples, known_examples = _pick_source_join_examples(
-        joined_lf, target_columns, target_key_columns, source_columns
+        joined_lf,
+        target_columns,
+        target_key_columns,
+        source_columns,
+        parent_steps,
     )
 
     # --- Build the reply and record the check ---
@@ -1564,6 +1740,7 @@ def check_source_join_step(
         target_key_columns,
         source_key_columns,
         source_columns,
+        depends_on,
     )
     check_output['action'] = action
     check_output['columns'] = column_results
@@ -1588,12 +1765,10 @@ def check_source_join_step(
         # the target rows with the value the join would fill per column in
         # __fill_<column>, which the fill filters below run on
         rows_lf=joined_lf,
-        # per target column, the rows this check finds the join can fill
-        is_filled_exprs={
-            column: pl.col(column).is_null()
-            & pl.col(f'__fill_{column}').is_not_null()
-            for column in target_columns
-        },
+        # per target column, the condition the counts above used for the
+        # cells this step fills, without the cells parent steps fill, so the
+        # record holds exactly those
+        is_filled_exprs=is_filled_exprs,
     )
     return json.dumps(check_output, default=str)
 
