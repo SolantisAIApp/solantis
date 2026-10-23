@@ -606,8 +606,8 @@ def _record_check_result(
 
     Returns:
         None. Appends to plan_context["tool_call_results"][tool_name] one
-        dict with step_id, depends_on, args, result, columns and
-        filled_row_ids, the ids per column as a UInt32 Series.
+        dict with call_number, step_id, depends_on, args, result, columns
+        and filled_row_ids, the ids per column as a UInt32 Series.
     """
     if plan_context is None:
         return
@@ -623,12 +623,18 @@ def _record_check_result(
         )
         for column, is_filled in is_filled_exprs.items()
     }
-    # one record per check call, kept in the plan context. The plan
-    # validators find a planned step's check by its step_id and compare the
-    # args and depends_on with the step, and a check of a step that depends
-    # on this one reads filled_row_ids to count these cells as filled
+    # the order of the call among all check calls of every tool, so the
+    # newest check of a step is found across the tools' lists
+    call_number = 1 + sum(
+        len(records)
+        for records in plan_context['tool_call_results'].values()
+        if isinstance(records, list)
+    )
+    # one record per check call. The plan validators match a planned step
+    # to it by step_id, and checks of later steps read filled_row_ids
     plan_context['tool_call_results'].setdefault(tool_name, []).append(
         {
+            'call_number': call_number,
             'step_id': step_id,
             'depends_on': depends_on,
             # the args as the planner agent passed them to the check tool
@@ -638,6 +644,82 @@ def _record_check_result(
             'filled_row_ids': filled_row_ids,
         }
     )
+
+
+def _read_parent_fills(
+    plan_context: Optional[dict], step_id: str, depends_on: list[str]
+) -> tuple[Optional[str], dict[str, pl.Series]]:
+    """Read which cells a checked step's parents fill, from their newest
+    check records.
+
+    Args:
+        plan_context: The planner's context dict, or None outside the
+            planner, when no parent can be read.
+        step_id: The id of the step being checked, e.g. "step_3".
+        depends_on: The ids of its parents, e.g. ["step_1", "step_2"].
+
+    Returns:
+        A sentence for the planner and {} when a parent cannot be used,
+        else None and per column the ids of the rows any parent fills, e.g.
+        (None, {"unit_price": Series([1, 5]), "quantity": Series([6, 7,
+        8])}).
+    """
+    if plan_context is None or not depends_on:
+        return None, {}
+    if step_id in depends_on:
+        return (
+            f'{step_id} cannot wait for itself. Leave it out of depends_on.',
+            {},
+        )
+    # every check record of every tool
+    all_records = [
+        record
+        for records in plan_context['tool_call_results'].values()
+        if isinstance(records, list)
+        for record in records
+    ]
+    # per parent id its newest record, the one with the highest
+    # call_number, e.g. {"step_1": {...}}; a parent never checked is left out
+    newest_records = {}
+    for parent_id in depends_on:
+        parent_records = [
+            record for record in all_records if record['step_id'] == parent_id
+        ]
+        if parent_records:
+            newest_records[parent_id] = max(
+                parent_records, key=lambda record: record['call_number']
+            )
+    parents_without_pass = [
+        parent_id
+        for parent_id in depends_on
+        if parent_id not in newest_records
+        or newest_records[parent_id]['result'] != 'passed'
+    ]
+    if parents_without_pass:
+        names = ' and '.join(
+            [', '.join(parents_without_pass[:-1]), parents_without_pass[-1]]
+            if len(parents_without_pass) > 1
+            else parents_without_pass
+        )
+        verb = 'has' if len(parents_without_pass) == 1 else 'have'
+        return (
+            f'{names} {verb} no passing check. Check {names} first, then '
+            f'check this step again. If {names} cannot pass, change this '
+            f'step so it no longer needs {names}, and check it again.',
+            {},
+        )
+    # every parent passed its own check, so their fills count. Per column
+    # the ids of all parents that fill it, each id once
+    parent_fills: dict[str, list[pl.Series]] = {}
+    for parent_id in depends_on:
+        for column, row_ids in newest_records[parent_id][
+            'filled_row_ids'
+        ].items():
+            parent_fills.setdefault(column, []).append(row_ids)
+    return None, {
+        column: pl.concat(row_id_series).unique().sort()
+        for column, row_id_series in parent_fills.items()
+    }
 
 
 def _judge_step_check(
