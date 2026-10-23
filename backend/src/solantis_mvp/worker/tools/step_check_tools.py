@@ -4101,7 +4101,8 @@ def _pick_target_compute_examples(
     """Pick example rows of a target compute step for the planner.
 
     Args:
-        target_lf: The target dataset.
+        target_lf: The target dataset, with a "__parent_filled_<column>"
+            flag per target column, from `_mark_parent_fills`.
         target_columns: The target columns the step fills, e.g.
             ["market_value"].
         formulas: One SQL expression per target column, e.g.
@@ -4134,16 +4135,21 @@ def _pick_target_compute_examples(
             .then(formula_expr)
             .alias(f'__computed_{target_column}')
         )
-    # one row per target row with the input columns, the target columns and
-    # one computed column per target column, e.g. unit_price, quantity,
-    # market_value, __computed_market_value
+    # one row per target row with the input columns, the target columns,
+    # their parent flags and one computed column per target column, e.g.
+    # unit_price, quantity, market_value, __computed_market_value
     computed_lf = target_lf.select(
-        *formula_input_columns, *target_columns, *computed_exprs
+        *formula_input_columns,
+        *target_columns,
+        *[f'__parent_filled_{column}' for column in target_columns],
+        *computed_exprs,
     )
 
-    # per column, a row that misses the column and gets a computed value
+    # per column, a row that misses the column and gets a computed value,
+    # leaving out the cells a parent fills, which this step never fills
     filled_conditions = [
         pl.col(target_column).is_null()
+        & ~pl.col(f'__parent_filled_{target_column}')
         & pl.col(f'__computed_{target_column}').is_not_null()
         for target_column in target_columns
     ]
