@@ -2299,7 +2299,14 @@ def check_target_lookup_step(
           "missing": 84, "filled": 71, "cells_not_filled_count": 13,
           "causes": {"no other row with the same key has a value": 9,
           "other rows with the same key disagree": 4}, "known_compared":
-          316, "known_agreeing": 316}.
+          316, "known_agreeing": 316}. estimated is true when filled is an
+          upper bound. Some filled cells depend on a value a parent step
+          fills, which this check cannot see yet, and the parent may fill
+          fewer cells than its check claims once it runs.
+          filled_using_parent_values says how many such cells there are.
+          missing counts the empty cells this step is responsible for, not
+          those a parent step fills. filled counts the cells this step
+          fills, including those that wait for a parent's value.
         - example_filled_rows: up to 5 rows the lookup would fill, for
           missing values with different keys where possible.
         - example_known_rows: up to 5 rows that hold a value and whose key
@@ -2309,7 +2316,9 @@ def check_target_lookup_step(
         key hold. In this row from example_filled_rows, the empty
         "manager_name" would get "Mara Lind": {"target": {"department_id":
         "D12", "manager_name": null}, "key_group_values": {"manager_name":
-        ["Mara Lind"]}}.
+        ["Mara Lind"]}}. A cell a parent step fills shows "<filled by
+        step_1>" in target, and a value list that waits for a parent
+        ["<filled once step_1 fills department_id>"].
         Returns one sentence naming the problem instead when a column does
         not exist, a list is empty, or a column is in both lists.
     """
@@ -4695,7 +4704,10 @@ def check_target_compute_step(
           cells depend on a value a parent step fills, which this check
           cannot see yet, and the parent may fill fewer cells than its
           check claims once it runs. filled_using_parent_values says how
-          many such cells there are.
+          many such cells there are. missing counts the empty cells this
+          step is responsible for, not those a parent step fills. filled
+          counts the cells this step fills, including those that wait for a
+          parent's value.
         - example_filled_rows: up to 5 rows the step would fill, taking
           the target columns in turn.
         - example_known_rows: up to 5 rows that hold a value the formula
