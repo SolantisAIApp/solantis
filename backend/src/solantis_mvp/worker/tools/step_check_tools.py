@@ -1155,9 +1155,14 @@ def _judge_step_check(
                     f', because {no_value_text} them, although their inputs '
                     'have values'
                 )
+        # "only 0 of 5 agree" reads oddly, so none agreeing gets its own
+        # wording, e.g. "no known value agrees with `catalog` (0 of 5)"
         disagreement_text = (
-            f'only {known_agreeing_count:,} of {known_compared_count:,} known '
-            f'values agree with {source_reference}'
+            f'no known value agrees with {source_reference} '
+            f'(0 of {known_compared_count:,})'
+            if known_agreeing_count == 0
+            else f'only {known_agreeing_count:,} of {known_compared_count:,} '
+            f'known values agree with {source_reference}'
         )
         if values_disagree:
             columns_with_disagreeing_known_values.add(column)
@@ -1208,8 +1213,8 @@ def _judge_step_check(
             )
             still_missing_count = sum(still_missing_counts.values())
             # one value still missing reads in the singular, e.g. "1 value
-            # is still missing ... fill it"
-            is_one_value = still_missing_count == 1 and not is_estimate
+            # is still missing ... fill it", estimated or not
+            is_one_value = still_missing_count == 1
             values_text = (
                 '1 value is'
                 if is_one_value
@@ -1343,7 +1348,7 @@ def _judge_step_check(
     # and taken out first, e.g. "step_1 already fills every missing value in
     # `quantity`, so take it out of this step. "
     take_out_text = ''.join(
-        f'{reason}, so take it out of this step. '
+        f'{reason}, so take the column out of this step. '
         for reason in nothing_left_reasons.values()
     )
     failed_columns_text = ', '.join(f'`{column}`' for column in failure_reasons)
@@ -1440,11 +1445,13 @@ def _judge_step_check(
     # every column failed, so the planner looks for another way to fill
     # them and records a column as not fillable only when there is none
     if every_column_failed:
+        # "fill it" for one failed column, "fill them" for several
+        failed_columns_word = 'it' if len(failure_reasons) == 1 else 'them'
         return 'failed', (
             f'{take_out_text}{step_name.capitalize()} does not give the '
             f'values of {failed_columns_text}. {reasons_text} Look for '
-            f'another way to fill them: {other_ways}, and check that step. '
-            f'{not_fillable_text}'
+            f'another way to fill {failed_columns_word}: {other_ways}, and '
+            f'check that step. {not_fillable_text}'
         )
     # some columns failed, so the planner checks the step again without
     # them and looks for another way to fill the failed ones
