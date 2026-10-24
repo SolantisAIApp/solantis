@@ -4221,13 +4221,15 @@ def _pick_web_lookup_examples(
     key_columns: list[str],
     target_columns: list[str],
     target_schema: pl.Schema,
+    parent_steps: dict[str, list[str]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Pick example rows of a web lookup step for the planner.
 
     Args:
         keys_df: The rows to look up grouped by key, from
             `_group_target_by_web_key`, with per column each key's missing
-            cells and known value.
+            cells and known value, and the keys a parent fills flagged in
+            `__key_filled_by_parent`.
         missing_found_df: The missing test keys with what extract found,
             from `_look_up_web_test_keys`, collected.
         known_found_df: The known test keys with what extract found, the
@@ -4237,11 +4239,14 @@ def _pick_web_lookup_examples(
             ["context_window_tokens"].
         target_schema: The target dataset's column types, to read the found
             values the way the step writes them.
+        parent_steps: Per column the parent step_ids that fill it, e.g.
+            {"model_slug": ["step_1"]}, or {} without parents.
 
     Returns:
-        Up to 5 tested missing keys the web found a value for, and up to 5
-        tested known keys the web found a value for, those that disagree
-        first, each as `_build_web_lookup_example` builds it.
+        Up to 5 tested missing keys the web found a value for, then keys a
+        parent fills up to 5 in all, and up to 5 tested known keys the web
+        found a value for, those that disagree first, each as
+        `_build_web_lookup_example` builds it.
     """
     tested_dfs = []
     for found_df in (missing_found_df, known_found_df):
@@ -4271,6 +4276,23 @@ def _pick_web_lookup_examples(
     filled_rows = _pick_rows_column_by_column(
         missing_rows_df, missing_filled_conditions, CHECK_EXAMPLE_ROW_COUNT
     )
+    # rows the web found values for show real values, so they come first;
+    # keys a parent fills only fill up the five, at random, which still
+    # beats showing no example at all
+    if len(filled_rows) < CHECK_EXAMPLE_ROW_COUNT:
+        # the keys a parent fills whose row misses a target column
+        waiting_keys_df = keys_df.filter(
+            pl.col('__key_filled_by_parent'),
+            pl.any_horizontal(
+                pl.col(f'__missing_count_{target_column}') > 0
+                for target_column in target_columns
+            ),
+        )
+        filled_rows += (
+            waiting_keys_df.sample(fraction=1.0, shuffle=True)
+            .head(CHECK_EXAMPLE_ROW_COUNT - len(filled_rows))
+            .to_dicts()
+        )
 
     # --- Known examples ---
     # per column, a key whose known value and found value can be compared,
@@ -4320,11 +4342,15 @@ def _pick_web_lookup_examples(
     # _build_web_lookup_example turns each picked row into one
     # {"target", "web"} dict
     filled_examples = [
-        _build_web_lookup_example(row, key_columns, target_columns)
+        _build_web_lookup_example(
+            row, key_columns, target_columns, parent_steps
+        )
         for row in filled_rows
     ]
     known_examples = [
-        _build_web_lookup_example(row, key_columns, target_columns)
+        _build_web_lookup_example(
+            row, key_columns, target_columns, parent_steps
+        )
         for row in disagreeing_rows + agreeing_rows
     ]
     return filled_examples, known_examples
@@ -4543,6 +4569,7 @@ def check_web_lookup_step(
         key_columns,
         target_columns,
         target_lf.collect_schema(),
+        parent_steps,
     )
 
     # --- Write the summary ---
