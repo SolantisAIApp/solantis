@@ -1760,14 +1760,13 @@ def check_source_join_step(
           {"column": "manager_name", "missing": 84, "filled": 71,
           "cells_not_filled_count": 13, "causes": {"target key not in
           source": 9, "matched source rows disagree": 4},
-          "known_compared": 316, "known_agreeing": 316}. estimated is true
-          when filled is an upper bound. Some filled cells depend on a value
-          a parent step fills, which this check cannot see yet, and the
-          parent may fill fewer cells than its check claims once it runs.
-          filled_using_parent_values says how many such cells there are.
-          missing counts the empty cells this step is responsible for, not
-          those a parent step fills. filled counts the cells this step
-          fills, including those that wait for a parent's value.
+          "known_compared": 316, "known_agreeing": 316}.
+          If you list steps in depends_on, missing excludes the cells those
+          parent steps fill. filled_using_parent_values holds the count of
+          missing values this step can fill only after the parent steps
+          have filled their values. When it is above 0, estimated is true,
+          since the check counts these cells before the parent's values
+          exist and this count holds only if the parent delivers them.
         - example_filled_rows: up to 5 rows the join would fill, for
           missing values with different keys where possible.
         - example_known_rows: up to 5 rows that hold a value and whose key
@@ -2626,14 +2625,13 @@ def check_target_lookup_step(
           "missing": 84, "filled": 71, "cells_not_filled_count": 13,
           "causes": {"no other row with the same key has a value": 9,
           "other rows with the same key disagree": 4}, "known_compared":
-          316, "known_agreeing": 316}. estimated is true when filled is an
-          upper bound. Some filled cells depend on a value a parent step
-          fills, which this check cannot see yet, and the parent may fill
-          fewer cells than its check claims once it runs.
-          filled_using_parent_values says how many such cells there are.
-          missing counts the empty cells this step is responsible for, not
-          those a parent step fills. filled counts the cells this step
-          fills, including those that wait for a parent's value.
+          316, "known_agreeing": 316}.
+          If you list steps in depends_on, missing excludes the cells those
+          parent steps fill. filled_using_parent_values holds the count of
+          missing values this step can fill only after the parent steps
+          have filled their values. When it is above 0, estimated is true,
+          since the check counts these cells before the parent's values
+          exist and this count holds only if the parent delivers them.
         - example_filled_rows: up to 5 rows the lookup would fill, for
           missing values with different keys where possible.
         - example_known_rows: up to 5 rows that hold a value and whose key
@@ -5436,14 +5434,13 @@ def check_target_compute_step(
           "cells_not_filled_count": 9, "causes": {"formula input empty":
           9}, "known_compared": 210, "known_agreeing": 210, "formula":
           "principal * annual_rate / 12", "empty_inputs": {"annual_rate":
-          9}}. estimated is true when filled is an upper bound. Some filled
-          cells depend on a value a parent step fills, which this check
-          cannot see yet, and the parent may fill fewer cells than its
-          check claims once it runs. filled_using_parent_values says how
-          many such cells there are. missing counts the empty cells this
-          step is responsible for, not those a parent step fills. filled
-          counts the cells this step fills, including those that wait for a
-          parent's value.
+          9}}.
+          If you list steps in depends_on, missing excludes the cells those
+          parent steps fill. filled_using_parent_values holds the count of
+          missing values this step can fill only after the parent steps
+          have filled their values. When it is above 0, estimated is true,
+          since the check counts these cells before the parent's values
+          exist and this count holds only if the parent delivers them.
         - example_filled_rows: up to 5 rows the step would fill, taking
           the target columns in turn.
         - example_known_rows: up to 5 rows that hold a value the formula
