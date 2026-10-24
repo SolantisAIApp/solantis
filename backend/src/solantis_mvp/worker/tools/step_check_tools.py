@@ -4439,11 +4439,20 @@ def check_web_lookup_step(
           "known_compared": 7, "known_agreeing": 6,
           "missing_values_to_look_up": 120, "missing_values_tested": 8,
           "missing_values_found": 6, "estimated": true}.
+          If you list steps in depends_on, missing excludes the cells those
+          parent steps fill. filled_using_parent_values holds the count of
+          missing values this step can fill only after the parent steps
+          have filled their values. When it is above 0, estimated is true,
+          since the check counts these cells before the parent's values
+          exist and this count holds only if the parent delivers them.
         - example_filled_rows: up to 5 tested keys with a missing value
           that the web found, each showing the target's values next to the
           web's, e.g. {"target": {"arrival_airport_code": "LIS",
           "arrival_city": null}, "web": {"arrival_city": "Lisbon",
-          "arrival_city_url": "https://airports.example.com/LIS"}}.
+          "arrival_city_url": "https://airports.example.com/LIS"}}. A key a
+          parent step fills shows "<filled by step_1>" in target, and its
+          web value and URL "<filled once step_1 fills
+          arrival_airport_code>".
         - example_known_rows: up to 5 tested keys with a known value that
           the web found, the disagreeing ones first.
         Returns one sentence naming the problem instead when an argument is
