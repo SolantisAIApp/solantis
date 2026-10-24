@@ -727,6 +727,9 @@ def _record_check_result(
     tool_name: str,
     step_id: str,
     depends_on: list[str],
+    strategy: Literal[
+        'source_join', 'target_lookup', 'web_lookup', 'target_compute'
+    ],
     args: dict[str, Any],
     check_output: dict[str, Any],
     rows_lf: pl.LazyFrame,
@@ -742,6 +745,8 @@ def _record_check_result(
         step_id: The step id the planner gave the check, e.g. "step_2".
         depends_on: The step ids the planner gave as the step's parents,
             e.g. ["step_1"].
+        strategy: The strategy of the step the tool checks, e.g.
+            "source_join", shown in the passing checks of later replies.
         args: The planner's arguments of the call, e.g. {"target_columns":
             ["city"], "key_columns": ["office_id"]}.
         check_output: The reply dict, read for its result and columns.
@@ -753,8 +758,8 @@ def _record_check_result(
 
     Returns:
         None. Appends to plan_context["tool_call_results"][tool_name] one
-        dict with call_number, step_id, depends_on, args, result, columns
-        and filled_row_ids, the ids per column as a UInt32 Series.
+        dict with call_number, step_id, depends_on, strategy, args, result,
+        columns and filled_row_ids, the ids per column as a UInt32 Series.
     """
     if plan_context is None:
         return
@@ -784,6 +789,7 @@ def _record_check_result(
             'call_number': call_number,
             'step_id': step_id,
             'depends_on': depends_on,
+            'strategy': strategy,
             # the args as the planner agent passed them to the check tool
             'args': args,
             'result': check_output['result'],
