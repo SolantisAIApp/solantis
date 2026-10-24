@@ -2883,6 +2883,32 @@ def _build_row_is_looked_up_check(
     return row_is_looked_up
 
 
+def _build_key_filled_by_parent_check(key_columns: list[str]) -> pl.Expr:
+    """Build the expression that is True in a row whose key is empty now
+    and complete once its parent steps have run.
+
+    Args:
+        key_columns: The key columns, e.g. ["provider", "model_slug"].
+
+    Returns:
+        The expression, True where at least one key column is empty and
+        every key column holds a value or is filled by a parent, read from
+        the "__parent_filled_<column>" flags of `_mark_parent_fills`.
+    """
+    # the key is empty now, at least one key column has no value
+    key_empty_now = pl.any_horizontal(
+        pl.col(column).is_null() for column in key_columns
+    )
+    # the key is complete once the parents have run. Each key column has a
+    # value then if it has one now or a parent fills it, so "or" per column,
+    # and every key column needs one, so all_horizontal across them
+    key_complete_after_parents = pl.all_horizontal(
+        pl.col(column).is_not_null() | pl.col(f'__parent_filled_{column}')
+        for column in key_columns
+    )
+    return key_empty_now & key_complete_after_parents
+
+
 def _group_target_by_web_key(
     target_lf: pl.LazyFrame,
     target_columns: list[str],
@@ -2928,12 +2954,7 @@ def _group_target_by_web_key(
     # a row whose key is empty now and complete once its parents have run.
     # At least one key column is empty, and every key column holds a value
     # or is filled by a parent
-    key_filled_by_parent = pl.any_horizontal(
-        pl.col(column).is_null() for column in key_columns
-    ) & pl.all_horizontal(
-        pl.col(column).is_not_null() | pl.col(f'__parent_filled_{column}')
-        for column in key_columns
-    )
+    key_filled_by_parent = _build_key_filled_by_parent_check(key_columns)
     # the filter rows_covered applies to these rows as to any other
     for name, values in rows_covered.items():
         key_filled_by_parent = key_filled_by_parent & pl.col(name).is_in(values)
@@ -3389,25 +3410,43 @@ def _count_web_lookup_results(
     keys_df: pl.DataFrame,
     missing_found_df: pl.DataFrame,
     known_found_df: pl.DataFrame,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, pl.Series]]:
     """Count what a web lookup step would fill, per column and per site.
 
-    The causes that need no request are counted on every row. The others
-    come from the tested keys, exactly when every key with a missing value
-    was tested, else as an estimate from the tested keys' shares. A found
-    value counts only when it reads as the column's type, the way the
-    step reads it, so the check never counts a fill the step cannot make.
+    The counts per target column:
+    - missing: the column's empty cells, not counting cells a parent
+      step fills. Exact.
+    - row excluded by step filter, target key empty: missing cells
+      outside rows_covered, and missing cells whose key is empty and not
+      filled by a parent. Exact.
+    - filled: the cells of the tested keys the web found a value for,
+      plus the cells of the untested keys counted as filled. Of the
+      untested keys, round(found / tested x untested) are chosen at
+      random to count as filled, found and tested being the numbers of
+      tested keys. Exact when every key was tested, else an estimate.
+    - no web page returned, value not found in web source: the cells of
+      the tested keys without a page or a value, plus the cells of the
+      untested keys not counted as filled, split in the same shares as
+      the tested keys. Exact when every key was tested, else estimates.
+    Untested keys are the keys the step looks up that were not in the
+    sample tested on the web, including every key a parent fills, which
+    cannot be tested. A found value counts only when it reads as the
+    column's type, the way the step reads it.
 
     Args:
-        target_lf: The target dataset.
+        target_lf: The target dataset, with a "__parent_filled_<column>"
+            flag per key and target column, from `_mark_parent_fills`.
         target_columns: The target columns the step fills, e.g.
             ["context_window_tokens"].
         key_columns: The key columns, e.g. ["model_slug"].
         rows_covered: The filter column values a row must have to be looked
             up, e.g. {"provider": ["Anthropic"]}; empty for every row.
         keys_df: The rows to look up grouped by key, from
-            `_group_target_by_web_key`, with per column each key's missing
-            cells and known value.
+            `_group_target_by_web_key`. Per target column it holds each
+            key's missing cell count, their row ids, and the value the
+            key's rows already hold in that column, which the web's value
+            is compared with. The keys a parent fills are flagged in
+            `__key_filled_by_parent`.
         missing_found_df: The missing test keys with what extract found,
             from `_look_up_web_test_keys`, collected. Per test key
             `__page_returned` and per column the found text and its URL in
@@ -3416,18 +3455,29 @@ def _count_web_lookup_results(
             same way.
 
     Returns:
-        Per target column its counts, with the causes only when any, and
-        per site the found values it gave, the most first. Example:
+        Three values:
+        - column_results: per target column its counts, with the causes
+          only when any. filled_using_parent_values is there only when
+          cells of keys a parent fills count as filled, and estimated only
+          when some keys were untested.
+        - sources: per site the found values it gave, the most first.
+        - filled_row_ids: per target column the row ids of the cells this
+          step counts as filled, as many as filled, for the check's record.
+          Cells parent steps fill are not in it.
+        Example:
             ([{"column": "context_window_tokens", "missing": 10,
                "filled": 9, "cells_not_filled_count": 1,
                "causes": {"value not found in web source": 1},
                "known_values_to_look_up": 4, "known_values_tested": 4,
                "known_compared": 4,
                "known_agreeing": 4, "missing_values_to_look_up": 10,
-               "missing_values_tested": 8, "missing_values_found": 7}],
+               "missing_values_tested": 8, "missing_values_found": 7,
+               "estimated": True}],
              [{"site": "inworld.ai", "values_from_source": 4,
                "known_values_from_source": 3,
-               "known_values_from_source_agreeing": 3}])
+               "known_values_from_source_agreeing": 3}],
+             {"context_window_tokens": Series([0, 2, 3, 5, 6, 7, 8, 9,
+               11])})
     """
     target_schema = target_lf.collect_schema()
 
@@ -3444,11 +3494,22 @@ def _count_web_lookup_results(
             filter_values
         )
     key_columns_not_null = pl.all_horizontal(pl.col(key_columns).is_not_null())
+    key_filled_by_parent = _build_key_filled_by_parent_check(key_columns)
     exact_count_exprs = []
     for column in target_columns:
-        missing = pl.col(column).is_null()
+        # a cell a parent fills is the parent's to fill, not this step's
+        missing = pl.col(column).is_null() & ~pl.col(
+            f'__parent_filled_{column}'
+        )
         missing_outside_filter = missing & ~row_in_filter
-        missing_with_empty_key = missing & row_in_filter & ~key_columns_not_null
+        missing_with_empty_key = (
+            missing
+            & row_in_filter
+            & ~key_columns_not_null
+            # a row whose empty key a parent fills is looked up once the
+            # parent has run, so its key does not count as empty
+            & ~key_filled_by_parent
+        )
         exact_count_exprs.append(
             pl.struct(
                 missing.sum().alias('missing'),
@@ -3465,6 +3526,8 @@ def _count_web_lookup_results(
     # one frame per column of its found values with their site and, for a
     # known key, whether the value agreed, for the sources of the whole step
     source_frames = []
+    # per column the row ids of the cells this step counts as filled
+    filled_row_ids: dict[str, pl.Series] = {}
     for column in target_columns:
         missing_count_column_name = f'__missing_count_{column}'
         known_column_name = f'__known_{column}'
@@ -3512,49 +3575,136 @@ def _count_web_lookup_results(
         compared_df = compared_df.with_columns(agrees.alias('__agrees'))
 
         # ============================================================
-        #  MISSING VALUES — count the missing cells the tested keys
-        #  fill, and scale the counts to all keys when only a sample
-        #  was tested
+        #  MISSING VALUES — count what the sample keys fill, then choose
+        #  at random which untested keys count as filled, at the sample
+        #  keys' found share
         # ============================================================
-        # all keys with a missing cell in this column, and the tested ones
-        to_look_up_df = keys_df.filter(pl.col(missing_count_column_name) > 0)
-        tested_df = (
+        # In the names below, sample_ is about the keys tested on the web,
+        # and target_ about all keys and cells the step looks up in the
+        # target, some of them estimates when keys were left untested
+
+        # per key the row ids of its missing cells in this column. The
+        # check's record needs them, so it lists exactly the cells this step
+        # counts as filled
+        missing_ids_column_name = f'__missing_ids_{column}'
+        # all keys with a missing cell in this column, keys a parent fills
+        # included
+        target_keys_df = keys_df.filter(pl.col(missing_count_column_name) > 0)
+        # the sample keys missing this column, one row per key with what the
+        # web found for it, its missing cells and their row ids, e.g.
+        #   model_slug | __page_returned | __found | site
+        #   claude-a   | true            | 200000  | platform.claude.com
+        #   claude-b   | false           | null    | no URL given
+        #   ... and __missing_count_<column> 2, 1 and
+        #   __missing_ids_<column> [0, 3], [1]
+        sample_keys_df = (
             missing_found_df.join(
-                keys_df.select(*key_columns, missing_count_column_name),
+                keys_df.select(
+                    *key_columns,
+                    missing_count_column_name,
+                    missing_ids_column_name,
+                ),
                 on=key_columns,
                 how='left',
             )
             .filter(pl.col(missing_count_column_name) > 0)
             .with_columns(found_value, site)
         )
+        sample_found_keys_df = sample_keys_df.filter(
+            pl.col('__found').is_not_null()
+        )
+        # the keys not tested on the web, all keys minus the sample keys. A
+        # key a parent fills has an empty key part, which equals nothing in
+        # a join, so the anti join always keeps it
+        untested_keys_df = target_keys_df.join(
+            sample_keys_df.select(key_columns), on=key_columns, how='anti'
+        )
+        # a running number per untested key, 0, 1, 2, ..., so the keys
+        # counted as filled below can be told from the others; a join on the
+        # key columns cannot match the keys a parent fills
+        untested_keys_df = untested_keys_df.with_row_index('__untested_number')
+
+        # the share of sample keys the web found a value for, which the
+        # untested keys are taken to have too
+        if sample_keys_df.height:
+            sample_found_share = (
+                sample_found_keys_df.height / sample_keys_df.height
+            )
+        # no sample key, since every key comes from a parent and none can be
+        # looked up yet; all count as filled, an upper bound, and the column
+        # passes unverified
+        elif untested_keys_df['__key_filled_by_parent'].all():
+            sample_found_share = 1.0
+        # no sample key, though keys exist now. _pick_web_test_keys always
+        # tests one, so this does not happen. If it did, the share above
+        # would count every key as filled with nothing looked up, so it is 0
+        else:
+            sample_found_share = 0.0
+        # the untested keys that count as filled, round(found / tested x
+        # untested) of them chosen at random without repeats, e.g. 84 of 112
+        # when 6 of 8 sample keys were found
+        target_untested_keys_filled_df = untested_keys_df.sample(
+            n=round(sample_found_share * untested_keys_df.height)
+        )
+
         # a found key fills all its missing cells, so every count below is
         # in cells, each key weighted by its missing count
-        requested_cells = to_look_up_df[missing_count_column_name].sum()
-        tested_cells = tested_df[missing_count_column_name].sum()
-        filled_tested_cells = tested_df.filter(pl.col('__found').is_not_null())[
-            missing_count_column_name
-        ].sum()
-        no_page_tested_cells = tested_df.filter(~pl.col('__page_returned'))[
-            missing_count_column_name
-        ].sum()
-        if tested_df.height == to_look_up_df.height or tested_cells == 0:
-            # every key with a missing value was tested, so the counts are
-            # exact; a column no tested key misses counts nothing as filled
-            filled = filled_tested_cells
-            no_page = no_page_tested_cells
-        else:
-            # a sample was tested, so each tested cell stands for this many
-            # requested cells, e.g. 15 when 8 tested keys hold 10 of the 150
-            # requested cells
-            cells_per_tested_cell = requested_cells / tested_cells
-            filled = round(filled_tested_cells * cells_per_tested_cell)
-            no_page = min(
-                round(no_page_tested_cells * cells_per_tested_cell),
-                requested_cells - filled,
+        target_requested_cells = target_keys_df[missing_count_column_name].sum()
+        # the found sample keys' cells, exact, and the untested keys' cells
+        # that count as filled, an estimate
+        target_filled_cells = (
+            sample_found_keys_df[missing_count_column_name].sum()
+            + target_untested_keys_filled_df[missing_count_column_name].sum()
+        )
+        # the filled cells whose key a parent fills, so they wait for it
+        target_filled_using_parent_values_cells = (
+            target_untested_keys_filled_df.filter(
+                pl.col('__key_filled_by_parent')
+            )[missing_count_column_name].sum()
+        )
+        # the sample cells the web found no value for, and those of them
+        # whose request returned no page
+        sample_failed_cells = sample_keys_df.filter(
+            pl.col('__found').is_null()
+        )[missing_count_column_name].sum()
+        sample_no_page_cells = sample_keys_df.filter(
+            ~pl.col('__page_returned')
+        )[missing_count_column_name].sum()
+        # the target cells not counted as filled, sample and untested alike
+        target_not_filled_cells = target_requested_cells - target_filled_cells
+        # the sample's no-page share of its failed cells, applied to the
+        # target cells not filled, e.g. 30 cells give 15 when 1 of 2 failed
+        # sample cells got no page. Exact when every key was tested
+        target_no_page_cells = (
+            round(
+                target_not_filled_cells
+                * sample_no_page_cells
+                / sample_failed_cells
             )
-        # the rest of the requested cells, so filled and causes add up to
-        # the column's missing cells
-        not_found = requested_cells - filled - no_page
+            if sample_failed_cells
+            else 0
+        )
+        # the other cells not filled got a page without the value. Taking
+        # them as the rest makes filled and the causes add up to the
+        # column's missing cells, whatever the rounding
+        target_not_found_cells = target_not_filled_cells - target_no_page_cells
+        # the row ids of the cells counted as filled, as many as
+        # target_filled_cells
+        filled_row_ids[column] = (
+            # stacks the two columns of id lists into one
+            pl.concat(
+                [
+                    sample_found_keys_df[missing_ids_column_name],
+                    target_untested_keys_filled_df[missing_ids_column_name],
+                ]
+            )
+            # one id per row; an empty list explodes into a null, dropped
+            .explode()
+            .drop_nulls()
+            .cast(pl.UInt32)
+            # the ids in target order
+            .sort()
+        )
 
         # ============================================================
         #  COLUMN RESULT — build the column's counts, the fields every
@@ -3564,17 +3714,21 @@ def _count_web_lookup_results(
         result: dict[str, Any] = {
             'column': column,
             'missing': missing_count,
-            'filled': filled,
-            'cells_not_filled_count': missing_count - filled,
+            'filled': target_filled_cells,
         }
+        if target_filled_using_parent_values_cells:
+            result['filled_using_parent_values'] = (
+                target_filled_using_parent_values_cells
+            )
+        result['cells_not_filled_count'] = missing_count - target_filled_cells
         # the causes in the order they are checked, only those with cells
         cause_counts = {
             'row excluded by step filter': exact_counts[column][
                 'outside filter'
             ],
             'target key empty': exact_counts[column]['empty key'],
-            'no web page returned': no_page,
-            'value not found in web source': not_found,
+            'no web page returned': target_no_page_cells,
+            'value not found in web source': target_not_found_cells,
         }
         causes = {}
         for cause, cell_count in cause_counts.items():
@@ -3588,16 +3742,18 @@ def _count_web_lookup_results(
         result['known_values_tested'] = known_df.height
         result['known_compared'] = compared_df.height
         result['known_agreeing'] = int(compared_df['__agrees'].sum())
-        result['missing_values_to_look_up'] = to_look_up_df.height
-        result['missing_values_tested'] = tested_df.height
-        result['missing_values_found'] = int(
-            tested_df['__found'].is_not_null().sum()
-        )
+        result['missing_values_to_look_up'] = target_keys_df.height
+        result['missing_values_tested'] = sample_keys_df.height
+        result['missing_values_found'] = sample_found_keys_df.height
+        # untested keys make filled and the two web causes estimates, which
+        # the plan review page marks as such
+        if untested_keys_df.height:
+            result['estimated'] = True
         column_results.append(result)
 
         # the found values of this column for the sources, missing then known
         source_frames.append(
-            tested_df.filter(pl.col('__found').is_not_null()).select(
+            sample_found_keys_df.select(
                 'site',
                 pl.lit(False).alias('is_known'),
                 pl.lit(False).alias('agrees'),
@@ -3626,7 +3782,7 @@ def _count_web_lookup_results(
         )
         .sort(['values_from_source', 'site'], descending=[True, False])
     )
-    return column_results, sources_df.to_dicts()
+    return column_results, sources_df.to_dicts(), filled_row_ids
 
 
 def _write_web_lookup_summary(
