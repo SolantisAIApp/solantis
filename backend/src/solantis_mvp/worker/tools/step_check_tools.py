@@ -548,34 +548,42 @@ def _join_step_ids(step_ids: list[str]) -> str:
     )
 
 
-def _write_parent_fill_texts(
+def _write_fill_count_text(
     column_result: dict[str, Any], depends_on: list[str]
-) -> tuple[str, str]:
-    """Write the two parts of a summary line that say a column's count
-    depends on parent steps, so it is an upper bound.
+) -> str:
+    """Write the part of a summary line that says how many of a column's
+    missing values the step would fill, an upper bound when some depend on
+    parent steps.
 
     Args:
-        column_result: The column's counts, with filled_using_parent_values
-            when some filled cells depend on a parent's fill.
+        column_result: The column's counts, with missing, filled and
+            filled_using_parent_values when some filled cells depend on a
+            parent's fill.
         depends_on: The step's parents, e.g. ["step_1", "step_2"], or []
             without parents.
 
     Returns:
-        The text before the count and the text after it, e.g. ("up to ",
-        "; 5 depend on values that step_1 and step_2 fill"), or ("", "")
-        when no filled cell depends on a parent.
+        The text, e.g. "5 of 8 missing values would be filled", or "up to 5
+        of 5 missing values would be filled; 5 depend on values that step_1
+        and step_2 fill", or "no missing value left to fill" when parents
+        fill every missing value or the column has none.
     """
+    if column_result['missing'] == 0:
+        return 'no missing value left to fill'
+    count_text = (
+        f'{column_result["filled"]:,} of {column_result["missing"]:,} '
+        'missing values would be filled'
+    )
     using_parent_values_count = column_result.get(
         'filled_using_parent_values', 0
     )
     if not using_parent_values_count:
-        return '', ''
+        return count_text
     depend_verb = 'depends' if using_parent_values_count == 1 else 'depend'
     fill_verb = 'fills' if len(depends_on) == 1 else 'fill'
     return (
-        'up to ',
-        f'; {using_parent_values_count:,} {depend_verb} on values that '
-        f'{_join_step_ids(depends_on)} {fill_verb}',
+        f'up to {count_text}; {using_parent_values_count:,} {depend_verb} '
+        f'on values that {_join_step_ids(depends_on)} {fill_verb}'
     )
 
 
@@ -664,20 +672,14 @@ def _write_source_join_summary(
             f' {count:,} left empty: {cause}.'
             for cause, count in column_result.get('causes', {}).items()
         )
-        # a count that holds cells filled with a key a parent fills is an
-        # upper bound, e.g. "up to 474 of 521 ...; 2 depend on values that
-        # step_1 fills"
-        bound_text, parents_text = _write_parent_fill_texts(
-            column_result, depends_on
-        )
         # one line per column, e.g. "`unit_price_usd` from
         # `catalog_price_usd`: 5 of 5 missing values would be filled. Known
-        # values: 8 of 8 agree."
+        # values: 8 of 8 agree.", with "up to 474 of 521 ...; 2 depend on
+        # values that step_1 fills" when parents fill some keys
         summary_lines.append(
             f'`{column_result["column"]}` from `{source_column}`: '
-            f'{bound_text}{column_result["filled"]:,} of '
-            f'{column_result["missing"]:,} missing values would be filled'
-            f'{parents_text}.{cause_text} '
+            f'{_write_fill_count_text(column_result, depends_on)}.'
+            f'{cause_text} '
             f'{_write_known_values_text(column_result, "join")}'
         )
     return '\n'.join(summary_lines)
@@ -2321,18 +2323,14 @@ def _write_target_lookup_summary(
             f' {count:,} left empty: {cause}.'
             for cause, count in column_result.get('causes', {}).items()
         )
-        # a count that holds cells filled with a parent's key or value is an
-        # upper bound, e.g. "up to 4 of 6 ...; 2 depend on values that
-        # step_1 fills"
-        bound_text, parents_text = _write_parent_fill_texts(
-            column_result, depends_on
-        )
         # one line per column, e.g. "`unit_price`: 2 of 2 missing values
-        # would be filled. Known values: 8 of 8 agree."
+        # would be filled. Known values: 8 of 8 agree.", with "up to 4 of 6
+        # ...; 2 depend on values that step_1 fills" when parents fill some
+        # keys or values
         summary_lines.append(
-            f'`{column_result["column"]}`: {bound_text}'
-            f'{column_result["filled"]:,} of {column_result["missing"]:,} '
-            f'missing values would be filled{parents_text}.{cause_text} '
+            f'`{column_result["column"]}`: '
+            f'{_write_fill_count_text(column_result, depends_on)}.'
+            f'{cause_text} '
             f'{_write_known_values_text(column_result, "lookup")}'
         )
     return '\n'.join(summary_lines)
@@ -5087,17 +5085,12 @@ def _write_target_compute_summary(
             cause_texts.append(
                 f' {no_value_count:,} left empty: formula gives no value.'
             )
-        # a count that holds cells filled with a parent's input is an upper
-        # bound, e.g. "up to 5 of 5 ...; 5 depend on values that step_1
-        # and step_2 fill"
-        bound_text, parents_text = _write_parent_fill_texts(
-            column_result, depends_on
-        )
+        # one line per column, with "up to 5 of 5 ...; 5 depend on values
+        # that step_1 and step_2 fill" when parents fill some inputs
         summary_lines.append(
             f'`{column_result["column"]}` = `{column_result["formula"]}`: '
-            f'{bound_text}{column_result["filled"]:,} of '
-            f'{column_result["missing"]:,} missing values would be filled'
-            f'{parents_text}.{"".join(cause_texts)} '
+            f'{_write_fill_count_text(column_result, depends_on)}.'
+            f'{"".join(cause_texts)} '
             f'{_write_known_values_text(column_result, "formula")}'
         )
     return '\n'.join(summary_lines)
