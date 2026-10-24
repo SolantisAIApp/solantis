@@ -758,8 +758,9 @@ def _record_check_result(
 
     Returns:
         None. Appends to plan_context["tool_call_results"][tool_name] one
-        dict with call_number, step_id, depends_on, strategy, args, result,
-        columns and filled_row_ids, the ids per column as a UInt32 Series.
+        dict with call_number, step_id, depends_on, parent_call_numbers,
+        strategy, args, result, estimated_confidence, columns and
+        filled_row_ids, the ids per column as a UInt32 Series.
     """
     if plan_context is None:
         return
@@ -782,6 +783,17 @@ def _record_check_result(
         for records in plan_context['tool_call_results'].values()
         if isinstance(records, list)
     )
+    # the call_number of each parent's current check, the one this check
+    # counted the parent's fills from; the check goes stale once a parent
+    # passes a newer check
+    current_passed_checks, _ = _find_current_checks(plan_context)
+    # per parent step id the call_number of its current check, e.g.
+    # {"step_1": 1, "step_2": 2}
+    parent_call_numbers = {
+        parent_id: current_passed_checks[parent_id]['call_number']
+        for parent_id in depends_on
+        if parent_id in current_passed_checks
+    }
     # one record per check call. The plan validators match a planned step
     # to it by step_id, and checks of later steps read filled_row_ids
     plan_context['tool_call_results'].setdefault(tool_name, []).append(
@@ -789,21 +801,101 @@ def _record_check_result(
             'call_number': call_number,
             'step_id': step_id,
             'depends_on': depends_on,
+            'parent_call_numbers': parent_call_numbers,
             'strategy': strategy,
             # the args as the planner agent passed them to the check tool
             'args': args,
             'result': check_output['result'],
+            # the reply's confidence, None for a failed check, which has none
+            'estimated_confidence': check_output.get('estimated_confidence'),
             'columns': check_output['columns'],
             'filled_row_ids': filled_row_ids,
         }
     )
 
 
+def _find_current_checks(
+    plan_context: dict,
+) -> tuple[dict[str, dict[str, Any]], set[str]]:
+    """Find the current check of every step id, across all check tools.
+
+    A step's current check is its newest check that passed. A failed check
+    is a variant of the step that did not work, so it changes nothing, and
+    a pass that repeats the current one, with the same args, parents and
+    parent checks, changes nothing either. A passing check goes stale when
+    a parent step passes a newer check afterwards, since it counted the
+    parent's old fills; a stale check is not current, nor are the checks
+    of the steps that build on it.
+
+    Args:
+        plan_context: The planner's context dict, with the records of every
+            check tool in plan_context["tool_call_results"].
+
+    Returns:
+        Two values:
+        - current_passed_checks: per step id its current record, in the
+          order the steps first passed, e.g. {"step_1": {...}, "step_2":
+          {...}}. Built anew on every call; the records in plan_context
+          are never changed.
+        - stale_step_ids: the steps whose newest passing check is stale,
+          e.g. {"step_3", "step_5"} after step_2 passed again.
+    """
+    # every passing record of every tool, oldest call first
+    passed_records = sorted(
+        (
+            record
+            for records in plan_context['tool_call_results'].values()
+            if isinstance(records, list)
+            for record in records
+            if record['result'] == 'passed'
+        ),
+        key=lambda record: record['call_number'],
+    )
+    # per step id its newest passing record, e.g. {"step_1": <call 1>,
+    # "step_2": <call 6>} when step_2 passed at calls 2 and 6 with a change.
+    # A later pass of a step replaces the earlier one, and the step keeps
+    # its place
+    current_passed_checks: dict[str, dict[str, Any]] = {}
+    for record in passed_records:
+        earlier_record = current_passed_checks.get(record['step_id'])
+        # a pass with the same args, parents and parent checks repeats the
+        # earlier one, so the earlier record stays and the steps depending
+        # on it do not go stale
+        is_repeat = earlier_record is not None and all(
+            record[field] == earlier_record[field]
+            for field in ('args', 'depends_on', 'parent_call_numbers')
+        )
+        if not is_repeat:
+            current_passed_checks[record['step_id']] = record
+
+    # --- Drop the stale checks ---
+    # in call order, so a parent is judged before the children that used
+    # it, and a child of a dropped parent is dropped too
+    stale_step_ids: set[str] = set()
+    for record in sorted(
+        current_passed_checks.values(), key=lambda record: record['call_number']
+    ):
+        # stale when a parent has no current check any more, or a newer one
+        # than the check this record used, e.g. step_3 used step_2's call 2
+        # and step_2's current check is call 6
+        is_stale = any(
+            current_passed_checks.get(parent_id, {}).get('call_number')
+            != used_call_number
+            for parent_id, used_call_number in record[
+                'parent_call_numbers'
+            ].items()
+        )
+        if is_stale:
+            del current_passed_checks[record['step_id']]
+            stale_step_ids.add(record['step_id'])
+    return current_passed_checks, stale_step_ids
+
+
 def _read_parent_fills(
     plan_context: Optional[dict], step_id: str, depends_on: list[str]
 ) -> tuple[Optional[str], dict[str, pl.Series], dict[str, list[str]], set[str]]:
-    """Read which cells a checked step's parents fill, from their newest
-    check records.
+    """Read which cells a checked step's parents fill, from their current
+    checks, as `_find_current_checks` finds them.
 
     Args:
         plan_context: The planner's context dict, or None outside the
@@ -815,7 +907,9 @@ def _read_parent_fills(
         Four values:
         - error: None when every parent can be used, else the sentence the
           tool returns to the planner instead of checking, e.g. "step_1
-          has no passing check. ...".
+          has no passing check. ..." for a parent that never passed, or
+          "step_3 needs a new check before this step can use it. ..." for
+          a parent whose check is stale.
         - parent_fills: per column the ids of the rows the parents fill,
           e.g. {"unit_price": Series([1, 5]), "quantity": Series([6, 7,
           8])}; {} with an error or when no parent fills a cell.
@@ -837,29 +931,35 @@ def _read_parent_fills(
             {},
             set(),
         )
-    # every check record of every tool
-    all_records = [
-        record
-        for records in plan_context['tool_call_results'].values()
-        if isinstance(records, list)
-        for record in records
-    ]
-    # per parent id its newest record, the one with the highest
-    # call_number, e.g. {"step_1": {...}}; a parent never checked is left out
-    newest_records = {}
-    for parent_id in depends_on:
-        parent_records = [
-            record for record in all_records if record['step_id'] == parent_id
-        ]
-        if parent_records:
-            newest_records[parent_id] = max(
-                parent_records, key=lambda record: record['call_number']
-            )
-    parent_steps_without_pass = [
-        parent_id
+    # per parent id its current check, e.g. {"step_1": {...}}; a parent that
+    # never passed, or whose check is stale, is left out
+    current_passed_checks, stale_step_ids = _find_current_checks(plan_context)
+    newest_records = {
+        parent_id: current_passed_checks[parent_id]
         for parent_id in depends_on
-        if parent_id not in newest_records
-        or newest_records[parent_id]['result'] != 'passed'
+        if parent_id in current_passed_checks
+    }
+    # a parent is stale when its own parent passed a newer check after it
+    # was checked, e.g. step_5 depends on step_3, which depends on step_2,
+    # and step_2 passed again after step_3 was checked; step_3 must be
+    # checked again before step_5 can use its fills
+    stale_parents = [
+        parent_id for parent_id in depends_on if parent_id in stale_step_ids
+    ]
+    if stale_parents:
+        # e.g. "step_3" or "step_3 and step_5"
+        stale_parents_text = _join_step_ids(stale_parents)
+        need_verb = 'needs' if len(stale_parents) == 1 else 'need'
+        return (
+            f'{stale_parents_text} {need_verb} a new check before this step '
+            f'can use {"it" if len(stale_parents) == 1 else "them"}. Check '
+            f'{stale_parents_text} again first, then check this step again.',
+            {},
+            {},
+            set(),
+        )
+    parent_steps_without_pass = [
+        parent_id for parent_id in depends_on if parent_id not in newest_records
     ]
     if parent_steps_without_pass:
         # e.g. "step_1 and step_2"
@@ -976,6 +1076,131 @@ def _mark_estimated_columns(
             for input_column in input_columns.get(column, [])
         ):
             column_result['estimated'] = True
+
+
+def _add_passed_check_statuses_to_reply(
+    check_output: dict[str, Any], plan_context: Optional[dict], step_id: str
+) -> None:
+    """Add to the current check's reply every step that passed its check
+    so far, earlier steps and the current one if it passed, and the values
+    those steps leave missing, so the planner agent sees where it stands
+    without checking a step again. A passing check that makes the checks
+    of steps depending on it stale also asks for those steps to be checked
+    again.
+
+    Reads the records in plan_context and changes nothing there.
+
+    Args:
+        check_output: The reply dict of the check tool that calls this
+            function. The tool records its own call first, so its step is
+            among the passing checks when it passed.
+        plan_context: The planner's context dict, or None outside the
+            planner, when nothing is added.
+        step_id: The id of the step the calling tool checked, e.g.
+            "step_2".
+
+    Returns:
+        None. Adds to check_output "passing_checks_so_far", one dict per
+        step whose current check passed, in the order the steps first
+        passed, e.g. {"step_id": "step_1", "strategy": "target_lookup",
+        "depends_on": [], "target_columns": ["unit_price"], "key_columns":
+        ["instrument_id"], "filled": 2, "missing": 2,
+        "estimated_confidence": 0.67}, and "still_missing", per column the
+        values left after those steps, only columns with any, e.g.
+        {"cost_basis": 3}, or {} when nothing is left. For a passing check
+        with stale steps depending on it, the action ends with e.g.
+        "step_3 and step_5 depend on this step and were checked before this
+        change. Check them again."
+    """
+    if plan_context is None:
+        return
+    # the current check of every step that has one, so without the steps
+    # that never passed and those whose check went stale. A list of check
+    # records as `_record_check_result` writes them, in the order the steps
+    # first passed, e.g. [{"call_number": 1, "step_id": "step_1", ...,
+    # "filled_row_ids": {...}}, {"call_number": 2, "step_id": "step_2", ...}]
+    current_passed_checks, stale_step_ids = _find_current_checks(plan_context)
+    passing_records = list(current_passed_checks.values())
+
+    # --- Steps to check again ---
+    # the stale steps that depend on this step, directly or through other
+    # stale steps, e.g. step_3 depends on step_2 and step_5 on step_3
+    if check_output['result'] == 'passed' and stale_step_ids:
+        # the passing records of the stale steps, oldest call first, so a
+        # parent always comes before the steps depending on it
+        stale_records = sorted(
+            (
+                record
+                for records in plan_context['tool_call_results'].values()
+                if isinstance(records, list)
+                for record in records
+                if record['step_id'] in stale_step_ids
+                and record['result'] == 'passed'
+            ),
+            key=lambda record: record['call_number'],
+        )
+        # per stale step id its parents in its newest passing record, the
+        # one that went stale; the key is the record's step_id and the value
+        # its depends_on, e.g. {"step_3": ["step_1", "step_2"], "step_5":
+        # ["step_3"]}. A newer record of a step overwrites an older one
+        stale_depends_on: dict[str, list[str]] = {}
+        for record in stale_records:
+            stale_depends_on[record['step_id']] = record['depends_on']
+        # this step and every stale step depending on it, collected in call
+        # order, e.g. {"step_2"}, then step_3 joins since it depends on
+        # step_2, then step_5 since it depends on step_3
+        dependent_step_ids = {step_id}
+        for stale_id, parent_ids in stale_depends_on.items():
+            if dependent_step_ids & set(parent_ids):
+                dependent_step_ids.add(stale_id)
+        steps_to_check_again = sorted(dependent_step_ids - {step_id})
+        if steps_to_check_again:
+            is_one_step = len(steps_to_check_again) == 1
+            check_output['action'] += (
+                f' {_join_step_ids(steps_to_check_again)} '
+                f'{"depends" if is_one_step else "depend"} on this step and '
+                f'{"was" if is_one_step else "were"} checked before this '
+                f'change. Check {"it" if is_one_step else "them"} again.'
+            )
+
+    # --- Passing checks so far ---
+    # per step its id, strategy and parents, the args as the planner agent
+    # passed them, and its counts over all its columns
+    passing_checks = []
+    for record in passing_records:
+        passing_check = {
+            'step_id': record['step_id'],
+            'strategy': record['strategy'],
+            'depends_on': record['depends_on'],
+            **record['args'],
+            'filled': sum(result['filled'] for result in record['columns']),
+            'missing': sum(result['missing'] for result in record['columns']),
+        }
+        if any(result.get('estimated') for result in record['columns']):
+            passing_check['estimated'] = True
+        passing_check['estimated_confidence'] = record['estimated_confidence']
+        passing_checks.append(passing_check)
+    check_output['passing_checks_so_far'] = passing_checks
+
+    # --- Values still missing ---
+    # per column the distinct rows all passing steps fill, so two steps on
+    # one column never count a cell twice
+    rows_filled_per_column: dict[str, set[int]] = {}
+    for record in passing_records:
+        for column, row_ids in record['filled_row_ids'].items():
+            rows_filled_per_column.setdefault(column, set()).update(
+                row_ids.to_list()
+            )
+    # each column's missing count in the dataset minus those rows, only the
+    # columns with values left, e.g. {"cost_basis": 3}
+    still_missing = {}
+    for column, missing_count in plan_context.get('missing_counts', {}).items():
+        left_count = missing_count - len(
+            rows_filled_per_column.get(column, set())
+        )
+        if left_count > 0:
+            still_missing[column] = left_count
+    check_output['still_missing'] = still_missing
 
 
 def _judge_step_check(
@@ -1786,6 +2011,18 @@ def check_source_join_step(
           missing values with different keys where possible.
         - example_known_rows: up to 5 rows that hold a value and whose key
           has one value in the source.
+        - passing_checks_so_far: the steps that passed their checks so far,
+          this one included when it passed, one entry per step, e.g.
+          {"step_id": "step_1", "strategy": "target_lookup", "depends_on":
+          [], "target_columns": ["city"], "key_columns": ["office_id"],
+          "filled": 12, "missing": 14, "estimated_confidence": 0.71}. When
+          you change a step that passed and it passes again, the steps
+          that depend on it leave this list until you check them again.
+        - still_missing: per column the dataset's missing values minus
+          those the steps in passing_checks_so_far fill, this one included
+          when it passed, e.g. {"city": 2, "phone": 9, "country": 14}, or
+          {} when none are left. A column's count is an estimate when any
+          listed step filling it is estimated.
         Each example row shows only the target's key columns and
         target_columns, and the value each source column gives. In this
         row the source column "manager" would fill the empty target column
@@ -1924,6 +2161,9 @@ def check_source_join_step(
         # record holds exactly those
         is_filled_exprs=is_filled_exprs,
     )
+    # the steps that passed so far, this one if it passed, and the values
+    # they leave missing
+    _add_passed_check_statuses_to_reply(check_output, plan_context, step_id)
     return json.dumps(check_output, default=str)
 
 
@@ -2648,6 +2888,18 @@ def check_target_lookup_step(
           missing values with different keys where possible.
         - example_known_rows: up to 5 rows that hold a value and whose key
           has at least one other row with a value.
+        - passing_checks_so_far: the steps that passed their checks so far,
+          this one included when it passed, one entry per step, e.g.
+          {"step_id": "step_1", "strategy": "target_lookup", "depends_on":
+          [], "target_columns": ["city"], "key_columns": ["office_id"],
+          "filled": 12, "missing": 14, "estimated_confidence": 0.71}. When
+          you change a step that passed and it passes again, the steps
+          that depend on it leave this list until you check them again.
+        - still_missing: per column the dataset's missing values minus
+          those the steps in passing_checks_so_far fill, this one included
+          when it passed, e.g. {"city": 2, "phone": 9, "country": 14}, or
+          {} when none are left. A column's count is an estimate when any
+          listed step filling it is estimated.
         Each example row shows only the key columns and target_columns,
         and per target column the distinct values that all rows with its
         key hold. In this row from example_filled_rows, the empty
@@ -2747,6 +2999,9 @@ def check_target_lookup_step(
         # record holds exactly those
         is_filled_exprs=is_filled_exprs,
     )
+    # the steps that passed so far, this one if it passed, and the values
+    # they leave missing
+    _add_passed_check_statuses_to_reply(check_output, plan_context, step_id)
     return json.dumps(check_output, default=str)
 
 
@@ -4466,6 +4721,18 @@ def check_web_lookup_step(
           arrival_airport_code>".
         - example_known_rows: up to 5 tested keys with a known value that
           the web found, the disagreeing ones first.
+        - passing_checks_so_far: the steps that passed their checks so far,
+          this one included when it passed, one entry per step, e.g.
+          {"step_id": "step_1", "strategy": "target_lookup", "depends_on":
+          [], "target_columns": ["city"], "key_columns": ["office_id"],
+          "filled": 12, "missing": 14, "estimated_confidence": 0.71}. When
+          you change a step that passed and it passes again, the steps
+          that depend on it leave this list until you check them again.
+        - still_missing: per column the dataset's missing values minus
+          those the steps in passing_checks_so_far fill, this one included
+          when it passed, e.g. {"city": 2, "phone": 9, "country": 14}, or
+          {} when none are left. A column's count is an estimate when any
+          listed step filling it is estimated.
         Returns one sentence naming the problem instead when an argument is
         not valid.
     """
@@ -4663,6 +4930,9 @@ def check_web_lookup_step(
             for column, row_ids in filled_row_ids.items()
         },
     )
+    # the steps that passed so far, this one if it passed, and the values
+    # they leave missing
+    _add_passed_check_statuses_to_reply(check_output, plan_context, step_id)
     return json.dumps(check_output, default=str)
 
 
@@ -5454,6 +5724,18 @@ def check_target_compute_step(
           the target columns in turn.
         - example_known_rows: up to 5 rows that hold a value the formula
           computes, those where it disagrees first, if any.
+        - passing_checks_so_far: the steps that passed their checks so far,
+          this one included when it passed, one entry per step, e.g.
+          {"step_id": "step_1", "strategy": "target_lookup", "depends_on":
+          [], "target_columns": ["city"], "key_columns": ["office_id"],
+          "filled": 12, "missing": 14, "estimated_confidence": 0.71}. When
+          you change a step that passed and it passes again, the steps
+          that depend on it leave this list until you check them again.
+        - still_missing: per column the dataset's missing values minus
+          those the steps in passing_checks_so_far fill, this one included
+          when it passed, e.g. {"city": 2, "phone": 9, "country": 14}, or
+          {} when none are left. A column's count is an estimate when any
+          listed step filling it is estimated.
         Each example row shows the formulas' input columns and
         target_columns, and per target column the value its formula
         computes. In this row from example_filled_rows, the empty
@@ -5563,4 +5845,7 @@ def check_target_compute_step(
         # record holds exactly those
         is_filled_exprs=is_filled_exprs,
     )
+    # the steps that passed so far, this one if it passed, and the values
+    # they leave missing
+    _add_passed_check_statuses_to_reply(check_output, plan_context, step_id)
     return json.dumps(check_output, default=str)
