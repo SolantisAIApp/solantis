@@ -2892,12 +2892,16 @@ def _group_target_by_web_key(
     """Group the rows a web lookup step would look up by their key.
 
     Gives one row per key, with per target column how many missing cells
-    the key's rows have and the known value they hold. The step sends one
-    request per key, so a key found fills all its missing cells, and its
-    known value is what the web's value gets compared with.
+    the key's rows have, which rows those are, and the known value they
+    hold. The step sends one request per key, so a key found fills all
+    its missing cells, and its known value is what the web's value gets
+    compared with. A cell a parent step fills is not missing. A target
+    row whose key is empty now and filled by a parent step counts as a
+    key of its own, since the step looks it up once the parent has run.
 
     Args:
-        target_lf: The target dataset.
+        target_lf: The target dataset, with a "__parent_filled_<column>"
+            flag per key and target column, from `_mark_parent_fills`.
         target_columns: The target columns the step fills, e.g.
             ["elevation_m"].
         key_columns: The target columns whose values find each row in the
@@ -2907,35 +2911,88 @@ def _group_target_by_web_key(
             row.
 
     Returns:
-        One row per distinct key of the rows to look up. The known value is
-        null when the key's rows hold none or several different ones.
-        Example:
-            iata_code | __missing_count_elevation_m | __known_elevation_m
-            LIS       | 2                           | null
-            OPO       | 0                           | 69
+        One row per distinct key of the rows to look up, plus one row per
+        target row whose key a parent fills, with "__key_filled_by_parent"
+        True. Per target column the key's missing cell count, the row ids
+        of those cells and its known value, null when the key's rows hold
+        none or several different ones, and always null for a key a parent
+        fills. Example, where a parent fills the key of target row 3:
+            iata_code | __key_filled_by_parent | __missing_count_elevation_m
+            LIS       | false                  | 2
+            OPO       | false                  | 0
+            null      | true                   | 1
+            ... and __missing_ids_elevation_m [0, 1], [], [3],
+            __known_elevation_m null, 69, null
     """
+    # --- The rows to look up ---
+    # a row whose key is empty now and complete once its parents have run.
+    # At least one key column is empty, and every key column holds a value
+    # or is filled by a parent
+    key_filled_by_parent = pl.any_horizontal(
+        pl.col(column).is_null() for column in key_columns
+    ) & pl.all_horizontal(
+        pl.col(column).is_not_null() | pl.col(f'__parent_filled_{column}')
+        for column in key_columns
+    )
+    # the filter rows_covered applies to these rows as to any other
+    for name, values in rows_covered.items():
+        key_filled_by_parent = key_filled_by_parent & pl.col(name).is_in(values)
     to_look_up_lf = target_lf.filter(
         _build_row_is_looked_up_check(key_columns, rows_covered)
+        | key_filled_by_parent
     )
 
-    # per target column, the key's missing count and its known value, each
-    # aggregated over the key's rows in the group_by below
-    missing_and_known_exprs = []
+    # --- One group per key ---
+    # The rows whose key a parent fills all hold an empty key now, so
+    # grouping by the key columns alone would merge them into one key. Each
+    # gets its own key value at run time, so each is grouped on its own row
+    # id instead, a group of one row. This counts one key per such row,
+    # which is an upper bound; two of them may turn out to hold the same
+    # key value, and then fetch sends one request for both
+    grouping_key = pl.when(key_filled_by_parent).then(pl.col('solantis_idx'))
+    grouped_lf = to_look_up_lf.with_columns(
+        grouping_key.alias('__parent_key_row_id')
+    )
+
+    # per target column, the key's missing count, the ids of those cells
+    # and its known value, each aggregated over the key's rows below
+    per_key_exprs = []
     for column in target_columns:
+        # a cell a parent fills is the parent's to fill, not this step's
+        missing = pl.col(column).is_null() & ~pl.col(
+            f'__parent_filled_{column}'
+        )
         known_values = pl.col(column).drop_nulls()
-        missing_and_known_exprs.append(
-            pl.col(column).is_null().sum().alias(f'__missing_count_{column}')
-        )
-        # a key whose rows hold different known values has no one value to
-        # compare with, so it compares none, as the lookup does
-        missing_and_known_exprs.append(
-            pl.when(known_values.n_unique() == 1)
+        per_key_exprs += [
+            missing.sum().alias(f'__missing_count_{column}'),
+            # which rows the key fills, for the check's record of the cells
+            # it counts as filled
+            pl.col('solantis_idx')
+            .filter(missing)
+            .alias(f'__missing_ids_{column}'),
+            # a key whose rows hold different known values has no one value
+            # to compare with, so it compares none, as the lookup does. A
+            # key a parent fills cannot be looked up yet, so it has none
+            pl.when(
+                (known_values.n_unique() == 1)
+                & pl.col('__parent_key_row_id').first().is_null()
+            )
             .then(known_values.first())
-            .alias(f'__known_{column}')
-        )
+            .alias(f'__known_{column}'),
+        ]
     return (
-        to_look_up_lf.group_by(key_columns, maintain_order=True)
-        .agg(missing_and_known_exprs)
+        grouped_lf.group_by(
+            [*key_columns, '__parent_key_row_id'], maintain_order=True
+        )
+        .agg(per_key_exprs)
+        # the row id did its work in the grouping, and the flag says which
+        # keys a parent fills
+        .with_columns(
+            pl.col('__parent_key_row_id')
+            .is_not_null()
+            .alias('__key_filled_by_parent')
+        )
+        .drop('__parent_key_row_id')
         .collect()
     )
 
@@ -3130,9 +3187,13 @@ def _pick_web_test_keys(
             braces, e.g. "https://airports.example.com/{iata_code}".
 
     Returns:
-        Random missing keys, with a missing cell in a target column, and
-        random known keys, with a known value in one, both in the shape of
-        `keys_df`. Per target column up to FIXED_PAGE_KEY_COUNT of each for
+        Two frames with the columns of `keys_df`:
+        - missing_keys_df: random keys that exist in the target now and
+          have a missing cell in at least one target column. Never a key a
+          parent fills, since it has no value yet to put in a request.
+        - known_keys_df: random keys with a known value in at least one
+          target column.
+        Per target column up to FIXED_PAGE_KEY_COUNT keys of each kind for
         a request without braces, which all keys share, else up to
         WEB_SAMPLE_KEY_COUNT.
     """
@@ -3146,13 +3207,26 @@ def _pick_web_test_keys(
     )
     # the keys numbered, so a key picked for one column is not picked again
     numbered_keys_df = keys_df.with_row_index('__key_number')
-    picked_numbers: dict[str, list[int]] = {'missing': [], 'known': []}
+    picked_numbers: dict[str, list[int]] = {
+        'missing_with_existing_key': [],
+        'known': [],
+    }
     # every column gets its own test keys, since a column few keys miss
     # would otherwise often get none. A key picked for an earlier column
     # counts here too, so columns empty in the same rows share their keys
     for column in target_columns:
+        has_missing_cell = pl.col(f'__missing_count_{column}') > 0
+        # __missing_count_ leaves out cells a parent fills, and keys_df holds
+        # only rows the step looks up, so 0 everywhere means the step fills
+        # nothing in this column
+        if numbered_keys_df.filter(has_missing_cell).height == 0:
+            continue
         kind_conditions = {
-            'missing': pl.col(f'__missing_count_{column}') > 0,
+            # keys_df holds the keys that exist now and the keys a parent
+            # fills. A key a parent fills has no value yet to put in a
+            # request, so it cannot be tested and is filtered out here
+            'missing_with_existing_key': has_missing_cell
+            & ~pl.col('__key_filled_by_parent'),
             'known': pl.col(f'__known_{column}').is_not_null(),
         }
         for kind, condition in kind_conditions.items():
@@ -3173,7 +3247,7 @@ def _pick_web_test_keys(
         numbered_keys_df.filter(
             pl.col('__key_number').is_in(picked_numbers[kind])
         ).drop('__key_number')
-        for kind in ('missing', 'known')
+        for kind in ('missing_with_existing_key', 'known')
     )
     return missing_keys_df, known_keys_df
 
