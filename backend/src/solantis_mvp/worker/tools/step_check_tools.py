@@ -3018,7 +3018,8 @@ def _count_web_requests(
 
     Returns:
         The number of distinct requests for the keys with a missing value,
-        e.g. 12 when 120 airports lie in 12 countries.
+        e.g. 12 when 120 airports lie in 12 countries. Each key a parent
+        fills adds one request, since its value is not known yet.
     """
     # the keys with a missing cell in a target column, the ones fetch
     # looks up
@@ -3044,8 +3045,18 @@ def _count_web_requests(
     # every row when it has none
     if not placeholder_columns:
         return 1
-    # each distinct combination of those columns' values fills one request
-    return missing_keys_df.select(placeholder_columns).n_unique()
+    # each distinct combination of those columns' values fills one request.
+    # A key a parent fills has no value yet, so it counts as one request of
+    # its own; two such keys may share a value at run time, so this is the
+    # most requests the step can send
+    is_parent_key = pl.col('__key_filled_by_parent')
+    existing_request_count = (
+        missing_keys_df.filter(~is_parent_key)
+        .select(placeholder_columns)
+        .n_unique()
+    )
+    parent_key_count = missing_keys_df.filter(is_parent_key).height
+    return existing_request_count + parent_key_count
 
 
 def _write_web_lookup_notes(
