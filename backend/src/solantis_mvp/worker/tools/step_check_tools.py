@@ -4066,25 +4066,69 @@ def _build_web_lookup_example(
     tested_row: dict[str, Any],
     key_columns: list[str],
     target_columns: list[str],
+    parent_steps: dict[str, list[str]],
 ) -> dict[str, dict[str, Any]]:
     """Build one example row of a web lookup step for the planner.
 
     Args:
-        tested_row: A tested key's row, as `_pick_web_lookup_examples`
-            reads it, with per target column the key's known value in
-            `__known_<column>`, the found value read as the column's type in
-            `__found_<column>` and its URL in `<column>_url`.
+        tested_row: A key's row, as `_pick_web_lookup_examples` reads it.
+            For a tested key, per target column its known value in
+            `__known_<column>`, the found value read as the column's type
+            in `__found_<column>` and its URL in `<column>_url`. For a key
+            a parent fills, `__key_filled_by_parent` True and per target
+            column its missing cell count in `__missing_count_<column>`.
         key_columns: The key columns, e.g. ["model_slug"].
         target_columns: The target columns the step fills, e.g.
             ["context_window_tokens"].
+        parent_steps: Per column the parent step_ids that fill it, e.g.
+            {"model_slug": ["step_1"]}, or {} without parents.
 
     Returns:
         The key with the target's values, and per target column the value
         the web gave with its URL, both null when nothing was found, e.g.
         {"target": {"model_slug": "claude-opus-5-5",
         "context_window_tokens": None}, "web": {"context_window_tokens":
-        1000000, "context_window_tokens_url": "https://platform..."}}.
+        1000000, "context_window_tokens_url": "https://platform..."}}. For
+        a key a parent fills, the empty key part shows "<filled by
+        step_1>", and each missing column's web value and URL "<filled
+        once step_1 fills model_slug>".
     """
+    # a key a parent fills has no web value yet, so markers stand in for
+    # the empty key parts and for what the web would find
+    if tested_row['__key_filled_by_parent']:
+        # the empty key parts and the parents that fill them, e.g.
+        # "step_1 fills model_slug"
+        empty_key_columns = [
+            key_column
+            for key_column in key_columns
+            if tested_row[key_column] is None
+        ]
+        key_from_parents_text = ' and '.join(
+            f'{" or ".join(parent_steps[key_column])} fills {key_column}'
+            for key_column in empty_key_columns
+        )
+        target_values = {
+            key_column: (
+                f'<filled by {" or ".join(parent_steps[key_column])}>'
+                if key_column in empty_key_columns
+                else tested_row[key_column]
+            )
+            for key_column in key_columns
+        }
+        web_values = {}
+        for target_column in target_columns:
+            target_values[target_column] = None
+            # a column the row is missing gets the marker for its value and
+            # its URL, both known once the parent fills the key
+            marker = (
+                f'<filled once {key_from_parents_text}>'
+                if tested_row[f'__missing_count_{target_column}']
+                else None
+            )
+            web_values[target_column] = marker
+            web_values[f'{target_column}_url'] = marker
+        return {'target': target_values, 'web': web_values}
+
     # tested_row is one test key the picker chose, with what the check
     # learned about it; the example starts with the key's own values
     target_values = {
