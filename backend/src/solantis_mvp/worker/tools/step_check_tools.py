@@ -3793,6 +3793,7 @@ def _write_web_lookup_summary(
     request_template: str,
     request_count: int,
     cost_usd: float,
+    depends_on: list[str],
 ) -> str:
     """Write what check_web_lookup_step found, in sections.
 
@@ -3810,6 +3811,8 @@ def _write_web_lookup_summary(
         request_count: The requests the step sends, from
             `_count_web_requests`.
         cost_usd: What the step would cost in dollars, e.g. 1.44.
+        depends_on: The step's parents, named where a count depends on
+            their fills, e.g. ["step_1"], or [] without parents.
 
     Returns:
         The summary, with a section on the rows the step looks up when
@@ -3889,11 +3892,28 @@ def _write_web_lookup_summary(
         found_count = column_result['missing_values_found']
         filled = column_result['filled']
         is_sample = tested_count < key_count
+        # the parents named where a count depends on them, e.g. "step_1
+        # fills" or "step_1 and step_2 fill"
+        parents_text = (
+            f'{_join_step_ids(depends_on)} '
+            f'{"fills" if len(depends_on) == 1 else "fill"}'
+        )
         missing_lines = [
             f'The rows this step looks up hold {looked_up_count:,} missing '
             f'`{column}` cells, under {key_count:,} distinct keys.'
         ]
-        if is_sample:
+        # parents fill every missing cell of the column, so nothing is left
+        if column_result['missing'] == 0:
+            missing_lines = [f'No missing `{column}` value is left to fill.']
+        # every key comes from a parent, so none could be tested, and all
+        # their cells count as filled
+        elif key_count and not tested_count:
+            missing_lines.append(
+                f'None of these keys can be looked up yet, since '
+                f'{parents_text} them, so this check counts all {filled:,} '
+                'cells as filled, the upper bound of what this step can fill.'
+            )
+        elif is_sample:
             missing_lines.append(
                 f'This check looked up a random sample of {tested_count} of '
                 f'these keys, and this web lookup step found the value for '
@@ -3909,6 +3929,21 @@ def _write_web_lookup_summary(
                 f'the {tested_count}, so it fills {filled:,} of the '
                 f'{looked_up_count:,} cells and leaves '
                 f'{looked_up_count - filled:,} empty.'
+            )
+        # filled cells under keys a parent fills, named when some keys were
+        # tested; with none tested, the sentence above says so already
+        using_parent_values_count = column_result.get(
+            'filled_using_parent_values', 0
+        )
+        if using_parent_values_count and tested_count:
+            depend_text = (
+                '1 of the cells it would fill depends'
+                if using_parent_values_count == 1
+                else f'{using_parent_values_count:,} of the cells it would '
+                'fill depend'
+            )
+            missing_lines.append(
+                f'{depend_text} on values that {parents_text}.'
             )
         if empty_key_count:
             missing_lines.append(
@@ -4492,6 +4527,7 @@ def check_web_lookup_step(
         request_template,
         request_count,
         cost_usd,
+        depends_on,
     )
 
     # --- Build the reply and record the check ---
