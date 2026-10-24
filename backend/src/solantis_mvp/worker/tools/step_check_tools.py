@@ -3698,9 +3698,8 @@ def _count_web_lookup_results(
                     target_untested_keys_filled_df[missing_ids_column_name],
                 ]
             )
-            # one id per row; an empty list explodes into a null, dropped
-            .explode()
-            .drop_nulls()
+            # one id per row, and an empty list gives no row
+            .explode(empty_as_null=False)
             .cast(pl.UInt32)
             # the ids in target order
             .sort()
@@ -4359,9 +4358,31 @@ def check_web_lookup_step(
     if args_error:
         return args_error
 
+    # --- Read what the parent steps fill ---
+    # a sentence when a parent has no passing check, else per column the
+    # ids of the rows the parents fill, e.g. {"model_slug": Series([3])},
+    # the parent step_ids that fill it, and the columns whose parent fills
+    # are estimated
+    parent_error, parent_fills, parent_steps, estimated_columns = (
+        _read_parent_fills(plan_context, step_id, depends_on)
+    )
+    if parent_error:
+        return parent_error
+
+    # TODO: a rows_covered filter column a parent fills is read as it is
+    # now, e.g. an empty `provider` a parent fills with "Anthropic" counts
+    # as outside {"provider": ["Anthropic"]}, so fills are undercounted
+
+    # the target with a boolean helper column __parent_filled_<column> per
+    # key and target column, True in the rows where a parent step fills
+    # that column and False otherwise
+    parent_filled_lf = _mark_parent_fills(
+        target_lf, parent_fills, [*key_columns, *target_columns]
+    )
+
     # --- Price the full step ---
     keys_df = _group_target_by_web_key(
-        target_lf, target_columns, key_columns, rows_covered
+        parent_filled_lf, target_columns, key_columns, rows_covered
     )
     # the distinct requests the step sends, one per distinct value of the
     # request's brace columns among keys with a missing value, or one for
@@ -4400,15 +4421,27 @@ def check_web_lookup_step(
 
     # --- Count, judge and pick examples ---
     # per column the filled and empty cells and the tested keys' results,
-    # and per site how many found values came from it
-    column_results, sources = _count_web_lookup_results(
-        target_lf,
+    # per site how many found values came from it, and per column the row
+    # ids of the cells this step counts as filled
+    column_results, sources, filled_row_ids = _count_web_lookup_results(
+        parent_filled_lf,
         target_columns,
         key_columns,
         rows_covered,
         keys_df,
         missing_found_df,
         known_found_df,
+    )
+    # adds "estimated": True to the counts dict of each column whose count
+    # rests on a parent's estimated fills, in the column or a key column;
+    # the planner agent gets the flag in `columns`, the record below too
+    _mark_estimated_columns(
+        column_results,
+        estimated_columns,
+        # per target column the columns the step uses to fill it. A web
+        # lookup finds every target column by the same key, so each gets all
+        # key columns, e.g. {"context_window_tokens": ["model_slug"]}
+        input_columns={column: key_columns for column in target_columns},
     )
     # the notes for a passed step on unverified columns and on many
     # requests or a high cost, or "" when none applies
@@ -4420,6 +4453,7 @@ def check_web_lookup_step(
         strategy='web_lookup',
         request_template=request_template,
         notes=notes,
+        parent_steps=parent_steps,
     )
     # up to 5 tested missing keys the web found a value for, and up to 5
     # tested known keys with their found values, as {"target", "web"} dicts
@@ -4476,7 +4510,6 @@ def check_web_lookup_step(
     # record the call with its step id, parents, args, result and filled row
     # ids, so the plan validators can match the planned step to it and the
     # checks of later steps know which cells it fills
-    row_is_looked_up = _build_row_is_looked_up_check(key_columns, rows_covered)
     _record_check_result(
         plan_context,
         tool_name='check_web_lookup_step',
@@ -4492,12 +4525,14 @@ def check_web_lookup_step(
         },
         check_output=check_output,
         rows_lf=target_lf,
-        # per target column, every missing row the step will look up, all
-        # counted as filled, which may be too high, so it is the upper bound
-        # of the possible fills
+        # per target column, the rows of the cells the count above counts as
+        # filled, so the record holds as many cells as filled
         is_filled_exprs={
-            column: pl.col(column).is_null() & row_is_looked_up
-            for column in target_columns
+            # True in a row whose id is among the counted ids. implode packs
+            # the ids into one list, e.g. [3, 9], and is_in checks each row's
+            # id against that list
+            column: pl.col('solantis_idx').is_in(row_ids.implode())
+            for column, row_ids in filled_row_ids.items()
         },
     )
     return json.dumps(check_output, default=str)
