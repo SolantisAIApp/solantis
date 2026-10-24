@@ -1907,6 +1907,7 @@ def check_source_join_step(
         tool_name='check_source_join_step',
         step_id=step_id,
         depends_on=depends_on,
+        strategy='source_join',
         args={
             'target_columns': target_columns,
             'target_key_columns': target_key_columns,
@@ -2735,6 +2736,7 @@ def check_target_lookup_step(
         tool_name='check_target_lookup_step',
         step_id=step_id,
         depends_on=depends_on,
+        strategy='target_lookup',
         args={'target_columns': target_columns, 'key_columns': key_columns},
         check_output=check_output,
         # the target rows with the value the lookup would fill per column in
@@ -4640,6 +4642,7 @@ def check_web_lookup_step(
         tool_name='check_web_lookup_step',
         step_id=step_id,
         depends_on=depends_on,
+        strategy='web_lookup',
         args={
             'target_columns': target_columns,
             'key_columns': key_columns,
@@ -5551,6 +5554,7 @@ def check_target_compute_step(
         tool_name='check_target_compute_step',
         step_id=step_id,
         depends_on=depends_on,
+        strategy='target_compute',
         args={'target_columns': target_columns, 'formulas': formulas},
         check_output=check_output,
         rows_lf=parent_filled_lf,
