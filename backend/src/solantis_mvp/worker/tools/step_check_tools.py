@@ -4431,14 +4431,14 @@ def check_web_lookup_step(
           many keys were looked up, got a value and agreed. When only a
           sample was tested, filled and the causes "no web page returned"
           and "value not found in web source" are estimates based on the
-          tested keys, and the other counts are exact. E.g. {"column":
-          "arrival_city", "missing": 150, "filled": 110,
+          tested keys, the other counts are exact, and estimated is true.
+          E.g. {"column": "arrival_city", "missing": 150, "filled": 110,
           "cells_not_filled_count": 40, "causes": {"row excluded by step
           filter": 7, "value not found in web source": 33},
           "known_values_to_look_up": 20, "known_values_tested": 8,
           "known_compared": 7, "known_agreeing": 6,
           "missing_values_to_look_up": 120, "missing_values_tested": 8,
-          "missing_values_found": 6}.
+          "missing_values_found": 6, "estimated": true}.
         - example_filled_rows: up to 5 tested keys with a missing value
           that the web found, each showing the target's values next to the
           web's, e.g. {"target": {"arrival_airport_code": "LIS",
