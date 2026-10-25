@@ -327,7 +327,7 @@ def _join_target_to_source(
 
 def _count_source_join_results(
     joined_lf: pl.LazyFrame, target_columns: list[str]
-) -> tuple[list[dict], dict[str, pl.Expr]]:
+) -> tuple[list[dict], dict[str, pl.Expr], dict[str, pl.Expr]]:
     """Count for each target column what the join fills, why the rest
     stays empty, and how its known values agree with the source. A cell a
     parent step fills is not missing.
@@ -362,11 +362,15 @@ def _count_source_join_results(
         And per target column the expression this function counts the
         cells the step fills with, True in a row where it fills the cell,
         for the check's record, e.g. {"industry": <expression>}.
+        And per target column the expression that gives the cause of each
+        missing cell the step leaves empty, null in every other row, for
+        the still-missing examples, e.g. {"industry": <expression>}.
     """
     # one expression per target column; each gives a struct of that
     # column's counts, e.g. {"missing": 521, "filled": 472, ...}
     column_count_exprs = []
     is_filled_exprs = {}
+    cause_exprs = {}
     for column in target_columns:
         # --- Outcome of each missing cell ---
         # expression for the column "__source_values_industry", which holds
@@ -400,6 +404,10 @@ def _count_source_join_results(
         is_filled_exprs[column] = missing & outcome.is_in(
             ['filled', 'filled using parent values']
         )
+        # the cause of a missing cell the join leaves empty, null elsewhere
+        cause_exprs[column] = pl.when(
+            missing & outcome.is_in(JOIN_NOT_FILLED_CAUSES)
+        ).then(outcome)
         # per label, the number of missing cells with it, e.g. "filled"
         label_count_exprs = [
             (missing & (outcome == label)).sum().alias(label)
@@ -467,7 +475,7 @@ def _count_source_join_results(
         if using_parent_values_count:
             column_result['estimated'] = True
         column_results.append(column_result)
-    return column_results, is_filled_exprs
+    return column_results, is_filled_exprs, cause_exprs
 
 
 def compute_check_confidence(
@@ -1696,6 +1704,139 @@ def _judge_step_check(
     )
 
 
+def _read_row_causes(row: dict, target_columns: list[str]) -> dict[str, str]:
+    """Read why a picked row's cells stay empty after the step.
+
+    Args:
+        row: A picked row with a "__cause_<column>" column per target
+            column, which holds the cause where the step leaves the cell
+            empty and null elsewhere, e.g. {"department_id": "D12",
+            "manager_name": None, "__cause_manager_name": "target key not
+            in source"}.
+        target_columns: The target columns the step fills.
+
+    Returns:
+        Per target column the step leaves empty in this row its cause, e.g.
+        {"manager_name": "target key not in source"}.
+    """
+    return {
+        column: row[f'__cause_{column}']
+        for column in target_columns
+        if row[f'__cause_{column}'] is not None
+    }
+
+
+def _pick_still_missing_rows(
+    rows_with_causes_lf: pl.LazyFrame,
+    target_columns: list[str],
+    example_target_columns: list[str],
+    key_columns: list[str],
+    example_builder_columns: list[str],
+    causes: tuple[str, ...],
+) -> list[dict]:
+    """Pick rows a step leaves empty, every cause in at least one row.
+
+    Args:
+        rows_with_causes_lf: The target rows as the step sees them, with a
+            "__cause_<column>" column per target column, which holds the
+            cause where the step leaves the cell empty and null elsewhere.
+        target_columns: The target columns the step fills.
+        example_target_columns: The target dataset's columns an example
+            shows in its "target" part, e.g. ["department_id",
+            "manager_name"] for a join on department_id. The example's
+            other part, e.g. the source values, follows from them.
+        key_columns: The columns that make a row's key, for one row per
+            key, or [] for a step without a key.
+        example_builder_columns: The columns the tool's example builder
+            reads from a row, e.g. for a join the key and target columns,
+            the "__fill_<column>" values and the parent flags.
+        causes: The step's causes, e.g. JOIN_NOT_FILLED_CAUSES; there are
+            never more than 5.
+
+    Returns:
+        Up to 5 rows with at least one cause, in file order, as dicts of
+        example_builder_columns and the cause columns. Each cause that
+        some row has shows in at least one of them, and random rows with
+        any cause make up the five.
+    """
+    cause_columns = [f'__cause_{column}' for column in target_columns]
+    # True in a row where the step leaves at least one target cell empty
+    leaves_a_cell_empty = pl.any_horizontal(
+        pl.col(cause_column).is_not_null() for cause_column in cause_columns
+    )
+    # the rows the step leaves a cell empty in, numbered in file order, so
+    # the picks can be told apart and returned in that order
+    candidates_lf = rows_with_causes_lf.with_row_index('__row_number').filter(
+        leaves_a_cell_empty
+    )
+    # two rows with the same values in example_target_columns give the same
+    # example, target part and the rest alike, so only the first is kept
+    candidates_lf = candidates_lf.unique(
+        subset=example_target_columns, keep='first', maintain_order=True
+    )
+    # with at least five keys among the candidates, only the first row of
+    # each key stays, so the five examples show five different keys; with
+    # fewer keys every candidate stays, so five rows can still be shown
+    if key_columns:
+        one_row_per_key_lf = candidates_lf.unique(
+            subset=key_columns, keep='first', maintain_order=True
+        )
+        key_count = one_row_per_key_lf.select(pl.len()).collect().item()
+        if key_count >= CHECK_EXAMPLE_ROW_COUNT:
+            candidates_lf = one_row_per_key_lf
+    # the candidates with only the columns the picks and the examples need,
+    # e.g. __row_number, department_id, manager_name, __fill_manager_name,
+    # __cause_manager_name; dict.fromkeys drops a column named twice
+    candidates_df = candidates_lf.select(
+        '__row_number',
+        *dict.fromkeys([*example_builder_columns, *cause_columns]),
+    ).collect()
+
+    # one random row per cause that some row has, so every cause shows
+    picked_numbers: list[int] = []
+    for cause in causes:
+        # the rows not picked yet with this cause in any target column
+        cause_rows_df = candidates_df.filter(
+            pl.any_horizontal(
+                pl.col(cause_column) == cause for cause_column in cause_columns
+            ),
+            ~pl.col('__row_number').is_in(
+                pl.Series(values=picked_numbers, dtype=pl.UInt32)
+            ),
+        )
+        # when rows with this cause are left, draw one at random and add
+        # its row number to the picks
+        if cause_rows_df.height:
+            picked_numbers.append(cause_rows_df.sample(n=1)['__row_number'][0])
+    # the candidates not picked yet, with any cause, which fill up the five
+    unpicked_candidates_df = candidates_df.filter(
+        ~pl.col('__row_number').is_in(
+            pl.Series(values=picked_numbers, dtype=pl.UInt32)
+        )
+    )
+    # the rows still needed for five, or all unpicked candidates when there
+    # are fewer
+    fill_up_count = min(
+        CHECK_EXAMPLE_ROW_COUNT - len(picked_numbers),
+        unpicked_candidates_df.height,
+    )
+    picked_numbers += unpicked_candidates_df.sample(n=fill_up_count)[
+        '__row_number'
+    ].to_list()
+
+    # the picked rows in file order, without their number
+    return (
+        candidates_df.filter(
+            pl.col('__row_number').is_in(
+                pl.Series(values=picked_numbers, dtype=pl.UInt32)
+            )
+        )
+        .sort('__row_number')
+        .drop('__row_number')
+        .to_dicts()
+    )
+
+
 def _build_source_join_example(
     joined_row: dict,
     target_key_columns: list[str],
@@ -1769,7 +1910,8 @@ def _pick_source_join_examples(
     target_key_columns: list[str],
     source_columns: list[str],
     parent_steps: dict[str, list[str]],
-) -> tuple[list[dict], list[dict]]:
+    cause_exprs: dict[str, pl.Expr],
+) -> tuple[list[dict], list[dict], list[dict]]:
     """Pick example rows of a source join step for the planner.
 
     Args:
@@ -1780,12 +1922,16 @@ def _pick_source_join_examples(
         source_columns: The source column that fills each target column.
         parent_steps: Per column the parent step_ids that fill it, e.g.
             {"domain": ["step_1"]}, or {} without parents.
+        cause_exprs: Per target column the expression that gives the cause
+            of each missing cell the join leaves empty, null elsewhere, as
+            _count_source_join_results returns it.
 
     Returns:
         Rows the join would fill, those it fills from the source now first,
-        then those that wait for a parent's key, and rows whose known
-        values were compared with the source, each as
-        _build_source_join_example builds it.
+        then those that wait for a parent's key, rows whose known values
+        were compared with the source, each as _build_source_join_example
+        builds it. And rows the join leaves empty, built the same way with
+        the cause per target column after the values.
     """
     # the columns each picked row is read with, the target's key and fill
     # columns, the value the join gives for each target column, and the
@@ -1921,7 +2067,42 @@ def _pick_source_join_examples(
         )
         for row in known_rows
     ]
-    return filled_examples, known_examples
+
+    # --- Rows the join leaves empty ---
+    # the joined rows with one column per target column that holds the
+    # cause where the join leaves the cell empty, e.g. "__cause_industry"
+    # holds "target key not in source", and null in every other row
+    rows_with_causes_lf = joined_lf.with_columns(
+        cause_expr.alias(f'__cause_{column}')
+        for column, cause_expr in cause_exprs.items()
+    )
+    still_missing_rows = _pick_still_missing_rows(
+        rows_with_causes_lf=rows_with_causes_lf,
+        target_columns=target_columns,
+        example_target_columns=[*target_key_columns, *target_columns],
+        key_columns=target_key_columns,
+        example_builder_columns=example_columns,
+        causes=JOIN_NOT_FILLED_CAUSES,
+    )
+    still_missing_examples = []
+    for row in still_missing_rows:
+        # the row's target and source values, as the other examples show
+        # them
+        example = _build_source_join_example(
+            joined_row=row,
+            target_key_columns=target_key_columns,
+            target_columns=target_columns,
+            source_columns=source_columns,
+            parent_steps=parent_steps,
+        )
+        # this row's causes, read from its __cause_<column> columns and
+        # added to this row's example by target column name, e.g. {"target":
+        # {"industry": null}, ..., "cause": {"industry": "target key ..."}}
+        example['cause'] = _read_row_causes(
+            row=row, target_columns=target_columns
+        )
+        still_missing_examples.append(example)
+    return filled_examples, known_examples, still_missing_examples
 
 
 @tool
@@ -2011,6 +2192,11 @@ def check_source_join_step(
           missing values with different keys where possible.
         - example_known_rows: up to 5 rows that hold a value and whose key
           has one value in the source.
+        - example_still_missing_rows: up to 5 rows the join leaves empty,
+          covering every cause at least once, e.g. {"target":
+          {"department_id": "D31", "manager_name": null}, "source":
+          {"manager": null}, "cause": {"manager_name": "target key not in
+          source"}}.
         - passing_checks_so_far: the steps that passed their checks so far,
           this one included when it passed, one entry per step, e.g.
           {"step_id": "step_1", "strategy": "target_lookup", "depends_on":
@@ -2089,7 +2275,7 @@ def check_source_join_step(
     )
     # count per column what the join fills and leaves empty, decide whether
     # the step passes and what the planner does next, and pick example rows
-    column_results, is_filled_exprs = _count_source_join_results(
+    column_results, is_filled_exprs, cause_exprs = _count_source_join_results(
         joined_lf, target_columns
     )
     # adds "estimated": True to the counts dict of each column whose count
@@ -2106,12 +2292,15 @@ def check_source_join_step(
         source_handle=source_handle,
         parent_steps=parent_steps,
     )
-    filled_examples, known_examples = _pick_source_join_examples(
-        joined_lf,
-        target_columns,
-        target_key_columns,
-        source_columns,
-        parent_steps,
+    filled_examples, known_examples, still_missing_examples = (
+        _pick_source_join_examples(
+            joined_lf,
+            target_columns,
+            target_key_columns,
+            source_columns,
+            parent_steps,
+            cause_exprs,
+        )
     )
 
     # --- Build the reply and record the check ---
@@ -2136,6 +2325,7 @@ def check_source_join_step(
     check_output['columns'] = column_results
     check_output['example_filled_rows'] = filled_examples
     check_output['example_known_rows'] = known_examples
+    check_output['example_still_missing_rows'] = still_missing_examples
     # record the call with its step id, parents, args, result and filled row
     # ids, so the plan validators can match the planned step to it and the
     # checks of later steps know which cells it fills
