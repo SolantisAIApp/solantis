@@ -209,7 +209,9 @@ def _join_target_to_source(
         The target's other columns and the join's own columns, e.g.
         "__key_0", stay in the frame too. One more True/False column,
         "__key_filled_by_parent", says the row's key is empty and a parent
-        step fills it.
+        step fills it. And per target column, e.g.
+        "__source_conflicting_values_city", the source's different values
+        where its rows of the key disagree, e.g. ["Bern", "Genf"].
     """
     # --- Key and value columns ---
     # one shared name per pair of key columns, e.g. "__key_0" for target
@@ -236,6 +238,16 @@ def _join_target_to_source(
         pl.col(column).drop_nulls().first().alias(f'__first_{column}')
         for column in value_columns
     ]
+    # the different values themselves, sorted, so the examples can show
+    # what disagreeing source rows hold, e.g. ["Energy", "Software"]
+    distinct_value_exprs = [
+        pl.col(column)
+        .drop_nulls()
+        .unique()
+        .sort()
+        .alias(f'__distinct_{column}')
+        for column in value_columns
+    ]
     source_by_key_lf = (
         # the source's keys under the shared key names, and its value columns
         source_lf.select(source_key_exprs + value_columns)
@@ -244,13 +256,15 @@ def _join_target_to_source(
         # one group per key, holding all source rows of that key
         .group_by(key_names)
         # one row per key with its source row count, and per value column
-        # the number of different values and the first value, e.g.
-        # {"__key_0": "lumen.io", "__source_rows": 2,
-        #  "__values_industry": 2, "__first_industry": "Retail"}
+        # the number of different values, the first value and the list of
+        # different values, e.g. {"__key_0": "lumen.io", "__source_rows": 2,
+        #  "__values_industry": 2, "__first_industry": "Retail",
+        #  "__distinct_industry": ["Retail", "Travel"]}
         .agg(
             [pl.len().alias('__source_rows')]
             + value_count_exprs
             + first_value_exprs
+            + distinct_value_exprs
         )
     )
 
@@ -317,10 +331,18 @@ def _join_target_to_source(
             and target_schema[target_column].is_numeric()
         ):
             fill_value = fill_value.cast(pl.Float64, strict=False)
+        # the source's different values where its rows of the key disagree,
+        # null where they hold one value or none
+        source_conflicting_values = pl.when(source_values > 1).then(
+            pl.col(f'__distinct_{source_column}')
+        )
         per_column_exprs += [
             source_values.alias(f'__source_values_{target_column}'),
             fill_value.alias(f'__fill_{target_column}'),
             known_value.alias(f'__known_{target_column}'),
+            source_conflicting_values.alias(
+                f'__source_conflicting_values_{target_column}'
+            ),
         ]
     return joined_lf.with_columns(per_column_exprs)
 
@@ -1792,6 +1814,9 @@ def _pick_still_missing_rows(
         *dict.fromkeys([*example_builder_columns, *cause_columns]),
     ).collect()
 
+    # TODO: the five rows cover every cause once, then fill up at random,
+    # so a rare cause shows as often as a common one; showing causes in
+    # proportion to their counts may tell the planner agent more
     # one random row per cause that some row has, so every cause shows
     picked_numbers: list[int] = []
     for cause in causes:
@@ -1800,9 +1825,7 @@ def _pick_still_missing_rows(
             pl.any_horizontal(
                 pl.col(cause_column) == cause for cause_column in cause_columns
             ),
-            ~pl.col('__row_number').is_in(
-                pl.Series(values=picked_numbers, dtype=pl.UInt32)
-            ),
+            ~pl.col('__row_number').is_in(picked_numbers),
         )
         # when rows with this cause are left, draw one at random and add
         # its row number to the picks
@@ -1810,9 +1833,7 @@ def _pick_still_missing_rows(
             picked_numbers.append(cause_rows_df.sample(n=1)['__row_number'][0])
     # the candidates not picked yet, with any cause, which fill up the five
     unpicked_candidates_df = candidates_df.filter(
-        ~pl.col('__row_number').is_in(
-            pl.Series(values=picked_numbers, dtype=pl.UInt32)
-        )
+        ~pl.col('__row_number').is_in(picked_numbers)
     )
     # the rows still needed for five, or all unpicked candidates when there
     # are fewer
@@ -1826,11 +1847,7 @@ def _pick_still_missing_rows(
 
     # the picked rows in file order, without their number
     return (
-        candidates_df.filter(
-            pl.col('__row_number').is_in(
-                pl.Series(values=picked_numbers, dtype=pl.UInt32)
-            )
-        )
+        candidates_df.filter(pl.col('__row_number').is_in(picked_numbers))
         .sort('__row_number')
         .drop('__row_number')
         .to_dicts()
@@ -1860,9 +1877,11 @@ def _build_source_join_example(
         The row's key and target values, and per source column the value
         the join gives, e.g. {"target": {"sku": "SKU-0004",
         "unit_price_usd": None}, "source": {"catalog_price_usd": 62.57}}.
-        A cell a parent fills shows "<filled by step_1>" in target, and a
-        source value that waits for a parent's key "<filled once step_1
-        fills domain>".
+        Where the source rows of the key disagree, the source column shows
+        their different values, e.g. ["Energy", "Software"]. A cell a
+        parent fills shows "<filled by step_1>" in target, and a source
+        value that waits for a parent's key "<filled once step_1 fills
+        domain>".
     """
     # per column a parent fills, the text its cells show, e.g. {"domain":
     # "<filled by step_1>"}
@@ -1895,12 +1914,24 @@ def _build_source_join_example(
             for source_column in source_columns
         }
     else:
-        source_values = {
-            source_column: joined_row[f'__fill_{target_column}']
-            for target_column, source_column in zip(
-                target_columns, source_columns
-            )
-        }
+        # per source column what the source holds for this row's key, read
+        # from the columns of the target column it fills, paired by position
+        # like the planner passed them
+        source_values = {}
+        for target_column, source_column in zip(target_columns, source_columns):
+            conflicting_values = joined_row[
+                f'__source_conflicting_values_{target_column}'
+            ]
+            # the source rows of the key disagree, so all their different
+            # values show, e.g. {"industry": ["Energy", "Software"]}
+            if conflicting_values is not None:
+                source_values[source_column] = conflicting_values
+            # else the one value the join fills in, e.g. {"industry":
+            # "Energy"}, or null when the source holds none
+            else:
+                source_values[source_column] = joined_row[
+                    f'__fill_{target_column}'
+                ]
     return {'target': target_values, 'source': source_values}
 
 
@@ -1934,13 +1965,17 @@ def _pick_source_join_examples(
         the cause per target column after the values.
     """
     # the columns each picked row is read with, the target's key and fill
-    # columns, the value the join gives for each target column, and the
-    # flags for what the parents fill
+    # columns, the value the join gives for each target column, the source's
+    # conflicting values, and the flags for what the parents fill
     example_columns = list(
         dict.fromkeys(
             target_key_columns
             + target_columns
             + [f'__fill_{column}' for column in target_columns]
+            + [
+                f'__source_conflicting_values_{column}'
+                for column in target_columns
+            ]
             + [
                 f'__parent_filled_{column}'
                 for column in [*target_key_columns, *target_columns]
@@ -2213,9 +2248,11 @@ def check_source_join_step(
         target_columns, and the value each source column gives. In this
         row the source column "manager" would fill the empty target column
         "manager_name": {"target": {"department_id": "D12",
-        "manager_name": null}, "source": {"manager": "Mara Lind"}}. A cell
-        a parent step fills shows "<filled by step_1>" in target, and a
-        source value that waits for a parent "<filled once step_1 fills
+        "manager_name": null}, "source": {"manager": "Mara Lind"}}. Where
+        the source rows of the key disagree, the source column lists their
+        different values, e.g. {"manager": ["Mara Lind", "Tom Berg"]}. A
+        cell a parent step fills shows "<filled by step_1>" in target, and
+        a source value that waits for a parent "<filled once step_1 fills
         department_id>".
         Returns one sentence naming the problem instead when a column, key
         or source does not exist, or when two paired lists differ in
