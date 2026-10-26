@@ -3165,8 +3165,7 @@ def check_target_lookup_step(
           has at least one other row with a value.
         - example_still_missing_rows: up to 5 rows the lookup leaves empty,
           with at least one row for each cause this check found, e.g.
-          {"target":
-          {"department_id": "D31", "manager_name": null},
+          {"target": {"department_id": "D31", "manager_name": null},
           "key_group_values": {"manager_name": []}, "cause":
           {"manager_name": "no other row with the same key has a value"}}.
         - passing_checks_so_far: the steps that passed their checks so far,
@@ -5434,7 +5433,7 @@ def _count_target_compute_results(
     target_lf: pl.LazyFrame,
     target_columns: list[str],
     formulas: dict[str, str],
-) -> tuple[list[dict[str, Any]], dict[str, pl.Expr]]:
+) -> tuple[list[dict[str, Any]], dict[str, pl.Expr], dict[str, pl.Expr]]:
     """Count what a target compute step would fill, per column.
 
     Exact over every row of the target. Each missing cell is filled, or
@@ -5466,6 +5465,9 @@ def _count_target_compute_results(
         And per target column the expression this function counts the
         cells the step fills with, True in a row where it fills the cell,
         for the check's record, e.g. {"market_value": <expression>}.
+        And per target column the expression that gives the cause of each
+        missing cell the step leaves empty, null in every other row, for
+        the still-missing examples, e.g. {"market_value": <expression>}.
 
     Raises:
         polars.exceptions.PolarsError: When a formula cannot run on the
@@ -5474,6 +5476,7 @@ def _count_target_compute_results(
     target_schema = target_lf.collect_schema()
     column_results = []
     is_filled_exprs = {}
+    cause_exprs = {}
     for target_column in target_columns:
         formula_sql = formulas[target_column]
         formula_expr = pl.sql_expr(formula_sql)
@@ -5527,6 +5530,14 @@ def _count_target_compute_results(
             & (input_from_parent | formula_has_value)
         )
         is_filled_exprs[target_column] = is_filled
+        # the cause of a missing cell the step leaves empty, null elsewhere,
+        # from the same two conditions the causes are counted with
+        cause_exprs[target_column] = (
+            pl.when(is_input_empty)
+            .then(pl.lit('formula input empty'))
+            .when(gives_no_value)
+            .then(pl.lit('formula gives no value'))
+        )
         # a known value is compared where the formula gives a value for it.
         # formula_has_value runs on the row's real values, so a row with an
         # input only a parent fills is never compared
@@ -5606,7 +5617,7 @@ def _count_target_compute_results(
         if counts['filled_using_parent_values']:
             result['estimated'] = True
         column_results.append(result)
-    return column_results, is_filled_exprs
+    return column_results, is_filled_exprs, cause_exprs
 
 
 def _write_target_compute_summary(
@@ -5741,7 +5752,8 @@ def _pick_target_compute_examples(
     target_columns: list[str],
     formulas: dict[str, str],
     parent_steps: dict[str, list[str]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    cause_exprs: dict[str, pl.Expr],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Pick example rows of a target compute step for the planner.
 
     Args:
@@ -5754,13 +5766,18 @@ def _pick_target_compute_examples(
             {"market_value": "unit_price * quantity"}.
         parent_steps: Per column the parent step_ids that fill it, e.g.
             {"unit_price": ["step_1"]}.
+        cause_exprs: Per target column the expression that gives the cause
+            of each missing cell the step leaves empty, null elsewhere, as
+            `_count_target_compute_results` returns it.
 
     Returns:
         Up to 5 rows where a formula fills a missing value, those it
         computes now first, then those that need a parent's value first,
         each as `_build_target_compute_example` builds it. And up to
         5 rows where a formula computes a known value, those that disagree
-        first, each as `_build_target_compute_example` builds it.
+        first, each as `_build_target_compute_example` builds it. And up
+        to 5 rows the step leaves empty, built the same way with the cause
+        per target column after the values.
     """
     target_schema = target_lf.collect_schema()
     # two columns per target column: __computed_<column>, the formula's
@@ -5930,7 +5947,43 @@ def _pick_target_compute_examples(
         _build_target_compute_example(row, formula_inputs, parent_steps)
         for row in disagreeing_rows + agreeing_rows
     ]
-    return filled_examples, known_examples
+
+    # --- Rows the step leaves empty ---
+    # the computed rows with one column per target column that holds the
+    # cause where the step leaves the cell empty, e.g.
+    # "__cause_market_value" holds "formula input empty", null elsewhere
+    rows_with_causes_lf = computed_lf.with_columns(
+        cause_expr.alias(f'__cause_{column}')
+        for column, cause_expr in cause_exprs.items()
+    )
+    still_missing_rows = _pick_still_missing_rows(
+        rows_with_causes_lf=rows_with_causes_lf,
+        target_columns=target_columns,
+        example_target_columns=list(
+            dict.fromkeys([*formula_input_columns, *target_columns])
+        ),
+        key_columns=[],
+        example_builder_columns=computed_lf.collect_schema().names(),
+        causes=COMPUTE_NOT_FILLED_CAUSES,
+    )
+    still_missing_examples = []
+    for row in still_missing_rows:
+        # the row's inputs and target values and what the formulas compute,
+        # as the other examples show them
+        example = _build_target_compute_example(
+            picked_row=row,
+            formula_inputs=formula_inputs,
+            parent_steps=parent_steps,
+        )
+        # this row's causes, read from its __cause_<column> columns and
+        # added to this row's example by target column name, e.g. {"target":
+        # {"market_value": null}, ..., "cause": {"market_value": "formula
+        # input empty"}}
+        example['cause'] = _read_row_causes(
+            row=row, target_columns=target_columns
+        )
+        still_missing_examples.append(example)
+    return filled_examples, known_examples, still_missing_examples
 
 
 @tool
@@ -6012,6 +6065,11 @@ def check_target_compute_step(
           the target columns in turn.
         - example_known_rows: up to 5 rows that hold a value the formula
           computes, those where it disagrees first, if any.
+        - example_still_missing_rows: up to 5 rows the step leaves empty,
+          with at least one row for each cause this check found, e.g.
+          {"target": {"principal": 12000.0, "annual_rate": null,
+          "interest_due": null}, "computed": {"interest_due": null},
+          "cause": {"interest_due": "formula input empty"}}.
         - passing_checks_so_far: the steps that passed their checks so far,
           this one included when it passed, one entry per step, e.g.
           {"step_id": "step_1", "strategy": "target_lookup", "depends_on":
@@ -6070,11 +6128,19 @@ def check_target_compute_step(
     # a formula that parses but cannot run on the data, e.g. one that
     # multiplies text, fails here, and the planner gets the engine's words
     try:
-        column_results, is_filled_exprs = _count_target_compute_results(
-            parent_filled_lf, target_columns, formulas
+        column_results, is_filled_exprs, cause_exprs = (
+            _count_target_compute_results(
+                parent_filled_lf, target_columns, formulas
+            )
         )
-        filled_examples, known_examples = _pick_target_compute_examples(
-            parent_filled_lf, target_columns, formulas, parent_steps
+        filled_examples, known_examples, still_missing_examples = (
+            _pick_target_compute_examples(
+                target_lf=parent_filled_lf,
+                target_columns=target_columns,
+                formulas=formulas,
+                parent_steps=parent_steps,
+                cause_exprs=cause_exprs,
+            )
         )
     except pl.exceptions.PolarsError as error:
         return (
@@ -6116,6 +6182,7 @@ def check_target_compute_step(
     check_output['columns'] = column_results
     check_output['example_filled_rows'] = filled_examples
     check_output['example_known_rows'] = known_examples
+    check_output['example_still_missing_rows'] = still_missing_examples
     # record the call with its step id, parents, args, result and filled row
     # ids, so the plan validators can match the planned step to it and the
     # checks of later steps know which cells it fills
