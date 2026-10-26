@@ -126,6 +126,11 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
             'You have seen enough rows of the target. To see specific rows, '
             'use `query_with_sql`.'
         ),
+        # added to the reply of the call that uses up the limit
+        'last_call_notice': (
+            'This was your last `explore_target_rows` call for these '
+            'columns. To see specific rows, use `query_with_sql`.'
+        ),
     },
     # the same columns always return the same counts and spans, only the
     # sample rows differ, so it runs once per columns and mode
@@ -147,6 +152,10 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
             'You have seen enough rows of {source_handle}. To see specific '
             'rows, use `query_with_sql`.'
         ),
+        'last_call_notice': (
+            'This was your last `explore_source_rows` call for these columns '
+            'of {source_handle}. To see specific rows, use `query_with_sql`.'
+        ),
     },
     # each call puts up to 10,000 characters of a page into the planner's
     # context, resent on every later turn
@@ -162,6 +171,7 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
             'with `check_web_lookup_step`, which reads the pages itself. To '
             'find other candidate sources, use `find_web_sources`.'
         ),
+        'last_call_notice': 'This was your last `open_url` call in this run.',
     },
 }
 
@@ -373,7 +383,7 @@ def _format_plan_errors(
 
 def _check_call_limit(
     tool_call: ToolCall, call_counts: dict[tuple, int]
-) -> str | None:
+) -> tuple[str | None, str | None]:
     """Count a call of a limited tool, or stop it when over the limit.
 
     Args:
@@ -386,14 +396,22 @@ def _check_call_limit(
             here when it may run.
 
     Returns:
-        The message the planner gets instead of the tool's result when
-        the call is over its tool's limit, e.g. "You already have the
-        statistics of column city."; None when the call may run because
-        its tool has no limit or is within it.
+        Two values:
+        - The message the planner gets instead of the tool's result when
+          the call is over its tool's limit, e.g. "You already have the
+          statistics of column city."; None when the call may run because
+          its tool has no limit or is within it.
+        - The notice added to the tool's result when this call uses up
+          the limit, e.g. "This was your last `open_url` call in this
+          run."; None for every other call, and always None for a tool
+          whose entry in TOOL_CALL_LIMITS has no last_call_notice.
     """
     call_limit = TOOL_CALL_LIMITS.get(tool_call['name'])
+    # a tool not in TOOL_CALL_LIMITS, e.g. a check tool or find_web_sources,
+    # may run any number of times, so it is never stopped or counted and
+    # gets no notice
     if call_limit is None:
-        return None
+        return None, None
 
     if not call_limit['counted_per']:
         # a tool counted per run: one counter for all its calls
@@ -417,10 +435,18 @@ def _check_call_limit(
 
     if call_counts.get(count_key, 0) >= call_limit['limit']:
         # fill the message's placeholders from the call's arguments
-        return call_limit['message'].format(**tool_call['args'])
+        return call_limit['message'].format(**tool_call['args']), None
     # the call may run: add it to its counter, starting at 0
     call_counts[count_key] = call_counts.get(count_key, 0) + 1
-    return None
+    # the call that brings its counter to the limit is the last one
+    # allowed, e.g. the second open_url call, so its result gets the
+    # tool's notice; a tool without a last_call_notice gets none
+    is_last_call = call_counts[count_key] == call_limit['limit']
+    notice = call_limit.get('last_call_notice')
+    if is_last_call and notice:
+        # fill the notice's placeholders from the call's arguments
+        return None, notice.format(**tool_call['args'])
+    return None, None
 
 
 # define loop that runs the planner agent, driven by the parameters passed
@@ -558,8 +584,14 @@ def _run_planner_agent_loop(
                 and tool_call['name'] not in FINAL_TURN_TOOLS
             ):
                 limit_message: str | None = FINAL_TURNS_MESSAGE
+                last_call_notice: str | None = None
+            # every call outside the last turns: block the call with its
+            # tool's message when it is over the limit, and warn when it is
+            # the last call the limit allows
             else:
-                limit_message = _check_call_limit(tool_call, call_counts)
+                limit_message, last_call_notice = _check_call_limit(
+                    tool_call, call_counts
+                )
             log.warning(
                 '[planner] calling tool=%s over_limit=%s args=%s',
                 tool_call['name'],
@@ -585,6 +617,9 @@ def _run_planner_agent_loop(
                     'plan_context': plan_context,
                 }
                 result = tool_fn.invoke(merged_args)
+                # append the tool's last call notice to the tool call result
+                if last_call_notice:
+                    result = f'{result}\n\n{last_call_notice}'
                 if tool_call['name'] in STEP_CHECK_TOOLS.values():
                     # every step check with what the planner saw, so a run's
                     # evidence for each step can be read back from the logs
