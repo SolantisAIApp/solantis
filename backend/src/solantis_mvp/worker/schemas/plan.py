@@ -1,5 +1,6 @@
 """The fill plan the planner emits and the steps it consists of."""
 
+import json
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
@@ -10,6 +11,7 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.tools.step_check_tools import (
     UNVERIFIED_STEP_CONFIDENCE,
+    _find_current_checks,
     _find_formula_problems,
     compute_check_confidence,
 )
@@ -658,33 +660,51 @@ def _normalize_rows_covered(
 
 
 def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
-    """Find the recorded result of a step's check tool.
+    """Find the current check of a plan step, by its step id.
 
     Args:
         step: A plan step.
         plan_context: The plan context; its "tool_call_results" hold,
-            under each check tool's name, the results the planner got in
-            call order, each {"args": the call's arguments, "result":
-            "passed" or "failed", "columns": one line per target column
-            with its counts}. None when the plan is built without it.
+            under each check tool's name, the records of the checks the
+            planner agent ran, as `_record_check_result` writes them. None
+            when the plan is built without it.
 
     Returns:
-        The last result whose arguments name the step's target columns,
-        source handle and source columns, in any order, for a web lookup
-        step its whole web lookup spec and for a target compute step its
-        formulas, e.g. {"args":
-        {"target_columns": ["industry"], "source_handle":
-        "company_directory", ...}, "result": "passed", "columns": [...]}.
-        None when the step's strategy has no check tool, the context is
-        None or no call matches the step.
+        The step id's current check, its newest passing check that is not
+        stale, as `_find_current_checks` picks it, e.g. {"step_id":
+        "step_1", "depends_on": [], "args": {...}, "result": "passed",
+        "columns": [...], ...}. None when the step's strategy has no check
+        tool, the context is None or the step id has no current check.
     """
     if plan_context is None:
         return None
-    tool_name = STEP_CHECK_TOOLS.get(step.strategy)
-    if tool_name is None:
+    # every supported strategy has one check tool in STEP_CHECK_TOOLS, and
+    # its steps must pass that tool's check; a strategy without one has no
+    # check to find
+    if step.strategy not in STEP_CHECK_TOOLS:
         return None
-    # a check call belongs to the step whose target columns, source and
-    # source columns it names
+    current_passed_checks, _ = _find_current_checks(plan_context)
+    return current_passed_checks.get(step.step_id)
+
+
+def _find_step_check_differences(step: Step, check: dict) -> list[str]:
+    """Name the fields in which a plan step differs from its check.
+
+    Only fields that are both in the step and in the check's args are
+    compared, and depends_on and the strategy.
+
+    Args:
+        step: A plan step.
+        check: The step's current check, as find_step_check returns it.
+
+    Returns:
+        One text per field that differs, with the plan's and the check's
+        value, e.g. ['`depends_on`: the plan lists [] and the check lists
+        ["step_1"]'], or [] when the step is written as it was checked.
+    """
+    # the step's value of each field the check can hold, read so that two
+    # writings of the same value are equal, e.g. lists as sets, since
+    # column order does not matter
     step_values = {
         'target_columns': set(step.target_columns),
         'source_handle': step.source_handle,
@@ -710,47 +730,70 @@ def find_step_check(step: Step, plan_context: Optional[dict]) -> Optional[dict]:
     # computes "weight_kg / (height_m * height_m)"
     if step.target_compute_spec is not None:
         step_values['formulas'] = step.target_compute_spec.formulas
-    checks = plan_context['tool_call_results'].get(tool_name, [])
-    # newest call first: after a failed check the planner calls again with
-    # the changed step, and that later call is the one that counts
-    for check in reversed(checks):
-        # web lookup steps only. A call that left out rows_covered looked up
-        # every row, so it gets None, and that is compared with the step's
-        # rows_covered like the other arguments
-        call_args = (
-            {'rows_covered': None, **check['args']}
-            if step.web_lookup_spec is not None
-            else check['args']
+    # web lookup steps only. A check that left out rows_covered looked up
+    # every row, so it gets None, and that is compared with the step's
+    # rows_covered like the other arguments
+    check_args = (
+        {'rows_covered': None, **check['args']}
+        if step.web_lookup_spec is not None
+        else check['args']
+    )
+    # the check's values of the arguments it shares with the step, read the
+    # same way, e.g. {"target_columns": {"industry"}, "source_handle":
+    # "crm_source"}
+    check_values = {
+        name: (
+            # rows_covered is a dict of lists, which set() would cut to its
+            # keys, so the helper keeps its values
+            _normalize_rows_covered(value)
+            if name == 'rows_covered'
+            # other lists become sets, so their order does not matter
+            else set(value)
+            if isinstance(value, list)
+            else value
         )
-        # the call's values of the arguments it shares with the step, e.g.
-        # {"target_columns": {"industry"}, "source_handle": "crm_source"}
-        call_values = {
-            name: (
-                # rows_covered is a dict of lists, which set() would cut to
-                # its keys, so the helper keeps its values
-                _normalize_rows_covered(value)
-                if name == 'rows_covered'
-                # other lists become sets, so their order does not matter
-                else set(value)
-                if isinstance(value, list)
-                else value
-            )
-            for name, value in call_args.items()
-            if name in step_values
-        }
-        # the call checked this step when every shared argument agrees
-        if all(
-            step_values[name] == value for name, value in call_values.items()
-        ):
-            return check
-    return None
+        for name, value in check_args.items()
+        if name in step_values
+    }
+    # the step's parents and strategy are fields of the record, not args
+    step_values['depends_on'] = set(step.depends_on)
+    check_values['depends_on'] = set(check['depends_on'])
+    step_values['strategy'] = step.strategy
+    check_values['strategy'] = check['strategy']
+
+    # per field that differs, the field with the plan's and the check's
+    # value as written, e.g. '`depends_on`: the plan lists [] and the
+    # check lists ["step_1"]'
+    differences = []
+    for name, check_value in check_values.items():
+        if step_values[name] == check_value:
+            continue
+        # the value as the planner agent wrote it, from the step's own field
+        # or from its web lookup or target compute spec
+        if name in Step.model_fields:
+            plan_value = getattr(step, name)
+        elif name == 'formulas':
+            plan_value = step.target_compute_spec.formulas
+        else:
+            plan_value = getattr(step.web_lookup_spec, name)
+        check_raw_value = (
+            check[name]
+            if name in ('depends_on', 'strategy')
+            else check_args[name]
+        )
+        differences.append(
+            f'`{name}`: the plan lists {json.dumps(plan_value)} and the '
+            f'check lists {json.dumps(check_raw_value)}'
+        )
+    return differences
 
 
 def _require_passing_checks(
     steps: list[Step],
     plan_context: Optional[dict],
 ) -> None:
-    """Check that every step whose strategy has a check tool passed it.
+    """Check that every step whose strategy has a check tool passed it, as
+    written.
 
     Args:
         steps: The plan's steps.
@@ -762,11 +805,11 @@ def _require_passing_checks(
         None.
 
     Raises:
-        ValueError: If one or more steps have no recorded check or a
-            failed one. The message names every such step, one after the
-            other, e.g. "step_1 has no passing `check_source_join_step`
+        ValueError: If one or more steps have no current passing check, or
+            differ from it. The message names every such step, one after
+            the other, e.g. "step_1 has no passing `check_source_join_step`
             result for `industry`, `country` from `company_directory`. ...
-            step_3 has no passing ...".
+            step_2 differs from its passing check in `depends_on`: ...".
     """
     if plan_context is None:
         return
@@ -775,12 +818,10 @@ def _require_passing_checks(
         tool_name = STEP_CHECK_TOOLS.get(step.strategy)
         if tool_name is None:
             continue
-        # the newest call of the step's check tool with the step's target
-        # columns, source and source columns, or None
+        # returns only the latest passed check tool call per step_id
         check = find_step_check(step, plan_context)
-        # the planner never checked the step as written, or its newest
-        # check failed
-        if check is None or check['result'] != 'passed':
+        # the step id never passed a check, or its passing check is stale
+        if check is None:
             columns = ', '.join(f'`{column}`' for column in step.target_columns)
             # where the step's values come from, in words for the two handles
             # that name no file, e.g. "the target dataset itself"
@@ -801,82 +842,17 @@ def _require_passing_checks(
                 'and read its result. Plan the step only when its result is '
                 'passed, or drop the step.'
             )
-    if problems:
-        raise ValueError(' '.join(problems))
-
-
-def _check_steps_fill_values(
-    steps: list[Step],
-    plan_context: Optional[dict],
-) -> None:
-    """Check that every step fills at least one missing value.
-
-    Args:
-        steps: The plan's steps in run order.
-        plan_context: The plan context; its "missing_counts" hold each
-            column's missing count from the missing value report, e.g.
-            {"price": 37, "city": 5}, and its "tool_call_results" hold the
-            recorded check results, as find_step_check reads them. None
-            when the plan is built without it, and then nothing is checked.
-
-    Returns:
-        None.
-
-    Raises:
-        ValueError: If a step's check leaves, for every one of its
-            columns, at least the missing values still left before the
-            step, e.g. "step_3 fills no missing value: `cost_basis` has 3
-            missing values before it and its check leaves 3 empty. ...".
-    """
-    if plan_context is None:
-        return
-    # the missing cells per column, e.g. {"price": 37}; every step lowers
-    # its columns to what it leaves missing
-    still_missing = dict(plan_context['missing_counts'])
-    problems = []
-    for step in steps:
-        # the missing cells of each step column before the step runs
-        missing_before_step = {
-            column: still_missing.get(column, 0)
-            for column in step.target_columns
-        }
-        check = find_step_check(step, plan_context)
-        # the missing cells of each step column after the step runs, from
-        # its check; a step without a check counts as filling them all
-        missing_after_step = (
-            {
-                line['column']: line['cells_not_filled_count']
-                for line in check['columns']
-            }
-            if check
-            else {}
-        )
-        # the step fills nothing when no column has fewer missing cells
-        # after it than before
-        if all(
-            missing_after_step.get(column, 0) >= missing_before
-            for column, missing_before in missing_before_step.items()
-        ):
-            details = ', '.join(
-                f'`{column}` has {missing_before} missing values before it '
-                f'and its check leaves {missing_after_step.get(column, 0)} '
-                'empty'
-                for column, missing_before in missing_before_step.items()
-            )
-            columns = ', '.join(f'`{column}`' for column in step.target_columns)
+            continue
+        # the step passed a check under its id, but is written differently
+        # in the plan
+        differences = _find_step_check_differences(step, check)
+        if differences:
             problems.append(
-                f'{step.step_id} fills no missing value: {details}. Drop it. '
-                f'Fill {columns} with a different source or strategy, or '
-                "record it in `columns_not_filled` with the check's reason."
+                f'{step.step_id} differs from its passing check in '
+                + ', and in '.join(differences)
+                + '. Write the step exactly as you checked it, or check it '
+                'again as written.'
             )
-        # what the step leaves missing is what the next step starts from; a
-        # count above the earlier one keeps the earlier one
-        for column, missing_before in missing_before_step.items():
-            missing_after = missing_after_step.get(column, missing_before)
-            still_missing[column] = min(missing_before, missing_after)
-    # TODO: when the planner submits a step that fills nothing again after
-    # this rejection, drop it in code together with every step that waits
-    # for it, and move their columns into columns_not_filled
     if problems:
         raise ValueError(' '.join(problems))
 
@@ -945,12 +921,6 @@ class Plan(BaseModel):
         _require_passing_checks(self.steps, info.context)
         return self
 
-    @model_validator(mode='after')
-    def _check_fills(self, info: ValidationInfo) -> 'Plan':
-        """Check that every step fills at least one missing value."""
-        _check_steps_fill_values(self.steps, info.context)
-        return self
-
 
 # ---------------------------------------------------------------------------
 # The planner's plan with the fields code adds
@@ -1010,9 +980,32 @@ def enrich_plan(plan: Plan, plan_context: Optional[dict]) -> EnrichedPlan:
     """
     enriched_steps = []
     for step in plan.steps:
-        # the newest recorded call of the step's check tool that names the
-        # step's target columns, source and source columns
+        # the step id's current check, its newest passing one that is not
+        # stale
         check = find_step_check(step, plan_context)
+        # validation rejects a step without a passing check, so a step that
+        # has none here is part of a forced plan, which skips validation;
+        # its newest failed check, if any, gives the counts used for it
+        if check is None and plan_context is not None:
+            # go through the records of every check tool and keep the step
+            # id's record with the highest call number, its newest check
+            for records in plan_context['tool_call_results'].values():
+                # skips an entry that is not a list of check records, the
+                # same way _find_current_checks does
+                if not isinstance(records, list):
+                    continue
+                for record in records:
+                    # the tool's records hold the checks of every step id,
+                    # so the records of other step ids are skipped
+                    if record.get('step_id') != step.step_id:
+                        continue
+                    # this step id's first record, or a newer one than the
+                    # record kept so far, becomes the kept record
+                    if (
+                        check is None
+                        or record['call_number'] > check['call_number']
+                    ):
+                        check = record
         # TODO: a strategy without a check tool (general_knowledge, which
         # step 5 of the fix round removes) counts as filling every missing
         # value at the unverified confidence
