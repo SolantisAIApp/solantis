@@ -16,6 +16,9 @@ from solantis_mvp.worker.helpers.source_profiling import scan_source_file
 log = logging.getLogger('solantis.run_sql_query')
 
 SQL_ROW_CAP = 50
+# the most characters of a text value printed, so names, codes and URLs
+# show whole and only long free text is cut
+SQL_TEXT_CHARS = 200
 SQL_HARD_TIMEOUT_S = 35
 SQL_SOFT_TIMEOUT_S = SQL_HARD_TIMEOUT_S - 3
 
@@ -55,7 +58,16 @@ def run_sql_query(
         for handle, source_uri in (sources or {}).items():
             ctx.register(handle, scan_source_file(source_uri))
         result = ctx.execute(sql).limit(SQL_ROW_CAP).collect()
-        formatted = str(result)
+        # Polars prints 10 rows, 8 columns and 30 characters per text value
+        # by default; this prints every row up to the cap and every column,
+        # wide enough that no value wraps, for this print only
+        with pl.Config(
+            tbl_rows=SQL_ROW_CAP,
+            tbl_cols=-1,
+            fmt_str_lengths=SQL_TEXT_CHARS,
+            tbl_width_chars=2000,
+        ):
+            formatted = str(result)
         if result.height == SQL_ROW_CAP:
             formatted += (
                 '\n\n(Result capped at 50 rows. Aggregate or filter '
