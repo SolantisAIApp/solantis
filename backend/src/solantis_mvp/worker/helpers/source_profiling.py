@@ -1,4 +1,4 @@
-"""Utilities for profiling and characterising source datasets."""
+"""Utilities for reading, profiling and characterising source datasets."""
 
 from pathlib import Path
 from typing import Any
@@ -6,6 +6,26 @@ from typing import Any
 import polars as pl
 
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
+
+
+def scan_source_file(uri: str) -> pl.LazyFrame:
+    """Open a source file lazily.
+
+    Args:
+        uri: Local path or S3 URI of a CSV or Parquet source file.
+
+    Returns:
+        A LazyFrame over the file; nothing is read until a query runs.
+
+    Raises:
+        ValueError: For a file type other than CSV or Parquet.
+    """
+    ext = Path(uri).suffix.lower()
+    if ext == '.parquet':
+        return pl.scan_parquet(uri)
+    if ext == '.csv':
+        return pl.scan_csv(uri, infer_schema_length=10_000)
+    raise ValueError(f'Unsupported source file type: {ext}')
 
 
 def _build_tabular_content_sample(source_path: Path) -> str:

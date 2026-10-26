@@ -8,6 +8,7 @@ local files referenced by sources_metadata lazily.
 import json
 import logging
 import random
+import re
 import time
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -31,6 +32,7 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     _build_rle_mask,
     classify_missing_pattern,
 )
+from solantis_mvp.worker.helpers.source_profiling import scan_source_file
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
 from solantis_operators import web_lookup
@@ -58,26 +60,6 @@ SQL_TOOL_TIMEOUT_S = 30  # tool-side wait; Celery task hard-kills at 35s
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _scan_source_file(uri: str) -> pl.LazyFrame:
-    """Open a local source file lazily.
-
-    Args:
-        uri: Local path of a CSV or Parquet source file.
-
-    Returns:
-        A LazyFrame over the file; nothing is read until a query runs.
-
-    Raises:
-        ValueError: For a file type other than CSV or Parquet.
-    """
-    ext = Path(uri).suffix.lower()
-    if ext == '.parquet':
-        return pl.scan_parquet(uri)
-    if ext == '.csv':
-        return pl.scan_csv(uri, infer_schema_length=10_000)
-    raise ValueError(f'Unsupported source file type: {ext}')
 
 
 def _resolve_source(
@@ -491,14 +473,17 @@ def explore_missing_cells(
 
 
 @tool
-def query_target_dataset(
+def query_with_sql(
     sql: str,
     target_s3_uri: Annotated[str, InjectedToolArg],
+    sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
 ) -> str:
     """Run a SELECT against the full target dataset, registered as
-    table `target`. Use this for aggregate results, filtered row sets,
-    and anything else that `explore_target_rows` can't answer. Results
-    are capped at 50 rows; truncation is noted.
+    table `target`, and against each source that is a CSV or Parquet
+    file, registered under its handle from `list_sources`. Use this for
+    aggregate results, filtered row sets, and anything else that
+    `explore_target_rows` and `explore_source_rows` can't answer.
+    Results are capped at 50 rows; truncation is noted.
 
     SQL syntax rules:
     - Column names are case-sensitive.
@@ -506,11 +491,15 @@ def query_target_dataset(
     - String literals use single quotes.
 
     Args:
-        sql: A single SELECT statement against table `target`. Examples:
+        sql: A single SELECT statement against table `target` and the
+            source tables. Examples:
             - Aggregate: "SELECT country, COUNT(*) AS n FROM target
               GROUP BY country ORDER BY n DESC"
             - Filtered rows: "SELECT * FROM target WHERE country IS
               NULL AND ticker IS NOT NULL LIMIT 10"
+            - Join: "SELECT t.ticker, s.sector FROM target t JOIN
+              exchange_listing s ON t.ticker = s.ticker WHERE t.sector
+              IS NULL LIMIT 10"
 
     Returns:
         Formatted multi-line string showing the query result as a
@@ -518,12 +507,36 @@ def query_target_dataset(
         failed for any reason, returns a plain string starting with
         `Query failed:` instead.
     """
+    # matches a Polars SQL function that reads a file, e.g.
+    # "read_csv('/tmp/x.csv')" or "READ_PARQUET ('...')", but not a column
+    # such as "read_count". Other runs' files sit on the same worker
+    if re.search(r'\bread_\w+\s*\(', sql, re.IGNORECASE):
+        return (
+            'Query failed: SQL cannot read files, e.g. with read_csv. Query '
+            'the sources by their handles from list_sources.'
+        )
+    # per table source its handle and the file the sandbox worker reads,
+    # e.g. {"company_directory": "s3://.../directory.csv"}; a source that
+    # is not a table, e.g. a JSON or PDF file, is left out
+    sources = {}
+    for source in sources_metadata:
+        if source.source_handle == TARGET_INTERNAL_HANDLE:
+            continue
+        if Path(source.uri).suffix.lower() not in ('.csv', '.parquet'):
+            continue
+        sources[source.semantic_handle or source.source_handle] = (
+            source.s3_uri or source.uri
+        )
 
     # TODO: dispatching via the imported task couples the graph worker to
     # sandbox dependencies. Use celery_app.send_task by name instead
     # (see notebook_executor).
     async_result = run_sql_query.apply_async(
-        kwargs={'dataset_s3_uri': target_s3_uri, 'sql': sql},
+        kwargs={
+            'dataset_s3_uri': target_s3_uri,
+            'sql': sql,
+            'sources': sources,
+        },
     )
     try:
         return async_result.get(timeout=SQL_TOOL_TIMEOUT_S)
@@ -569,7 +582,7 @@ def list_sources(
             info['columns'] = source.schema_info.get('column_names', [])
             # identify candidate keys: columns with >0.9 uniqueness
             try:
-                source_lf = _scan_source_file(source.uri)
+                source_lf = scan_source_file(source.uri)
                 column_names = source_lf.collect_schema().names()
                 # one row with one column per source column, holding its
                 # uniqueness ratio, e.g. {'company': 1.0, 'country': 0.05}
@@ -612,7 +625,7 @@ def explore_source_rows(
     """
     source = _resolve_source(source_handle, sources_metadata)
     random_rows = _pick_random_rows(
-        _scan_source_file(source.uri), min(n_rows, MAX_SAMPLE_ROWS), columns
+        scan_source_file(source.uri), min(n_rows, MAX_SAMPLE_ROWS), columns
     )
     return json.dumps(
         {'source': source_handle, 'sample_rows': random_rows},
@@ -644,7 +657,7 @@ def explore_source_column(
         'source': source_handle,
         # ** copies every key and value of the column's statistics into
         # this dict, after the source handle
-        **_describe_column(_scan_source_file(source.uri), column),
+        **_describe_column(scan_source_file(source.uri), column),
     }
     return json.dumps(column_stats, default=str)
 

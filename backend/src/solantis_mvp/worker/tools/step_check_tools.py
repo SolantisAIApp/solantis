@@ -9,11 +9,11 @@ import polars as pl
 from langchain_core.tools import InjectedToolArg, tool
 
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
+from solantis_mvp.worker.helpers.source_profiling import scan_source_file
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tools.exploration_tools import (
     _pick_random_rows,
     _resolve_source,
-    _scan_source_file,
 )
 from solantis_operators.shared.fill import _cast_to_column
 from solantis_operators.web_lookup.extract import (
@@ -2334,7 +2334,7 @@ def check_source_join_step(
             'source from `list_sources`.'
         )
     try:
-        source_lf = _scan_source_file(source.uri)
+        source_lf = scan_source_file(source.uri)
     except ValueError:
         return f'{source_handle!r} is not a table, so it cannot be joined.'
     args_error = _validate_check_source_join_step_args(

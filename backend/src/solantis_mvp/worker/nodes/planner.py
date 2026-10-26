@@ -48,7 +48,7 @@ from solantis_mvp.worker.tools.exploration_tools import (
     find_web_sources,
     list_sources,
     open_url,
-    query_target_dataset,
+    query_with_sql,
 )
 from solantis_mvp.worker.tools.step_check_tools import (
     check_source_join_step,
@@ -124,7 +124,7 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'counted_per': ('columns',),
         'message': (
             'You have seen enough rows of the target. To see specific rows, '
-            'use query_target_dataset.'
+            'use `query_with_sql`.'
         ),
     },
     # the same columns always return the same counts and spans, only the
@@ -135,17 +135,18 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'message': 'You already have the missing cells of these columns.',
     },
     # the same query always returns the same result, so it runs once
-    'query_target_dataset': {
+    'query_with_sql': {
         'limit': 1,
         'counted_per': ('sql',),
         'message': 'You already have the result of this query.',
     },
-    # NOTE: once the SQL tool covers sources, point this message at it like
-    # the explore_target_rows one
     'explore_source_rows': {
         'limit': 2,
         'counted_per': ('source_handle', 'columns'),
-        'message': 'You have seen enough rows of {source_handle}.',
+        'message': (
+            'You have seen enough rows of {source_handle}. To see specific '
+            'rows, use `query_with_sql`.'
+        ),
     },
     # each call puts up to 10,000 characters of a page into the planner's
     # context, resent on every later turn
@@ -174,7 +175,7 @@ EXPLORATION_TOOLS = [
     check_target_lookup_step,
     check_web_lookup_step,
     check_target_compute_step,
-    query_target_dataset,
+    query_with_sql,
     list_sources,
     explore_source_rows,
     explore_source_column,
