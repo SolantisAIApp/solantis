@@ -315,8 +315,7 @@ class UserPlanDraft(BaseModel):
             "What the steps do comes from each step's strategy field. "
             'source_join is "match" the user\'s file, target_lookup is '
             '"copy" from other rows, target_compute is "calculate" from '
-            'other columns, web_lookup is "look up" on the web, '
-            'general_knowledge is "fill in" from common knowledge.\n\n'
+            'other columns, web_lookup is "look up" on the web.\n\n'
             'Where the values come from covers which sources the steps use '
             "and how they are matched to the user's dataset. Each step's "
             "`source` field names its source. Each step's "

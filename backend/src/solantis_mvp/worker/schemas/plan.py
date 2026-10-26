@@ -315,8 +315,7 @@ def _check_compute_formulas(
 # ---------------------------------------------------------------------------
 
 
-# the check tool a step of each strategy runs before it is planned; a
-# strategy that is not listed has no check tool yet
+# the check tool a step of each strategy runs before it is planned
 STEP_CHECK_TOOLS: dict[str, str] = {
     'source_join': 'check_source_join_step',
     'target_lookup': 'check_target_lookup_step',
@@ -510,7 +509,6 @@ class Step(BaseModel):
         'target_lookup',
         'target_compute',
         'web_lookup',
-        'general_knowledge',
     ] = Field(
         description=(
             'The fill approach of this step, one per step. Every one is a '
@@ -519,8 +517,7 @@ class Step(BaseModel):
             'target_lookup copies values from matching rows within the '
             'target. target_compute computes values from other columns via '
             'a known relationship. web_lookup retrieves factual data from '
-            'the web. general_knowledge states facts known with absolute '
-            'certainty.'
+            'the web.'
         )
     )
     retrieval_procedure: str = Field(
@@ -1134,9 +1131,8 @@ def enrich_plan(plan: Plan, plan_context: Optional[dict]) -> EnrichedPlan:
                         or record['call_number'] > check['call_number']
                     ):
                         check = record
-        # TODO: a strategy without a check tool (general_knowledge, which
-        # step 5 of the fix round removes) counts as filling every missing
-        # value at the unverified confidence
+        # a step with no check at all, which only a forced plan can hold,
+        # counts as filling every missing value at the unverified confidence
         if check is None:
             not_filled = [
                 NotFilled(column=column, cells_not_filled_count=0)

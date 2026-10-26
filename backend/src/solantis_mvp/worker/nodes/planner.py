@@ -188,8 +188,11 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'limit': 2,
         'counted_per': (),
         'message': (
-            'You have opened enough pages. To test a candidate source, use '
-            'web_source_spot_check.'
+            'You have opened the most pages this run allows, so you cannot '
+            'open more. To test whether a page, an API or a search gives the '
+            'missing values, write a web lookup step for it and check it '
+            'with `check_web_lookup_step`, which reads the pages itself. To '
+            'find other candidate sources, use `find_web_sources`.'
         ),
     },
 }
@@ -381,10 +384,10 @@ def _format_plan_errors(
               instruction per target column, ...
 
             Fix only what these errors name and keep the rest of the plan
-            unchanged. If a fix changes a web_lookup spec, check the spec
-            again with web_source_spot_check. After the fixes, check that
-            every other step still works with them, especially steps that
-            depend on a fixed step. Then submit the whole plan again.
+            unchanged. If a fix changes a step, check the step again with
+            its check tool. After the fixes, check that every other step
+            still works with them, especially steps that depend on a
+            fixed step. Then submit the whole plan again.
     """
     error_lines = []
     for error in validation_error.errors():
@@ -396,10 +399,10 @@ def _format_plan_errors(
         'Your plan was not accepted because it breaks these rules:\n'
         + '\n'.join(error_lines)
         + '\n\nFix only what these errors name and keep the rest of the '
-        'plan unchanged. If a fix changes a web_lookup spec, check the '
-        'spec again with web_source_spot_check. After the fixes, check '
-        'that every other step still works with them, especially steps '
-        'that depend on a fixed step. Then submit the whole plan again.'
+        'plan unchanged. If a fix changes a step, check the step again '
+        'with its check tool. After the fixes, check that every other '
+        'step still works with them, especially steps that depend on a '
+        'fixed step. Then submit the whole plan again.'
     )
 
 
@@ -669,8 +672,8 @@ def _run_planner_agent_loop(
     # run's cost table yet, only counted as unmeasured
     record_unmeasured_call('planner')
     # TODO: validate the forced plan too; it skips every plan validator (web
-    # lookup rules, step columns, passing checks, steps that fill nothing),
-    # so a broken plan can reach the gate
+    # lookup rules, step columns, passing checks, dependencies), so a broken
+    # plan can reach the gate
     forced_llm = llm.with_structured_output(plan_class)
     forced_plan = cast(
         Plan,

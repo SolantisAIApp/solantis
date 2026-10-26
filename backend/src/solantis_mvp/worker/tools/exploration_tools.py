@@ -1207,8 +1207,13 @@ def find_web_sources(query: str) -> str:
     """Search the web for factual information. Use only when source
     files and target data cannot provide the needed values. Use it to
     find a source that likely holds the missing values. Do not use it
-    to confirm that the source actually holds them. Use
-    web_source_spot_check instead.
+    to confirm that the source actually holds them. When you are
+    confident that a result holds the missing values, write a web lookup
+    step for it and run `check_web_lookup_step` to confirm that it fills
+    them. When a result likely holds them but you need to see the page
+    to be sure, open it with `open_url` first. When none of the results
+    this search returns likely holds them, search again with another
+    query.
 
     Args:
         query: Search query describing the factual information needed.
