@@ -3963,7 +3963,12 @@ def _count_web_lookup_results(
     keys_df: pl.DataFrame,
     missing_found_df: pl.DataFrame,
     known_found_df: pl.DataFrame,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, pl.Series]]:
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, pl.Series],
+    dict[str, pl.Expr],
+]:
     """Count what a web lookup step would fill, per column and per site.
 
     The counts per target column:
@@ -4008,7 +4013,7 @@ def _count_web_lookup_results(
             same way.
 
     Returns:
-        Three values:
+        Four values:
         - column_results: per target column its counts, with the causes
           only when any. filled_using_parent_values is there only when
           cells of keys a parent fills count as filled, and estimated only
@@ -4017,6 +4022,11 @@ def _count_web_lookup_results(
         - filled_row_ids: per target column the row ids of the cells this
           step counts as filled, as many as filled, for the check's record.
           Cells parent steps fill are not in it.
+        - exact_cause_exprs: per target column the expression that gives
+          the cause of each missing cell that needs no request, "row
+          excluded by step filter" or "target key empty", exact over every
+          row of target_lf and null in its other rows. Used to pick the
+          still-missing examples with these two causes.
         Example:
             ([{"column": "context_window_tokens", "missing": 10,
                "filled": 9, "cells_not_filled_count": 1,
@@ -4030,7 +4040,8 @@ def _count_web_lookup_results(
                "known_values_from_source": 3,
                "known_values_from_source_agreeing": 3}],
              {"context_window_tokens": Series([0, 2, 3, 5, 6, 7, 8, 9,
-               11])})
+               11])},
+             {"context_window_tokens": <exact cause expression>})
     """
     target_schema = target_lf.collect_schema()
 
@@ -4043,12 +4054,15 @@ def _count_web_lookup_results(
     # column's listed values; True for every row when there is no filter
     row_in_filter = pl.lit(True)
     for filter_column, filter_values in rows_covered.items():
+        # an empty filter cell holds none of the listed values, so its row
+        # is outside the filter, False rather than null
         row_in_filter = row_in_filter & pl.col(filter_column).is_in(
             filter_values
-        )
+        ).fill_null(False)
     key_columns_not_null = pl.all_horizontal(pl.col(key_columns).is_not_null())
     key_filled_by_parent = _build_key_filled_by_parent_check(key_columns)
     exact_count_exprs = []
+    exact_cause_exprs = {}
     for column in target_columns:
         # a cell a parent fills is the parent's to fill, not this step's
         missing = pl.col(column).is_null() & ~pl.col(
@@ -4062,6 +4076,14 @@ def _count_web_lookup_results(
             # a row whose empty key a parent fills is looked up once the
             # parent has run, so its key does not count as empty
             & ~key_filled_by_parent
+        )
+        # the cause of a missing cell that needs no request, null elsewhere,
+        # from the same two conditions the causes are counted with
+        exact_cause_exprs[column] = (
+            pl.when(missing_outside_filter)
+            .then(pl.lit('row excluded by step filter'))
+            .when(missing_with_empty_key)
+            .then(pl.lit('target key empty'))
         )
         exact_count_exprs.append(
             pl.struct(
@@ -4334,7 +4356,12 @@ def _count_web_lookup_results(
         )
         .sort(['values_from_source', 'site'], descending=[True, False])
     )
-    return column_results, sources_df.to_dicts(), filled_row_ids
+    return (
+        column_results,
+        sources_df.to_dicts(),
+        filled_row_ids,
+        exact_cause_exprs,
+    )
 
 
 def _write_web_lookup_summary(
@@ -4775,7 +4802,10 @@ def _pick_web_lookup_examples(
     target_columns: list[str],
     target_schema: pl.Schema,
     parent_steps: dict[str, list[str]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    target_lf: pl.LazyFrame,
+    rows_covered: dict[str, list[Any]],
+    exact_cause_exprs: dict[str, pl.Expr],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Pick example rows of a web lookup step for the planner.
 
     Args:
@@ -4794,12 +4824,23 @@ def _pick_web_lookup_examples(
             values the way the step writes them.
         parent_steps: Per column the parent step_ids that fill it, e.g.
             {"model_slug": ["step_1"]}, or {} without parents.
+        target_lf: The target dataset, with a "__parent_filled_<column>"
+            flag per key and target column, from `_mark_parent_fills`.
+        rows_covered: The filter column values a row must have to be looked
+            up, e.g. {"provider": ["Anthropic"]}; empty for every row.
+        exact_cause_exprs: Per target column the expression that gives the
+            cause of each missing cell that needs no request, as
+            `_count_web_lookup_results` returns it.
 
     Returns:
         Up to 5 tested missing keys the web found a value for, then keys a
         parent fills up to 5 in all, and up to 5 tested known keys the web
         found a value for, those that disagree first, each as
-        `_build_web_lookup_example` builds it.
+        `_build_web_lookup_example` builds it. And up to 5 rows the step
+        leaves empty, with the cause per target column after the values,
+        at least one row for each cause found: target rows outside the
+        filter or with an empty key, and tested keys the web found no
+        value for.
     """
     tested_dfs = []
     for found_df in (missing_found_df, known_found_df):
@@ -4906,7 +4947,124 @@ def _pick_web_lookup_examples(
         )
         for row in disagreeing_rows + agreeing_rows
     ]
-    return filled_examples, known_examples
+
+    # --- Rows the step leaves empty ---
+    cause_columns = [f'__cause_{column}' for column in target_columns]
+    filter_columns = list(rows_covered)
+    # the target rows with their key, filter and target columns and the
+    # causes that need no request, e.g. {"model_slug": "gpt-4.1-2025-04-14",
+    # "provider": "OpenAI", ..., "__cause_context_window_tokens": "row
+    # excluded by step filter"}; rows that look the same show once
+    target_rows_lf = target_lf.select(
+        *key_columns,
+        *filter_columns,
+        *target_columns,
+        *[
+            cause_expr.alias(f'__cause_{column}')
+            for column, cause_expr in exact_cause_exprs.items()
+        ],
+    ).unique(maintain_order=True)
+    # the tested missing keys with the cause of each column the web found
+    # no value for, "no web page returned" when the key's request got no
+    # page, else "value not found in web source", and null elsewhere
+    tested_rows_df = missing_rows_df.with_columns(
+        pl.when(
+            (pl.col(f'__missing_count_{column}') > 0)
+            & pl.col(f'__found_{column}').is_null()
+        )
+        .then(
+            pl.when(pl.col('__page_returned'))
+            .then(pl.lit('value not found in web source'))
+            .otherwise(pl.lit('no web page returned'))
+        )
+        .alias(f'__cause_{column}')
+        for column in target_columns
+    )
+    # per cause up to 5 random rows with it in any target column, each with
+    # True when it is a tested key, e.g. {"target key empty": [(row,
+    # False)], "no web page returned": [(row, True), (row, True)]}
+    rows_by_cause: dict[str, list[tuple[dict[str, Any], bool]]] = {}
+    for cause in WEB_NOT_FILLED_CAUSES:
+        has_cause = pl.any_horizontal(
+            pl.col(cause_column) == cause for cause_column in cause_columns
+        )
+        # the first two causes are read from the target, the last two from
+        # the tested keys, which are already in random order
+        if cause in ('row excluded by step filter', 'target key empty'):
+            cause_rows_df = target_rows_lf.filter(has_cause).collect()
+            cause_rows_df = cause_rows_df.sample(
+                n=min(CHECK_EXAMPLE_ROW_COUNT, cause_rows_df.height)
+            )
+            from_tested_keys = False
+        else:
+            cause_rows_df = tested_rows_df.filter(has_cause).head(
+                CHECK_EXAMPLE_ROW_COUNT
+            )
+            from_tested_keys = True
+        rows_by_cause[cause] = [
+            (row, from_tested_keys) for row in cause_rows_df.to_dicts()
+        ]
+    # one row for each cause some row has, so every cause found shows
+    picked_rows = []
+    for cause_rows in rows_by_cause.values():
+        if cause_rows:
+            picked_rows.append(cause_rows.pop(0))
+    # more rows up to five, tested keys first, since they show what the web
+    # found, then target rows
+    for cause in (
+        'no web page returned',
+        'value not found in web source',
+        'row excluded by step filter',
+        'target key empty',
+    ):
+        while (
+            rows_by_cause[cause] and len(picked_rows) < CHECK_EXAMPLE_ROW_COUNT
+        ):
+            picked_rows.append(rows_by_cause[cause].pop(0))
+
+    still_missing_examples = []
+    for row, from_tested_keys in picked_rows:
+        # a tested key's target values next to what the web found, as the
+        # other examples show them
+        if from_tested_keys:
+            example = _build_web_lookup_example(
+                tested_row=row,
+                key_columns=key_columns,
+                target_columns=target_columns,
+                parent_steps=parent_steps,
+            )
+        # a target row the step never looks up, with its key and target
+        # values, and its filter values when the filter excludes it, so the
+        # planner agent sees why; it has no web value or URL
+        else:
+            excluded_by_filter = (
+                'row excluded by step filter'
+                in _read_row_causes(
+                    row=row, target_columns=target_columns
+                ).values()
+            )
+            shown_columns = [
+                *key_columns,
+                *(filter_columns if excluded_by_filter else []),
+                *target_columns,
+            ]
+            web_values = {}
+            for column in target_columns:
+                web_values[column] = None
+                web_values[f'{column}_url'] = None
+            example = {
+                'target': {column: row[column] for column in shown_columns},
+                'web': web_values,
+            }
+        # this row's causes, read from its __cause_<column> columns and
+        # added to this row's example by target column name, e.g. {"target":
+        # {"model_slug": ...}, ..., "cause": {"context_window_tokens": "value
+        # not found in web source"}}
+        example['cause'] = _read_row_causes(
+            row=row, target_columns=target_columns
+        )
+        still_missing_examples.append(example)
+    return filled_examples, known_examples, still_missing_examples
 
 
 @tool
@@ -5008,6 +5166,12 @@ def check_web_lookup_step(
           arrival_airport_code>".
         - example_known_rows: up to 5 tested keys with a known value that
           the web found, the disagreeing ones first.
+        - example_still_missing_rows: up to 5 rows the step leaves empty,
+          both rows rows_covered leaves out and rows the step cannot fill,
+          with at least one row for each cause this check found, e.g.
+          {"target": {"arrival_airport_code": "OPO", "arrival_city":
+          null}, "web": {"arrival_city": null, "arrival_city_url": null},
+          "cause": {"arrival_city": "value not found in web source"}}.
         - passing_checks_so_far: the steps that passed their checks so far,
           this one included when it passed, one entry per step, e.g.
           {"step_id": "step_1", "strategy": "target_lookup", "depends_on":
@@ -5101,15 +5265,18 @@ def check_web_lookup_step(
     # --- Count, judge and pick examples ---
     # per column the filled and empty cells and the tested keys' results,
     # per site how many found values came from it, and per column the row
-    # ids of the cells this step counts as filled
-    column_results, sources, filled_row_ids = _count_web_lookup_results(
-        parent_filled_lf,
-        target_columns,
-        key_columns,
-        rows_covered,
-        keys_df,
-        missing_found_df,
-        known_found_df,
+    # ids of the cells this step counts as filled, and per column the causes
+    # that need no request
+    column_results, sources, filled_row_ids, exact_cause_exprs = (
+        _count_web_lookup_results(
+            parent_filled_lf,
+            target_columns,
+            key_columns,
+            rows_covered,
+            keys_df,
+            missing_found_df,
+            known_found_df,
+        )
     )
     # adds "estimated": True to the counts dict of each column whose count
     # rests on a parent's estimated fills, in the column or a key column;
@@ -5134,16 +5301,22 @@ def check_web_lookup_step(
         notes=notes,
         parent_steps=parent_steps,
     )
-    # up to 5 tested missing keys the web found a value for, and up to 5
-    # tested known keys with their found values, as {"target", "web"} dicts
-    filled_examples, known_examples = _pick_web_lookup_examples(
-        keys_df,
-        missing_found_df,
-        known_found_df,
-        key_columns,
-        target_columns,
-        target_lf.collect_schema(),
-        parent_steps,
+    # up to 5 tested missing keys the web found a value for, up to 5 tested
+    # known keys with their found values, and up to 5 rows the step leaves
+    # empty, as {"target", "web"} dicts, the last with "cause" too
+    filled_examples, known_examples, still_missing_examples = (
+        _pick_web_lookup_examples(
+            keys_df=keys_df,
+            missing_found_df=missing_found_df,
+            known_found_df=known_found_df,
+            key_columns=key_columns,
+            target_columns=target_columns,
+            target_schema=target_lf.collect_schema(),
+            parent_steps=parent_steps,
+            target_lf=parent_filled_lf,
+            rows_covered=rows_covered,
+            exact_cause_exprs=exact_cause_exprs,
+        )
     )
 
     # --- Write the summary ---
@@ -5188,6 +5361,7 @@ def check_web_lookup_step(
     check_output['columns'] = column_results
     check_output['example_filled_rows'] = filled_examples
     check_output['example_known_rows'] = known_examples
+    check_output['example_still_missing_rows'] = still_missing_examples
     # record the call with its step id, parents, args, result and filled row
     # ids, so the plan validators can match the planned step to it and the
     # checks of later steps know which cells it fills
