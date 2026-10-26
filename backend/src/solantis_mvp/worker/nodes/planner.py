@@ -50,7 +50,7 @@ from solantis_mvp.worker.tools.exploration_tools import (
     open_url,
     query_with_sql,
 )
-from solantis_mvp.worker.tools.step_check_tools import (
+from solantis_mvp.worker.tools.step_checks import (
     check_source_join_step,
     check_target_compute_step,
     check_target_lookup_step,

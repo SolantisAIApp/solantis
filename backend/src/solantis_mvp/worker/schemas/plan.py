@@ -10,10 +10,12 @@ from solantis_mvp.worker.constants import (
     PUBLIC_WEB_HANDLE,
     TARGET_INTERNAL_HANDLE,
 )
-from solantis_mvp.worker.tools.step_check_tools import (
+from solantis_mvp.worker.tools.step_checks.check_target_compute import (
+    _find_formula_problems,
+)
+from solantis_mvp.worker.tools.step_checks.shared import (
     UNVERIFIED_STEP_CONFIDENCE,
     _find_current_checks,
-    _find_formula_problems,
     compute_check_confidence,
 )
 
