@@ -39,7 +39,6 @@ from solantis_mvp.worker.schemas.state import (
     SourceMetadata,
 )
 from solantis_mvp.worker.tools.exploration_tools import (
-    count_missing_by_row_condition,
     explore_missing_cells,
     explore_source_column,
     explore_source_rows,
@@ -50,8 +49,6 @@ from solantis_mvp.worker.tools.exploration_tools import (
     list_sources,
     open_url,
     query_target_dataset,
-    target_compute_spot_check,
-    web_source_spot_check,
 )
 from solantis_mvp.worker.tools.step_check_tools import (
     check_source_join_step,
@@ -78,13 +75,6 @@ MAX_ITERATIONS = 25
 # two turns to submit a valid plan
 FINAL_TURNS = 3
 FINAL_TURN_TOOLS = (
-    # a web lookup step needs a spot check before it goes into the plan
-    'web_source_spot_check',
-    # a compute step needs a spot check before it goes into the plan
-    'target_compute_spot_check',
-    # every not_filled count comes from this tool, also when a rejected
-    # plan has to be fixed in the last turns
-    'count_missing_by_row_condition',
     # a source join step needs a passing check before it goes into the plan
     'check_source_join_step',
     # a target lookup step needs a passing check before it goes into the plan
@@ -144,29 +134,6 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'counted_per': ('columns', 'missing'),
         'message': 'You already have the missing cells of these columns.',
     },
-    # the same column and condition always return the same counts, so it
-    # runs once per column and condition
-    'count_missing_by_row_condition': {
-        'limit': 1,
-        'counted_per': ('column', 'row_condition_sql'),
-        'message': (
-            'You already have the result of this condition for {column}.'
-        ),
-    },
-    # the same arguments always return the same counts, only the example
-    # rows differ, so it runs once per formula, condition and filled columns
-    'target_compute_spot_check': {
-        'limit': 1,
-        'counted_per': (
-            'target_column',
-            'formula_sql',
-            'row_condition_sql',
-            'columns_filled_by_earlier_steps',
-        ),
-        'message': (
-            'You already have the result of this check for {target_column}.'
-        ),
-    },
     # the same query always returns the same result, so it runs once
     'query_target_dataset': {
         'limit': 1,
@@ -203,8 +170,6 @@ EXPLORATION_TOOLS = [
     explore_target_rows,
     explore_target_column,
     explore_missing_cells,
-    count_missing_by_row_condition,
-    target_compute_spot_check,
     check_source_join_step,
     check_target_lookup_step,
     check_web_lookup_step,
@@ -215,7 +180,6 @@ EXPLORATION_TOOLS = [
     explore_source_column,
     find_web_sources,
     open_url,
-    web_source_spot_check,
 ]
 
 
@@ -620,26 +584,6 @@ def _run_planner_agent_loop(
                     'plan_context': plan_context,
                 }
                 result = tool_fn.invoke(merged_args)
-                if (
-                    tool_call['name'] == 'count_missing_by_row_condition'
-                    and plan_context is not None
-                ):
-                    # an error reply, e.g. "Invalid condition: ...", is
-                    # plain text, not JSON, and gives no count to record
-                    try:
-                        reply = json.loads(result)
-                    except json.JSONDecodeError:
-                        reply = None
-                    if reply:
-                        # key (column, row_condition_sql), value the
-                        # missing_rows_matching the tool returned, e.g.
-                        # {("price", "supplier_id IS NULL"): 37}
-                        check_results = plan_context['tool_call_results'][
-                            'count_missing_by_row_condition'
-                        ]
-                        check_results[
-                            (reply['column'], reply['row_condition_sql'])
-                        ] = reply['missing_rows_matching']
                 if tool_call['name'] in STEP_CHECK_TOOLS.values():
                     # every step check with what the planner saw, so a run's
                     # evidence for each step can be read back from the logs
@@ -744,7 +688,6 @@ def _plan(
             # results of tool calls the validators check the plan against,
             # keyed by tool name, filled while the planner explores
             'tool_call_results': {
-                'count_missing_by_row_condition': {},
                 # one entry per call, oldest first, with its args, result
                 # and column counts
                 'check_source_join_step': [],

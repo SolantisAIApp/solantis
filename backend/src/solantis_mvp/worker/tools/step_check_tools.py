@@ -11,7 +11,6 @@ from langchain_core.tools import InjectedToolArg, tool
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tools.exploration_tools import (
-    _build_match_check,
     _pick_random_rows,
     _resolve_source,
     _scan_source_file,
@@ -43,6 +42,8 @@ RARE_MATCH_CONFIDENCE = 0.4
 # z for 95 percent certainty, so a verified step's confidence is the agreement
 # rate its comparisons prove with that certainty (Wilson score lower bound)
 WILSON_Z = 1.96
+# the most decimals a step's value is compared at with a known value
+MAX_COMPARE_DECIMALS = 6
 # rows shown in example_filled_rows and in example_known_rows, each
 CHECK_EXAMPLE_ROW_COUNT = 5
 # the most disagreeing rows among the known examples, so the rest always
@@ -98,6 +99,70 @@ WEB_NOT_FILLED_CAUSES = (
     'no web page returned',
     'value not found in web source',
 )
+
+
+def _build_match_check(
+    known_lf: pl.LazyFrame, column: str, formula_expr: pl.Expr
+) -> pl.Expr:
+    """Build an expression that checks, for each row, that a formula
+    gives the column's actual value.
+
+    Numbers match when they agree at the most common number of decimals
+    of the column's known values, e.g. 6.333 matches 6.33 when most
+    values have 2 decimals. Anything else must be exactly equal.
+
+    Args:
+        known_lf: The rows whose column value and formula inputs are
+            known.
+        column: The column the formula computes, e.g. "market_value".
+        formula_expr: The formula, e.g. pl.sql_expr("price * quantity").
+
+    Returns:
+        An expression giving one True or False per row: True where the
+        formula's value matches the column's value, False where it does
+        not or either is null.
+    """
+    actual_expr = pl.col(column)
+    column_dtype = known_lf.collect_schema()[column]
+    # the type of the formula's result, e.g. Float64 for price * quantity,
+    # read from the query plan without computing any value
+    formula_dtype = known_lf.select(formula_expr).collect_schema().dtypes()[0]
+
+    if not (column_dtype.is_numeric() and formula_dtype.is_numeric()):
+        # not numbers, e.g. text: compare both as text, so "Ann Lee"
+        # matches only "Ann Lee". A comparison with null gives null,
+        # which fill_null turns into False, a mismatch
+        return (
+            formula_expr.cast(pl.String) == actual_expr.cast(pl.String)
+        ).fill_null(False)
+
+    # count the decimals each known value is written with: write the
+    # number as text ("1234.56"), split it at the decimal point
+    # (["1234", "56"]), take the part after it ("56", or null for a
+    # number without one, e.g. "12") and count its characters (2). A
+    # null count means no decimals, so it becomes 0
+    decimals_expr = (
+        actual_expr.cast(pl.String)
+        .str.split('.')
+        .list.get(1, null_on_oob=True)
+        .str.len_chars()
+        .fill_null(0)
+    )
+    # the most common decimal count over all known values, e.g. 2 when
+    # most are amounts like 1234.56. mode() returns every most common
+    # count on a tie, first() keeps one, and item() reads the single
+    # value; an empty known_lf gives None, read as 0
+    common_decimals = (
+        known_lf.select(decimals_expr.mode().first()).collect().item() or 0
+    )
+    # a value matches when it is at most half a unit of the last decimal
+    # away, i.e. when it rounds to the actual value: 0.005 for 2
+    # decimals, so 6.333 matches 6.33 but 6.0 does not match 6.01. The
+    # tiny margin absorbs float error, e.g. 6.335 stored as 6.33499999
+    tolerance = 0.5 * 10 ** -min(common_decimals, MAX_COMPARE_DECIMALS)
+    # a null on either side gives null, which fill_null turns into False
+    is_close = (formula_expr - actual_expr).abs() <= tolerance + 1e-9
+    return is_close.fill_null(False)
 
 
 def _validate_check_source_join_step_args(
