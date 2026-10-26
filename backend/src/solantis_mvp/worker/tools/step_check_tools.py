@@ -2228,10 +2228,10 @@ def check_source_join_step(
         - example_known_rows: up to 5 rows that hold a value and whose key
           has one value in the source.
         - example_still_missing_rows: up to 5 rows the join leaves empty,
-          covering every cause at least once, e.g. {"target":
-          {"department_id": "D31", "manager_name": null}, "source":
-          {"manager": null}, "cause": {"manager_name": "target key not in
-          source"}}.
+          with at least one row for each cause this check found, e.g.
+          {"target": {"department_id": "D31", "manager_name": null},
+          "source": {"manager": null}, "cause": {"manager_name": "target
+          key not in source"}}.
         - passing_checks_so_far: the steps that passed their checks so far,
           this one included when it passed, one entry per step, e.g.
           {"step_id": "step_1", "strategy": "target_lookup", "depends_on":
@@ -2609,7 +2609,7 @@ def _group_target_by_key(
 
 def _count_target_lookup_results(
     grouped_lf: pl.LazyFrame, target_columns: list[str]
-) -> tuple[list[dict], dict[str, pl.Expr]]:
+) -> tuple[list[dict], dict[str, pl.Expr], dict[str, pl.Expr]]:
     """Count for each target column what the lookup fills, why the rest
     stays empty, and how its known values agree with the other rows of
     their key group. A cell a parent step fills is not missing.
@@ -2645,11 +2645,15 @@ def _count_target_lookup_results(
         And per target column the expression this function counts the
         cells the step fills with, True in a row where it fills the cell,
         for the check's record, e.g. {"cost_basis": <expression>}.
+        And per target column the expression that gives the cause of each
+        missing cell the step leaves empty, null in every other row, for
+        the still-missing examples, e.g. {"cost_basis": <expression>}.
     """
     # one expression per target column, and each gives a struct of that
     # column's counts, e.g. {"missing": 3, "filled": 0, ...}
     column_count_exprs = []
     is_filled_exprs = {}
+    cause_exprs = {}
     for column in target_columns:
         # --- Outcome of each missing cell ---
         # expression for the column "__distinct_values_cost_basis", which
@@ -2690,6 +2694,10 @@ def _count_target_lookup_results(
         is_filled_exprs[column] = missing & outcome.is_in(
             ['filled', 'filled using parent values']
         )
+        # the cause of a missing cell the lookup leaves empty, null elsewhere
+        cause_exprs[column] = pl.when(
+            missing & outcome.is_in(LOOKUP_NOT_FILLED_CAUSES)
+        ).then(outcome)
         # per label, the number of missing cells with it, e.g. "filled"
         label_count_exprs = [
             (missing & (outcome == label)).sum().alias(label)
@@ -2752,7 +2760,7 @@ def _count_target_lookup_results(
         if using_parent_values_count:
             column_result['estimated'] = True
         column_results.append(column_result)
-    return column_results, is_filled_exprs
+    return column_results, is_filled_exprs, cause_exprs
 
 
 def _write_target_lookup_summary(
@@ -2890,7 +2898,8 @@ def _pick_target_lookup_examples(
     target_columns: list[str],
     key_columns: list[str],
     parent_steps: dict[str, list[str]],
-) -> tuple[list[dict], list[dict]]:
+    cause_exprs: dict[str, pl.Expr],
+) -> tuple[list[dict], list[dict], list[dict]]:
     """Pick example rows of a target lookup step for the planner.
 
     Args:
@@ -2900,12 +2909,17 @@ def _pick_target_lookup_examples(
         key_columns: The target columns whose shared values make a group.
         parent_steps: Per column the parent step_ids that fill it, e.g.
             {"department_id": ["step_1"]}, or {} without parents.
+        cause_exprs: Per target column the expression that gives the cause
+            of each missing cell the lookup leaves empty, null elsewhere, as
+            _count_target_lookup_results returns it.
 
     Returns:
         Rows the lookup would fill, those it fills from values in the data
         first, then those that wait for a parent's key or value, and rows
         whose known values were compared with the other rows of their
-        group, each as _build_target_lookup_example builds it.
+        group, each as _build_target_lookup_example builds it. And rows the
+        lookup leaves empty, built the same way with the cause per target
+        column after the values.
     """
     # the columns each picked row is read with, the key and target columns,
     # each target column's list of the group's distinct values, and the
@@ -3036,7 +3050,41 @@ def _pick_target_lookup_examples(
         )
         for row in known_rows
     ]
-    return filled_examples, known_examples
+
+    # --- Rows the lookup leaves empty ---
+    # the grouped rows with one column per target column that holds the
+    # cause where the lookup leaves the cell empty, e.g. "__cause_cost_basis"
+    # holds "no other row with the same key has a value", and null elsewhere
+    rows_with_causes_lf = grouped_lf.with_columns(
+        cause_expr.alias(f'__cause_{column}')
+        for column, cause_expr in cause_exprs.items()
+    )
+    still_missing_rows = _pick_still_missing_rows(
+        rows_with_causes_lf=rows_with_causes_lf,
+        target_columns=target_columns,
+        example_target_columns=[*key_columns, *target_columns],
+        key_columns=key_columns,
+        example_builder_columns=example_columns,
+        causes=LOOKUP_NOT_FILLED_CAUSES,
+    )
+    still_missing_examples = []
+    for row in still_missing_rows:
+        # the row's target values and its key group's values, as the other
+        # examples show them
+        example = _build_target_lookup_example(
+            grouped_row=row,
+            key_columns=key_columns,
+            target_columns=target_columns,
+            parent_steps=parent_steps,
+        )
+        # this row's causes, read from its __cause_<column> columns and
+        # added to this row's example by target column name, e.g. {"target":
+        # {"cost_basis": null}, ..., "cause": {"cost_basis": "no other ..."}}
+        example['cause'] = _read_row_causes(
+            row=row, target_columns=target_columns
+        )
+        still_missing_examples.append(example)
+    return filled_examples, known_examples, still_missing_examples
 
 
 @tool
@@ -3115,6 +3163,12 @@ def check_target_lookup_step(
           missing values with different keys where possible.
         - example_known_rows: up to 5 rows that hold a value and whose key
           has at least one other row with a value.
+        - example_still_missing_rows: up to 5 rows the lookup leaves empty,
+          with at least one row for each cause this check found, e.g.
+          {"target":
+          {"department_id": "D31", "manager_name": null},
+          "key_group_values": {"manager_name": []}, "cause":
+          {"manager_name": "no other row with the same key has a value"}}.
         - passing_checks_so_far: the steps that passed their checks so far,
           this one included when it passed, one entry per step, e.g.
           {"step_id": "step_1", "strategy": "target_lookup", "depends_on":
@@ -3169,7 +3223,7 @@ def check_target_lookup_step(
     # count per column what the lookup fills and leaves empty, decide
     # whether the step passes and what the planner does next, and pick
     # example rows
-    column_results, is_filled_exprs = _count_target_lookup_results(
+    column_results, is_filled_exprs, cause_exprs = _count_target_lookup_results(
         grouped_lf, target_columns
     )
     # adds "estimated": True to the counts dict of each column whose count
@@ -3186,8 +3240,14 @@ def check_target_lookup_step(
         key_columns=key_columns,
         parent_steps=parent_steps,
     )
-    filled_examples, known_examples = _pick_target_lookup_examples(
-        grouped_lf, target_columns, key_columns, parent_steps
+    filled_examples, known_examples, still_missing_examples = (
+        _pick_target_lookup_examples(
+            grouped_lf=grouped_lf,
+            target_columns=target_columns,
+            key_columns=key_columns,
+            parent_steps=parent_steps,
+            cause_exprs=cause_exprs,
+        )
     )
 
     # --- Build the reply and record the check ---
@@ -3207,6 +3267,7 @@ def check_target_lookup_step(
     check_output['columns'] = column_results
     check_output['example_filled_rows'] = filled_examples
     check_output['example_known_rows'] = known_examples
+    check_output['example_still_missing_rows'] = still_missing_examples
     # record the call with its step id, parents, args, result and filled row
     # ids, so the plan validators can match the planned step to it and the
     # checks of later steps know which cells it fills
