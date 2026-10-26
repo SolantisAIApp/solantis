@@ -3,6 +3,7 @@
 import json
 from typing import Any, Literal, Optional
 
+import polars as pl
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
 from solantis_mvp.worker.constants import (
@@ -857,6 +858,126 @@ def _require_passing_checks(
         raise ValueError(' '.join(problems))
 
 
+def _find_step_input_columns(step: Step, check: Optional[dict]) -> list[str]:
+    """Name the input columns of a step, the target columns it reads to
+    fill its own columns.
+
+    Args:
+        step: A plan step.
+        check: The step's current check, as find_step_check returns it by
+            the step's step_id, or None. A join's and a lookup's key
+            columns are only in its args.
+
+    Returns:
+        The step's input columns, e.g. ["unit_price", "quantity"] for a
+        formula "unit_price * quantity", the key columns of a join, lookup
+        or web lookup, or [] when the step has none or has no check.
+    """
+    if step.target_compute_spec is not None:
+        # the columns each formula names, each once, e.g. "unit_price *
+        # quantity" reads ["unit_price", "quantity"]
+        return list(
+            dict.fromkeys(
+                name
+                for formula in step.target_compute_spec.formulas.values()
+                for name in pl.sql_expr(formula).meta.root_names()
+            )
+        )
+    if step.web_lookup_spec is not None:
+        return list(step.web_lookup_spec.key_columns)
+    if check is None:
+        return []
+    # a join's target keys or a lookup's keys, read from the args of the
+    # step id's current check, which the step must match as written
+    return list(
+        check['args'].get('target_key_columns')
+        or check['args'].get('key_columns')
+        or []
+    )
+
+
+def _require_dependencies(
+    steps: list[Step],
+    plan_context: Optional[dict],
+) -> None:
+    """Check that every step waits for the steps whose values it needs.
+
+    A step must list in depends_on:
+    - every other step that fills one of its input columns, e.g. a formula
+      input or a key column;
+    - every earlier step that fills one of its target columns too.
+    Every step it lists must be in the plan. A step lists the steps it
+    waits for, never the steps that wait for it.
+
+    Args:
+        steps: The plan's steps, in the order the plan lists them.
+        plan_context: The plan context with the recorded check results, as
+            find_step_check reads it. None when the plan is built without
+            it, and then nothing is checked.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: If a step misses one of these steps in depends_on, or
+            names a step that is not in the plan. The message names every
+            problem, one after the other, e.g. "step_3 reads `quantity`,
+            which step_2 fills. Add step_2 to step_3's `depends_on` and
+            check step_3 again."
+    """
+    if plan_context is None:
+        return
+    step_ids = [step.step_id for step in steps]
+    problems = []
+    # each step of the plan in plan order, with its position, so the steps
+    # before it are steps[:index]
+    for index, step in enumerate(steps):
+        # a parent that is not in the plan never runs, so the fills this
+        # step's check counted on never happen
+        for parent_id in step.depends_on:
+            if parent_id not in step_ids:
+                problems.append(
+                    f'{step.step_id} depends on {parent_id}, which is not in '
+                    f'the plan. Add {parent_id} to the plan, or change '
+                    f'{step.step_id} so it no longer needs {parent_id} and '
+                    'check it again.'
+                )
+        # an input column of this step that another step fills, so this
+        # step must wait for that step, e.g. a formula input
+        input_columns = _find_step_input_columns(
+            step, find_step_check(step, plan_context)
+        )
+        # every other step of the plan, before or after this one, that this
+        # step does not list in depends_on yet
+        for other_step in steps:
+            if other_step is step or other_step.step_id in step.depends_on:
+                continue
+            for column in input_columns:
+                if column in other_step.target_columns:
+                    problems.append(
+                        f'{step.step_id} reads `{column}`, which '
+                        f'{other_step.step_id} fills. Add '
+                        f"{other_step.step_id} to {step.step_id}'s "
+                        f'`depends_on` and check {step.step_id} again.'
+                    )
+        # a target column an earlier step fills too, so this step must wait
+        # for it and fill only what it leaves; each step before this one in
+        # the plan that this step does not list in depends_on yet
+        for earlier_step in steps[:index]:
+            if earlier_step.step_id in step.depends_on:
+                continue
+            for column in step.target_columns:
+                if column in earlier_step.target_columns:
+                    problems.append(
+                        f'{step.step_id} fills `{column}`, which '
+                        f'{earlier_step.step_id} fills too. Add '
+                        f"{earlier_step.step_id} to {step.step_id}'s "
+                        f'`depends_on` and check {step.step_id} again.'
+                    )
+    if problems:
+        raise ValueError(' '.join(problems))
+
+
 class Plan(BaseModel):
     """Call this tool ONLY after you have finished exploring all target
     and source datasets. Every field must reflect your actual
@@ -919,6 +1040,13 @@ class Plan(BaseModel):
     def _check_steps_passed_checks(self, info: ValidationInfo) -> 'Plan':
         """Check that every step with a check tool passed its check."""
         _require_passing_checks(self.steps, info.context)
+        return self
+
+    @model_validator(mode='after')
+    def _check_steps_dependencies(self, info: ValidationInfo) -> 'Plan':
+        """Check that every step waits for the steps whose values it
+        needs."""
+        _require_dependencies(self.steps, info.context)
         return self
 
 
