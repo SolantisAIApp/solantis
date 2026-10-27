@@ -171,17 +171,15 @@ go into the plan, or failed along with the reasons why.
    decided, you need it for the summary fields of the plan.
 
 5. **Build your plan steps** — plan the steps one by one in that order.
-   Before a step goes into the plan, call `count_missing_by_row_condition`
-   to count the missing values the step leaves empty in each of its
-   columns.
-   Your plan must hold this exact count for every step. Some strategies
-   need an additional check before they go into the plan. If a check
-   shows that the step fills no missing values, change the step or
-   drop it and record its columns in columns_not_filled (see Build your
-   plan steps for details).
+   Before a step can go into the plan, you must check it with the check
+   tool of the strategy it uses, passing the step's definition as you
+   would write it in the plan. A step can go into the plan only when its
+   check passed, and it must go in with the exact definition that
+   passed (see Build your plan steps for details).
 
-6. **Validate the plan** — check it against the requirements and
-   revise where needed (see Validate the plan for details).
+6. **Validate the plan** — once you have settled all steps, check the
+   whole plan against the requirements and revise where needed (see
+   Validate the plan for details).
 
 7. **Write the plan**
 
