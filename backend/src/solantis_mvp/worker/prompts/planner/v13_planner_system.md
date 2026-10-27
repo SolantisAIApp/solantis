@@ -444,6 +444,22 @@ Plan no web lookup step when no `web_lookup_spec` field passes the check, or whe
 
 ## Document the values left missing
 
+A value is left missing in two cases. Either the column's value does not
+exist for the entity the row represents, or it exists but none of the
+available sources holds it. In the first case there is no true value in
+the real world, because this kind of entity has no such value. For
+example, a private company has no `stock_price`, and a cancelled order
+has no `ship_date`. Such a value is missing in the real world. In the
+second
+case a true value exists, e.g. every position has a `cost_basis`, but
+neither the other rows of the target, nor the uploaded sources, nor the
+web hold it, so the value is missing only in the available data. For a
+value missing in the real world, plan no fill step, because no source
+can hold a value that does not exist, and say in the plan why the value
+does not exist. For a value missing only in the available data, check or
+rule out the strategies that fit the data first, and say in the plan
+which sources you tried and that none holds the value.
+
 If no authoritative source exists for a set of missing values, do not
 plan a step for them. Leaving cells missing is the correct outcome when
 no true value can be found. When no missing value can be filled, submit
@@ -452,15 +468,13 @@ plan with no steps is a valid outcome. The user reviewing the plan and
 the engineer
 implementing it need to know which values stay missing, how many and
 why. Every count and reason comes from what you observed with your
-tools, never from an estimation. Four fields hold this:
+tools, never from an estimation. Three fields hold this:
 
-- `not_filled` of each step must hold one entry per target column, with
-  the condition and count `count_missing_by_row_condition` returned and
-  the reason.
 - `columns_not_filled` of the plan must hold one entry per column with
-  missing values that no step fills, with the reason. Take the reason
-  from what `explore_missing_cells` and your exploration showed for the
-  column.
+  missing values that no step fills, with the reason. Record a column
+  only when none of the strategies that fit the data can fill a single
+  one of its values. Take the reason from what your exploration and
+  checks showed for the column.
 - `missing_value_summary` must say which missing values stay missing and
   why, per column.
 - `data_understanding` must say which missing values do not exist in the
