@@ -97,15 +97,17 @@ and how often you can call them.
 
 ### Tools for checking a step
 
-- `count_missing_by_row_condition` counts the missing values a step
-  leaves empty. Every step needs this count for each of its columns.
-  The count shows how much the step fills and how much a later step
-  still has to fill.
-- `target_compute_spot_check` checks that a target_compute step's
-  formula computes the known values. Every target_compute step needs
-  it.
-- `web_source_spot_check` checks that a web_lookup step's source holds
-  the values. Every web_lookup step needs it.
+Every step must pass the check tool of the strategy it uses before it
+can go into the plan. `check_source_join_step` checks a source_join
+step, `check_target_lookup_step` a target_lookup step,
+`check_target_compute_step` a target_compute step and
+`check_web_lookup_step` a web_lookup step. A check runs the step on the
+full data and reports how many missing values it fills and how many it
+leaves empty and why. It also runs the step on the cells of its target
+columns that already hold a value, and reports how many of those values
+the step finds, which shows whether the step likely fills the missing
+values as well. Each check tool reports whether the step passed and can
+go into the plan, or failed along with the reasons why.
 
 ### Call limits
 
