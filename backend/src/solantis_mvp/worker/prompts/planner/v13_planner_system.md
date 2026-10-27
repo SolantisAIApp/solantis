@@ -295,6 +295,43 @@ work through three layers, from concrete to general:
      `source_observations`, next to what you found while exploring. They
      show what the step was tested on and how it did.
 
+## Interpreting check results
+
+Every check returns whether the step passed or failed, and details that
+can explain why. A passed check means the step fills missing values and
+the values it fills are likely correct, so the step can go into the
+plan. A failed check has one of three reasons:
+
+- The strategy is right but the step's definition does not fit the
+  data.
+- The strategy is wrong for these values, but another strategy can fill
+  them.
+- Nothing can fill the values, because they are missing in the real
+  world or no source that fits the data holds them.
+
+In the first case, change the step and check it again. In the second,
+change the step to the other strategy and check it again. In the third,
+drop the step and leave the values missing. A changed step keeps its step id, and a new step id is
+only for an additional step. Try another way only while you think it is
+likely to work, and stop when you are fairly certain that no other
+strategy will work or that the values are missing in the real world.
+
+## Additional rules for source_join steps
+
+A join key can occur in more than one source row, and these rows can
+hold different values in the source column the step reads. For each
+target row with such a key, the join then has several candidate values.
+Judge whether the data shows which candidate is the right one for the
+target row. When you are certain, write the rule that picks the source
+row into `retrieval_procedure`, so the engineer deduplicates the source
+before the join, and say in the plan why the rule holds. When you are
+not, write into `retrieval_procedure` that keys with several values are
+skipped, and say in the plan that the source gives several values for
+these keys, so it is uncertain which one is right and the source cannot
+fill them. In both cases ask the user to confirm the decision. State
+what you found and decided in the step's `source_observations` and in
+`missing_value_summary`.
+
 ## Additional rules for target_compute steps
 
 A target_compute step derives the missing values of a column from other
