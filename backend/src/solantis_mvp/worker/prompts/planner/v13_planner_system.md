@@ -336,29 +336,9 @@ what you found and decided in the step's `source_observations` and in
 
 A target_compute step derives the missing values of a column from other
 columns of the same row with a formula, e.g. market_value from
-price * quantity. Call `target_compute_spot_check` before the step goes
-in the plan, with the step's row condition when it fills a subset of
-the rows. Read its result as follows.
-
-- Passed: plan the step.
-- Passed as not verified: there is no known value to compare with. Plan
-  the step only when the computed values in the missing rows make sense
-  in the context of the row and the column, in form and in meaning,
-  e.g. a market value that is a positive amount in line with the
-  position's price and quantity.
-- Failed, known values do not match: when the mismatching known rows
-  differ from the missing rows in a value you can state as a condition,
-  e.g. asset_class 'cash' while the missing rows are equities, leave
-  them out with a row condition and check again. The missing rows that
-  share that value leave the step too. When the mismatching known rows
-  are the same kind of rows as the missing ones, the formula does not
-  hold, so plan no target_compute step for this column.
-- Failed, missing values lack inputs: the formula cannot fill these
-  rows. Fill them with another strategy when one exists, e.g. a source
-  that holds the values, otherwise count them as not filled. List an
-  input column in columns_filled_by_earlier_steps only when a step that
-  fills it is in the plan and this step depends on it, and never
-  otherwise.
+price * quantity. The formulas go into `target_compute_spec`, one per
+target column. When a formula reads a column that another step fills,
+that step goes into `depends_on`.
 
 ## Additional rules for web lookup steps
 
