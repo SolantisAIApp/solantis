@@ -346,12 +346,13 @@ Web-based steps should only be planned for missing values where source files and
 
 A web lookup step retrieves the missing values of its target columns from the web. One step can fill one or more target columns, as long as all of them are found through the same lookup. The same lookup means that all target columns are identified by the same values and read from the same web response. Put target columns that need a different lookup in separate steps.
 
-Web lookup steps require the `web_lookup` field to be populated. It is the specification an engineer needs to implement the step reliably. It says where on the web the missing values are found and how they are extracted into the target dataset. It has four parts.
+Web lookup steps require the `web_lookup_spec` field to be populated. It is the specification an engineer needs to implement the step reliably. It says where on the web the missing values are found and how they are extracted into the target dataset. It has five parts:
 
 - `key_columns` — the target columns whose values identify each missing value, e.g. `["film_title", "release_year"]`. A key value is the value of these columns in one row, e.g. `("Barbie", 2023)`. Each key value points to one value per target column, and that value fills every row associated with the same key value.
 - `source_type` — the kind of web source that holds the values, one of `"api"`, `"page"` or `"search"`.
 - `request_template` — the search query or URL sent for each key value. Key column names in braces are filled with the key value before the request is sent, e.g. `"{{film_title}} {{release_year}} film director"` is sent as `"Barbie 2023 film director"`. Each key value goes into the template exactly as it appears in the target.
 - `extract_instructions` — one instruction per target column, saying what to read from the response and in which format, e.g. `{{"director": "Director's full name, e.g. Greta Gerwig"}}`.
+- `rows_covered` — a filter on the target rows the step looks up, for a source that covers only a subset of them. The subset is selected by the values of a filter column.
 
 ### Splitting one column into several web lookup steps
 
@@ -360,6 +361,8 @@ The missing values of one target column can be filled by several web lookup step
 ### Picking good web sources
 
 A good source fills many missing values with one request. A request is the search query or URL a step sends, and each one costs money and time. A step sends at most 100 requests; the values of any further requests stay missing. For example, when 500 art museums miss their city, one page listing all 500 museums with their cities fills all of them for about $0.60. A search per museum would take 500 requests, about $5 total. Since a step sends at most 100 requests, it stops after 100 and fills only 100 museums.
+
+Always look for a page or response that lists as many of the missing values as possible. A page that lists only part of them still comes before a request per key, which finds one missing value at a time. Plan a request per key only when no page or response lists several of the missing values together.
 
 Pick sources in this order. The first is the best, the last is to avoid. The examples all fill the missing `city` of art museums, with `museum_name` as a key column.
 
@@ -394,13 +397,13 @@ The order above always applies. The target's composition adds to it. What counts
 
 For example, with 5,000 missing key values, a search per museum covers 0.02% each and fills only 100 of them, so it is a last resort. There is only one exception to this rule. With 20 or fewer missing key values, one request per key value covers 5% or more and can be considered good rather than a last resort, since 20 requests cost little and stay well below the 100-request limit.
 
-### Writing the web_lookup field
+### Writing the web_lookup_spec field
 
 1. Find the best sources as described in *Picking good web sources*, with `find_web_sources` and, when a candidate needs a closer look, `open_url`.
-2. Write the `web_lookup` field.
-3. Check it with `web_source_spot_check`. Run the check at least once for every web lookup step before the step goes in the plan. Run it at most 2 times per step, revising the field in between.
+2. Write the `web_lookup_spec` field.
+3. Check it with `check_web_lookup_step`.
 
-### Examples of the web_lookup field
+### Examples of the web_lookup_spec field
 
 A step that fills `director` by film title and release year, with a web search per film:
 
@@ -435,22 +438,9 @@ A step that fills `sector` by ticker, from one page that lists all S&P 500 compa
 }}
 ```
 
-### Reading the spot check and setting confidence
-
-`web_source_spot_check` runs the `web_lookup` field on up to 3 rows whose values are known, with those values hidden, and on up to 3 rows whose values are missing. For known rows it returns the found value next to the actual value. For missing rows it returns the found value. The field is valid when at least 2 of 3 known rows come back with their actual values, and the values found for the missing rows have the same kind and format as the known values.
-
-Set `expected_confidence` from how many known rows the check found correctly.
-
-| Known rows found correctly | expected_confidence |
-|---|---|
-| 3 of 3 | 0.9 |
-| 2 of 3 | 0.7 |
-| 1 or 0 of 3 | The field is not valid. |
-| No known rows to test | 0.5. Spell out the value's format in `extract_instructions`, since there are no existing values to match. |
-
 ### When a web lookup step cannot be planned
 
-Plan no web lookup step when no `web_lookup` field passes the check after 2 checks, or when the values are only available as a downloadable file, such as a CSV. When no other strategy fills these values either, they stay missing. Record them in `columns_not_filled` when no step fills the column, or in the `not_filled` of the step that fills part of it, with a reason the user understands, and say in `data_understanding` which sources you tried and what the check showed.
+Plan no web lookup step when no `web_lookup_spec` field passes the check, or when the values are only available as a downloadable file, such as a CSV. When no other strategy fills these values either, they stay missing. Record them in `columns_not_filled` when no step fills the column, and say in `data_understanding` which sources you tried and what the check showed.
 
 ## Document the values left missing
 
