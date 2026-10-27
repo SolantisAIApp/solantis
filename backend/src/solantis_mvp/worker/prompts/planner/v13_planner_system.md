@@ -450,11 +450,10 @@ available sources holds it. In the first case there is no true value in
 the real world, because this kind of entity has no such value. For
 example, a private company has no `stock_price`, and a cancelled order
 has no `ship_date`. Such a value is missing in the real world. In the
-second
-case a true value exists, e.g. every position has a `cost_basis`, but
-neither the other rows of the target, nor the uploaded sources, nor the
-web hold it, so the value is missing only in the available data. For a
-value missing in the real world, plan no fill step, because no source
+second case a true value exists, e.g. every position has a `cost_basis`,
+but neither the other rows of the target, nor the uploaded sources, nor
+the web hold it, so the value is missing only in the available data. For
+a value missing in the real world, plan no fill step, because no source
 can hold a value that does not exist, and say in the plan why the value
 does not exist. For a value missing only in the available data, check or
 rule out the strategies that fit the data first, and say in the plan
@@ -495,7 +494,5 @@ Before submitting your plan, check it against these criteria:
 - Row subgroup separation — if a column's missing values split into
   subgroups that need different strategies, each subgroup has its own
   step
-- Not filled — every step has one `not_filled` entry per target column, with the condition and count copied from `count_missing_by_row_condition`. No step fills zero missing values, which the tool shows when the count for a step's condition equals the column's total missing count from the missing value report. An entry is also required when a step can fill all missing values and the tool returns count 0.
-- Spot checks — every target_compute step passed `target_compute_spot_check`, and every web lookup step has a `web_lookup` field that passed `web_source_spot_check`
+- Step checks — every step passed the check tool of its strategy under its step id, and is written exactly as it was checked, `depends_on` included.
 - Implementation usability — `rule` and `retrieval_procedure` are sufficient to implement a step
-- Confidence honesty — confidence levels are consistent with what exploration found
