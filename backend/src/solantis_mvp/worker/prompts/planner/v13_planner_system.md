@@ -281,35 +281,19 @@ work through three layers, from concrete to general:
      formatting or parsing, and handling of no-match rows. This is what
      the engineer implements, so it must be complete. Do not restate
      the rule.
-   - Write the row condition for the rows the step cannot fill, e.g.
-     the rows without the key it joins on.
 
-3. **Verify** — check that the rule holds on rows whose values are known
-   and that the step fills missing values, before it goes in the plan:
-   - Required for every step: call `count_missing_by_row_condition` for
-     every target column with the step's row condition. Its result is
-     the step's `not_filled` entry for that column, copied as returned,
-     with a reason the user understands.
-   - Required for a target_compute step: call `target_compute_spot_check`.
-     Required for a web_lookup step: call `web_source_spot_check`.
-   - Use any other tool that helps you confirm the step. For a
-     target_lookup step, `query_target_dataset` shows whether every key
-     has one value on the rows that already have it. For a source_join
-     step, `count_missing_by_row_condition` with a condition that reads
-     the source shows whether the keys match, and `explore_source_column`
-     shows whether the source column holds the values you expect.
-   - A step that depends on an earlier step builds its row condition on
-     the earlier step's condition, as `count_missing_by_row_condition`
-     describes.
-   - The step fills no missing values when, for every target column,
-     `count_missing_by_row_condition` returns the column's original
-     missing count from the missing value report, or for a step that
-     depends on an earlier step, the count that earlier step's
-     `not_filled` entry holds for the column. Such a step cannot be
-     planned under any circumstance. Change it, or drop it and note its
-     columns for `columns_not_filled`.
-     A step that passes is settled, and its values and tool results go
-     into the plan unchanged when you write it.
+3. **Verify** — check that the step fills missing values and that the
+   values it fills are likely correct, before it goes in the plan:
+   - Call the check tool of the strategy the step uses, with the step's
+     definition as you would write it in the plan.
+   - Plan the step only when its check passed, with the exact
+     definition that passed, under the same step id.
+   - When the check failed, change the step and check it again, try
+     another strategy, or leave the values missing, depending on what
+     the check found.
+   - Put the check's counts in `target_observations` and
+     `source_observations`, next to what you found while exploring. They
+     show what the step was tested on and how it did.
 
 ## Additional rules for target_compute steps
 
