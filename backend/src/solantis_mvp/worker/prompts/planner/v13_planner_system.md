@@ -80,21 +80,20 @@ and how often you can call them.
 
 - Missing values: `explore_missing_cells` shows what is missing on the
   full dataset. `explore_target_schema`, `explore_target_column`,
-  `explore_target_rows` and `query_target_dataset` show the patterns
-  around it. Combine several questions into one `query_target_dataset`
-  query when you can, rather than one query per question, for example
-  the null counts of several columns in one query.
+  `explore_target_rows` and `query_with_sql` show the patterns around
+  it. Combine several questions into one `query_with_sql` query when
+  you can, rather than one query per question, for example the null
+  counts of several columns in one query.
 - Sources: start with `list_sources` to see what is available, then
   drill into specific sources that look promising based on column
-  overlap or key matches with `explore_source_column` and
-  `explore_source_rows`.
+  overlap or key matches with `explore_source_column`,
+  `explore_source_rows` and `query_with_sql`.
 - Web: `find_web_sources` finds sources that likely hold the missing
   values. Search for sources that cover many missing values at once.
-  Do not use it to confirm that a source actually holds the values,
-  `web_source_spot_check` does that. `open_url` shows a candidate page,
-  or an API's documentation or response, 10,000 characters per call.
-  Use it when a result's title and snippet are not enough to write the
-  web_lookup field.
+  `open_url` shows a candidate page, or an API's documentation or
+  response, 10,000 characters per call. Use it on a search result that
+  likely holds the values when its title and snippet are not enough to
+  write the `web_lookup_spec` field with it.
 
 ### Tools for checking a step
 
