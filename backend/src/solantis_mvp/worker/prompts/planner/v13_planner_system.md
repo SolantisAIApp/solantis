@@ -112,25 +112,28 @@ go into the plan, or failed along with the reasons why.
 ### Call limits
 
 - The results of `explore_target_schema`, `explore_target_column`,
-  `list_sources`, `explore_source_column`, `query_target_dataset`,
-  `count_missing_by_row_condition`, `find_web_sources` and `open_url`
-  are deterministic — calling the same tool with the same arguments
-  will always return the same output. Do not repeat a call you have
-  already made. `explore_missing_cells` and `target_compute_spot_check`
-  return the same counts for the same arguments and pick different
-  example rows. `explore_target_rows`, `explore_source_rows` and
-  `web_source_spot_check` pick different rows at random on each call,
+  `list_sources`, `explore_source_column`, `query_with_sql`,
+  `find_web_sources` and `open_url` are deterministic — calling the
+  same tool with the same arguments will always return the same output.
+- `explore_missing_cells` returns the same counts for the same
+  arguments and picks different example rows. `explore_target_rows`
+  and `explore_source_rows` pick different rows at random on each call,
   within the limits below.
 - `explore_target_schema` and `list_sources` can be called at most once,
   `explore_target_column` at most once per column,
   `explore_source_column` at most once per column of a source,
   `explore_target_rows` and `explore_source_rows` at most twice for the
-  same columns of a dataset, `explore_missing_cells`,
-  `count_missing_by_row_condition` and `target_compute_spot_check` once
-  for the same arguments, `open_url` at most twice, and
-  `web_source_spot_check` at most twice per web lookup step.
+  same columns of a dataset, `explore_missing_cells` once for the same
+  arguments, `query_with_sql` once for the same query, and `open_url`
+  at most twice.
   Once you are fairly certain what you have seen is enough for a
   decision, move on instead of exploring further to confirm it.
+- Never repeat a call you have already made. A repeated call returns a
+  result you already have, so it gains nothing and only costs time and
+  money.
+- When you write the plan, take every value and result from the
+  exploring and step check tool calls you have already made, and do not
+  call these tools again to gather their results.
 
 ## Workflow
 
