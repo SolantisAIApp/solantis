@@ -399,9 +399,10 @@ For example, with 5,000 missing key values, a search per museum covers 0.02% eac
 
 ### Writing the web_lookup_spec field
 
-1. Find the best sources as described in *Picking good web sources*, with `find_web_sources` and, when a candidate needs a closer look, `open_url`.
-2. Write the `web_lookup_spec` field.
-3. Check it with `check_web_lookup_step`.
+1. Search with `find_web_sources` for a source that holds several of the missing values together, with a query that asks for such a source rather than for one value.
+2. When a result likely holds several of the missing values, write the `web_lookup_spec` field for it and check it with `check_web_lookup_step`. The check tells you how many of the missing values the source can fill and whether the values it holds are likely correct. Open the page with `open_url` first when you need more than the snippet to decide whether to use the source and how to write the spec.
+3. When the check passed, plan the step. When it covers only part of the missing values, look for the next source for the remaining missing values and plan it as a later step with `depends_on`.
+4. When no source that holds several of the missing values passes its check, consider a request per key, and check it the same way.
 
 ### Examples of the web_lookup_spec field
 
