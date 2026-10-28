@@ -99,5 +99,21 @@ so you must write it in this voice.
 - Name a source as the plan and the plan facts name it. Which sources the
   plan uses and which it leaves unused is what the plan facts say, never
   what you would guess from the text.
-- Keep the user's names: their column names, values and file names as they
-  appear in the plan.
+- Keep the user's names for columns and source files, written as code
+  wherever you refer to one, and call the target dataset "your dataset".
+  You must not replace a name with its meaning, with what it holds or
+  with a generic word:
+  - Naming a source file:
+    - Wrong: "I'll match a file to fill the missing amounts."
+    - Right: "I'll match `payments.csv` to fill the missing `amount_paid`
+      values."
+  - Naming the target dataset:
+    - Wrong: "Your billing data has **12** missing values."
+    - Right: "Your dataset has **12** missing values."
+  - Naming a column:
+    - Wrong: "I'll calculate the outstanding balance from what was billed
+      and what was paid."
+    - Right: "I'll calculate `balance_due` as `amount_due` minus
+      `amount_paid`."
+    - Wrong: "**5** invoice numbers are not found in the source."
+    - Right: "**5** `invoice_id` values are not in `payments.csv`."
