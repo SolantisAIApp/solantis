@@ -28,6 +28,10 @@ import type { UserPlan, UserPlanStep } from '@/lib/types/task-result';
 const CONFIDENCE_TIP =
   'This is an estimate made while planning, from a look at your data. ' +
   'The confidence of every filled value is measured after the run.';
+// what "about" before a count means, shown next to it
+const ESTIMATE_TIP =
+  'Only part of this could be tested in advance, so the final count may ' +
+  'differ.';
 
 // steps that run together because they wait for the same earlier steps,
 // e.g. {label: 'Then', steps: [step 2, step 3]}
@@ -217,16 +221,41 @@ function StepRow({ step }: { step: UserPlanStep }) {
       <div className='pb-2 pl-0 sm:pl-[34px]'>
         <StepField label='Columns filled'>
           <ul>
-            {step.columns_filled.map((column) => (
-              <li key={column.column}>
-                <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-primary'>
-                  {column.column}
-                </code>{' '}
-                {column.filled === column.missing
-                  ? `all ${column.missing} missing values`
-                  : `${column.filled} of ${column.missing} missing values`}
-              </li>
-            ))}
+            {step.columns_filled.map((column) => {
+              // e.g. "all 5 missing values", "4 of 9 missing values", or
+              // "about 4 of 9 missing values" when only part of the fill
+              // could be tested
+              let countText = `${column.filled} of ${column.missing} missing values`;
+              if (column.estimated) {
+                countText = `about ${countText}`;
+              } else if (column.filled === column.missing) {
+                countText = `all ${column.missing} missing values`;
+              }
+              return (
+                <li key={column.column}>
+                  <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-primary'>
+                    {column.column}
+                  </code>{' '}
+                  {countText}
+                  {column.estimated && (
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Info
+                            tabIndex={0}
+                            aria-label={ESTIMATE_TIP}
+                            className='ml-1 inline size-3.5 cursor-help align-[-2px] text-muted-foreground'
+                          />
+                        </TooltipTrigger>
+                        <TooltipContent className='max-w-60'>
+                          {ESTIMATE_TIP}
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </StepField>
         {step.rows_filled && (

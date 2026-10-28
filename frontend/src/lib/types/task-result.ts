@@ -120,6 +120,9 @@ export const columnFillSchema = z.object({
   column: z.string(),
   filled: z.number(),
   missing: z.number(),
+  // true when the check could test only part of the fill, so the count
+  // shows with "about"
+  estimated: z.boolean().default(false),
 });
 export type ColumnFill = z.infer<typeof columnFillSchema>;
 
