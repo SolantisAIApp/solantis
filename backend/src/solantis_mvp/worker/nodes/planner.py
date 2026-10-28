@@ -40,7 +40,7 @@ from solantis_mvp.worker.schemas.state import (
 )
 from solantis_mvp.worker.tools.exploration_tools import (
     explore_missing_cells,
-    explore_source_column,
+    explore_source_columns,
     explore_source_rows,
     explore_target_columns,
     explore_target_rows,
@@ -112,11 +112,11 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'counted_per': ('columns',),
         'message': 'You already have the statistics of these columns.',
     },
-    'explore_source_column': {
+    'explore_source_columns': {
         'limit': 1,
-        'counted_per': ('source_handle', 'column'),
+        'counted_per': ('source_handle', 'columns'),
         'message': (
-            'You already have the statistics of column {column} of '
+            'You already have the statistics of these columns of '
             '{source_handle}.'
         ),
     },
@@ -189,7 +189,7 @@ EXPLORATION_TOOLS = [
     query_with_sql,
     list_sources,
     explore_source_rows,
-    explore_source_column,
+    explore_source_columns,
     find_web_sources,
     open_url,
 ]

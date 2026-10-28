@@ -638,32 +638,33 @@ def explore_source_rows(
 
 
 @tool
-def explore_source_column(
+def explore_source_columns(
     source_handle: str,
-    column: str,
+    columns: list[str],
     sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
 ) -> str:
-    """Returns value counts (top 20) and basic statistics for a
-    specific column in a specific source dataset. Includes numeric
-    statistics (min, max, mean) when applicable. For a column where
-    nearly every value is distinct, it shows 5 example values instead
-    of value counts.
+    """Returns value counts (top 20) and basic statistics for columns of
+    a specific source dataset. Includes numeric statistics (min, max,
+    mean) when applicable. For a column where nearly every value is
+    distinct, it shows 5 example values instead of value counts. To
+    explore more than one column, pass all of them in one call.
 
     Args:
         source_handle: Handle returned by list_sources.
-        column: Exact column name from the source dataset.
+        columns: Exact column names from the source dataset.
     """
     source = _resolve_source(source_handle, sources_metadata)
-    # e.g. {"source": "companies", "column": "country", "dtype": "String",
-    # "total_rows": 60, "null_count": 0, "unique_count": 3, ...,
-    # "top_values": [{"value": "FR", "count": 20}, ...]}
-    column_stats = {
-        'source': source_handle,
-        # ** copies every key and value of the column's statistics into
-        # this dict, after the source handle
-        **_describe_column(scan_source_file(source.uri), column),
-    }
-    return json.dumps(column_stats, default=str)
+    source_lf = scan_source_file(source.uri)
+    # one statistics dict per column, each with the source handle first,
+    # e.g. [{"source": "companies", "column": "country", "dtype": "String",
+    # "total_rows": 60, "null_count": 0, "unique_count": 3, ...}]
+    columns_stats = []
+    for column in columns:
+        column_stats = {'source': source_handle}
+        # adds the column's dtype, counts and values after the handle
+        column_stats.update(_describe_column(source_lf, column))
+        columns_stats.append(column_stats)
+    return json.dumps(columns_stats, default=str)
 
 
 # ---------------------------------------------------------------------------
