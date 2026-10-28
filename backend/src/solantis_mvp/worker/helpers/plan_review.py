@@ -14,6 +14,7 @@ from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.user_plan import (
     ColumnFacts,
     LeftEmptyFacts,
+    NotFilledCause,
     PlanFacts,
     SourceFacts,
     StepColumnFacts,
@@ -114,9 +115,10 @@ def build_plan_facts(
     # column -> values still missing, updated after each step that fills
     # the column
     still_missing_by_column = dict(missing_by_column)
-    # column -> the last step that fills it and that step's reason for what
-    # stays empty, e.g. {"price": ("step_2", "These rows have no supplier.")}
-    last_step_by_column: dict[str, tuple[str, str]] = {}
+    # column -> the last step that fills it and that step's causes for what
+    # stays empty, e.g. {"price": ("step_2", [NotFilledCause(cause="target
+    # key empty", count=3)])}
+    last_step_by_column: dict[str, tuple[str, list[NotFilledCause]]] = {}
 
     # --- 2. Collect facts per step: what it fills in each of its columns
     steps = []
@@ -125,6 +127,7 @@ def build_plan_facts(
         # how many of the column's missing values the step leaves empty and
         # why
         unfilled_by_column = {}
+        # one not_filled entry per target column of the step, from its check
         for unfilled in step.not_filled:
             unfilled_by_column[unfilled.column] = unfilled
 
@@ -150,31 +153,32 @@ def build_plan_facts(
                     missing_before,
                 )
                 missing_after = missing_before
+            not_filled_causes = []
+            # the step leaves values of this column empty, so its check gave
+            # the causes for them
+            if unfilled and missing_after > 0:
+                # the cause names ordered by their cell counts, the cause
+                # with the most cells first
+                for cause in sorted(
+                    unfilled.causes, key=unfilled.causes.get, reverse=True
+                ):
+                    not_filled_causes.append(
+                        NotFilledCause(
+                            cause=cause, count=unfilled.causes[cause]
+                        )
+                    )
             columns_filled.append(
                 StepColumnFacts(
                     column=column,
                     missing_before=missing_before,
                     filled=missing_before - missing_after,
                     missing_after=missing_after,
-                    # the reason and condition matter only for values left
-                    # missing
-                    not_filled_reason=(
-                        unfilled.reason
-                        if unfilled and missing_after > 0
-                        else None
-                    ),
-                    not_filled_condition=(
-                        unfilled.row_condition_sql
-                        if unfilled and missing_after > 0
-                        else None
-                    ),
+                    not_filled_causes=not_filled_causes,
+                    estimated=unfilled.estimated if unfilled else False,
                 )
             )
             still_missing_by_column[column] = missing_after
-            last_step_by_column[column] = (
-                step.step_id,
-                unfilled.reason if unfilled else NO_LEFT_EMPTY_REASON,
-            )
+            last_step_by_column[column] = (step.step_id, not_filled_causes)
 
         # the numbers of the steps this step runs after, e.g. [2, 3]; a
         # depends_on id the plan has no step for is left out
@@ -221,19 +225,24 @@ def build_plan_facts(
         # a column the steps fill completely has nothing left empty
         if missing_after == 0:
             continue
-        # what stays empty takes the reason of the last step that fills the
-        # column, or of columns_not_filled when no step fills it
+        # what stays empty takes the causes of the last step that fills the
+        # column, or the reason from columns_not_filled when no step fills it
         if column in last_step_by_column:
-            from_step, reason = last_step_by_column[column]
+            from_step, partial_fill_causes = last_step_by_column[column]
+            column_not_filled_reason = None
         else:
             from_step = None
-            reason = no_step_reason_by_column.get(column, NO_LEFT_EMPTY_REASON)
+            partial_fill_causes = []
+            column_not_filled_reason = no_step_reason_by_column.get(
+                column, NO_LEFT_EMPTY_REASON
+            )
         left_empty.append(
             LeftEmptyFacts(
                 column=column,
                 count=missing_after,
                 from_step=from_step,
-                planner_reason=reason,
+                partial_fill_causes=partial_fill_causes,
+                column_not_filled_reason=column_not_filled_reason,
             )
         )
 

@@ -60,11 +60,18 @@ def translator(state: PipelineBuilderState) -> dict:
     # plan does not state itself
     facts = build_plan_facts(plan, state.missing_value_report, sources_metadata)
     # the plan as JSON, without the dataset paths of its steps, which are
-    # system paths with nothing for the user
+    # system paths with nothing for the user, and without their not_filled,
+    # whose counts and causes the plan facts give
     plan_json = plan.model_dump_json(
         indent=2,
         exclude={
-            'steps': {'__all__': {'input_dataset_uri', 'output_dataset_uri'}}
+            'steps': {
+                '__all__': {
+                    'input_dataset_uri',
+                    'output_dataset_uri',
+                    'not_filled',
+                }
+            }
         },
     )
     # the same plan naming each source as the user knows it, e.g.
