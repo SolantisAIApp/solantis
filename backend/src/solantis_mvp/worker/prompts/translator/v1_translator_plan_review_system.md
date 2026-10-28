@@ -93,7 +93,27 @@ so you must write it in this voice.
 
 - The user-facing plan is a faithful version of the plan you are given.
   You change who the plan is written for, not what it covers. Write only
-  what the plan and the plan facts confirm.
+  what the plan and the plan facts confirm. You must not add a claim, a
+  judgement or a reason of your own:
+  - A claim from the plan must come with the plan's evidence for it:
+    - Wrong: "`payments.csv` holds the correct amounts."
+    - Right: "`payments.csv` holds the correct amounts, because the
+      amounts it shares with your dataset for the same `invoice_id`
+      agree."
+  - A step waits only for what the plan says it waits for. In the example
+    below, the plan says step 3 waits for step 1. Step 1 fills
+    `amount_paid` and step 3 fills `balance_due`:
+    - Wrong: "This step waits for step 1, which fills `amount_paid`, and
+      may also use the `due_date` values from step 2."
+    - Right: "This step waits for step 1, which fills the `amount_paid`
+      values it needs."
+  - Values left empty get the plan's cause and reason, and no judgement
+    about the user's data. In the example below, the plan says **8**
+    invoices are not in `payments.csv`:
+    - Wrong: "These **8** invoices look like cancelled orders that were
+      never paid."
+    - Right: "**8** `invoice_id` values are not in `payments.csv`, so
+      their `amount_paid` stays empty."
 - Where a field holds a count of filled or empty values, take it from the
   plan facts. Never compute or estimate a count.
 - Name a source as the plan and the plan facts name it. Which sources the
