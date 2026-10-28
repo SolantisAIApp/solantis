@@ -432,12 +432,13 @@ class UserPlanDraft(BaseModel):
             'step relies on that the planner is not sure about.\n\n'
             "Read the plan's `data_understanding`, `missing_value_summary` "
             'and `reasoning` fields for these.\n\n'
-            'Write one or two sentences per item. Say what the planner saw '
-            'and what it decided. Cover every such item the plan holds.\n\n'
+            'Write one or two sentences per item. Say what was found and '
+            'what was decided. Cover everything these fields list that no '
+            'other field covers, and leave nothing out.\n\n'
             'For example, "Three cells hold `unknown` or `N/A`. I read these '
             'as real values and don\'t treat them as missing." or "I take '
-            '`catalog_price_usd` in `supplier_catalog.csv` as the unit '
-            'price. Tell me if it is not the price per unit."'
+            '`list_price` in `price_sheet.csv` as the unit price. Tell me if '
+            'it is not the price per unit."'
         ),
     )
 
