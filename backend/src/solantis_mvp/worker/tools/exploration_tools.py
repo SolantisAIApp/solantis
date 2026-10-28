@@ -331,24 +331,28 @@ def explore_target_rows(
 
 
 @tool
-def explore_target_column(
-    column: str,
+def explore_target_columns(
+    columns: list[str],
     target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
 ) -> str:
-    """Returns detailed statistics for a single column in the target
-    dataset: null count, unique count, uniqueness ratio, top 20 most
+    """Returns detailed statistics for columns of the target dataset: per
+    column its null count, unique count, uniqueness ratio, top 20 most
     frequent values, and basic numeric statistics if applicable. For a
     column where nearly every value is distinct, it shows 5 example
     values instead of the most frequent ones. Use this after
-    explore_target_schema to drill into specific columns.
+    explore_target_schema to drill into specific columns. To explore more
+    than one column, pass all of them in one call.
 
     Args:
-        column: Exact column name from the target dataset.
+        columns: Exact column names from the target dataset.
     """
-    # e.g. {"column": "score", "dtype": "Float64", "total_rows": 120,
-    # "null_count": 12, "unique_count": 109, "uniqueness_ratio": 1.0,
-    # "top_values": [{"value": "1.5", "count": 1}, ...], "min": 1.5, ...}
-    return json.dumps(_describe_column(target_lf, column), default=str)
+    # one statistics dict per column, e.g. [{"column": "score", "dtype":
+    # "Float64", "total_rows": 120, "null_count": 12, "unique_count": 109,
+    # "uniqueness_ratio": 1.0, "top_values": [...], "min": 1.5, ...}]
+    return json.dumps(
+        [_describe_column(target_lf, column) for column in columns],
+        default=str,
+    )
 
 
 @tool

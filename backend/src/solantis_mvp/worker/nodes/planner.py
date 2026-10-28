@@ -42,7 +42,7 @@ from solantis_mvp.worker.tools.exploration_tools import (
     explore_missing_cells,
     explore_source_column,
     explore_source_rows,
-    explore_target_column,
+    explore_target_columns,
     explore_target_rows,
     explore_target_schema,
     find_web_sources,
@@ -92,8 +92,9 @@ FINAL_TURNS_MESSAGE = (
 # how many turns before the cap the planner is told how many are left
 HEADS_UP_TURNS_LEFT = 5
 # the most calls of each limited tool per planner run, counted per the
-# values of its counted_per arguments, e.g. explore_target_column once per
-# column; each call costs a planner turn, so a limit gives enough to decide.
+# values of its counted_per arguments, e.g. explore_target_columns once per
+# set of columns; each call costs a planner turn, so a limit gives enough
+# to decide.
 # The planner system prompt states these limits as "at most" counts
 TOOL_CALL_LIMITS: dict[str, dict] = {
     'explore_target_schema': {
@@ -106,10 +107,10 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'counted_per': (),
         'message': 'You already have the result of list_sources.',
     },
-    'explore_target_column': {
+    'explore_target_columns': {
         'limit': 1,
-        'counted_per': ('column',),
-        'message': 'You already have the statistics of column {column}.',
+        'counted_per': ('columns',),
+        'message': 'You already have the statistics of these columns.',
     },
     'explore_source_column': {
         'limit': 1,
@@ -179,7 +180,7 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
 EXPLORATION_TOOLS = [
     explore_target_schema,
     explore_target_rows,
-    explore_target_column,
+    explore_target_columns,
     explore_missing_cells,
     check_source_join_step,
     check_target_lookup_step,
@@ -388,12 +389,12 @@ def _check_call_limit(
 
     Args:
         tool_call: The planner's tool call, with its `name` and `args`,
-            e.g. {"name": "explore_target_column", "args": {"column":
-            "city"}, "id": "call_3"}.
+            e.g. {"name": "explore_target_columns", "args": {"columns":
+            ["city"]}, "id": "call_3"}.
         call_counts: How often each limited tool ran so far this run, one
             counter per tool and counted_per argument values, e.g.
-            {("explore_target_column", ("city",)): 1}; the call is counted
-            here when it may run.
+            {("explore_target_columns", (("city",),)): 1}; the call is
+            counted here when it may run.
 
     Returns:
         Two values:
@@ -504,7 +505,7 @@ def _run_planner_agent_loop(
     iteration = 0
     # calls of limited tools so far this run, one counter per tool and
     # counted_per argument values, e.g. {('open_url', ()): 2,
-    # ('explore_target_column', ('city',)): 1}
+    # ('explore_target_columns', (('city',),)): 1}
     call_counts: dict[tuple, int] = {}
     while iteration < max_iterations:
         # ask the LLM for the next move (tool call or terminal plan), timed
