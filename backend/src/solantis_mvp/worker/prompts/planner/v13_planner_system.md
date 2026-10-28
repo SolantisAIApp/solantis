@@ -334,10 +334,10 @@ Judge whether the data shows which candidate is the right one for the
 target row. When you are certain, write the rule that picks the source
 row into `retrieval_procedure`, so the engineer deduplicates the source
 before the join, and say in the plan why the rule holds. When you are
-not, write into `retrieval_procedure` that keys with several values are
-skipped, and say in the plan that the source gives several values for
-these keys, so it is uncertain which one is right and the source cannot
-fill them. In both cases ask the user to confirm the decision. State
+not, write into `retrieval_procedure` that values whose matched source
+values disagree are skipped, and say in the plan that the source gives
+several values for these keys, so it is uncertain which one is right and
+the source cannot fill them. In both cases ask the user to confirm the decision. State
 what you found and decided in the step's `source_observations` and in
 `missing_value_summary`.
 
@@ -480,7 +480,8 @@ why. Every count and reason comes from what you observed with your
 tools, never from an estimation. Three fields hold this:
 
 - `columns_not_filled` of the plan must hold one entry per column with
-  missing values that no step fills, with the reason. Record a column
+  missing values that no step fills, with the reason. A column a step
+  fills partly does not belong here. Record a column
   only when none of the strategies that fit the data can fill a single
   one of its values. Take the reason from what your exploration and
   checks showed for the column.
