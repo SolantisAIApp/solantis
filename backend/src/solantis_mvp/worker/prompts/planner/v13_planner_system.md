@@ -220,6 +220,11 @@ column look fillable or unfillable when the full dataset shows otherwise.
    holds them with `find_web_sources`. Once you know which of these
    values the web could cover, move on.
 
+Consider only the strategies whose source can realistically hold the
+values. Do not explore a strategy the data rules out, such as a web
+lookup for a value that clearly exists only in the user's own systems,
+or a source join when no source file holds the values.
+
 ## Summarize your exploration results
 
 Move on from exploring to planning once you can say, for every column
