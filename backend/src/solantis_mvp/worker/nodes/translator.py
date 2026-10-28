@@ -207,6 +207,12 @@ def translator(state: PipelineBuilderState) -> dict:
                     problems,
                 )
                 break
+            log.warning(
+                '⚠️ [translator] draft fails its checks attempt=%d, retrying: '
+                '%s',
+                attempt,
+                problems,
+            )
             # the LLM gets its own answer back with the problems and writes
             # the whole draft again
             messages = [
