@@ -129,6 +129,9 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v0_translator_plan_review_system': _load_prompt(
         'translator', 'v0_translator_plan_review_system'
     ),
+    'v1_translator_plan_review_system': _load_prompt(
+        'translator', 'v1_translator_plan_review_system'
+    ),
     'v0_translator_plan_review_user': _load_prompt(
         'translator', 'v0_translator_plan_review_user'
     ),
