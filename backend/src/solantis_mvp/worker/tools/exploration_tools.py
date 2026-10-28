@@ -661,7 +661,7 @@ def explore_source_columns(
     columns_stats = []
     for column in columns:
         column_stats = {'source': source_handle}
-        # adds the column's dtype, counts and values after the handle
+        # puts the column's dtype, counts and values into column_stats
         column_stats.update(_describe_column(source_lf, column))
         columns_stats.append(column_stats)
     return json.dumps(columns_stats, default=str)

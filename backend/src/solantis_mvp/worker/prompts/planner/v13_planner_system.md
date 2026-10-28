@@ -79,15 +79,19 @@ and how often you can call them.
 ### Tools for exploring
 
 - Missing values: `explore_missing_cells` shows what is missing on the
-  full dataset. `explore_target_schema`, `explore_target_column`,
+  full dataset. `explore_target_schema`, `explore_target_columns`,
   `explore_target_rows` and `query_with_sql` show the patterns around
-  it. Combine several questions into one `query_with_sql` query when
-  you can, rather than one query per question, for example the null
-  counts of several columns in one query.
+  it. When you look at the statistics of several columns, such as all
+  columns with missing values, ask `explore_target_columns` for all of
+  them in one call. Combine several questions into one `query_with_sql`
+  query when you can, rather than one query per question, for example
+  the null counts of several columns in one query.
 - Sources: start with `list_sources` to see what is available, then
   drill into specific sources that look promising based on column
-  overlap or key matches with `explore_source_column`,
-  `explore_source_rows` and `query_with_sql`.
+  overlap or key matches with `explore_source_columns`,
+  `explore_source_rows` and `query_with_sql`. Ask
+  `explore_source_columns` for a source's key and fill columns in one
+  call.
 - Web: `find_web_sources` finds sources that likely hold the missing
   values. Search for sources that cover many missing values at once.
   `open_url` shows a candidate page, or an API's documentation or
@@ -111,8 +115,8 @@ go into the plan, or failed along with the reasons why.
 
 ### Call limits
 
-- The results of `explore_target_schema`, `explore_target_column`,
-  `list_sources`, `explore_source_column`, `query_with_sql`,
+- The results of `explore_target_schema`, `explore_target_columns`,
+  `list_sources`, `explore_source_columns`, `query_with_sql`,
   `find_web_sources` and `open_url` are deterministic — calling the
   same tool with the same arguments will always return the same output.
 - `explore_missing_cells` returns the same counts for the same
@@ -120,8 +124,8 @@ go into the plan, or failed along with the reasons why.
   and `explore_source_rows` pick different rows at random on each call,
   within the limits below.
 - `explore_target_schema` and `list_sources` can be called at most once,
-  `explore_target_column` at most once per column,
-  `explore_source_column` at most once per column of a source,
+  `explore_target_columns` at most once per set of columns,
+  `explore_source_columns` at most once per set of columns of a source,
   `explore_target_rows` and `explore_source_rows` at most twice for the
   same columns of a dataset, `explore_missing_cells` once for the same
   arguments, `query_with_sql` once for the same query, and `open_url`
