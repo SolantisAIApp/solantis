@@ -224,12 +224,13 @@ function StepRow({ step }: { step: UserPlanStep }) {
             {step.columns_filled.map((column) => {
               // e.g. "all 5 missing values", "4 of 9 missing values", or
               // "about 4 of 9 missing values" when only part of the fill
-              // could be tested
+              // could be tested; an estimate that covers every missing
+              // value reads "all" too, with the tooltip
               let countText = `${column.filled} of ${column.missing} missing values`;
-              if (column.estimated) {
-                countText = `about ${countText}`;
-              } else if (column.filled === column.missing) {
+              if (column.filled === column.missing) {
                 countText = `all ${column.missing} missing values`;
+              } else if (column.estimated) {
+                countText = `about ${countText}`;
               }
               return (
                 <li key={column.column}>
