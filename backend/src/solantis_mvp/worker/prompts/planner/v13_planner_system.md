@@ -216,9 +216,13 @@ column look fillable or unfillable when the full dataset shows otherwise.
    they could cover, and whether their values look like the target's in
    kind and format. Once you know the sources, move on.
 3. Look for web sources for the rest — for missing values that neither
-   the target nor the sources cover, find out whether a web source
-   holds them with `find_web_sources`. Once you know which of these
-   values the web could cover, move on.
+   the target nor the sources cover. Count the distinct key values among
+   these rows first. With 20 or fewer, check a step with one request per
+   key value, usually a web search, with `check_web_lookup_step` before
+   you look for pages. Its results tell you whether the web holds them. Look
+   for a page only when that check fails. With more than 20, find out with
+   `find_web_sources` whether a page or API response lists many of them.
+   Once you know which of these values the web could cover, move on.
 
 Consider only the strategies whose source can realistically hold the
 values. Do not explore a strategy the data rules out, such as a web
@@ -371,7 +375,7 @@ The missing values of one target column can be filled by several web lookup step
 
 A good source fills many missing values with one request. A request is the search query or URL a step sends, and each one costs money and time. A step sends at most 100 requests; the values of any further requests stay missing. For example, when 500 art museums miss their city, one page listing all 500 museums with their cities fills all of them for about $0.60. A search per museum would take 500 requests, about $5 total. Since a step sends at most 100 requests, it stops after 100 and fills only 100 museums.
 
-Always look for a page or response that lists as many of the missing values as possible. A page that lists only part of them still comes before a request per key, which finds one missing value at a time. Plan a request per key only when no page or response lists several of the missing values together.
+Picking a good source also means picking it efficiently. How much a source must cover depends on how many distinct key values there are, so count them among the rows with missing values before you look for a source. With more than 20 distinct key values, look for a page or API response that lists the missing values of as many of these key values as possible. With 20 or fewer distinct key values, one step with one request per key value for all of them is the efficient pick. It takes one check and costs little. A page covering 80% of 500 key values saves 400 requests and is worth several searches to find. A page covering 80% of 8 key values saves 6 requests, costs the same searches, and may still need another step for the rest. When the step with one request per key value fails its check, try one more with a different query or URL pattern. When that fails too, the values stay missing.
 
 Pick sources in this order. The first is the best, the last is to avoid. The examples all fill the missing `city` of art museums, with `museum_name` as a key column.
 
@@ -408,10 +412,10 @@ For example, with 5,000 missing key values, a search per museum covers 0.02% eac
 
 ### Writing the web_lookup_spec field
 
-1. Search with `find_web_sources` for a source that holds several of the missing values together, with a query that asks for such a source rather than for one value.
+1. Search with `find_web_sources` for a source that holds several of the missing values together, with a query that asks for such a source rather than for one value. With 20 or fewer distinct key values left, skip this search and check a step with one request per key value instead.
 2. When a result likely holds several of the missing values, write the `web_lookup_spec` field for it and check it with `check_web_lookup_step`. The check tells you how many of the missing values the source can fill and whether the values it holds are likely correct. Open the page with `open_url` first when you need more than the snippet to decide whether to use the source and how to write the spec.
 3. When the check passed, plan the step. When it covers only part of the missing values, look for the next source for the remaining missing values and plan it as a later step with `depends_on`.
-4. When no source that holds several of the missing values passes its check, consider a request per key, and check it the same way.
+4. When no source that holds several of the missing values passes its check, consider a request per key value, and check it the same way.
 
 ### Examples of the web_lookup_spec field
 

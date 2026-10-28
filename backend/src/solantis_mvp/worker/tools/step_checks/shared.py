@@ -775,6 +775,40 @@ def _add_passed_check_statuses_to_reply(
     check_output['still_missing'] = still_missing
 
 
+def _write_web_keys_left_text(column_results: list[dict]) -> str:
+    """Write how many distinct key values a web step still misses.
+
+    Each column's keys left are its keys to look up minus the keys the step
+    fills, where a sampled column scales its found share to the untested
+    keys the way its counts do. The columns' keys left are summed, an upper
+    bound since columns often share key values.
+
+    Args:
+        column_results: One dict per target column with the web counts
+            missing_values_to_look_up, missing_values_tested and
+            missing_values_found.
+
+    Returns:
+        A sentence such as "At most 8 distinct key values are still
+        missing." or "At most 1 distinct key value is still missing."
+    """
+    keys_left_count = 0
+    for column_result in column_results:
+        to_look_up = column_result.get('missing_values_to_look_up', 0)
+        tested = column_result.get('missing_values_tested', 0)
+        found = column_result.get('missing_values_found', 0)
+        untested_found = (
+            round(found / tested * (to_look_up - tested)) if tested else 0
+        )
+        keys_left_count += to_look_up - found - untested_found
+    keys_text = (
+        '1 distinct key value is'
+        if keys_left_count == 1
+        else f'{keys_left_count:,} distinct key values are'
+    )
+    return f'At most {keys_text} still missing.'
+
+
 def _judge_step_check(
     column_results: list[dict],
     strategy: Literal[
@@ -1079,7 +1113,39 @@ def _judge_step_check(
             # the values still missing for another reason than an empty
             # input, all of them for the other strategies
             other_missing_count = still_missing_count - input_empty_count
-            if other_missing_count == still_missing_count:
+            sends_one_request = strategy == 'web_lookup' and (
+                _sends_one_request(request_template or '')
+            )
+            if strategy == 'web_lookup':
+                keys_left_text = _write_web_keys_left_text(column_results)
+            # a page or API response (one request for all keys) left one
+            # value, so one key is left and there is nothing to count
+            if sends_one_request and is_one_value:
+                closing_sentences.append(
+                    'Check a step with one request per key value for it.'
+                )
+            # a page or API response left several values; few keys are
+            # cheap to request one by one, many need a source listing them
+            elif sends_one_request:
+                closing_sentences.append(
+                    f'{keys_left_text} With 20 or fewer, check a step with '
+                    'one request per key value for all of them. With more, '
+                    'look for one page or API response that lists most of '
+                    'them.'
+                )
+            # a web step that sends more than one request is a request per
+            # key value, and the prompt allows at most two of them for the
+            # same still missing values
+            elif strategy == 'web_lookup':
+                closing_sentences.append(
+                    f'This step already sent one request per key value for '
+                    f'{them_text}, and {keys_left_text[0].lower()}'
+                    f'{keys_left_text[1:]} Check at most one more step with '
+                    'one request per key value and a different query or URL.'
+                )
+            # join, lookup and compute steps whose still missing values all
+            # have another cause than an empty formula input
+            elif other_missing_count == still_missing_count:
                 closing_sentences.append(
                     f'Check whether another step can fill {them_text}. If '
                     'one can, plan it.'

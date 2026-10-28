@@ -51,6 +51,10 @@ SEARCH_COST_PER_REQUEST_USD = 0.008
 EXTRACT_COST_PER_REQUEST_USD = 0.004
 # when a step sends more than this many requests, the action asks the
 # planner to try a cheaper way first, as it does above the cost
+# NOTE: the planner prompt v13 states the same 20 in "Picking good web
+# sources"; change it there too. The number follows the cost and the
+# request cap of today's search and extract; once the operator is
+# optimized, the goal is to raise it
 REQUEST_NUDGE_COUNT = 20
 # why a missing cell stays empty after the web lookup, checked in the same
 # way; the first two need no request, the last two come from the requests
