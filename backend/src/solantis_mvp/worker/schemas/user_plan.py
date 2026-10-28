@@ -4,6 +4,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
+from solantis_mvp.worker.schemas.plan import Cause
+
 # the longest step title the frontend shows on one line
 MAX_STEP_TITLE_CHARS = 70
 # the left-empty groups the user reads at a glance
@@ -12,6 +14,13 @@ MAX_LEFT_EMPTY_GROUPS = 5
 # ---------------------------------------------------------------------------
 # Plan facts
 # ---------------------------------------------------------------------------
+
+
+class NotFilledCause(BaseModel):
+    """Missing values of one column that stay empty for one cause."""
+
+    cause: Cause
+    count: int
 
 
 class StepColumnFacts(BaseModel):
@@ -24,10 +33,12 @@ class StepColumnFacts(BaseModel):
     filled: int
     # values of the column still missing after this step
     missing_after: int
-    # the planner's reason for the values left missing and the SQL condition
-    # for their rows, from the step's not_filled; None when missing_after is 0
-    not_filled_reason: Optional[str]
-    not_filled_condition: Optional[str]
+    # why the values of this column that the step leaves empty stay empty,
+    # as a list of causes with their cell counts, most cells first
+    not_filled_causes: list[NotFilledCause]
+    # True when the counts are estimates, from a web lookup tested on a
+    # sample or from values another step fills
+    estimated: bool
 
 
 class StepFacts(BaseModel):
@@ -59,7 +70,11 @@ class LeftEmptyFacts(BaseModel):
     count: int
     # the last step that fills the column, None when no step fills it
     from_step: Optional[str]
-    planner_reason: str
+    # why the rest of this column stays empty when steps fill part of it,
+    # as a list of causes with their cell counts, most cells first
+    partial_fill_causes: list[NotFilledCause]
+    # why no step fills this column at all, one sentence for the user
+    column_not_filled_reason: Optional[str]
 
 
 class SourceFacts(BaseModel):
