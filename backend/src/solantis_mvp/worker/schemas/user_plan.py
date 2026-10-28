@@ -139,10 +139,11 @@ class StepDraft(BaseModel):
             "stay empty after the step. The step's `columns_filled` entries "
             'in the plan facts hold what you need per column: `filled` is '
             'how many values the step fills, `missing_after` is how many '
-            'stay empty after the step, `not_filled_condition` is the SQL '
-            'condition selecting the rows the step cannot fill, and '
-            "`not_filled_reason` is the planner's reason why the values "
-            'cannot be filled.\n\n'
+            'stay empty after the step, and `not_filled_causes` lists why, '
+            'one cause per entry with its cell count, the cause with the '
+            'most cells first. Decide which causes to name based on their '
+            'cell counts, focusing on what explains most of the empty '
+            'values.\n\n'
             'Write two sentences. The first says which rows the step fills. '
             'The second says why the other values stay empty.\n\n'
             'For example, "I\'ll fill the 5 rows that have a price and a '
@@ -267,8 +268,10 @@ class LeftEmptyGroup(BaseModel):
             'one of two kinds:\n\n'
             '- the value does not exist in the real world\n'
             '- the value exists, but no available source holds it\n\n'
-            'Read the `not_filled_reason` of these columns in the '
-            '`left_empty` list of the plan facts to get the facts. Read the '
+            'Read the `partial_fill_causes` of these columns in the '
+            '`left_empty` list of the plan facts when steps fill part of a '
+            'column, and their `column_not_filled_reason` when no step fills '
+            'it, to get the facts. Read the '
             "plan's `missing_value_summary` and `data_understanding` fields "
             'to get the rows they affect and other details the planner '
             'added.\n\n'
@@ -305,9 +308,12 @@ class UserPlanDraft(BaseModel):
             'left_empty_total and left_empty.\n\n'
             'Sentence 4, add only when values stay empty: why these values '
             'cannot be filled, in one sentence that covers the main reasons. '
-            "The plan facts' left_empty entries hold the reason per column "
-            "in planner_reason, and the plan's missing_value_summary and "
-            'data_understanding hold the reasons across the whole dataset.'
+            "The plan facts' left_empty entries hold the causes per column "
+            'in partial_fill_causes when steps fill part of the column, or '
+            'in column_not_filled_reason why no missing value of the column '
+            "can be filled when no step fills it. The plan's "
+            'missing_value_summary and data_understanding hold additional '
+            'information on the reasons across the whole dataset.'
             '\n\n'
             'The user skims this, so every sentence must be short, concrete '
             'and new. Repeat nothing between sentences, name no step numbers, '
@@ -444,9 +450,13 @@ class UserPlanDraft(BaseModel):
             'This covers columns no step touches and the rest of columns the '
             'steps fill only partly. The `left_empty` list in the plan facts '
             'holds one entry per such column, with its `count` field holding '
-            'how many values of the column stay empty after all steps, and '
-            "its `not_filled_reason` field holding the planner's reason for "
-            "them. Read the plan's `missing_value_summary` and "
+            'how many values of the column stay empty after all steps. For a '
+            'column steps fill only partly, its `partial_fill_causes` field '
+            'lists why some of its values stay missing, the cause with the '
+            'most cells first. For a column no step fills, its '
+            '`column_not_filled_reason` field holds why no missing value of '
+            'the column can be filled. '
+            "Read the plan's `missing_value_summary` and "
             '`data_understanding` fields for the reasons behind these, but '
             'also consider the plan as a whole, since it may hold necessary '
             'details.\n\n'
