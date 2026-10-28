@@ -293,9 +293,10 @@ class UserPlanDraft(BaseModel):
     # --- Summary: the sentences the user reads first, one per line
     summary: list[str] = Field(
         description=(
-            '2 or 3 sentences, one statement each, in this order. Two '
-            'sentences when every missing value gets filled, three when '
-            'values stay empty. Read the plan as a whole to fill them, since '
+            '2 to 4 sentences, one statement each, in this order. Two '
+            'sentences when every missing value gets filled, three or four '
+            'when values stay empty. Read the plan as a whole to fill them, '
+            'since '
             'any of its fields can hold what a sentence needs.\n\n'
             "Sentence 1: how many of the missing values in the user's "
             'dataset get filled. The plan facts hold the numbers in '
@@ -303,12 +304,16 @@ class UserPlanDraft(BaseModel):
             'Sentence 2: how the values get filled and from where. Name the '
             "strategies and the sources. The plan's steps hold the "
             '`strategy` and `source` of each step.\n\n'
-            'Sentence 3, add only when values stay empty: how many values '
-            'stay empty, in which columns and why, in one sentence that '
-            'covers the main reasons. The plan facts hold the counts in '
-            'left_empty_total and left_empty. Their left_empty entries hold '
-            'the reasons per column, in partial_fill_causes for a column '
-            'steps fill only partly, and in column_not_filled_reason for a '
+            'Sentences 3 and 4: add these only when values stay empty. They '
+            'say how many values stay empty, in which columns and why. Each '
+            'sentence gives one reason with its count and columns. Write one '
+            'sentence when one reason covers all the values left empty, and '
+            'two when there are more. When there are more than two reasons '
+            'for why values stay missing, cover the two that leave the most '
+            'values empty. The plan facts hold the counts in '
+            'left_empty_total and left_empty, and the reasons per column in '
+            'their left_empty entries, in partial_fill_causes for a column '
+            'steps fill only partly and in column_not_filled_reason for a '
             "column no step fills. The plan's missing_value_summary and "
             'data_understanding hold additional information on the reasons '
             'across the whole dataset.'
@@ -499,7 +504,7 @@ class UserPlanDraft(BaseModel):
             The draft, when it has one step per step id and one source per
             source name of the facts, every left-empty column in exactly
             one group, the optional fields set exactly when the facts call
-            for them, titles of at most 70 characters, 2 or 3 summary
+            for them, titles of at most 70 characters, 2 to 4 summary
             sentences and at most 5 left-empty groups.
 
         Raises:
@@ -511,10 +516,10 @@ class UserPlanDraft(BaseModel):
         facts: PlanFacts = info.context['plan_facts']
         problems = []
 
-        # --- summary: 2 or 3 sentences
-        if not 2 <= len(self.summary) <= 3:
+        # --- summary: 2 to 4 sentences
+        if not 2 <= len(self.summary) <= 4:
             problems.append(
-                f'summary has {len(self.summary)} sentences, write 2 or 3.'
+                f'summary has {len(self.summary)} sentences, write 2 to 4.'
             )
 
         # --- steps: one per step id, titles within the limit, the optional
