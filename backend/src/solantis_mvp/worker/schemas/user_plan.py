@@ -631,6 +631,9 @@ class ColumnFill(BaseModel):
     # values missing in the column before any step, the same for every step
     # that fills it
     missing: int
+    # True when the check could test only part of the fill, so the page
+    # shows the count with "about"
+    estimated: bool = False
 
 
 class UserPlanStep(BaseModel):

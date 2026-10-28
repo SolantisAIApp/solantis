@@ -8,6 +8,7 @@ from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
 
 from solantis_mvp.worker.config import settings
+from solantis_mvp.worker.constants import NO_LEFT_EMPTY_REASON
 from solantis_mvp.worker.helpers.cost_and_runtime import (
     format_cost,
     measure_node_runtime,
@@ -259,6 +260,7 @@ def translator(state: PipelineBuilderState) -> dict:
                         missing=missing_by_column.get(
                             column.column, column.missing_before
                         ),
+                        estimated=column.estimated,
                     )
                     for column in step_facts.columns_filled
                 ],
@@ -305,10 +307,20 @@ def translator(state: PipelineBuilderState) -> dict:
     left_empty_counts_in_facts = {
         entry.column: entry.count for entry in facts.left_empty
     }
-    # column -> the planner's reason for them, from the plan facts
-    left_empty_reasons_in_facts = {
-        entry.column: entry.planner_reason for entry in facts.left_empty
-    }
+    left_empty_reasons_in_facts = {}
+    for entry in facts.left_empty:
+        if entry.column_not_filled_reason:
+            reason = entry.column_not_filled_reason
+        elif entry.partial_fill_causes:
+            reason = (
+                'Most of these values stay empty because of '
+                f'"{entry.partial_fill_causes[0].cause}".'
+            )
+        # neither, e.g. a forced plan step without a check, so the group gets
+        # a neutral sentence as its explanation
+        else:
+            reason = NO_LEFT_EMPTY_REASON
+        left_empty_reasons_in_facts[entry.column] = reason
     left_empty = []
     # columns already in a group, so a column a failed draft put in two
     # groups is counted once
@@ -335,13 +347,15 @@ def translator(state: PipelineBuilderState) -> dict:
             )
         )
     # every column left empty that the draft put in no group gets its own
-    # group, explained by the planner's reason
+    # group, explained from the plan facts instead of the translator's text
     for column, count in left_empty_counts_in_facts.items():
         if column not in grouped_columns:
             left_empty.append(
                 UserPlanLeftEmpty(
                     columns=[column],
                     count=count,
+                    # taken from the plan facts, the reason why no step fills
+                    # the column or the main cause of what steps leave empty
                     explanation=left_empty_reasons_in_facts[column],
                 )
             )
