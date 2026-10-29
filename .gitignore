@@ -60,3 +60,6 @@ debug-*.log
 
 # Claude's scratch work per story: fixtures, scripts, mockups, logs
 claude_scratchpad/
+
+# Local editor settings (kept out of the repo)
+.vscode/settings.json
