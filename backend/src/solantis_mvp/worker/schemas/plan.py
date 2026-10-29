@@ -128,8 +128,8 @@ class WebLookupSpec(BaseModel):
             '"airport_type": ["international", "domestic"]} looks up the '
             'rows whose country is India and whose airport_type is '
             'international or domestic, and skips the rows with any other '
-            'airport_type in the target dataset. Use columns that are '
-            'neither key columns nor target columns. Leave it out when the '
+            'airport_type in the target dataset. Use only columns this step '
+            'does not fill. Leave it out when the '
             'source holds the values of every row. Rows outside the filter '
             'stay missing for other steps.'
         ),
@@ -207,7 +207,7 @@ def _check_step_columns(
         ValueError: If a target column is not in the dataset or has no
             missing values, a key column is not in the dataset, or a web
             lookup step filters the rows it looks up by a column that is
-            not in the dataset or is one of its key or target columns,
+            not in the dataset or is one of its target columns,
             e.g. "target column 'founded_year' is not in the dataset. The
             dataset has the columns ['name', 'city']."
     """
@@ -239,8 +239,8 @@ def _check_step_columns(
                 f'key column {column!r} is not in the dataset. The dataset '
                 f'has the columns {dataset_columns}.'
             )
-    # The filter picks which rows the source can answer, so it uses columns
-    # that neither find the row in the source nor get filled by the step.
+    # The filter picks which rows the source can answer, so it never uses a
+    # column the step fills.
     for column in rows_covered:
         if column not in dataset_columns:
             problems.append(
@@ -248,11 +248,11 @@ def _check_step_columns(
                 'not in the target dataset. The dataset has the columns '
                 f'{dataset_columns}.'
             )
-        elif column in key_columns or column in target_columns:
+        elif column in target_columns:
             problems.append(
                 f'the filter column {column!r} you gave in rows_covered is '
-                'a key or target column of this web lookup step. Filter the '
-                'rows by a column that is neither.'
+                'a target column of this web lookup step. Filter the rows by '
+                'a column the step does not fill.'
             )
     if problems:
         raise ValueError(' '.join(problems))

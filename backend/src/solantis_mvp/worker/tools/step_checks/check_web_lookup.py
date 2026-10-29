@@ -128,14 +128,14 @@ def _validate_check_web_lookup_step_args(
     except ValueError as exc:
         return f'{exc}.'
 
-    # the filter picks which rows the source can answer, so it uses columns
-    # that neither find the row nor get filled, and names values the data has
+    # the filter picks which rows the source can answer, so it never uses a
+    # column the step fills, and names values the data has
     for name, values in rows_covered.items():
-        if name in key_columns or name in target_columns:
+        if name in target_columns:
             return (
                 f'The filter column {name!r} you gave in rows_covered is a '
-                'key or target column of this step. Filter the rows by a '
-                'column that is neither.'
+                'target column of this step. Filter the rows by a column the '
+                'step does not fill.'
             )
         if not values:
             return (
@@ -1661,7 +1661,11 @@ def _pick_web_lookup_examples(
 
     # --- Rows the step leaves empty ---
     cause_columns = [f'__cause_{column}' for column in target_columns]
-    filter_columns = list(rows_covered)
+    # the filter columns that are not key columns, which the rows show
+    # already, so a key used as a filter is selected once
+    filter_columns = [
+        column for column in rows_covered if column not in key_columns
+    ]
     # the target rows with their key, filter and target columns and the
     # causes that need no request, e.g. {"model_slug": "gpt-4.1-2025-04-14",
     # "provider": "OpenAI", ..., "__cause_context_window_tokens": "row
