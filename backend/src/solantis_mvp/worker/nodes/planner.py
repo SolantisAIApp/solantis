@@ -75,11 +75,11 @@ class PlannerOutput(TypedDict, total=False):
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
 
-# the reply to a tool call whose arguments came back incomplete or not as
-# valid JSON, e.g. a plan cut off at the output limit
+# the reply to a tool call whose arguments LangChain cannot read as JSON,
+# e.g. {steps: 1} without quotes
 INVALID_TOOL_CALL_MESSAGE = (
-    "This call's arguments are incomplete or not valid JSON, so it did not "
-    'run. Call it again with complete arguments.'
+    "This call's arguments are not valid JSON, so it did not run. Call it "
+    'again with valid arguments.'
 )
 
 # the planner's last turns, in which only the checks below or the plan run;
@@ -590,9 +590,9 @@ def _run_planner_agent_loop(
                 )
                 log.warning('[planner] plan rejected: %s', plan_errors)
 
-        # LangChain lists a tool call in invalid_tool_calls when its streamed
-        # arguments are not valid JSON, e.g. a tool call cut off at the output
-        # limit; such a call does not run, and the loop goes on
+        # LangChain lists a tool call in invalid_tool_calls when it cannot
+        # read its streamed arguments as JSON, even after closing brackets a
+        # cut-off call left open; such a call does not run, the loop goes on
         for invalid_call in response.invalid_tool_calls:
             log.warning(
                 '⚠️ [planner] invalid tool call name=%s error=%s',

@@ -6,8 +6,10 @@ from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
 from solantis_mvp.worker.schemas.plan import Cause
 
-# the longest step title the frontend shows on one line
-MAX_STEP_TITLE_CHARS = 70
+# the longest step title the draft check accepts; the field description asks
+# for at most 70, and a slightly longer title still wraps to about 3 lines on
+# a phone, which is not worth a whole rewrite
+MAX_STEP_TITLE_CHARS = 85
 # the left-empty groups the user reads at a glance
 MAX_LEFT_EMPTY_GROUPS = 5
 
@@ -505,7 +507,7 @@ class UserPlanDraft(BaseModel):
             The draft, when it has one step per step id and one source per
             source name of the facts, every left-empty column in exactly
             one group, the optional fields set exactly when the facts call
-            for them, titles of at most 70 characters, 2 to 4 summary
+            for them, titles of at most 85 characters, 2 to 4 summary
             sentences and at most 5 left-empty groups.
 
         Raises:
