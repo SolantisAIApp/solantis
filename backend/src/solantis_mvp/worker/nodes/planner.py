@@ -10,6 +10,7 @@ import time
 from typing import Literal, TypedDict, cast
 
 import polars as pl
+from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolCall, ToolMessage
 from pydantic import ValidationError
@@ -23,6 +24,10 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     record_unmeasured_call,
 )
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
+from solantis_mvp.worker.helpers.llm_streaming import (
+    mark_tools_for_streaming,
+    stream_llm_reply,
+)
 from solantis_mvp.worker.helpers.missing_value_report import (
     format_missing_value_summary,
 )
@@ -69,6 +74,13 @@ class PlannerOutput(TypedDict, total=False):
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
+
+# the reply to a tool call whose arguments came back incomplete or not as
+# valid JSON, e.g. a plan cut off at the output limit
+INVALID_TOOL_CALL_MESSAGE = (
+    "This call's arguments are incomplete or not valid JSON, so it did not "
+    'run. Call it again with complete arguments.'
+)
 
 # the planner's last turns, in which only the checks below or the plan run;
 # the planner reads a turn's tool results in the next turn, so 3 leave it
@@ -498,7 +510,16 @@ def _run_planner_agent_loop(
     # bind exploration tools + plan_class (the structured output schema
     # the LLM emits as a terminal tool call). cache_control caches the
     # stable prefix so only new messages cost full tokens per iteration.
-    llm_with_tools = llm.bind_tools(tools + [plan_class]).bind(
+    planner_tools = tools + [plan_class]
+    # for an Anthropic client each tool becomes an Anthropic tool description
+    # marked to stream its calls' arguments. Other LLMs get the tools as they
+    # are
+    bound_tools = (
+        mark_tools_for_streaming(planner_tools)
+        if isinstance(llm, ChatAnthropic)
+        else planner_tools
+    )
+    llm_with_tools = llm.bind_tools(bound_tools).bind(
         cache_control={'type': 'ephemeral'},
     )
 
@@ -511,7 +532,10 @@ def _run_planner_agent_loop(
         # ask the LLM for the next move (tool call or terminal plan), timed
         # for the log, e.g. how long writing the plan takes
         call_started = time.monotonic()
-        response = llm_with_tools.invoke(messages)
+        # streamed, so a long reply such as a whole plan keeps the
+        # connection busy and finishes; sent in one piece at the end, it
+        # times out once writing it takes longer than the request timeout
+        response = stream_llm_reply(llm_with_tools, messages)
         call_seconds = time.monotonic() - call_started
         messages.append(response)
 
@@ -566,8 +590,26 @@ def _run_planner_agent_loop(
                 )
                 log.warning('[planner] plan rejected: %s', plan_errors)
 
+        # LangChain lists a tool call in invalid_tool_calls when its streamed
+        # arguments are not valid JSON, e.g. a tool call cut off at the output
+        # limit; such a call does not run, and the loop goes on
+        for invalid_call in response.invalid_tool_calls:
+            log.warning(
+                '⚠️ [planner] invalid tool call name=%s error=%s',
+                invalid_call.get('name'),
+                invalid_call.get('error'),
+            )
+            # the planner agent gets, as the call's result, a message saying
+            # the call did not run and asking for it again in full
+            messages.append(
+                ToolMessage(
+                    content=INVALID_TOOL_CALL_MESSAGE,
+                    tool_call_id=invalid_call['id'],
+                )
+            )
+
         # LLM stopped without calling any tools — cannot continue
-        if not response.tool_calls:
+        if not response.tool_calls and not response.invalid_tool_calls:
             log.warning(
                 '[planner] LLM returned no tool calls at iteration=%d',
                 iteration,
@@ -655,6 +697,9 @@ def _run_planner_agent_loop(
     # TODO: validate the forced plan too; it skips every plan validator (web
     # lookup rules, step columns, passing checks, dependencies), so a broken
     # plan can reach the gate
+    # TODO: stream the forced plan too; unstreamed, no bytes arrive until the
+    # plan's last token is written, so a longer write times out, is sent 5
+    # more times, then raises APITimeoutError and planning fails
     forced_llm = llm.with_structured_output(plan_class)
     forced_plan = cast(
         Plan,

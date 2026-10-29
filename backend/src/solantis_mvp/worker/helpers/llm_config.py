@@ -11,6 +11,9 @@ from solantis_mvp.worker.config import settings
 LLM_REQUEST_TIMEOUT_SECONDS = 120
 
 
+# TODO: try other models for the planner agent, e.g. Sonnet 5.5 (about 60%
+# of the cost) or Opus 5.5, and compare plan quality, planning time and cost
+# on our test datasets before switching
 def get_planner_llm() -> ChatAnthropic:
     """Get LLM configured for planner node.
 
