@@ -4,15 +4,18 @@ Explores the target and source datasets via tools, then emits the plan
 as a terminal tool call.
 """
 
+import contextvars
 import json
 import logging
 import time
-from typing import Literal, TypedDict, cast
+from concurrent.futures import ThreadPoolExecutor
+from typing import Literal, NamedTuple, TypedDict, cast
 
 import polars as pl
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolCall, ToolMessage
+from langchain_core.tools import BaseTool
 from pydantic import ValidationError
 
 from solantis_mvp.worker.config import settings
@@ -103,6 +106,9 @@ FINAL_TURNS_MESSAGE = (
 )
 # how many turns before the cap the planner is told how many are left
 HEADS_UP_TURNS_LEFT = 5
+# the most tool calls of one turn the planner agent loop runs at the same
+# time, each in its own thread; further calls wait for a free thread
+MAX_PARALLEL_TOOL_CALLS = 8
 # the most calls of each limited tool per planner run, counted per the
 # values of its counted_per arguments, e.g. explore_target_columns once per
 # set of columns; each call costs a planner turn, so a limit gives enough
@@ -462,6 +468,61 @@ def _check_call_limit(
     return None, None
 
 
+class RunnableToolCall(NamedTuple):
+    """A tool call of the planner agent that is within its tool's limit and
+    runs this turn, with everything needed to run it."""
+
+    # the agent's call, e.g. {"name": "list_sources", "args": {}, "id":
+    # "call_3"}
+    tool_call: ToolCall
+    # the tool the call names
+    tool_fn: BaseTool
+    # the call's arguments merged with the injected arguments and the plan
+    # context
+    tool_args: dict
+    # the notice added to the reply when this call uses up its tool's
+    # limit, or None
+    last_call_notice: str | None
+
+
+def _run_tool_call(
+    tool_call: ToolCall,
+    tool_fn: BaseTool,
+    tool_args: dict,
+    last_call_notice: str | None,
+) -> str:
+    """Run one tool call of the planner agent loop and return its reply.
+
+    Args:
+        tool_call: The agent's tool call, e.g. {"name": "list_sources",
+            "args": {}, "id": "call_3"}.
+        tool_fn: The tool the call names.
+        tool_args: The call's arguments merged with the injected
+            arguments and the plan context.
+        last_call_notice: The notice added to the reply when this call
+            uses up its tool's limit, e.g. "This was your last `open_url`
+            call in this run.", or None.
+
+    Returns:
+        The tool's reply, with the notice added at the end when one is
+        given.
+    """
+    result = tool_fn.invoke(tool_args)
+    # append the tool's last call notice to the tool call result
+    if last_call_notice:
+        result = f'{result}\n\n{last_call_notice}'
+    if tool_call['name'] in STEP_CHECK_TOOLS.values():
+        # every step check with what the planner saw, so a run's evidence
+        # for each step can be read back from the logs
+        log.info(
+            '🔎 [planner] step check tool=%s args=%s reply=%s',
+            tool_call['name'],
+            json.dumps(tool_call['args'], default=str),
+            result,
+        )
+    return result
+
+
 # define loop that runs the planner agent, driven by the parameters passed
 # and returning the plan
 def _run_planner_agent_loop(
@@ -473,6 +534,7 @@ def _run_planner_agent_loop(
     *,
     plan_context: dict | None = None,
     max_iterations: int = MAX_ITERATIONS,
+    cost_label: str = 'planner',
 ) -> Plan | None:
     """Run the planner's tool-calling loop.
 
@@ -496,6 +558,9 @@ def _run_planner_agent_loop(
             "columns_with_missing_values": ["city"]}; None skips the check.
         max_iterations: Hard cap on LLM calls; on exhaustion, falls
             back to a single forced `with_structured_output` call.
+        cost_label: The label of the cost table row the loop's LLM calls
+            belong to, e.g. "planner", or "feedback_evaluator" for the
+            subagent that runs on this loop.
 
     Returns:
         The plan, or None if the LLM stopped without calling any tools
@@ -543,10 +608,16 @@ def _run_planner_agent_loop(
         # iteration, and add the call to the run's cost table
         if hasattr(response, 'usage_metadata') and response.usage_metadata:
             model = response.response_metadata.get('model_name', '')
-            cost = record_llm_call('planner', model, response.usage_metadata)
+            # add this call's tokens and cost to the cost table row named by
+            # cost_label, and keep this one call's cost for the log line
+            cost = record_llm_call(
+                node=cost_label, model=model, usage=response.usage_metadata
+            )
+            # one log line per LLM call in the worker log, tagged with the
+            # cost label, e.g. "💰 [feedback_evaluator] iteration=0 ..."
             log.info(
-                '💰 [planner] iteration=%d model=%s seconds=%.1f usage=%s '
-                'cost=%s',
+                '💰 [%s] iteration=%d model=%s seconds=%.1f usage=%s cost=%s',
+                cost_label,
                 iteration,
                 model,
                 call_seconds,
@@ -616,7 +687,18 @@ def _run_planner_agent_loop(
             )
             return None
 
-        # execute each exploration tool call and feed results back
+        # the reply to each tool call of this turn, by the call's id, e.g.
+        # {"call_1": "Columns of companies: ...", "call_2": "You already
+        # have the result of list_sources."}
+        replies: dict[str | None, str] = {}
+        # the calls of this turn that run, in the order the agent made them,
+        # e.g. [RunnableToolCall(tool_call={"name": "list_sources", "args":
+        # {}, "id": "call_1"}, tool_fn=list_sources, tool_args={...},
+        # last_call_notice=None)]
+        runnable_calls: list[RunnableToolCall] = []
+
+        # decide for each call in call order whether it runs, counting it
+        # against its tool's limit
         for tool_call in response.tool_calls:
             tool_fn = tool_map.get(tool_call['name'])
             # the message replacing the result of a call over its tool's
@@ -643,14 +725,14 @@ def _run_planner_agent_loop(
             )
             if tool_call['name'] == plan_tool_name:
                 # the rejected plan submission gets its validation errors
-                result = plan_errors
+                replies[tool_call['id']] = plan_errors
             elif tool_fn is None:
-                result = json.dumps(
+                replies[tool_call['id']] = json.dumps(
                     {'error': f'Unknown tool: {tool_call["name"]}'}
                 )
             elif limit_message is not None:
                 # the call is over its tool's limit: the tool does not run
-                result = limit_message
+                replies[tool_call['id']] = limit_message
             else:
                 # merge LLM-supplied args with node-injected args. Tools
                 # ignore args they don't declare, so one dict serves them all
@@ -659,21 +741,73 @@ def _run_planner_agent_loop(
                     **injected_args,
                     'plan_context': plan_context,
                 }
-                result = tool_fn.invoke(merged_args)
-                # append the tool's last call notice to the tool call result
-                if last_call_notice:
-                    result = f'{result}\n\n{last_call_notice}'
-                if tool_call['name'] in STEP_CHECK_TOOLS.values():
-                    # every step check with what the planner saw, so a run's
-                    # evidence for each step can be read back from the logs
-                    log.info(
-                        '🔎 [planner] step check tool=%s args=%s reply=%s',
-                        tool_call['name'],
-                        json.dumps(tool_call['args'], default=str),
-                        result,
+                # the call is within its tool's limit, so it runs below
+                runnable_calls.append(
+                    RunnableToolCall(
+                        tool_call=tool_call,
+                        tool_fn=tool_fn,
+                        tool_args=merged_args,
+                        last_call_notice=last_call_notice,
                     )
+                )
+
+        # the calls of every tool but the step checks, e.g. list_sources or
+        # find_web_sources, which can run at the same time
+        exploration_calls = [
+            call
+            for call in runnable_calls
+            if call.tool_call['name'] not in STEP_CHECK_TOOLS.values()
+        ]
+        # the step check calls, which run one after another, since a check
+        # reads the results of the checks run before it
+        check_calls = [
+            call
+            for call in runnable_calls
+            if call.tool_call['name'] in STEP_CHECK_TOOLS.values()
+        ]
+
+        # run the exploration calls at the same time, each in its own thread
+        if exploration_calls:
+            with ThreadPoolExecutor(
+                max_workers=min(len(exploration_calls), MAX_PARALLEL_TOOL_CALLS)
+            ) as pool:
+                pending_replies = {
+                    call.tool_call['id']: pool.submit(
+                        # a new thread starts without this thread's context
+                        # variables, so the call runs in a copy of them; it
+                        # carries the run's cost table the tool records into
+                        contextvars.copy_context().run,
+                        _run_tool_call,
+                        tool_call=call.tool_call,
+                        tool_fn=call.tool_fn,
+                        tool_args=call.tool_args,
+                        last_call_notice=call.last_call_notice,
+                    )
+                    for call in exploration_calls
+                }
+            # collect each call's reply once all threads are done. When a
+            # tool raised in its thread, result() raises the same error
+            # here, and planning fails
+            for call_id, pending_reply in pending_replies.items():
+                replies[call_id] = pending_reply.result()
+
+        # run the step checks in call order, after the exploration calls,
+        # since each check reads the results of the checks run before it
+        for call in check_calls:
+            replies[call.tool_call['id']] = _run_tool_call(
+                tool_call=call.tool_call,
+                tool_fn=call.tool_fn,
+                tool_args=call.tool_args,
+                last_call_notice=call.last_call_notice,
+            )
+
+        # feed the replies back in the order the agent made the calls
+        for tool_call in response.tool_calls:
             messages.append(
-                ToolMessage(content=result, tool_call_id=tool_call['id'])
+                ToolMessage(
+                    content=replies[tool_call['id']],
+                    tool_call_id=tool_call['id'],
+                )
             )
 
         # tell the planner when only a few turns are left; the message joins
@@ -693,7 +827,7 @@ def _run_planner_agent_loop(
     )
     # TODO: measure structured output calls too; their cost is not in the
     # run's cost table yet, only counted as unmeasured
-    record_unmeasured_call('planner')
+    record_unmeasured_call(node=cost_label)
     # TODO: validate the forced plan too; it skips every plan validator (web
     # lookup rules, step columns, passing checks, dependencies), so a broken
     # plan can reach the gate

@@ -3,6 +3,7 @@
 import functools
 import logging
 import re
+import threading
 import time
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
@@ -55,7 +56,16 @@ class NodeCosts(BaseModel):
     """
 
     llm_calls: int = 0
+    # the tokens the node sent to the model, the prompt and the conversation
+    # so far, including the cached parts below
     input_tokens: int = 0
+    # the part of input_tokens the provider served from its prompt cache
+    # instead of reading again, priced far below normal input tokens
+    cached_input_tokens: int = 0
+    # the part of input_tokens the provider stored in its prompt cache for
+    # later calls, priced a little above normal input tokens
+    cache_write_input_tokens: int = 0
+    # the tokens the model wrote in its replies
     output_tokens: int = 0
     cost_usd: Optional[float] = 0.0
     tavily_credits: float = 0.0
@@ -78,6 +88,9 @@ class RunCosts(BaseModel):
 _run_costs: ContextVar[Optional[RunCosts]] = ContextVar(
     '_run_costs', default=None
 )
+# lets one thread at a time add to the run's totals; two threads adding to
+# the same total at once could each read the old value and lose one addition
+_costs_lock = threading.Lock()
 
 
 def start_cost_recording(costs: RunCosts) -> None:
@@ -241,10 +254,11 @@ def measure_node_runtime(node: str) -> Callable[[NodeFn], NodeFn]:
 def record_llm_call(
     node: str, model: str, usage: Mapping[str, Any]
 ) -> Optional[float]:
-    """Price one LLM call and add it to the current run's costs.
+    """Price one LLM call and add it to its node's row of the run's costs.
 
     Args:
-        node: The node that made the call, e.g. "planner".
+        node: The label of the cost table row the call belongs to, e.g.
+            "planner" or "feedback_evaluator".
         model: The model name, e.g. "claude-sonnet-4-6".
         usage: The response's `usage_metadata`, e.g. {"input_tokens":
             12000, "output_tokens": 350, "input_token_details":
@@ -252,12 +266,14 @@ def record_llm_call(
             include the cached ones.
 
     Returns:
-        The call's cost in dollars, e.g. 0.0127, or None when LiteLLM is
-        not installed or does not know the model.
+        This one call's cost in dollars, e.g. 0.0127, or None when LiteLLM
+        is not installed or does not know the model.
     """
+    # the cached part of the input, e.g. {"cache_read": 9000,
+    # "cache_creation": 2500}; empty when the call used no cache
+    details = usage.get('input_token_details') or {}
     cost: Optional[float] = None
     if cost_per_token is not None:
-        details = usage.get('input_token_details') or {}
         try:
             input_cost, output_cost = cost_per_token(
                 model=model,
@@ -270,33 +286,41 @@ def record_llm_call(
         except Exception as exc:
             log.warning('💰 no price for model=%s: %s', model, exc)
 
-    node_costs = _get_node_costs(node)
-    if node_costs is not None:
-        node_costs.llm_calls += 1
-        node_costs.input_tokens += usage.get('input_tokens', 0)
-        node_costs.output_tokens += usage.get('output_tokens', 0)
-        # one unpriced call makes the node's total unknown
-        if cost is None or node_costs.cost_usd is None:
-            node_costs.cost_usd = None
-        else:
-            node_costs.cost_usd += cost
+    with _costs_lock:
+        node_costs = _get_node_costs(node)
+        if node_costs is not None:
+            node_costs.llm_calls += 1
+            node_costs.input_tokens += usage.get('input_tokens', 0)
+            node_costs.cached_input_tokens += details.get('cache_read', 0)
+            node_costs.cache_write_input_tokens += details.get(
+                'cache_creation', 0
+            )
+            node_costs.output_tokens += usage.get('output_tokens', 0)
+            # one unpriced call makes the node's total unknown
+            if cost is None or node_costs.cost_usd is None:
+                node_costs.cost_usd = None
+            else:
+                node_costs.cost_usd += cost
     return cost
 
 
 def record_tavily_credits(node: str, credits: float) -> float:
-    """Add Tavily credits to the current run's costs.
+    """Add Tavily credits to one node's row of the run's costs.
 
     Args:
-        node: The node whose tool used them, e.g. "planner".
+        node: The label of the cost table row the credits belong to, the
+            node whose tool used them, e.g. "planner".
         credits: The credits used, e.g. 1 for one search, 0.2 for one
             opened page.
 
     Returns:
-        Their list price in dollars, e.g. 0.008 for one credit.
+        The list price of these credits in dollars, e.g. 0.008 for one
+        credit.
     """
-    node_costs = _get_node_costs(node)
-    if node_costs is not None:
-        node_costs.tavily_credits += credits
+    with _costs_lock:
+        node_costs = _get_node_costs(node)
+        if node_costs is not None:
+            node_costs.tavily_credits += credits
     return credits * TAVILY_USD_PER_CREDIT
 
 
@@ -309,9 +333,10 @@ def record_unmeasured_call(node: str) -> None:
     Returns:
         None; the call shows as unmeasured in the run's cost table.
     """
-    node_costs = _get_node_costs(node)
-    if node_costs is not None:
-        node_costs.unmeasured_calls += 1
+    with _costs_lock:
+        node_costs = _get_node_costs(node)
+        if node_costs is not None:
+            node_costs.unmeasured_calls += 1
 
 
 def find_notebook_costs(output_text: str) -> dict[str, Any]:
@@ -398,27 +423,35 @@ def log_run_costs(run_id: str, runtime_seconds: float) -> None:
         None; logs a table like:
             💰 RUN COST run=244a192d total=$0.8300 (llm $0.6900 + tavily
             list price $0.1400) runtime=247s
-            node          llm calls  in tokens  out tokens   llm cost ...
-            planner              14    312,400      11,200    $0.4350 ...
+            node   llm calls  input tokens  cached input tokens  ...
+            planner       14       312,400              280,100  ...
     """
-    # the totals the nodes of this run added to; None only when no totals
-    # are active, which should never happen in a run (e.g. the saved
-    # totals were missing on resume)
+    # the totals the nodes of this run added to, e.g. RunCosts(nodes=
+    # {"planner": NodeCosts(llm_calls=14, ...)}, saved_runtime_seconds=95.3);
+    # None only when no totals are active, which should never happen in a run
     run_costs = _run_costs.get()
     if run_costs is None:
         return
+    # one text line per row; each column has a fixed width, e.g. <22 is
+    # left-aligned in 22 characters and >10 right-aligned in 10, so the
+    # header and the node rows line up
     rows = [
-        f'{"node":<22}{"llm calls":>10}{"in tokens":>12}{"out tokens":>12}'
+        f'{"node":<22}{"llm calls":>10}{"input tokens":>15}'
+        f'{"cached input tokens":>22}{"cache write input tokens":>27}'
+        f'{"output tokens":>16}'
         f'{"llm cost":>11}{"tavily":>8}{"tavily $":>11}{"unmeasured":>12}'
         f'{"seconds":>9}'
     ]
     total_llm_cost: Optional[float] = 0.0
     total_tavily_credits = 0.0
+    # one row per node, in alphabetical order of the node labels
     for node, costs in sorted(run_costs.nodes.items()):
         tavily_cost = costs.tavily_credits * TAVILY_USD_PER_CREDIT
         rows.append(
-            f'{node:<22}{costs.llm_calls:>10}{costs.input_tokens:>12,}'
-            f'{costs.output_tokens:>12,}{format_cost(costs.cost_usd):>11}'
+            f'{node:<22}{costs.llm_calls:>10}{costs.input_tokens:>15,}'
+            f'{costs.cached_input_tokens:>22,}'
+            f'{costs.cache_write_input_tokens:>27,}'
+            f'{costs.output_tokens:>16,}{format_cost(costs.cost_usd):>11}'
             f'{costs.tavily_credits:>8.1f}{format_cost(tavily_cost):>11}'
             f'{costs.unmeasured_calls:>12}'
             f'{costs.seconds:>9.1f}'
