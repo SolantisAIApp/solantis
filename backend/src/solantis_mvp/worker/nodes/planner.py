@@ -9,12 +9,17 @@ import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Literal, NamedTuple, TypedDict, cast
+from typing import Any, Literal, NamedTuple, Optional, TypedDict, cast
 
 import polars as pl
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, ToolCall, ToolMessage
+from langchain_core.messages import (
+    AnyMessage,
+    HumanMessage,
+    ToolCall,
+    ToolMessage,
+)
 from langchain_core.tools import BaseTool
 from pydantic import ValidationError
 
@@ -72,6 +77,10 @@ class PlannerOutput(TypedDict, total=False):
     """Partial state update returned by the planner node."""
 
     pending_plan: EnrichedPlan
+    # the planner agent's conversation, ending with its plan
+    planner_messages: list[AnyMessage]
+    # the step check tool call results made in the run
+    check_records: Optional[dict[str, list[dict]]]
     error: GraphError
 
 
@@ -891,7 +900,7 @@ def _plan(
     # the dataset context for the plan validators: the target's columns,
     # the columns with missing values, e.g. ["ticker", "city"], and each
     # one's missing count from the report, e.g. {"ticker": 12, "city": 5}
-    plan_context = (
+    plan_context: Optional[dict[str, Any]] = (
         {
             'dataset_columns': target_lf.collect_schema().names(),
             'columns_with_missing_values': [
@@ -956,7 +965,28 @@ def _plan(
         )
         # the full plan as JSON, so a run's log keeps what the planner wrote
         log.info('🧠 [planner] plan: %s', enriched_plan.model_dump_json())
-        return {'pending_plan': enriched_plan}
+        # the step check results go on state with the conversation, so a
+        # plan revision keeps the passing checks of the steps it leaves
+        # unchanged instead of checking them again
+        check_records: Optional[dict[str, list[dict]]] = None
+        if plan_context is not None:
+            check_records = {}
+            for tool_name, records in plan_context['tool_call_results'].items():
+                check_records[tool_name] = []
+                for record in records:
+                    # the row ids as lists, which the checkpointer can store
+                    filled_row_ids = {
+                        column: row_ids.to_list()
+                        for column, row_ids in record['filled_row_ids'].items()
+                    }
+                    check_records[tool_name].append(
+                        {**record, 'filled_row_ids': filled_row_ids}
+                    )
+        return {
+            'pending_plan': enriched_plan,
+            'planner_messages': messages,
+            'check_records': check_records,
+        }
 
     except Exception as exc:
         log.exception('[planner] planning failed')

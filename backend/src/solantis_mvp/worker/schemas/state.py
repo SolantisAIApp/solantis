@@ -2,6 +2,7 @@ import operator
 from pathlib import Path
 from typing import Annotated, Any, Dict, Literal, Optional
 
+from langchain_core.messages import AnyMessage
 from pydantic import BaseModel, field_validator
 
 from solantis_mvp.constants import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
@@ -128,6 +129,12 @@ class PipelineBuilderState(BaseModel):
     pending_plan: Optional[EnrichedPlan] = None
     # translator writes the user-facing version of pending_plan here
     user_plan: Optional[UserPlan] = None
+    # the planner agent's whole conversation, saved by the planner node at
+    # the end of every run, so a plan revision can continue it
+    planner_messages: Optional[list[AnyMessage]] = None
+    # the results of the step check tool calls made in the planner agent's
+    # run, by tool name, with each step's filled target rows per column
+    check_records: Optional[dict[str, list[dict]]] = None
 
     # feedback on a plan for the planner's fix mode
     # TODO: not yet set; set from the user's requested changes in #339
