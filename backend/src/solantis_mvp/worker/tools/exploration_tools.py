@@ -21,6 +21,7 @@ from celery.exceptions import (
 from celery.exceptions import (
     TimeoutError as CeleryTimeoutError,
 )
+from celery.result import allow_join_result
 from langchain_core.tools import InjectedToolArg, tool
 
 from solantis_mvp.worker.constants import NUMERIC_TYPES, TARGET_INTERNAL_HANDLE
@@ -543,7 +544,10 @@ def query_with_sql(
         },
     )
     try:
-        return async_result.get(timeout=SQL_TOOL_TIMEOUT_S)
+        # the query runs on the sandbox worker, so waiting here cannot
+        # deadlock the graph worker
+        with allow_join_result():
+            return async_result.get(timeout=SQL_TOOL_TIMEOUT_S)
     except CeleryTimeoutError:
         async_result.revoke(terminate=True, signal='SIGKILL')
         return f'Query failed: exceeded {SQL_TOOL_TIMEOUT_S}s time limit'
