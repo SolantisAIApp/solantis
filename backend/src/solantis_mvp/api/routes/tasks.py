@@ -33,6 +33,7 @@ from solantis_mvp.api.guards import (
 from solantis_mvp.api.helpers.ecs_scaler import (
     ensure_workers_running,
     scale_down_if_idle,
+    write_input_page_opened_note,
 )
 from solantis_mvp.api.helpers.validation import (
     reject_duplicate_sources,
@@ -418,6 +419,36 @@ def cancel_task(task_id: str) -> CancelResponse:
     except Exception as e:
         logger.error(f'Error cancelling task {task_id}: {str(e)}')
         raise HTTPException(status_code=500, detail='Failed to cancel task')
+
+
+@router.post(
+    '/wake-workers',
+    status_code=202,
+    # run before this handler and reject non-browser and too fast callers
+    dependencies=[
+        Depends(require_browser_origin),
+        Depends(require_ip_burst_limits),
+    ],
+)
+def wake_workers() -> None:
+    """Record an input page visit and start the workers if they are idle.
+
+    Workers take about a minute to start, about what a user takes to pick
+    their files. A failure is only logged, since submitting a run starts
+    the workers too if they are idle.
+
+    Returns:
+        None.
+    """
+    try:
+        # record the visit in Redis, so a scale-down check in the next few
+        # minutes leaves the workers running while the user picks files
+        write_input_page_opened_note()
+        # start the workers if they are idle at 0, otherwise this does
+        # nothing; also does nothing outside production
+        ensure_workers_running()
+    except Exception:
+        logger.warning('Waking the workers failed', exc_info=True)
 
 
 @router.post('/scale-down', status_code=200)
