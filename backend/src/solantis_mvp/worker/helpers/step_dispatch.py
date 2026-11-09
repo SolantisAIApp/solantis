@@ -14,7 +14,7 @@ from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.plan import Step
+from solantis_mvp.worker.schemas.plan import EnrichedStep
 from solantis_mvp.worker.schemas.state import (
     PipelineBuilderState,
     UncommittedFills,
@@ -47,7 +47,7 @@ def get_status(
     raise KeyError(f'no step status found for step_id={step_id!r}')
 
 
-def find_ready_steps(state: PipelineBuilderState) -> list[Step]:
+def find_ready_steps(state: PipelineBuilderState) -> list[EnrichedStep]:
     """Return all plan steps that are ready to run.
 
     A step is ready when its status is pending and every step it
@@ -58,7 +58,7 @@ def find_ready_steps(state: PipelineBuilderState) -> list[Step]:
             step_statuses populated.
 
     Returns:
-        A list of Step entries ready for dispatch. Empty if
+        A list of EnrichedStep entries ready for dispatch. Empty if
         no plan is set or no step currently satisfies the readiness
         conditions.
     """
@@ -71,7 +71,7 @@ def find_ready_steps(state: PipelineBuilderState) -> list[Step]:
         for step_status in state.step_statuses
         if step_status.status == 'completed'
     }
-    ready_steps: list[Step] = []
+    ready_steps: list[EnrichedStep] = []
     for step in state.plan.steps:
         step_status = get_status(state, step.step_id)
         # skip steps that have already started, completed, or failed
@@ -268,7 +268,7 @@ def _strip_refused_source_entries(
 # TODO: make this one lazy later
 def apply_step_fills(
     merged: pl.DataFrame,
-    step: Step,
+    step: EnrichedStep,
     mask_ids: dict[str, list[int]],
     known_handles: set[str],
 ) -> tuple[pl.DataFrame, list[UncommittedFills]]:
@@ -477,7 +477,7 @@ def apply_step_fills(
 
 def merge_step_output(
     base_s3_uri: str,
-    step: Step,
+    step: EnrichedStep,
     step_output_s3_uri: str,
     run_id: str,
     user_id: str,

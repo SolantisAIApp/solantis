@@ -1,0 +1,19 @@
+"""Edge functions that route the fill graph after the pipeline builder
+subgraph returns."""
+
+from solantis_mvp.worker.schemas.state import FillGraphState
+
+
+def route_pipeline_builder_result(state: FillGraphState) -> str:
+    """Route after the pipeline builder subgraph based on its outputs.
+
+    - error set         → graph_output_handler
+    - result_dataset_uri → confidence_scorer
+    - neither           → graph_output_handler
+    """
+    if state.error is not None:
+        return 'graph_output_handler'
+
+    if state.result_dataset_uri is not None:
+        return 'confidence_scorer'
+    return 'graph_output_handler'

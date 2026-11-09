@@ -1,3 +1,5 @@
+"""Redis clients, one per settings, reused across calls."""
+
 from functools import lru_cache
 from typing import Literal
 

@@ -11,8 +11,9 @@ from solantis_mvp.helpers.file_storage import (
     generate_run_tmp_path,
 )
 from solantis_mvp.helpers.sanitize import generate_handle
+from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.exceptions import DataWriteError
-from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
+from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
 from solantis_mvp.worker.helpers.missing_value_report import (
     build_null_report,
 )
@@ -104,7 +105,7 @@ def load_null_profiler(state: FillGraphState) -> dict:
         SourceMetadata(
             uri=str(tmp_path),
             s3_uri=target_uri,
-            source_handle='target_internal',
+            source_handle=TARGET_INTERNAL_HANDLE,
             original_filename='target',
             file_type=target_ext.lstrip('.'),
         )
@@ -129,9 +130,12 @@ def load_null_profiler(state: FillGraphState) -> dict:
             'run_id': run_id,
             'user_id': user_id,
             'error': GraphError(
-                error_type='no_missing_values',
+                error_type='input_failure',
                 source_node='load_null_profiler',
-                reason='no missing values',
+                reason=(
+                    'Your dataset has no empty cells to fill. Upload a dataset '
+                    'with missing values.'
+                ),
             ),
         }
 

@@ -1,12 +1,12 @@
 from typing import Optional
 
-from langchain_core.runnables import Runnable
 from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
 from solantis_mvp.redis.checkpointer import get_checkpointer
 from solantis_mvp.redis.config import RedisSettings
-from solantis_mvp.worker.edges.fill_graph import (
-    route_null_profiler_result,
+from solantis_mvp.worker.edges.graph_error_routing import route_on_error
+from solantis_mvp.worker.edges.subgraph_result_routing import (
     route_pipeline_builder_result,
 )
 from solantis_mvp.worker.graph.pipeline_builder.build_subgraph import (
@@ -22,14 +22,14 @@ from solantis_mvp.worker.nodes.sampler import sampler
 from solantis_mvp.worker.schemas.state import FillGraphState
 
 # module-level cache so the graph is built once per worker process
-_graph: Optional[Runnable] = None
+_graph: Optional[CompiledStateGraph] = None
 
 
 def build_fill_graph(
     redis_settings: RedisSettings,
     *,
     debug: bool = True,
-) -> Runnable:
+) -> CompiledStateGraph:
     """Build the fill graph."""
     global _graph
     if _graph is not None:
@@ -50,9 +50,12 @@ def build_fill_graph(
     builder.add_node('graph_output_handler', graph_output_handler)
 
     builder.set_entry_point('load_null_profiler')
+    # a dataset with no missing values has nothing to fill, so
+    # load_null_profiler sets the no_missing_values error, and the run goes
+    # straight to graph_output_handler, which shows it to the user
     builder.add_conditional_edges(
         'load_null_profiler',
-        route_null_profiler_result,
+        route_on_error('profiler', error_node='graph_output_handler'),
         {
             # happy path: the dataset has missing values to fill
             'profiler': 'profiler',

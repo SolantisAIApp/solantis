@@ -12,7 +12,7 @@
 
 import { useState } from 'react';
 import { Download, X } from 'lucide-react';
-import { useStep } from '@/components/providers/step-provider';
+import { STEPS, useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import TableDisplay from '@/components/table-display';
 import RunSummary from '@/components/run-summary';
@@ -61,6 +61,9 @@ export function ResultsContent({
   optional markdown summary, and CSV/Parquet download URLs.
   Typed as RunResult */
   const { final_response: result } = taskResult;
+  // a paused run has a gate and no final response, so there is no result
+  // to show here
+  if (!result) return null;
   const avgConfidence = result?.run_stats?.recovery_stats?.average_confidence;
   const cellMeta = result.preview?.meta.cell_meta ?? {};
   const { filled: filledCount, active: activeCount } = countCells(
@@ -135,7 +138,7 @@ export function ResultsContent({
           <Button
             variant='success'
             onClick={() => {
-              setStep(3);
+              setStep(STEPS.download);
               setDownloadOpen(true);
             }}
           >
@@ -160,7 +163,7 @@ export function ResultsContent({
           open={downloadOpen}
           onOpenChange={(open) => {
             setDownloadOpen(open);
-            if (!open) setStep(2);
+            if (!open) setStep(STEPS.review);
           }}
           csvUrl={result.result_csv_url}
           parquetUrl={result.result_parquet_url}

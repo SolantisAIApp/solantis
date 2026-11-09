@@ -1,4 +1,4 @@
-"""Price the LLM and web search calls of a graph run and log them as a table."""
+"""Measure a graph run's cost and runtime and log them as a table."""
 
 import functools
 import logging
@@ -6,8 +6,13 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass, field
 from typing import Any, Optional, TypeVar, cast
+
+from pydantic import BaseModel
+
+from solantis_mvp.constants import TTL_SECONDS
+from solantis_mvp.redis.client import get_client
+from solantis_mvp.worker.config import checkpoint_redis_settings, settings
 
 log = logging.getLogger('solantis.graph')
 
@@ -43,8 +48,7 @@ FETCH_REQUESTS_PATTERN = re.compile(
 )
 
 
-@dataclass
-class NodeCosts:
+class NodeCosts(BaseModel):
     """What the calls of one node used and cost in a run.
 
     `cost_usd` is None once any call of the node could not be priced.
@@ -56,15 +60,17 @@ class NodeCosts:
     cost_usd: Optional[float] = 0.0
     tavily_credits: float = 0.0
     unmeasured_calls: int = 0
-    # time spent in the node; parallel steps add up past the run's wall time
+    # time spent in the node; parallel steps add up past the run's runtime
     seconds: float = 0.0
 
 
-@dataclass
-class RunCosts:
+class RunCosts(BaseModel):
     """The costs of one graph run, per node, e.g. {"planner": NodeCosts}."""
 
-    nodes: dict[str, NodeCosts] = field(default_factory=dict)
+    nodes: dict[str, NodeCosts] = {}
+    # how long the run ran before its last pause at a gate, without the
+    # time it waited for the user; 0 for a run that never paused
+    saved_runtime_seconds: float = 0.0
 
 
 # the current run's costs, one value per run; LangGraph copies the context
@@ -74,13 +80,117 @@ _run_costs: ContextVar[Optional[RunCosts]] = ContextVar(
 )
 
 
-def start_cost_recording() -> None:
-    """Start recording the costs of a new graph run.
+def start_cost_recording(costs: RunCosts) -> None:
+    """Set the cost totals the nodes of this invocation add to.
+
+    Args:
+        costs: RunCosts() for a new run, or the totals saved at the last
+            pause for a resumed run.
 
     Returns:
-        None; later calls in this run add to the new run's costs.
+        None; later calls in this invocation add to these totals.
     """
-    _run_costs.set(RunCosts())
+    # store the totals for this context; every node's _run_costs.get() then
+    # returns this same object, and the node adds its numbers to it
+    _run_costs.set(costs)
+
+
+def stop_cost_recording() -> None:
+    """Clear the cost totals at the end of an invocation.
+
+    The totals stay set in the worker's thread after a task ends, and the
+    worker runs its next task in the same thread; clearing them keeps the
+    next task from adding to this run's totals.
+
+    Returns:
+        None; calls after this record nothing until the next start.
+    """
+    # store None for this context; _run_costs.get() then returns None, and
+    # the recording functions skip recording
+    _run_costs.set(None)
+
+
+def get_run_costs_key(run_id: str) -> str:
+    """Get the Redis key a run's cost totals are saved under.
+
+    Args:
+        run_id: The run's id.
+
+    Returns:
+        The key, e.g. 'local:run_costs:{run_id}'.
+    """
+    return f'{settings.app_env.value}:run_costs:{run_id}'
+
+
+def save_run_costs(run_id: str, runtime_seconds: float) -> None:
+    """Save the run's cost totals when it pauses at a gate.
+
+    The totals expire after TTL_SECONDS, together with the run's saved
+    state.
+
+    Args:
+        run_id: The run's id.
+        runtime_seconds: This invocation's runtime in seconds, e.g. 95.3.
+
+    Returns:
+        None; a failure is logged, since cost tracking must not fail a run.
+    """
+    # the totals the nodes of this invocation added to; None only when no
+    # totals are active, which should never happen in a run (e.g. the
+    # saved totals were missing on resume)
+    run_costs = _run_costs.get()
+    if run_costs is None:
+        return
+    # add this invocation's runtime to the runtime saved at earlier pauses
+    run_costs.saved_runtime_seconds += runtime_seconds
+    try:
+        get_client(checkpoint_redis_settings).set(
+            get_run_costs_key(run_id),
+            run_costs.model_dump_json(),
+            ex=TTL_SECONDS,
+        )
+    except Exception:
+        log.exception('💰 failed to save the cost totals of run=%s', run_id)
+
+
+def load_run_costs(run_id: str) -> Optional[RunCosts]:
+    """Load the cost totals a run saved at its last pause.
+
+    Args:
+        run_id: The run's id.
+
+    Returns:
+        The saved totals, e.g. RunCosts(nodes={'planner': NodeCosts(...)},
+        saved_runtime_seconds=95.3), or None when they are missing or
+        can't be read.
+    """
+    try:
+        saved_json = get_client(checkpoint_redis_settings).get(
+            get_run_costs_key(run_id)
+        )
+        # None when the key is missing, e.g. expired with the run
+        if saved_json is None:
+            return None
+        return RunCosts.model_validate_json(saved_json)
+    except Exception:
+        log.exception('💰 failed to load the cost totals of run=%s', run_id)
+        return None
+
+
+def delete_run_costs(run_id: str) -> None:
+    """Delete a run's saved cost totals once its table is logged.
+
+    Args:
+        run_id: The run's id.
+
+    Returns:
+        None; a failure is logged, and the key expires after TTL_SECONDS
+        anyway.
+    """
+    try:
+        get_client(checkpoint_redis_settings).delete(get_run_costs_key(run_id))
+    except Exception:
+        log.exception('💰 failed to delete the cost totals of run=%s', run_id)
 
 
 def _get_node_costs(node: str) -> Optional[NodeCosts]:
@@ -273,22 +383,27 @@ def format_cost(cost: Optional[float]) -> str:
     return '?' if cost is None else f'${cost:.4f}'
 
 
-def log_run_costs(run_id: str, wall_seconds: float) -> None:
+def log_run_costs(run_id: str, runtime_seconds: float) -> None:
     """Log the current run's costs as one table.
 
-    Every node times itself with `measure_node_runtime`.
+    Every node times itself with `measure_node_runtime`. The table's
+    runtime adds the runtime saved at the run's last pause, so it covers
+    every invocation of the run without the time it waited for the user.
 
     Args:
         run_id: The run's id, e.g. "244a192d".
-        wall_seconds: The run's wall time in seconds, e.g. 247.3.
+        runtime_seconds: This invocation's runtime in seconds, e.g. 247.3.
 
     Returns:
         None; logs a table like:
             💰 RUN COST run=244a192d total=$0.8300 (llm $0.6900 + tavily
-            list price $0.1400) wall=247s
+            list price $0.1400) runtime=247s
             node          llm calls  in tokens  out tokens   llm cost ...
             planner              14    312,400      11,200    $0.4350 ...
     """
+    # the totals the nodes of this run added to; None only when no totals
+    # are active, which should never happen in a run (e.g. the saved
+    # totals were missing on resume)
     run_costs = _run_costs.get()
     if run_costs is None:
         return
@@ -320,11 +435,13 @@ def log_run_costs(run_id: str, wall_seconds: float) -> None:
     )
     log.info(
         '💰 RUN COST run=%s total=%s (llm %s + tavily list price %s) '
-        'wall=%.0fs\n%s',
+        'runtime=%.0fs\n%s',
         run_id,
         format_cost(total_cost),
         format_cost(total_llm_cost),
         format_cost(total_tavily_cost),
-        wall_seconds,
+        # the run's whole runtime, the part before its last pause plus this
+        # invocation's
+        run_costs.saved_runtime_seconds + runtime_seconds,
         '\n'.join(rows),
     )

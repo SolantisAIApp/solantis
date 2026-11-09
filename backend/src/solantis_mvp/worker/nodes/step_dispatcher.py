@@ -23,7 +23,7 @@ from solantis_mvp.helpers.file_storage import (
     s3_uri_to_key,
 )
 from solantis_mvp.worker.config import settings as app_settings
-from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
+from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
 from solantis_mvp.worker.helpers.step_dispatch import (
     find_blocked_steps,
     find_ready_steps,
@@ -219,7 +219,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             return Command(
                 update={
                     'error': GraphError(
-                        error_type='code_failure',
+                        error_type='execution_failure',
                         source_node='step_dispatcher',
                         step_id=first_failed.step_id,
                         reason=(

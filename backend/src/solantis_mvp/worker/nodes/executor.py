@@ -12,7 +12,7 @@ from langgraph.types import Command, Send
 
 from solantis_mvp.helpers.file_storage import build_notebook_s3_key
 from solantis_mvp.worker.config import settings as app_settings
-from solantis_mvp.worker.helpers.llm_cost import (
+from solantis_mvp.worker.helpers.cost_and_runtime import (
     measure_node_runtime,
     record_notebook_costs,
 )

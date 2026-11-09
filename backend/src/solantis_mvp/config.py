@@ -3,12 +3,8 @@ from enum import StrEnum
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# define constants - never overwritten by env
-PARQUET_MAGIC_BYTE = b'PAR1'
-
-# currently accepted target and source input file extensions
-TARGET_EXTENSIONS = frozenset({'.csv', '.parquet'})
-SOURCE_EXTENSIONS = frozenset({'.csv', '.parquet'})
+from solantis_mvp.constants import TTL_SECONDS
+from solantis_mvp.redis.config import RedisSettings
 
 
 class Env(StrEnum):
@@ -54,6 +50,13 @@ class Settings(BaseSettings):
         if self.redis_checkpoint_url:
             return self.redis_checkpoint_url
         raise ValueError('REDIS_CHECKPOINT_URL is not set')
+
+    @property
+    def broker_redis_settings(self) -> RedisSettings:
+        """Connection settings for the Celery broker Redis."""
+        return RedisSettings(
+            redis_url=self.redis_broker_url, ttl_seconds=TTL_SECONDS
+        )
 
     # AWS S3 configuration
     aws_region: str = Field(default='us-east-1', alias='AWS_REGION')

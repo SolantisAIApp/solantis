@@ -1,3 +1,5 @@
+"""The LangGraph checkpointer that saves each run's graph state in Redis."""
+
 from functools import lru_cache
 
 from langgraph.checkpoint.redis import RedisSaver  # type: ignore

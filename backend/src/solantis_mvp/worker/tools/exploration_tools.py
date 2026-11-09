@@ -8,6 +8,7 @@ local files referenced by sources_metadata lazily.
 import json
 import logging
 import random
+import re
 import time
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -20,13 +21,19 @@ from celery.exceptions import (
 from celery.exceptions import (
     TimeoutError as CeleryTimeoutError,
 )
+from celery.result import allow_join_result
 from langchain_core.tools import InjectedToolArg, tool
 
-from solantis_mvp.worker.constants import NUMERIC_TYPES
-from solantis_mvp.worker.helpers.llm_cost import (
+from solantis_mvp.worker.constants import NUMERIC_TYPES, TARGET_INTERNAL_HANDLE
+from solantis_mvp.worker.helpers.cost_and_runtime import (
     format_cost,
     record_tavily_credits,
 )
+from solantis_mvp.worker.helpers.missing_value_report import (
+    _build_rle_mask,
+    classify_missing_pattern,
+)
+from solantis_mvp.worker.helpers.source_profiling import scan_source_file
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.tasks.run_sql_query import run_sql_query
 from solantis_operators import web_lookup
@@ -36,6 +43,11 @@ log = logging.getLogger('solantis.graph')
 
 MAX_SAMPLE_ROWS = 20
 MAX_VALUE_COUNTS = 20
+# rows with missing values explore_missing_cells shows per call
+MAX_MISSING_SAMPLE_ROWS = 25
+# runs of missing rows explore_missing_cells lists, the first ones in file
+# order; it always gives the full count
+MAX_MISSING_SPANS = 20
 # above this uniqueness ratio a column is nearly all distinct values: a
 # candidate key, shown with example values instead of value counts
 NEAR_UNIQUE_RATIO = 0.9
@@ -49,26 +61,6 @@ SQL_TOOL_TIMEOUT_S = 30  # tool-side wait; Celery task hard-kills at 35s
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _scan_source_file(uri: str) -> pl.LazyFrame:
-    """Open a local source file lazily.
-
-    Args:
-        uri: Local path of a CSV or Parquet source file.
-
-    Returns:
-        A LazyFrame over the file; nothing is read until a query runs.
-
-    Raises:
-        ValueError: For a file type other than CSV or Parquet.
-    """
-    ext = Path(uri).suffix.lower()
-    if ext == '.parquet':
-        return pl.scan_parquet(uri)
-    if ext == '.csv':
-        return pl.scan_csv(uri, infer_schema_length=10_000)
-    raise ValueError(f'Unsupported source file type: {ext}')
 
 
 def _resolve_source(
@@ -340,35 +332,163 @@ def explore_target_rows(
 
 
 @tool
-def explore_target_column(
-    column: str,
+def explore_target_columns(
+    columns: list[str],
     target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
 ) -> str:
-    """Returns detailed statistics for a single column in the target
-    dataset: null count, unique count, uniqueness ratio, top 20 most
+    """Returns detailed statistics for columns of the target dataset: per
+    column its null count, unique count, uniqueness ratio, top 20 most
     frequent values, and basic numeric statistics if applicable. For a
     column where nearly every value is distinct, it shows 5 example
     values instead of the most frequent ones. Use this after
-    explore_target_schema to drill into specific columns.
+    explore_target_schema to drill into specific columns. To explore more
+    than one column, pass all of them in one call.
 
     Args:
-        column: Exact column name from the target dataset.
+        columns: Exact column names from the target dataset.
     """
-    # e.g. {"column": "score", "dtype": "Float64", "total_rows": 120,
-    # "null_count": 12, "unique_count": 109, "uniqueness_ratio": 1.0,
-    # "top_values": [{"value": "1.5", "count": 1}, ...], "min": 1.5, ...}
-    return json.dumps(_describe_column(target_lf, column), default=str)
+    # one statistics dict per column, e.g. [{"column": "score", "dtype":
+    # "Float64", "total_rows": 120, "null_count": 12, "unique_count": 109,
+    # "uniqueness_ratio": 1.0, "top_values": [...], "min": 1.5, ...}]
+    return json.dumps(
+        [_describe_column(target_lf, column) for column in columns],
+        default=str,
+    )
 
 
 @tool
-def query_target_dataset(
+def explore_missing_cells(
+    columns: list[str],
+    n_rows: int,
+    target_lf: Annotated[pl.LazyFrame, InjectedToolArg],
+    missing: Literal['all', 'any'] = 'all',
+) -> str:
+    """Returns example rows from the full target dataset where the given
+    columns are missing, and how those missing values are spread. Call this
+    after reading your input and before you decide how to fill the missing
+    values, to check that the idea you formed from the target dataset
+    sample holds on the full data. Pass all columns with missing values for
+    an overview, or single columns or groups of them to check a specific
+    part of your idea. Call it again while planning a step, to check
+    patterns in the rows the step can fill and decide which columns it
+    can fill together.
+
+    The example rows can show
+    - Why a value is missing: the values of other columns in the example
+      rows may explain why a value does not exist in the real world and
+      should stay missing. For example, every order missing its ship date
+      has the status cancelled, and a cancelled order is never shipped.
+    - Rows that need different fill strategies: the rows missing one
+      column may split into groups that each need their own fill
+      strategy. For example, some customers missing their country have a
+      phone number whose country code gives it, and others have only a
+      city, which needs a lookup.
+    - Columns missing together: columns missing in the same example rows
+      may be filled in one step. For example, orders missing their
+      carrier also miss their tracking number, and both come from the
+      same shipping export. Or orders missing the customer's name also
+      miss their email, and other orders of the same customer_id in the
+      target hold both.
+    - Whether a fill can work: a key or input that is present in most of
+      the example rows, with values that look like what the fill needs,
+      is a sign the fill is likely to work. For example, most products
+      missing their price have a SKU in the same format as the SKUs in
+      the supplier file. Or most listings missing their city have a
+      postal code, and other rows in the target with the same postal
+      code have a city.
+
+    Args:
+        columns: Exact names of the target columns to look at, e.g. all
+            columns with missing values, a group you might fill together,
+            or a column a fill would read from.
+        n_rows: Number of rows to return (capped at 25).
+        missing: "all" (default) selects rows where every given column
+            is missing. "any" selects rows where at least one given
+            column is missing.
+
+    Returns:
+        JSON with the number of matching rows, example rows with all
+        their columns, and how the missing rows are spread over the
+        dataset, for
+
+        {"columns": ["market_value", "price_date"],
+         "rows_selected": "Rows where all of these columns are missing.",
+         "total_missing_rows": 89,
+         "sample_missing_rows": [
+           {"solantis_idx": 267, "position_id": "POS000267",
+            "instrument_id": "PRIV_EQ_FUND", "asset_class": "alternative",
+            "market_value": null, "price_date": null, ...},
+           {"solantis_idx": 1017, ...}],
+         "missingness_pattern": "multi_block",
+         "missing_span_count": 11,
+         "missing_spans": [[92, 94], [250, 274], [467, 469], ...]}
+        rows_selected appears only when several columns are given. When
+        no row matches, total_missing_rows and missing_span_count are 0,
+        sample_missing_rows and missing_spans are empty, and
+        missingness_pattern is left out. A string starting with "Unknown
+        column" when a column is not in the target dataset.
+    """
+    data_columns = [
+        column
+        for column in target_lf.collect_schema().names()
+        if column != 'solantis_idx'
+    ]
+    for column in columns:
+        if column not in data_columns:
+            return (
+                f'Unknown column {column!r}. The target dataset has these '
+                f'columns {data_columns}.'
+            )
+
+    # check each given column for missing cells
+    null_exprs = [pl.col(column).is_null() for column in columns]
+    if missing == 'all':
+        # select the rows where every given column is missing
+        selected_expr = pl.all_horizontal(null_exprs)
+    else:
+        # select the rows where at least one given column is missing
+        selected_expr = pl.any_horizontal(null_exprs)
+    # mark each row of the dataset as selected or not, reading only the
+    # given columns
+    selected_mask = target_lf.select(selected_expr.alias('selected')).collect()[
+        'selected'
+    ]
+    # runs of selected rows as (start, end) positions, e.g. [(3, 3), (8, 9)]
+    spans = _build_rle_mask(selected_mask)
+
+    result: dict = {'columns': columns}
+    if len(columns) > 1:
+        result['rows_selected'] = (
+            'Rows where all of these columns are missing.'
+            if missing == 'all'
+            else 'Rows where at least one of these columns is missing.'
+        )
+    result['total_missing_rows'] = sum(end - start + 1 for start, end in spans)
+    result['sample_missing_rows'] = _pick_random_rows(
+        target_lf.filter(selected_expr),
+        min(n_rows, MAX_MISSING_SAMPLE_ROWS),
+    )
+    # missingness_pattern is left out of the result entirely when no row is
+    # selected
+    if spans:
+        result['missingness_pattern'] = classify_missing_pattern(spans)
+    result['missing_span_count'] = len(spans)
+    result['missing_spans'] = spans[:MAX_MISSING_SPANS]
+    return json.dumps(result, default=str)
+
+
+@tool
+def query_with_sql(
     sql: str,
     target_s3_uri: Annotated[str, InjectedToolArg],
+    sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
 ) -> str:
     """Run a SELECT against the full target dataset, registered as
-    table `target`. Use this for aggregate results, filtered row sets,
-    and anything else that `explore_target_rows` can't answer. Results
-    are capped at 50 rows; truncation is noted.
+    table `target`, and against each source that is a CSV or Parquet
+    file, registered under its handle from `list_sources`. Use this for
+    aggregate results, filtered row sets, and anything else that
+    `explore_target_rows` and `explore_source_rows` can't answer.
+    Results are capped at 50 rows; truncation is noted.
 
     SQL syntax rules:
     - Column names are case-sensitive.
@@ -376,11 +496,15 @@ def query_target_dataset(
     - String literals use single quotes.
 
     Args:
-        sql: A single SELECT statement against table `target`. Examples:
+        sql: A single SELECT statement against table `target` and the
+            source tables. Examples:
             - Aggregate: "SELECT country, COUNT(*) AS n FROM target
               GROUP BY country ORDER BY n DESC"
             - Filtered rows: "SELECT * FROM target WHERE country IS
               NULL AND ticker IS NOT NULL LIMIT 10"
+            - Join: "SELECT t.ticker, s.sector FROM target t JOIN
+              exchange_listing s ON t.ticker = s.ticker WHERE t.sector
+              IS NULL LIMIT 10"
 
     Returns:
         Formatted multi-line string showing the query result as a
@@ -388,15 +512,42 @@ def query_target_dataset(
         failed for any reason, returns a plain string starting with
         `Query failed:` instead.
     """
+    # matches a Polars SQL function that reads a file, e.g.
+    # "read_csv('/tmp/x.csv')" or "READ_PARQUET ('...')", but not a column
+    # such as "read_count". Other runs' files sit on the same worker
+    if re.search(r'\bread_\w+\s*\(', sql, re.IGNORECASE):
+        return (
+            'Query failed: SQL cannot read files, e.g. with read_csv. Query '
+            'the sources by their handles from list_sources.'
+        )
+    # per table source its handle and the file the sandbox worker reads,
+    # e.g. {"company_directory": "s3://.../directory.csv"}; a source that
+    # is not a table, e.g. a JSON or PDF file, is left out
+    sources = {}
+    for source in sources_metadata:
+        if source.source_handle == TARGET_INTERNAL_HANDLE:
+            continue
+        if Path(source.uri).suffix.lower() not in ('.csv', '.parquet'):
+            continue
+        sources[source.semantic_handle or source.source_handle] = (
+            source.s3_uri or source.uri
+        )
 
     # TODO: dispatching via the imported task couples the graph worker to
     # sandbox dependencies. Use celery_app.send_task by name instead
     # (see notebook_executor).
     async_result = run_sql_query.apply_async(
-        kwargs={'dataset_s3_uri': target_s3_uri, 'sql': sql},
+        kwargs={
+            'dataset_s3_uri': target_s3_uri,
+            'sql': sql,
+            'sources': sources,
+        },
     )
     try:
-        return async_result.get(timeout=SQL_TOOL_TIMEOUT_S)
+        # the query runs on the sandbox worker, so waiting here cannot
+        # deadlock the graph worker
+        with allow_join_result():
+            return async_result.get(timeout=SQL_TOOL_TIMEOUT_S)
     except CeleryTimeoutError:
         async_result.revoke(terminate=True, signal='SIGKILL')
         return f'Query failed: exceeded {SQL_TOOL_TIMEOUT_S}s time limit'
@@ -423,7 +574,7 @@ def list_sources(
     before drilling into specific ones. No arguments needed."""
     sources = []
     for source in sources_metadata:
-        if source.source_handle == 'target_internal':
+        if source.source_handle == TARGET_INTERNAL_HANDLE:
             continue
         handle = source.semantic_handle or source.source_handle
         info: dict = {
@@ -439,7 +590,7 @@ def list_sources(
             info['columns'] = source.schema_info.get('column_names', [])
             # identify candidate keys: columns with >0.9 uniqueness
             try:
-                source_lf = _scan_source_file(source.uri)
+                source_lf = scan_source_file(source.uri)
                 column_names = source_lf.collect_schema().names()
                 # one row with one column per source column, holding its
                 # uniqueness ratio, e.g. {'company': 1.0, 'country': 0.05}
@@ -482,7 +633,7 @@ def explore_source_rows(
     """
     source = _resolve_source(source_handle, sources_metadata)
     random_rows = _pick_random_rows(
-        _scan_source_file(source.uri), min(n_rows, MAX_SAMPLE_ROWS), columns
+        scan_source_file(source.uri), min(n_rows, MAX_SAMPLE_ROWS), columns
     )
     return json.dumps(
         {'source': source_handle, 'sample_rows': random_rows},
@@ -491,32 +642,33 @@ def explore_source_rows(
 
 
 @tool
-def explore_source_column(
+def explore_source_columns(
     source_handle: str,
-    column: str,
+    columns: list[str],
     sources_metadata: Annotated[list[SourceMetadata], InjectedToolArg],
 ) -> str:
-    """Returns value counts (top 20) and basic statistics for a
-    specific column in a specific source dataset. Includes numeric
-    statistics (min, max, mean) when applicable. For a column where
-    nearly every value is distinct, it shows 5 example values instead
-    of value counts.
+    """Returns value counts (top 20) and basic statistics for columns of
+    a specific source dataset. Includes numeric statistics (min, max,
+    mean) when applicable. For a column where nearly every value is
+    distinct, it shows 5 example values instead of value counts. To
+    explore more than one column, pass all of them in one call.
 
     Args:
         source_handle: Handle returned by list_sources.
-        column: Exact column name from the source dataset.
+        columns: Exact column names from the source dataset.
     """
     source = _resolve_source(source_handle, sources_metadata)
-    # e.g. {"source": "companies", "column": "country", "dtype": "String",
-    # "total_rows": 60, "null_count": 0, "unique_count": 3, ...,
-    # "top_values": [{"value": "FR", "count": 20}, ...]}
-    column_stats = {
-        'source': source_handle,
-        # ** copies every key and value of the column's statistics into
-        # this dict, after the source handle
-        **_describe_column(_scan_source_file(source.uri), column),
-    }
-    return json.dumps(column_stats, default=str)
+    source_lf = scan_source_file(source.uri)
+    # one statistics dict per column, each with the source handle first,
+    # e.g. [{"source": "companies", "column": "country", "dtype": "String",
+    # "total_rows": 60, "null_count": 0, "unique_count": 3, ...}]
+    columns_stats = []
+    for column in columns:
+        column_stats = {'source': source_handle}
+        # puts the column's dtype, counts and values into column_stats
+        column_stats.update(_describe_column(source_lf, column))
+        columns_stats.append(column_stats)
+    return json.dumps(columns_stats, default=str)
 
 
 # ---------------------------------------------------------------------------
@@ -529,8 +681,13 @@ def find_web_sources(query: str) -> str:
     """Search the web for factual information. Use only when source
     files and target data cannot provide the needed values. Use it to
     find a source that likely holds the missing values. Do not use it
-    to confirm that the source actually holds them. Use
-    web_source_spot_check instead.
+    to confirm that the source actually holds them. When you are
+    confident that a result holds the missing values, write a web lookup
+    step for it and run `check_web_lookup_step` to confirm that it fills
+    them. When a result likely holds them but you need to see the page
+    to be sure, open it with `open_url` first. When none of the results
+    this search returns likely holds them, search again with another
+    query.
 
     Args:
         query: Search query describing the factual information needed.
@@ -572,7 +729,8 @@ def open_url(
     values. Each call shows 10,000 characters. The result gives the
     page's total length. Only call it again with `start` set to the
     returned `end` when the part you need is likely beyond what was
-    shown.
+    shown. Confirm that the page states values for a few of the missing
+    rows' keys, not for all of them.
 
     Args:
         url: The full URL of the page or API request.
@@ -604,63 +762,3 @@ def open_url(
         format_cost(cost),
     )
     return result
-
-
-@tool
-def web_source_spot_check(
-    key_columns: list[str],
-    source_type: Literal['api', 'page', 'search'],
-    request_template: str,
-    extract_instructions: dict[str, str],
-    target_uri: Annotated[str, InjectedToolArg],
-) -> str:
-    """Check whether a web_lookup spec returns the correct missing values
-    for the step's target columns. Call it for every web lookup step
-    before putting the step in the plan. It confirms that the source
-    actually holds the values, that the request and extract
-    instructions return them correctly and in the right format, and
-    that they are found for the rows that are missing. A step that skips
-    this check can fill wrong values or none, and that only shows after
-    the whole run.
-
-    The check runs the spec on up to 3 rows whose target values are
-    known, with those values hidden, and on up to 3 rows whose values
-    are missing. The spec works when it finds the actual values for the
-    known rows and finds values for the missing rows. When it does not,
-    revise the spec and run the check again. If no spec works, plan no
-    web lookup step for these values.
-
-    Known rows show the actual value next to the found value. Rows where
-    nothing was found show the start of the page that came back. This
-    shows what to correct: a page about something else points to a
-    wrong source or request, and a page that states the value points to
-    an extract instruction that misses it. Rows are picked at random.
-    Run the check again on the same spec only when the result is mixed,
-    e.g. one known row is wrong, to test more rows.
-
-    Args:
-        key_columns: The target columns whose values identify each
-            missing value, e.g. ["museum_name"].
-        source_type: "api", "page" or "search".
-        request_template: The search query or URL, with key column
-            names in braces.
-        extract_instructions: One instruction per target column, saying
-            what to read from the response and in which format.
-
-    Returns:
-        JSON with `known_rows` (key_value, actual, found, urls) and
-        `missing_rows` (key_value, found, urls), plus `page_excerpt` for
-        rows where nothing was found. A plain string starting with
-        `Validation error:` when the spec is invalid.
-    """
-    try:
-        report = web_lookup.spot_check(
-            pl.scan_parquet(target_uri),
-            key_columns,
-            source_type,
-            request_template,
-            extract_instructions,
-        )
-    except (ValueError, pl.exceptions.PolarsError) as exc:
-        return f'Validation error: {exc}'
-    return json.dumps(report, default=str)

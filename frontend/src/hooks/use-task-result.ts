@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { TaskResultResponse } from '@/lib/types/task-result';
+import { TaskResultResponse, taskResultSchema } from '@/lib/types/task-result';
 
 const POLL_INTERVAL = 500; // 500ms
 
@@ -14,7 +14,16 @@ export const useTaskResult = (taskId: string | null) => {
       if (!response.ok) {
         throw new Error('Failed to fetch result');
       }
-      return response.json();
+      const body: TaskResultResponse = await response.json();
+      if (body.state !== 'SUCCESS') return body;
+      // a result the pages can't render shows the error view; the console
+      // names the fields that broke the check
+      const parsed = taskResultSchema.safeParse(body.result);
+      if (!parsed.success) {
+        console.error('Invalid task result', parsed.error.issues);
+        throw new Error('Invalid task result');
+      }
+      return { ...body, result: parsed.data };
     },
     enabled: !!taskId,
     // polls every 500ms until a terminal state is reached

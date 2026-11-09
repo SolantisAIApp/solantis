@@ -9,13 +9,14 @@ import polars as pl
 from solantis_mvp.worker.constants import (
     NUMERIC_TYPES,
     PUBLIC_WEB_HANDLE,
+    TARGET_INTERNAL_HANDLE,
     UncommittedReason,
 )
 from solantis_mvp.worker.helpers.missing_value_report import (
     mask_ids_by_column,
 )
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.plan import Plan
+from solantis_mvp.worker.schemas.plan import EnrichedPlan
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import DatasetProfile
 
@@ -499,7 +500,7 @@ def _resolve_source(
     available_handles = [
         src.source_handle
         if src.semantic_handle is None
-        and src.source_handle == 'target_internal'
+        and src.source_handle == TARGET_INTERNAL_HANDLE
         else src.semantic_handle
         for src in sources_metadata
     ]
@@ -511,7 +512,7 @@ def _resolve_source(
 
 
 def build_lookup_columns(
-    plan: Optional[Plan],
+    plan: Optional[EnrichedPlan],
     sources_metadata: list,
 ) -> dict[tuple[str, str], list[str]]:
     """Map each (source, target column) to the columns to look up in.

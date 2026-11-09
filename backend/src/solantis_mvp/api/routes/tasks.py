@@ -1,8 +1,9 @@
 import logging
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
+import redis
 from celery.result import AsyncResult
 from fastapi import (
     APIRouter,
@@ -14,7 +15,7 @@ from fastapi import (
     UploadFile,
 )
 from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from solantis_mvp.api.config import settings as app_settings
 from solantis_mvp.api.constants import (
@@ -22,22 +23,46 @@ from solantis_mvp.api.constants import (
     MAX_SOURCE_SIZE_BYTES,
     MAX_TARGET_SIZE_BYTES,
 )
-from solantis_mvp.api.guards import enqueue_guard, record_run
+from solantis_mvp.api.guards import (
+    enqueue_guard,
+    record_run,
+    require_browser_origin,
+    require_ip_burst_limits,
+    resolve_known_user,
+)
 from solantis_mvp.api.helpers.ecs_scaler import (
     ensure_workers_running,
     scale_down_if_idle,
+    write_input_page_opened_note,
 )
 from solantis_mvp.api.helpers.validation import (
     reject_duplicate_sources,
     validate_uploaded_file,
 )
-from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
+from solantis_mvp.constants import (
+    SOURCE_EXTENSIONS,
+    TARGET_EXTENSIONS,
+    TTL_SECONDS,
+)
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
+from solantis_mvp.redis import paused_runs
+from solantis_mvp.schemas.gate_reply import GateReply
+from solantis_mvp.schemas.graph_response import GraphResponse
 from solantis_mvp.worker.celery_app import app as celery_app
 
 # groups endpoints under /tasks prefix
 router = APIRouter(prefix='/tasks', tags=['tasks'])
 logger = logging.getLogger(__name__)
+
+# a generic error message to avoid leaking details
+_FAILED_RUN = 'An error occurred while processing your request'
+
+# messages for a gate reply the API rejects, one per failed check
+_RUN_NOT_PAUSED = 'This run is not waiting for a reply.'
+_USER_MISMATCH = 'This run was started by another user.'
+_INTERRUPT_MISMATCH = 'This reply does not answer the question the run is on.'
+_REDIS_UNAVAILABLE = 'Service temporarily unavailable. Please try again.'
+_RESUME_NOT_QUEUED = 'The run could not be resumed. Please try again.'
 
 
 # define response schema for enqueue endpoint
@@ -49,9 +74,7 @@ class ResultResponse(BaseModel):
     state: Literal[
         'PENDING', 'STARTED', 'RETRY', 'SUCCESS', 'FAILURE', 'REVOKED'
     ]
-    # TODO: make result type stricter once dev is complete
-    # currently Any to allow intermediary results during development
-    result: Any | None = None
+    result: GraphResponse | None = None
     error: str | None = None
 
 
@@ -187,6 +210,124 @@ def enqueue_task(
         raise HTTPException(status_code=500, detail='Internal server error')
 
 
+@router.post(
+    '/respond',
+    status_code=202,
+    # run before this handler and reject non-browser and too fast callers
+    dependencies=[
+        Depends(require_browser_origin),
+        Depends(require_ip_burst_limits),
+    ],
+)
+def respond_to_gate(
+    reply: GateReply,
+    # the caller's user id from the cookie or device header, never a new one
+    user_id: str = Depends(resolve_known_user),
+) -> EnqueueResponse:
+    """
+    Resume a paused run with the user's reply to its gate.
+
+    Checks the reply against the run's paused-run marker, claims the
+    marker so only one reply resumes the run, then enqueues the resume.
+
+    Args:
+        reply: The user's answer, e.g. GateReply(run_id='{run_id}',
+            interrupt_id='{run_id}:plan_approval:1',
+            values={'decision': 'approve'}).
+        user_id: The caller's user id.
+
+    Returns:
+        EnqueueResponse: The resume task's id, which the frontend polls
+        next, e.g. EnqueueResponse(task_id='{task_id}').
+
+    Raises:
+        HTTPException: 403 when the run belongs to another user, 409 when
+            the run is not waiting for this reply, 503 when Redis or the
+            broker is unreachable, 500 for anything else.
+    """
+    broker_redis = app_settings.broker_redis_settings
+    # the Redis key of the run's paused-run marker, e.g.
+    # 'prod:paused_run:{run_id}'
+    key = paused_runs.build_key(app_settings.app_env.value, reply.run_id)
+
+    try:
+        paused_run_marker = paused_runs.read(broker_redis, key)
+        # no marker means the run already got its reply, ended, expired or
+        # never existed, so there is nothing to resume
+        if paused_run_marker is None:
+            logger.info(
+                f'⚠️ reply rejected run_id={reply.run_id} reason=run_not_paused'
+            )
+            raise HTTPException(status_code=409, detail=_RUN_NOT_PAUSED)
+        if paused_run_marker['user_id'] != user_id:
+            logger.info(
+                f'⚠️ reply rejected run_id={reply.run_id} reason=user_mismatch'
+            )
+            raise HTTPException(status_code=403, detail=_USER_MISMATCH)
+        if paused_run_marker['interrupt_id'] != reply.interrupt_id:
+            logger.info(
+                f'⚠️ reply rejected run_id={reply.run_id} '
+                'reason=interrupt_mismatch'
+            )
+            raise HTTPException(status_code=409, detail=_INTERRUPT_MISMATCH)
+        # claim runs Redis DEL on the marker and returns True only if DEL
+        # deleted it, so of two replies sent at the same time only the
+        # first gets True
+        claimed_by_this_reply = paused_runs.claim(broker_redis, key)
+        if not claimed_by_this_reply:
+            logger.info(
+                f'⚠️ reply rejected run_id={reply.run_id} reason=already_claimed'
+            )
+            raise HTTPException(status_code=409, detail=_RUN_NOT_PAUSED)
+    # the checks can't run without Redis, so tell the caller to try again
+    except redis.RedisError:
+        logger.warning(
+            f'⚠️ paused-run marker unreadable run_id={reply.run_id}',
+            exc_info=True,
+        )
+        raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
+
+    # scale up ECS workers if at 0, since they may have scaled down while
+    # the user reviewed; non-blocking, the task is queued in Redis anyway
+    try:
+        ensure_workers_running()
+    except Exception:
+        logger.warning('ECS scale-up failed', exc_info=True)
+
+    try:
+        # queue the resume task with the whole reply; a graph worker picks
+        # it up and continues the run
+        async_result = celery_app.send_task(
+            'resume_graph_run',
+            kwargs={'reply': reply.model_dump()},
+        )
+    # the resume message never reached the queue, e.g. Redis was
+    # unreachable, refused Celery a connection or was full; the run is still
+    # paused, so put the marker back and the user can send the reply again
+    except Exception as send_err:
+        try:
+            paused_runs.write(
+                broker_redis, key, user_id, reply.interrupt_id, TTL_SECONDS
+            )
+        # Redis is down for this client too, so the run stays unresumable
+        # until its saved state expires
+        except redis.RedisError:
+            logger.error(
+                f'❌ paused-run marker not restored run_id={reply.run_id}',
+                exc_info=True,
+            )
+        # Redis down, tell caller to try again, temporarily unavailable
+        if isinstance(send_err, OperationalError):
+            raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
+        raise HTTPException(status_code=500, detail=_RESUME_NOT_QUEUED)
+
+    logger.info(
+        f'✅ resume queued run_id={reply.run_id} '
+        f'interrupt_id={reply.interrupt_id} task_id={async_result.id}'
+    )
+    return EnqueueResponse(task_id=async_result.id)
+
+
 @router.get('/result/{task_id}', status_code=200)
 def get_result(task_id: str) -> ResultResponse:
     """Poll the Celery result backend for the given task id and return its state
@@ -195,16 +336,18 @@ def get_result(task_id: str) -> ResultResponse:
         res = AsyncResult(task_id, app=celery_app)
 
         if res.state == 'SUCCESS':
-            return ResultResponse(state='SUCCESS', result=res.result)
+            try:
+                graph_response = GraphResponse.model_validate(res.result)
+            except ValidationError as err:
+                # a result the frontend can't render is a failed run
+                logger.error(f'Task {task_id} result is invalid: {err}')
+                return ResultResponse(state='FAILURE', error=_FAILED_RUN)
+            return ResultResponse(state='SUCCESS', result=graph_response)
 
         if res.state == 'FAILURE':
             # log the Celery error with full traceback for debugging
             logger.error(f'Task {task_id} failed: {res.info}\n{res.traceback}')
-            return ResultResponse(
-                state='FAILURE',
-                # return a generic error message to avoid leaking details
-                error='An error occurred while processing your request',
-            )
+            return ResultResponse(state='FAILURE', error=_FAILED_RUN)
 
         if res.state == 'PENDING':
             return ResultResponse(state='PENDING')
@@ -254,6 +397,9 @@ def cancel_task(task_id: str) -> CancelResponse:
                 message=f'Task already completed with state: {res.state}',
             )
 
+        # TODO: doesn't stop a running run; the local solo pool can't interrupt
+        # it, and prefork kills it unacked, so Redis redelivers and restarts it.
+        # Fix: stream_run checks a per-run cancel flag in Redis and stops itself
         # Revoke the task with termination
         # terminate=True sends SIGTERM to worker
         # signal='SIGTERM' is the graceful shutdown signal
@@ -273,6 +419,36 @@ def cancel_task(task_id: str) -> CancelResponse:
     except Exception as e:
         logger.error(f'Error cancelling task {task_id}: {str(e)}')
         raise HTTPException(status_code=500, detail='Failed to cancel task')
+
+
+@router.post(
+    '/wake-workers',
+    status_code=202,
+    # run before this handler and reject non-browser and too fast callers
+    dependencies=[
+        Depends(require_browser_origin),
+        Depends(require_ip_burst_limits),
+    ],
+)
+def wake_workers() -> None:
+    """Record an input page visit and start the workers if they are idle.
+
+    Workers take about a minute to start, about what a user takes to pick
+    their files. A failure is only logged, since submitting a run starts
+    the workers too if they are idle.
+
+    Returns:
+        None.
+    """
+    try:
+        # record the visit in Redis, so a scale-down check in the next few
+        # minutes leaves the workers running while the user picks files
+        write_input_page_opened_note()
+        # start the workers if they are idle at 0, otherwise this does
+        # nothing; also does nothing outside production
+        ensure_workers_running()
+    except Exception:
+        logger.warning('Waking the workers failed', exc_info=True)
 
 
 @router.post('/scale-down', status_code=200)

@@ -1,5 +1,5 @@
 import logging
-from typing import List, Literal, Tuple
+from typing import List, Literal, Optional, Tuple
 
 import polars as pl
 
@@ -8,8 +8,10 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.schemas.null_reports import (
     ColMissingReport,
+    ColMissingSummary,
     ColRLE,
     MissingValueReport,
+    MissingValueReportSummary,
 )
 
 log = logging.getLogger('solantis.graph')
@@ -73,6 +75,28 @@ def _build_rle_mask(mask: pl.Series) -> ColRLE:
         spans.append((start_idx, len(mask) - 1))
 
     return spans
+
+
+def classify_missing_pattern(
+    spans: ColRLE,
+) -> Literal['single_block', 'multi_block', 'scattered']:
+    """Name how the missing rows of a column are laid out.
+
+    Args:
+        spans: The column's missing row spans, at least one, e.g.
+            [(3, 3), (8, 9)].
+
+    Returns:
+        "single_block" for one span, "scattered" when the spans are short
+        on average, else "multi_block".
+    """
+    if len(spans) == 1:
+        return 'single_block'
+    null_count = sum(end - start + 1 for start, end in spans)
+    # classify column range patterns based on average span length
+    if null_count / len(spans) <= NULL_SCATTERED_AVG_SPAN_THRESHOLD:
+        return 'scattered'
+    return 'multi_block'
 
 
 def mask_ids_by_column(report: MissingValueReport) -> dict[str, list[int]]:
@@ -223,22 +247,13 @@ def build_null_report(lazy_frame: pl.LazyFrame) -> MissingValueReport:
         null_count = sum(end - start + 1 for start, end in spans)
         null_pct = f'{null_count / n_rows * 100:.1f}%'
 
-        # classify column range patterns based on average span length
-        pattern: Literal['single_block', 'multi_block', 'scattered']
-        if len(spans) == 1:
-            pattern = 'single_block'
-        elif null_count / len(spans) <= NULL_SCATTERED_AVG_SPAN_THRESHOLD:
-            pattern = 'scattered'
-        else:
-            pattern = 'multi_block'
-
         # add column report to the list of reports
         col_reports.append(
             ColMissingReport(
                 name=col,
                 null_count=null_count,
                 null_pct=null_pct,
-                pattern=pattern,
+                pattern=classify_missing_pattern(spans),
                 spans=spans,
             )
         )
@@ -265,3 +280,168 @@ def build_null_report(lazy_frame: pl.LazyFrame) -> MissingValueReport:
         rows_with_nulls=_merge_spans(all_spans),
         columns=col_reports,
     )
+
+
+# ------------------------------------------------------------
+# Summary of the report for LLM prompts:
+# ------------------------------------------------------------
+
+
+def summarize_missing_value_report(
+    report: MissingValueReport,
+    target_columns: Optional[list[str]] = None,
+) -> MissingValueReportSummary:
+    """Shorten the missing value report for an LLM prompt.
+
+    Keeps the counts, percentage and pattern of each column, and names the
+    columns that are missing in exactly the same rows. Drops the row
+    positions, so the summary stays the same size however big the data.
+    Reads only the report and scans no data.
+
+    Args:
+        report: The missing value report of the target dataset.
+        target_columns: The columns to cover, e.g. a step's target columns
+            ["unit_price", "quantity"], or None for all columns of the
+            report. `null_count` and `null_pct` cover only these columns,
+            and a given column with no missing values is not listed.
+
+    Returns:
+        The summary, e.g. MissingValueReportSummary(n_rows=1125, n_cols=24,
+        null_count=7276, null_pct="26.95%", rows_with_nulls_count=1125,
+        columns=[ColMissingSummary(name="market_value", null_count=89,
+        null_pct="7.9%", pattern="multi_block",
+        missing_together_with=["price_date"]), ...]).
+    """
+    # keep every column of the report, or only the target columns
+    col_reports = [
+        col
+        for col in report.columns
+        if target_columns is None or col.name in target_columns
+    ]
+    covered_cols_count = (
+        report.n_cols if target_columns is None else len(target_columns)
+    )
+
+    # build one summary row per column, copying its numbers from the report
+    col_summaries = [
+        ColMissingSummary(
+            name=col.name,
+            null_count=col.null_count,
+            null_pct=col.null_pct,
+            pattern=col.pattern,
+            # the other columns whose spans are identical, so they are
+            # missing in exactly the same rows
+            missing_together_with=[
+                other.name
+                for other in col_reports
+                if other.name != col.name and other.spans == col.spans
+            ],
+        )
+        for col in col_reports
+    ]
+
+    # missing cells and their share of the covered columns' cells
+    null_count = sum(col.null_count for col in col_reports)
+    total_cells = report.n_rows * covered_cols_count
+    null_pct = (
+        f'{null_count / total_cells * 100:.2f}%' if total_cells else '0.00%'
+    )
+    # find the rows with at least one missing value in the covered columns
+    if target_columns is None:
+        # the report already merged the spans of all columns
+        row_spans = report.rows_with_nulls
+    else:
+        # collect the target columns' spans into one new list, since
+        # _merge_spans sorts its input in place
+        covered_spans = []
+        for col in col_reports:
+            covered_spans.extend(col.spans)
+        row_spans = _merge_spans(covered_spans)
+    rows_with_nulls_count = sum(end - start + 1 for start, end in row_spans)
+
+    return MissingValueReportSummary(
+        n_rows=report.n_rows,
+        n_cols=report.n_cols,
+        null_count=null_count,
+        null_pct=null_pct,
+        rows_with_nulls_count=rows_with_nulls_count,
+        columns=col_summaries,
+    )
+
+
+def render_missing_value_summary(
+    summary: MissingValueReportSummary,
+    target_columns: Optional[list[str]] = None,
+) -> str:
+    """Write the missing value summary as a header line and a markdown table.
+
+    Args:
+        summary: The summary from summarize_missing_value_report.
+        target_columns: The step's target columns the summary covers, or
+            None when it covers all columns.
+
+    Returns:
+        A header line, then a markdown table with one row per column that
+        has missing values, e.g.
+
+        The target dataset has 1,125 rows, 24 columns and 27,000 cells.
+        7,276 cells (26.95%) are missing. Missing values are spread over
+        1,125 rows.
+        ...
+        | market_value | 89 | 7.9% | multi_block | price_date |
+        | position_notes | 1,110 | 98.7% | multi_block |  |
+    """
+    total_cells = summary.n_rows * summary.n_cols
+    dataset_sentence = (
+        f'The target dataset has {summary.n_rows:,} rows, '
+        f'{summary.n_cols} columns and {total_cells:,} cells.'
+    )
+    # the engineer's notebook covers only the step's target columns, the
+    # planner's prompt covers all columns of the target dataset
+    if target_columns is not None:
+        step_cells = summary.n_rows * len(target_columns)
+        missing_sentence = (
+            f"This step's {len(target_columns)} target columns have "
+            f'{step_cells:,} cells, of which {summary.null_count:,} '
+            f'({summary.null_pct}) are missing.'
+        )
+    else:
+        missing_sentence = (
+            f'{summary.null_count:,} cells ({summary.null_pct}) are missing.'
+        )
+    rows_sentence = (
+        f'Missing values are spread over '
+        f'{summary.rows_with_nulls_count:,} rows.'
+    )
+    lines = [
+        f'{dataset_sentence} {missing_sentence} {rows_sentence}',
+        '',
+        '| column | missing count | missing % | missingness pattern '
+        '| missing in exactly the same rows as |',
+        '|---|---|---|---|---|',
+    ]
+    # write one table row per column with missing values
+    for col in summary.columns:
+        missing_together = ', '.join(col.missing_together_with)
+        lines.append(
+            f'| {col.name} | {col.null_count:,} | {col.null_pct} '
+            f'| {col.pattern} | {missing_together} |'
+        )
+    return '\n'.join(lines)
+
+
+def format_missing_value_summary(
+    report: MissingValueReport,
+    target_columns: Optional[list[str]] = None,
+) -> str:
+    """Summarize the missing value report and write it as markdown.
+
+    Args:
+        report: The missing value report of the target dataset.
+        target_columns: The columns to cover, or None for all columns.
+
+    Returns:
+        The markdown from render_missing_value_summary.
+    """
+    summary = summarize_missing_value_report(report, target_columns)
+    return render_missing_value_summary(summary, target_columns)

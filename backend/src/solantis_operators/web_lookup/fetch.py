@@ -5,7 +5,7 @@ import os
 import string
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable, Literal, TypedDict
+from typing import Any, Callable, Literal, Optional, TypedDict
 from urllib.parse import quote
 
 import polars as pl
@@ -410,12 +410,14 @@ def fetch(
     key_columns: list[str],
     source_type: SourceType,
     request_template: str,
+    rows_covered: Optional[dict[str, list[Any]]] = None,
     max_web_requests: int = DEFAULT_MAX_WEB_REQUESTS,
 ) -> pl.LazyFrame:
     """Fetch the web pages that hold the missing target column values.
 
     Looks up only the rows with missing values in this step's target
-    columns. Each row is looked up by its key value, the values in its
+    columns, and of those only the rows matching `rows_covered` when it
+    is given. Each row is looked up by its key value, the values in its
     key columns, which fill in the request template. Rows with the same
     key value share one request. `extract` then reads the missing values
     out of the returned pages. Only the first `max_web_requests` distinct
@@ -431,6 +433,11 @@ def fetch(
         source_type: "api", "page" or "search".
         request_template: The search query or URL with key column names
             in braces, e.g. "{arrival_airport_code} airport city".
+        rows_covered: The column values a row must have to be looked up,
+            for a source that holds the values of only some rows, e.g.
+            {"country": ["Portugal", "Spain"]}. A row matches when its
+            value is one of a column's values, in every column named.
+            None looks up every row with missing values.
         max_web_requests: The most distinct requests to send.
 
     Returns:
@@ -442,26 +449,34 @@ def fetch(
                                                     |   has_page_text}, ...]
 
     Raises:
-        ValueError: If a target or key column is not in `target`, or the
-            request template fills in a column that is not a key column.
+        ValueError: If a target, key or rows_covered column is not in
+            `target`, or the request template fills in a column that is
+            not a key column.
     """
     target_lf = target.lazy()
+    rows_covered = rows_covered or {}
 
-    # stop when a target column is not in the target
+    # stop when a target or rows_covered column is not in the target
     target_schema_columns = target_lf.collect_schema().names()
-    missing_target_columns = [
-        col for col in target_columns if col not in target_schema_columns
+    unknown_columns = [
+        col
+        for col in [*target_columns, *rows_covered]
+        if col not in target_schema_columns
     ]
-    if missing_target_columns:
+    if unknown_columns:
         raise ValueError(
-            f'target columns {missing_target_columns} are not in the '
-            f'target; columns: {target_schema_columns}'
+            f'columns {unknown_columns} are not in the target; columns: '
+            f'{target_schema_columns}'
         )
 
     # rows with missing values in any of this step's target columns
     rows_to_fill = target_lf.filter(
         pl.any_horizontal(pl.col(target_columns).is_null())
     )
+    # the source holds only the rows matching every filter column, so the
+    # others are never requested and stay missing for other steps
+    for column, values in rows_covered.items():
+        rows_to_fill = rows_to_fill.filter(pl.col(column).is_in(values))
     return _fetch(
         rows_to_fill,
         key_columns,

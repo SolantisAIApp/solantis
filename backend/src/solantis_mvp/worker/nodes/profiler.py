@@ -3,15 +3,16 @@ from typing import cast
 
 import polars as pl
 
+from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
+from solantis_mvp.worker.helpers.cost_and_runtime import (
+    measure_node_runtime,
+    record_unmeasured_call,
+)
 from solantis_mvp.worker.helpers.dataset_profile import (
     create_dataset_profile,
 )
 from solantis_mvp.worker.helpers.llm_config import (
     get_profiler_llm,
-)
-from solantis_mvp.worker.helpers.llm_cost import (
-    measure_node_runtime,
-    record_unmeasured_call,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.helpers.source_profiling import (
@@ -50,7 +51,7 @@ def profiler(state: FillGraphState) -> dict:
     non_target_sources = [
         src
         for src in sources_metadata
-        if src.source_handle != 'target_internal'
+        if src.source_handle != TARGET_INTERNAL_HANDLE
     ]
 
     if non_target_sources:
@@ -111,7 +112,7 @@ def profiler(state: FillGraphState) -> dict:
     }
     enriched_sources_metadata = []
     for src in updated_sources_metadata:
-        if src.source_handle == 'target_internal':
+        if src.source_handle == TARGET_INTERNAL_HANDLE:
             enriched_sources_metadata.append(
                 src.model_copy(update={'schema_info': target_schema_info})
             )

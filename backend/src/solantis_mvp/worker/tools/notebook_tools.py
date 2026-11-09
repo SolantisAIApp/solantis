@@ -10,7 +10,9 @@ import jupytext  # type: ignore[import-untyped]
 import nbformat
 from langchain_core.tools import InjectedToolArg, tool
 
-from solantis_mvp.worker.helpers.llm_cost import record_notebook_costs
+from solantis_mvp.worker.helpers.cost_and_runtime import (
+    record_notebook_costs,
+)
 from solantis_mvp.worker.helpers.notebook_builder import INPUT_COPY_NAME
 from solantis_mvp.worker.helpers.notebook_executor import run_notebook
 
@@ -207,8 +209,8 @@ def read_notebook_cell(
 
     Args:
         tag: cell metadata tag. One of: "input" (imports and data load
-            cells), "context" (dataset profile, null report, all
-            markdown descriptions, and source dataset and metadata if
+            cells), "context" (dataset profile, missing value summary,
+            all markdown descriptions, and source dataset and metadata if
             present), "task" (task instruction cell), "code" (cells
             you created), "validation" (assertion-based checks),
             "output" (write cell — for reference only), and in an

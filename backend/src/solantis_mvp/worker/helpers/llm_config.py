@@ -5,7 +5,15 @@ from pydantic import SecretStr
 
 from solantis_mvp.worker.config import settings
 
+# seconds an LLM request may wait for its answer before it fails and is
+# retried, 2 minutes; without it LangChain waits forever on a dropped
+# connection
+LLM_REQUEST_TIMEOUT_SECONDS = 120
 
+
+# TODO: try other models for the planner agent, e.g. Sonnet 5.5 (about 60%
+# of the cost) or Opus 5.5, and compare plan quality, planning time and cost
+# on our test datasets before switching
 def get_planner_llm() -> ChatAnthropic:
     """Get LLM configured for planner node.
 
@@ -28,6 +36,7 @@ def get_planner_llm() -> ChatAnthropic:
         model='claude-sonnet-4-6',  # type: ignore[call-arg]
         temperature=0.0,
         max_retries=5,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
         api_key=SecretStr(settings.anthropic_api_key),
     )
 
@@ -143,5 +152,29 @@ def get_summary_llm() -> ChatAnthropic:
         model='claude-haiku-4-5-20251001',  # type: ignore[call-arg]
         temperature=0.0,
         max_retries=3,
+        api_key=SecretStr(settings.anthropic_api_key),
+    )
+
+
+def get_translator_llm() -> ChatAnthropic:
+    """Get LLM configured for the translator node.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
+    """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the translator LLM but not set'
+        )
+
+    # TODO: no model comparison was done here; experiment with models from
+    # different providers to pick the one that gets the Solantis voice right
+    # most reliably
+    # Sonnet 5.5 rejects a set temperature, so it is left at the default
+    return ChatAnthropic(
+        model='claude-sonnet-5-5',  # type: ignore[call-arg]
+        max_tokens=16000,  # type: ignore[call-arg]
+        max_retries=3,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
         api_key=SecretStr(settings.anthropic_api_key),
     )

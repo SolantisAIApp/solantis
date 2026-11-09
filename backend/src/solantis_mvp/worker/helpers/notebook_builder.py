@@ -15,7 +15,7 @@ from solantis_mvp.worker.constants import (
 )
 from solantis_mvp.worker.helpers.operators import find_operator
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.plan import Step
+from solantis_mvp.worker.schemas.plan import EnrichedStep
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('solantis.graph')
@@ -148,7 +148,7 @@ assert empty_cells == 0 or filled_cells > 0, (
 
 
 def _parameters_code(
-    step: Step,
+    step: EnrichedStep,
     dataset_profile: Optional[DatasetProfile],
 ) -> str:
     """Returns source code for the parameters cell.
@@ -203,7 +203,7 @@ def _input_code() -> str:
     )
 
 
-def _imports_code(step: Step) -> str:
+def _imports_code(step: EnrichedStep) -> str:
     """Returns source code for the imports cell.
 
     Args:
@@ -264,25 +264,42 @@ def _profile_code() -> str:
 
 
 def _null_report_markdown() -> str:
+    """Returns the heading cell above the missing value summary cell.
+
+    Returns:
+        Markdown starting with "## Missing value summary".
+    """
     return (
-        '## Null report\n'
-        'Missing value information for the step input dataset '
-        '(dataset-level and per-column).'
+        '## Missing value summary\n'
+        "Missing values in this step's target columns."
     )
 
 
-def _null_report_code() -> str:
-    """Returns source code for the null report cell.
+def _null_report_code(target_columns: list[str]) -> str:
+    """Returns source code for the missing value summary cell.
 
-    Builds the null report for the current input dataset
-    and displays the null report as a JSON string.
+    The cell builds the missing value report of the step's input dataset,
+    summarizes it for the step's target columns and prints the summary as
+    a markdown table, so the engineer reads it as plain text.
+
+    Args:
+        target_columns: The columns the step fills, e.g. ["unit_price"].
+
+    Returns:
+        Python source for the cell, starting like
+            from solantis_mvp.worker.helpers.missing_value_report import (
     """
     return (
         'from solantis_mvp.worker.helpers.missing_value_report import (\n'
         '    build_null_report,\n'
+        '    format_missing_value_summary,\n'
         ')\n\n'
-        'null_report = build_null_report(df_input.lazy())\n'
-        'null_report.model_dump()'
+        'print(\n'
+        '    format_missing_value_summary(\n'
+        '        build_null_report(df_input.lazy()),\n'
+        f'        target_columns={target_columns!r},\n'
+        '    )\n'
+        ')'
     )
 
 
@@ -339,7 +356,7 @@ def _source_metadata_code(source: SourceMetadata) -> str:
 
 
 def _find_source_for_step(
-    step: Step,
+    step: EnrichedStep,
     sources_metadata: list[SourceMetadata],
 ) -> SourceMetadata | None:
     """Match step.source_handle to a SourceMetadata entry.
@@ -472,7 +489,7 @@ def _execute_setup_cells(notebook: nbformat.NotebookNode) -> None:
 
 
 def build_step_notebook(
-    step: Step,
+    step: EnrichedStep,
     dataset_profile: Optional[DatasetProfile],
     sources_metadata: Optional[list[SourceMetadata]] = None,
     run_setup_cells: bool = True,
@@ -557,7 +574,9 @@ def build_step_notebook(
         _create_markdown_cell(source=_profile_markdown()),
         _create_code_cell(source=_profile_code(), tag='context'),
         _create_markdown_cell(source=_null_report_markdown()),
-        _create_code_cell(source=_null_report_code(), tag='context'),
+        _create_code_cell(
+            source=_null_report_code(step.target_columns), tag='context'
+        ),
     ]
 
     # add source cells for source-based strategies
@@ -646,6 +665,26 @@ FETCH_WEB_PAGES = (
     "fetched.select('request', pl.col('pages').list.len().alias('pages'))"
     f'.head({PREVIEW_ROWS}).collect()',
 )
+# web lookup: the same fetch for a step that looks up only the rows its
+# source holds, the rows matching ROWS_COVERED
+FETCH_WEB_PAGES_WITH_ROWS_COVERED = (
+    '## Fetch web pages\n'
+    '\n'
+    '- One request per distinct key value, built from REQUEST_TEMPLATE\n'
+    '- Only the rows matching ROWS_COVERED are looked up\n'
+    f'- The preview shows the first {PREVIEW_ROWS} requests only, each with '
+    'how many pages it returned',
+    'fetched = fetch(\n'
+    '    df,\n'
+    '    TARGET_COLUMNS,\n'
+    '    KEY_COLUMNS,\n'
+    '    SOURCE_TYPE,\n'
+    '    REQUEST_TEMPLATE,\n'
+    '    ROWS_COVERED,\n'
+    ')\n'
+    "fetched.select('request', pl.col('pages').list.len().alias('pages'))"
+    f'.head({PREVIEW_ROWS}).collect()',
+)
 # web lookup: extract the missing values from the fetched pages
 EXTRACT_VALUES_FROM_WEB_PAGES = (
     '## Extract missing values from web pages\n'
@@ -689,7 +728,9 @@ FILL_EMPTY_CELLS = (
 )
 
 
-def _find_operator_parameters(operator: str, step: Step) -> dict[str, object]:
+def _find_operator_parameters(
+    operator: str, step: EnrichedStep
+) -> dict[str, object]:
     """Find the values an operator's functions run with.
 
     Args:
@@ -702,16 +743,23 @@ def _find_operator_parameters(operator: str, step: Step) -> dict[str, object]:
              ..., 'SOURCE_HANDLE': 'public_web'}
     """
     if operator == 'web_lookup':
-        web_lookup = step.web_lookup
-        assert web_lookup is not None, f'step {step.step_id} has no spec'
-        return {
+        web_lookup_spec = step.web_lookup_spec
+        assert web_lookup_spec is not None, f'step {step.step_id} has no spec'
+        parameters: dict[str, object] = {
             'TARGET_COLUMNS': step.target_columns,
-            'KEY_COLUMNS': web_lookup.key_columns,
-            'SOURCE_TYPE': web_lookup.source_type,
-            'REQUEST_TEMPLATE': web_lookup.request_template,
-            'EXTRACT_INSTRUCTIONS': web_lookup.extract_instructions,
-            'SOURCE_HANDLE': PUBLIC_WEB_HANDLE,
+            'KEY_COLUMNS': web_lookup_spec.key_columns,
+            'SOURCE_TYPE': web_lookup_spec.source_type,
+            'REQUEST_TEMPLATE': web_lookup_spec.request_template,
         }
+        # the filter shows only when the step limits its rows, so a step
+        # that looks up every row reads as before
+        if web_lookup_spec.rows_covered:
+            parameters['ROWS_COVERED'] = web_lookup_spec.rows_covered
+        parameters['EXTRACT_INSTRUCTIONS'] = (
+            web_lookup_spec.extract_instructions
+        )
+        parameters['SOURCE_HANDLE'] = PUBLIC_WEB_HANDLE
+        return parameters
     raise ValueError(f'unknown operator {operator!r}')
 
 
@@ -734,11 +782,16 @@ def _write_operator_parameters_code(parameters: dict[str, object]) -> str:
     )
 
 
-def _write_operator_call_cells(operator: str) -> list[nbformat.NotebookNode]:
+def _write_operator_call_cells(
+    operator: str, parameters: dict[str, object]
+) -> list[nbformat.NotebookNode]:
     """Write the operator function calls: the steps that run the operator.
 
     Args:
         operator: The operator the step runs, e.g. 'web_lookup'.
+        parameters: The operator parameters by name, e.g.
+            {'TARGET_COLUMNS': ['publisher'], 'KEY_COLUMNS': ['isbn'],
+             ..., 'SOURCE_HANDLE': 'public_web'}.
 
     Returns:
         Per call, in order, a markdown cell with a heading and a short
@@ -751,8 +804,16 @@ def _write_operator_call_cells(operator: str) -> list[nbformat.NotebookNode]:
     """
     # the calls the operator runs, in order
     if operator == 'web_lookup':
+        # a step that limits the rows its source covers has ROWS_COVERED as a
+        # parameter, and only then does the engineer see the fetch cell that
+        # passes it on
+        fetch_web_pages = (
+            FETCH_WEB_PAGES_WITH_ROWS_COVERED
+            if 'ROWS_COVERED' in parameters
+            else FETCH_WEB_PAGES
+        )
         calls = [
-            FETCH_WEB_PAGES,
+            fetch_web_pages,
             EXTRACT_VALUES_FROM_WEB_PAGES,
             MATCH_VALUES_TO_ROWS,
             FILL_EMPTY_CELLS,
@@ -771,7 +832,7 @@ def _write_operator_call_cells(operator: str) -> list[nbformat.NotebookNode]:
     return cells
 
 
-def insert_operator_cells(notebook_path: str, step: Step) -> None:
+def insert_operator_cells(notebook_path: str, step: EnrichedStep) -> None:
     """Add the cells that run the step's operator to its notebook.
 
     Inserts, before the validation cell, a short task cell, the Operator
@@ -813,7 +874,7 @@ def insert_operator_cells(notebook_path: str, step: Step) -> None:
         task_cell,
         parameters_heading,
         parameters_cell,
-    ] + _write_operator_call_cells(operator)
+    ] + _write_operator_call_cells(operator, parameters)
 
     # insert the operator cells, in order, right before the validation cell
     nb = nbformat.read(notebook_path, as_version=4)
@@ -830,7 +891,7 @@ def insert_operator_cells(notebook_path: str, step: Step) -> None:
 
 def insert_task_cell(
     notebook_path: str,
-    step: Step,
+    step: EnrichedStep,
 ) -> None:
     """Insert a task instruction markdown cell into the notebook.
 

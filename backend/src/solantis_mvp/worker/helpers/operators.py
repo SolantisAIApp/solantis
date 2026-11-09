@@ -3,12 +3,12 @@
 import inspect
 from collections.abc import Callable
 
-from solantis_mvp.worker.schemas.plan import Step
+from solantis_mvp.worker.schemas.plan import EnrichedStep
 from solantis_operators.shared import build_fill_mask, fill
 from solantis_operators.web_lookup import extract, fetch
 
 
-def find_operator(step: Step) -> str | None:
+def find_operator(step: EnrichedStep) -> str | None:
     """Find the operator a step runs.
 
     Args:
@@ -18,12 +18,12 @@ def find_operator(step: Step) -> str | None:
         The name of the operator whose spec the step has, e.g.
         'web_lookup', or None for a step the engineer writes code for.
     """
-    if step.web_lookup is not None:
+    if step.web_lookup_spec is not None:
         return 'web_lookup'
     return None
 
 
-def is_operator_step(step: Step) -> bool:
+def is_operator_step(step: EnrichedStep) -> bool:
     """Tell whether a step runs an operator.
 
     Args:

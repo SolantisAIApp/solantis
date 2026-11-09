@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from solantis_mvp.api.config import settings as app_settings
-from solantis_mvp.api.guards import resolve_feedback_user
+from solantis_mvp.api.guards import resolve_known_user
 from solantis_mvp.helpers.file_storage import (
     StorageError,
     append_jsonl_to_s3,
@@ -61,7 +61,7 @@ def persist_feedback(
     body: FeedbackPayload,
     # runs before this handler: reads the user id off the request and
     # rejects callers that carry none
-    user_id: str = Depends(resolve_feedback_user),
+    user_id: str = Depends(resolve_known_user),
 ) -> Response:
     """Append one feedback record to the user's JSONL file in S3.
 

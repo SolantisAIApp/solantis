@@ -1,6 +1,8 @@
 from pydantic import Field
 
 from solantis_mvp.config import Settings as BaseSettings
+from solantis_mvp.constants import TTL_SECONDS
+from solantis_mvp.redis.config import RedisSettings
 
 
 class WorkerSettings(BaseSettings):
@@ -44,6 +46,13 @@ class WorkerSettings(BaseSettings):
     plan_summary_user_prompt_version: str = Field(
         alias='PLAN_SUMMARY_USER_PROMPT_VERSION',
     )
+    # the translator's plan review, the plan in the user's version
+    translator_plan_review_system_prompt_version: str = Field(
+        alias='TRANSLATOR_PLAN_REVIEW_SYSTEM_PROMPT_VERSION',
+    )
+    translator_plan_review_user_prompt_version: str = Field(
+        alias='TRANSLATOR_PLAN_REVIEW_USER_PROMPT_VERSION',
+    )
 
     # presigned download URL lifetime for the recovered dataset
     # links shared in RunResult — defaults to 24 hours
@@ -63,3 +72,10 @@ class WorkerSettings(BaseSettings):
 
 
 settings = WorkerSettings()  # type: ignore[call-arg]
+
+# the Redis that holds each run's saved state; a run's cost totals are kept
+# next to it and expire with it
+checkpoint_redis_settings = RedisSettings(
+    redis_url=settings.redis_checkpoint_url,
+    ttl_seconds=TTL_SECONDS,
+)

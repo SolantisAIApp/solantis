@@ -6,6 +6,7 @@ from solantis_mvp.helpers.file_storage import (
     write_dataframe_to_tmp,
 )
 from solantis_mvp.worker.config import settings as app_settings
+from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
 from solantis_mvp.worker.helpers.fill_metadata import (
     add_confidence_to_recovered,
     build_fill_metadata_dfs,
@@ -13,7 +14,6 @@ from solantis_mvp.worker.helpers.fill_metadata import (
     clear_zero_confidence_fills,
     count_zero_confidence_cells,
 )
-from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
 from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )

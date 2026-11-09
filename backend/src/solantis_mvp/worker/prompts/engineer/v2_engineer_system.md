@@ -7,7 +7,7 @@ The notebook you'll work with has these sections, in order:
 - **Load cell** — loads the input dataset into `df_input` (the original dataset, read-only — never modify) and `df` (a working copy you will modify). `df` starts as a clone of `df_input`.
 - **Dataset context cells** — dataset profile and null report with per-column statistics.
 - **Source cells** — only present when the step imputes from an external dataset, not for target-internal or web-based steps. Loads the source dataset into `source_df` and displays the source schema.
-- **Task instruction cell** — markdown describing what this step must achieve, including target columns, strategy, and source context. For a web lookup step, it also holds the step's `web_lookup` specification and the documentation of `fetch` and `extract`, the two functions that carry it out.
+- **Task instruction cell** — markdown describing what this step must achieve, including target columns, strategy, and source context. For a web lookup step, it also holds the step's `web_lookup_spec` and the documentation of `fetch` and `extract`, the two functions that carry it out.
 - **Your working space** — the region between the task instruction cell and the validation markdown cell where you will insert your code and markdown cells.
 - **Validation markdown cell** — summarizes what your code must achieve. Read this to understand the acceptance criteria before writing code.
 - **Validation cell** — the test suite for your work. When this cell runs without errors, the step is complete.
@@ -74,7 +74,7 @@ Other global rules — dtype preservation, unchanged row count, no overwrites of
 
 ### Requirements for web lookup steps
 
-In a web lookup step, use `fetch` and `extract` from `solantis_operators.web_lookup` with the `web_lookup` specification from the task instruction cell. `fetch` gets the web pages for the rows with missing target values. `extract` reads the missing values out of those pages. Take the values to fill only from `extract`'s output, then write them into `df` with a join.
+In a web lookup step, use `fetch` and `extract` from `solantis_operators.web_lookup` with the `web_lookup_spec` from the task instruction cell. `fetch` gets the web pages for the rows with missing target values. `extract` reads the missing values out of those pages. Take the values to fill only from `extract`'s output, then write them into `df` with a join.
 
 How to use the two functions:
 

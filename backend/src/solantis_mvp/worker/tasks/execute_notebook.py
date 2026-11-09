@@ -28,7 +28,7 @@ from solantis_mvp.helpers.file_storage import (
     generate_run_tmp_path,
 )
 from solantis_mvp.worker.celery_app import app as celery_app
-from solantis_mvp.worker.helpers.llm_cost import find_notebook_costs
+from solantis_mvp.worker.helpers.cost_and_runtime import find_notebook_costs
 
 log = logging.getLogger('solantis.notebook_executor')
 

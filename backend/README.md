@@ -54,7 +54,7 @@ REDIS_CHECKPOINT_URL=redis://localhost:6380/0
 AWS_REGION=us-east-1
 AWS_DATA_BUCKET=your-bucket-name
 ANTHROPIC_API_KEY=sk-ant-...
-APP_VERSION=0.1.0
+APP_VERSION=0.3.0
 ```
 
 The above Redis values are aligned with the instances created by `docker compose up`.
@@ -174,7 +174,7 @@ Fill graph:
 Pipeline builder subgraph:
 
 - **planner**: Plans the recovery steps
-- **plan_reviewer**: Approves the plan or returns feedback
+- **human_gate_handler**: Pauses the run until the user approves the plan
 - **step_dispatcher**: Dispatches ready steps and folds their output back
   into the running dataset
 - **notebook_scaffolder**: Scaffolds a notebook for a step

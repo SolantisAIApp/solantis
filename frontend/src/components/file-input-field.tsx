@@ -49,12 +49,16 @@ const FileInputField = ({
   };
 
   return (
-    <Field data-invalid={isInvalid}>
-      <FieldLabel htmlFor={field.name} className='text-base'>
+    // a white box like the plan's sections, with type sizes matching them
+    <Field
+      data-invalid={isInvalid}
+      className='rounded-xl border bg-background px-4 py-5 sm:px-5'
+    >
+      <FieldLabel htmlFor={field.name} className='text-base font-semibold'>
         {label}
       </FieldLabel>
 
-      <div className='border-input has-aria-invalid:border-destructive flex min-h-9 w-full flex-wrap items-center gap-3 rounded-md border bg-transparent px-3 py-1.5 dark:bg-input/30'>
+      <div className='border-input has-aria-invalid:border-destructive flex min-h-12 w-full flex-wrap items-center gap-3 rounded-md border bg-transparent px-4 py-2 dark:bg-input/30'>
         {/* the native input stays the only focusable control, so screen
             readers get the standard file input and the visible trigger
             below is a label pointing at it */}
@@ -73,7 +77,7 @@ const FileInputField = ({
         <label
           htmlFor={field.name}
           aria-hidden='true'
-          className='text-primary peer-focus-visible:ring-ring/50 cursor-pointer rounded text-sm font-medium peer-focus-visible:ring-[3px]'
+          className='text-primary peer-focus-visible:ring-ring/50 cursor-pointer rounded text-[15px] font-medium peer-focus-visible:ring-[3px]'
         >
           {files.length > 0
             ? 'Change'
@@ -83,7 +87,7 @@ const FileInputField = ({
         </label>
 
         {files.length === 0 ? (
-          hint && <span className='text-muted-foreground text-xs'>{hint}</span>
+          hint && <span className='text-muted-foreground text-sm'>{hint}</span>
         ) : (
           <div className='flex flex-wrap items-center gap-1.5'>
             {files.map((file, index) => (
@@ -107,7 +111,7 @@ const FileInputField = ({
       </div>
 
       {description && (
-        <FieldDescription className='text-sm sm:text-base'>
+        <FieldDescription className='text-[15px] text-foreground'>
           {description}
         </FieldDescription>
       )}

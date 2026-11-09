@@ -10,9 +10,10 @@ from solantis_mvp.helpers.file_storage import (
     upload_to_s3,
     write_dataframe_to_tmp,
 )
+from solantis_mvp.schemas.graph_response import RunResult
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
-from solantis_mvp.worker.helpers.llm_cost import measure_node_runtime
+from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
     build_run_stats,
@@ -22,7 +23,6 @@ from solantis_mvp.worker.helpers.output_data import (
     validate_recovery_output_quality,
 )
 from solantis_mvp.worker.helpers.run_errors import RUN_ERROR_MESSAGES
-from solantis_mvp.worker.schemas.run_results import RunResult
 from solantis_mvp.worker.schemas.state import FillGraphState
 
 log = logging.getLogger('solantis.graph')
@@ -41,12 +41,21 @@ def graph_output_handler(state: FillGraphState) -> dict:
     # error path — check before any assertions since
     # scoring_result won't be set on error
     if state.error is not None:
-        user_message = RUN_ERROR_MESSAGES.get(
+        # the reason is for the developer, so it goes to the log
+        log.warning(
+            '⚠️ [graph_output_handler] run_id=%s error_type=%s source_node=%s '
+            'reason=%s',
+            state.run_id,
             state.error.error_type,
-            'An unexpected error occurred.',
+            state.error.source_node,
+            state.error.reason,
         )
-        error_detail = f'{user_message} (error: {state.error.reason})'
-        return {'final_response': RunResult(errors=[{'message': error_detail}])}
+        user_message = RUN_ERROR_MESSAGES[state.error.error_type]
+        # an input failure's reason is written for the user and says what
+        # to change, so it is shown too
+        if state.error.error_type == 'input_failure':
+            user_message = f'{user_message} {state.error.reason}'
+        return {'final_response': RunResult(errors=[{'message': user_message}])}
 
     # success path — type guards
     if state.scoring_result is None:

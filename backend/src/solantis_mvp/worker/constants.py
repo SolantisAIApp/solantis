@@ -3,8 +3,6 @@ from typing import Literal
 
 import polars as pl
 
-TTL_SECONDS = 86400  # 24 hours — for Celery result expiry and checkpoint TTL
-
 # cap Celery's per-process Redis pools to stay under Redis Cloud free tier's
 # 30-connection limit across API + graph worker + notebook worker. May be
 # raised per-env later if prod sees many users submitting tasks or polling
@@ -60,6 +58,9 @@ TARGET_INTERNAL_HANDLE = 'target_internal'
 PUBLIC_WEB_HANDLE = 'public_web'
 SOURCELESS_HANDLES = frozenset({TARGET_INTERNAL_HANDLE, PUBLIC_WEB_HANDLE})
 
+# reason for missing values the plan neither fills nor explains
+NO_LEFT_EMPTY_REASON = 'No reason was given for these values.'
+
 # why a recovered value was dropped instead of committed to the output
 UncommittedReason = Literal[
     'wrong_dtype',
@@ -94,6 +95,7 @@ JSON_SAMPLE_MAX_TOKENS = 12_000
 # string values longer than this are truncated before token counting
 JSON_SAMPLE_STRING_TRUNCATE_LENGTH = 200
 
-# MissingValueReport: avg span length at or below this threshold classifies
-# missingness as "scattered" (mostly single-rows); above it is "multi_block"
+# a column whose runs of missing rows are 3 rows long or shorter on average
+# counts as "scattered", with longer runs on average it counts as
+# "multi_block"
 NULL_SCATTERED_AVG_SPAN_THRESHOLD = 3.0

@@ -13,8 +13,8 @@ from solantis_mvp.worker.constants import (
     TARGET_INTERNAL_HANDLE,
     TEMPORAL_TYPES,
 )
+from solantis_mvp.worker.helpers.cost_and_runtime import record_llm_call
 from solantis_mvp.worker.helpers.llm_config import get_summary_llm
-from solantis_mvp.worker.helpers.llm_cost import record_llm_call
 from solantis_mvp.worker.helpers.prompt_builder import (
     build_prompt_messages,
 )
@@ -23,7 +23,7 @@ from solantis_mvp.worker.helpers.sanitize import (
     json_safe_nested_primitives,
 )
 from solantis_mvp.worker.helpers.text_formatting import find_error_line
-from solantis_mvp.worker.schemas.plan import Plan, Step
+from solantis_mvp.worker.schemas.plan import EnrichedPlan, EnrichedStep
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import UncommittedFills
 from solantis_mvp.worker.schemas.step_execution import StepStatus
@@ -292,7 +292,11 @@ def build_run_stats(
             target's file_type for reporting.
     """
     target_entry = next(
-        (s for s in sources_metadata if s.source_handle == 'target_internal'),
+        (
+            s
+            for s in sources_metadata
+            if s.source_handle == TARGET_INTERNAL_HANDLE
+        ),
         None,
     )
     target_file_type = target_entry.file_type if target_entry else None
@@ -482,7 +486,7 @@ def validate_recovery_output_quality(
 # the list, so the covariant Sequence type accepts plan.steps directly
 # without a cast.
 def _format_step_descriptions(
-    steps: Sequence[Step],
+    steps: Sequence[EnrichedStep],
     step_statuses: Sequence[StepStatus],
 ) -> str:
     """Format plan steps with their status as context for the summary LLM.
@@ -524,7 +528,7 @@ def _format_step_descriptions(
 
 
 def _build_step_summary_fallback(
-    steps: Sequence[Step],
+    steps: Sequence[EnrichedStep],
     step_statuses: Sequence[StepStatus],
 ) -> str:
     """Deterministic fallback for step summary when LLM fails.
@@ -655,6 +659,14 @@ def _revert_handles(
             src.semantic_handle,
             src.source_handle,
             src.original_filename,
+            # a handle written with the file's extension, e.g.
+            # 'inventory_stock_levels.csv', is replaced as a whole too
+            (
+                f'{src.semantic_handle}{Path(src.original_filename).suffix}'
+                if src.semantic_handle
+                else None
+            ),
+            f'{src.source_handle}{Path(src.original_filename).suffix}',
         )
         if handle is not None
     }
@@ -674,7 +686,7 @@ def _revert_handles(
 
 
 def build_text_summary_md(
-    plan: Optional[Plan],
+    plan: Optional[EnrichedPlan],
     run_stats: dict,
     uncommitted_fills: list[UncommittedFills],
     step_statuses: Sequence[StepStatus],

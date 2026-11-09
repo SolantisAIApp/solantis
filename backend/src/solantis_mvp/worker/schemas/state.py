@@ -4,18 +4,18 @@ from typing import Annotated, Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, field_validator
 
-from solantis_mvp.config import PARQUET_MAGIC_BYTE as MAGIC_BYTE
-from solantis_mvp.config import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
+from solantis_mvp.constants import SOURCE_EXTENSIONS, TARGET_EXTENSIONS
+from solantis_mvp.schemas.graph_response import RunResult
 from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.plan import Plan
-from solantis_mvp.worker.schemas.run_results import RunResult
+from solantis_mvp.worker.schemas.plan import EnrichedPlan
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
     merge_step_statuses,
 )
+from solantis_mvp.worker.schemas.user_plan import UserPlan
 
 
 class InputState(BaseModel):
@@ -84,19 +84,18 @@ class UncommittedFills(BaseModel):
 class GraphError(BaseModel):
     """Structured error produced by the pipeline builder subgraph."""
 
+    # planning_failure: no plan to run; execution_failure: no step filled a
+    # value; input_failure: the user's dataset or reply can't be used
     error_type: Literal[
         'planning_failure',
-        'template_failure',
-        'code_failure',
-        'qc_failure',
-        'timeout',
-        'runtime_error',
-        'dispatch_failure',
-        'no_missing_values',
+        'execution_failure',
+        'input_failure',
     ]
     source_node: str  # which node produced the error
     step_id: Optional[str] = None  # which step it relates to, if applicable
-    reason: str  # human readable explanation
+    # what went wrong; shown to the user only for an input_failure, so
+    # there it is written for the user, elsewhere for the developer
+    reason: str
 
 
 class PipelineBuilderState(BaseModel):
@@ -125,14 +124,21 @@ class PipelineBuilderState(BaseModel):
     sources_metadata: Optional[list[SourceMetadata]] = []
     user_context: Optional[str] = None
 
-    # planner writes here, plan reviewer reads from here
-    pending_plan: Optional[Plan] = None
+    # planner writes here, human_gate_handler shows it to the user
+    pending_plan: Optional[EnrichedPlan] = None
+    # translator writes the user-facing version of pending_plan here
+    user_plan: Optional[UserPlan] = None
 
-    # plan reviewer rejection — planner reads from here
+    # feedback on a plan for the planner's fix mode
+    # TODO: not yet set; set from the user's requested changes in #339
     plan_review_feedback: Optional[list[str]] = None
 
-    # plan reviewer writes here on approval — this is the official plan
-    plan: Optional[Plan] = None
+    # human_gate_handler writes here on the user's approval — this is the
+    # official plan
+    plan: Optional[EnrichedPlan] = None
+
+    # how many gates of each kind the user has answered
+    gate_counts: dict[str, int] = {}
 
     # per-step execution tracker — dispatcher and workers write here
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
@@ -185,10 +191,11 @@ class FillGraphState(BaseModel):
     sample_json: Optional[str] = None
 
     # subgraph outputs (key-match writeback from PipelineBuilderState)
-    plan: Optional[Plan] = None
+    plan: Optional[EnrichedPlan] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
     result_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
+    gate_counts: dict[str, int] = {}
 
     # recovered values dropped before reaching the output, written by
     # step_dispatcher (via the subgraph) and confidence_scorer
@@ -211,16 +218,5 @@ class FillGraphState(BaseModel):
         if path.suffix.lower() != '.parquet':
             raise ValueError(
                 f'{local_raw_dataset_uri} does not end in .parquet'
-            )
-        if path.stat().st_size < 8:
-            raise ValueError('file is too small to be valid Parquet')
-        with path.open('rb') as parquet_file:
-            head = parquet_file.read(4)
-            parquet_file.seek(-4, 2)
-            tail = parquet_file.read(4)
-        if head != MAGIC_BYTE or tail != MAGIC_BYTE:
-            raise ValueError(
-                f'{local_raw_dataset_uri} is not a valid Parquet file '
-                '(magic bytes missing)'
             )
         return local_raw_dataset_uri

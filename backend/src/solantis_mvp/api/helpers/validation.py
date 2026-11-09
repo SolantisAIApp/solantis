@@ -4,6 +4,7 @@ from pathlib import PurePath
 
 from fastapi import HTTPException, UploadFile
 
+from solantis_mvp.constants import PARQUET_MAGIC_BYTE
 from solantis_mvp.helpers.file_storage import _sanitize_name
 
 
@@ -19,6 +20,7 @@ def validate_uploaded_file(
       - the file extension is in `allowed_exts` set
       - the file is not empty
       - if `max_size` is provided, the file size does not exceed it (in bytes)
+      - a .parquet file really is Parquet
 
     Args:
         upload_file: FastAPI UploadFile instance to validate.
@@ -68,6 +70,25 @@ def validate_uploaded_file(
                 f'and try again.'
             ),
         )
+
+    # a Parquet file starts and ends with the 4 bytes 'PAR1'; a file that
+    # doesn't, e.g. a renamed CSV, would fail later in the worker
+    if ext == '.parquet':
+        upload_file.file.seek(0)
+        head = upload_file.file.read(4)
+        # a file under 8 bytes can't hold both, so it keeps an empty tail
+        tail = b''
+        if size >= 8:
+            upload_file.file.seek(-4, 2)
+            tail = upload_file.file.read(4)
+        if head != PARQUET_MAGIC_BYTE or tail != PARQUET_MAGIC_BYTE:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"'{upload_file.filename}' is not a valid Parquet file. "
+                    f'Please export it as Parquet again or upload a CSV.'
+                ),
+            )
 
     # reset to start so later upload reads from the beginning
     upload_file.file.seek(0)

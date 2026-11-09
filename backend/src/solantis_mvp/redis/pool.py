@@ -1,3 +1,5 @@
+"""Redis connection pools, one per process for each URL."""
+
 from functools import lru_cache
 
 import redis

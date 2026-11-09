@@ -10,36 +10,56 @@ import time
 from typing import Literal, TypedDict, cast
 
 import polars as pl
+from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolCall, ToolMessage
 from pydantic import ValidationError
 
 from solantis_mvp.worker.config import settings
-from solantis_mvp.worker.helpers.llm_config import get_planner_llm
-from solantis_mvp.worker.helpers.llm_cost import (
+from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
+from solantis_mvp.worker.helpers.cost_and_runtime import (
     format_cost,
     measure_node_runtime,
     record_llm_call,
     record_unmeasured_call,
 )
+from solantis_mvp.worker.helpers.llm_config import get_planner_llm
+from solantis_mvp.worker.helpers.llm_streaming import (
+    mark_tools_for_streaming,
+    stream_llm_reply,
+)
+from solantis_mvp.worker.helpers.missing_value_report import (
+    format_missing_value_summary,
+)
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from solantis_mvp.worker.schemas.plan import Plan
+from solantis_mvp.worker.schemas.plan import (
+    STEP_CHECK_TOOLS,
+    EnrichedPlan,
+    Plan,
+    enrich_plan,
+)
 from solantis_mvp.worker.schemas.state import (
     GraphError,
     PipelineBuilderState,
     SourceMetadata,
 )
 from solantis_mvp.worker.tools.exploration_tools import (
-    explore_source_column,
+    explore_missing_cells,
+    explore_source_columns,
     explore_source_rows,
-    explore_target_column,
+    explore_target_columns,
     explore_target_rows,
     explore_target_schema,
     find_web_sources,
     list_sources,
     open_url,
-    query_target_dataset,
-    web_source_spot_check,
+    query_with_sql,
+)
+from solantis_mvp.worker.tools.step_checks import (
+    check_source_join_step,
+    check_target_compute_step,
+    check_target_lookup_step,
+    check_web_lookup_step,
 )
 
 log = logging.getLogger('solantis.graph')
@@ -48,17 +68,35 @@ log = logging.getLogger('solantis.graph')
 class PlannerOutput(TypedDict, total=False):
     """Partial state update returned by the planner node."""
 
-    pending_plan: Plan
+    pending_plan: EnrichedPlan
     error: GraphError
 
 
 # define max number of LLM calls allowed for the planner
 MAX_ITERATIONS = 25
-# the planner's last turns, in which only a spot check or the plan runs;
+
+# the reply to a tool call whose arguments LangChain cannot read as JSON,
+# e.g. {steps: 1} without quotes
+INVALID_TOOL_CALL_MESSAGE = (
+    "This call's arguments are not valid JSON, so it did not run. Call it "
+    'again with valid arguments.'
+)
+
+# the planner's last turns, in which only the checks below or the plan run;
 # the planner reads a turn's tool results in the next turn, so 3 leave it
 # two turns to submit a valid plan
 FINAL_TURNS = 3
-FINAL_TURN_TOOLS = ('web_source_spot_check',)
+FINAL_TURN_TOOLS = (
+    # a source join step needs a passing check before it goes into the plan
+    'check_source_join_step',
+    # a target lookup step needs a passing check before it goes into the plan
+    'check_target_lookup_step',
+    # a web lookup step needs a passing check before it goes into the plan
+    'check_web_lookup_step',
+    # a target compute step needs a passing check before it goes into the
+    # plan
+    'check_target_compute_step',
+)
 FINAL_TURNS_MESSAGE = (
     'You have explored enough. Build the plan from what you have learned '
     'and submit it now.'
@@ -66,8 +104,9 @@ FINAL_TURNS_MESSAGE = (
 # how many turns before the cap the planner is told how many are left
 HEADS_UP_TURNS_LEFT = 5
 # the most calls of each limited tool per planner run, counted per the
-# values of its counted_per arguments, e.g. explore_target_column once per
-# column; each call costs a planner turn, so a limit gives enough to decide.
+# values of its counted_per arguments, e.g. explore_target_columns once per
+# set of columns; each call costs a planner turn, so a limit gives enough
+# to decide.
 # The planner system prompt states these limits as "at most" counts
 TOOL_CALL_LIMITS: dict[str, dict] = {
     'explore_target_schema': {
@@ -80,16 +119,16 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'counted_per': (),
         'message': 'You already have the result of list_sources.',
     },
-    'explore_target_column': {
+    'explore_target_columns': {
         'limit': 1,
-        'counted_per': ('column',),
-        'message': 'You already have the statistics of column {column}.',
+        'counted_per': ('columns',),
+        'message': 'You already have the statistics of these columns.',
     },
-    'explore_source_column': {
+    'explore_source_columns': {
         'limit': 1,
-        'counted_per': ('source_handle', 'column'),
+        'counted_per': ('source_handle', 'columns'),
         'message': (
-            'You already have the statistics of column {column} of '
+            'You already have the statistics of these columns of '
             '{source_handle}.'
         ),
     },
@@ -98,21 +137,38 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'counted_per': ('columns',),
         'message': (
             'You have seen enough rows of the target. To see specific rows, '
-            'use query_target_dataset.'
+            'use `query_with_sql`.'
+        ),
+        # added to the reply of the call that uses up the limit
+        'last_call_notice': (
+            'This was your last `explore_target_rows` call for these '
+            'columns. To see specific rows, use `query_with_sql`.'
         ),
     },
+    # the same columns always return the same counts and spans, only the
+    # sample rows differ, so it runs once per columns and mode
+    'explore_missing_cells': {
+        'limit': 1,
+        'counted_per': ('columns', 'missing'),
+        'message': 'You already have the missing cells of these columns.',
+    },
     # the same query always returns the same result, so it runs once
-    'query_target_dataset': {
+    'query_with_sql': {
         'limit': 1,
         'counted_per': ('sql',),
         'message': 'You already have the result of this query.',
     },
-    # NOTE: once the SQL tool covers sources, point this message at it like
-    # the explore_target_rows one
     'explore_source_rows': {
         'limit': 2,
         'counted_per': ('source_handle', 'columns'),
-        'message': 'You have seen enough rows of {source_handle}.',
+        'message': (
+            'You have seen enough rows of {source_handle}. To see specific '
+            'rows, use `query_with_sql`.'
+        ),
+        'last_call_notice': (
+            'This was your last `explore_source_rows` call for these columns '
+            'of {source_handle}. To see specific rows, use `query_with_sql`.'
+        ),
     },
     # each call puts up to 10,000 characters of a page into the planner's
     # context, resent on every later turn
@@ -122,9 +178,13 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
         'limit': 2,
         'counted_per': (),
         'message': (
-            'You have opened enough pages. To test a candidate source, use '
-            'web_source_spot_check.'
+            'You have opened the most pages this run allows, so you cannot '
+            'open more. To test whether a page, an API or a search gives the '
+            'missing values, write a web lookup step for it and check it '
+            'with `check_web_lookup_step`, which reads the pages itself. To '
+            'find other candidate sources, use `find_web_sources`.'
         ),
+        'last_call_notice': 'This was your last `open_url` call in this run.',
     },
 }
 
@@ -132,14 +192,18 @@ TOOL_CALL_LIMITS: dict[str, dict] = {
 EXPLORATION_TOOLS = [
     explore_target_schema,
     explore_target_rows,
-    explore_target_column,
-    query_target_dataset,
+    explore_target_columns,
+    explore_missing_cells,
+    check_source_join_step,
+    check_target_lookup_step,
+    check_web_lookup_step,
+    check_target_compute_step,
+    query_with_sql,
     list_sources,
     explore_source_rows,
-    explore_source_column,
+    explore_source_columns,
     find_web_sources,
     open_url,
-    web_source_spot_check,
 ]
 
 
@@ -158,7 +222,7 @@ def _build_sources_summary(sources_metadata: list[SourceMetadata]) -> str:
     entries = []
     # construct summary only for external sources, not the target itself
     for source in sources_metadata:
-        if source.source_handle == 'target_internal':
+        if source.source_handle == TARGET_INTERNAL_HANDLE:
             continue
         # get LLM friendly handle or fallback to original handle
         handle = source.semantic_handle or source.source_handle
@@ -231,8 +295,9 @@ def _build_messages(
         values_by_prompt = {
             user_key: {
                 'sample_json': state.sample_json or '',
+                # pass the missing value report as a markdown summary table
                 'null_report': (
-                    state.missing_value_report.model_dump_json(indent=2)
+                    format_missing_value_summary(state.missing_value_report)
                     if state.missing_value_report
                     else ''
                 ),
@@ -249,22 +314,6 @@ def _build_messages(
     return build_prompt_messages(prompt_ids, values_by_prompt)
 
 
-def _strip_uri_fields(plan: Plan) -> None:
-    """Reset URI tracking fields on each step to None in-place.
-
-    The LLM may populate `input_dataset_uri` / `output_dataset_uri`
-    even though these are runtime fields filled by the dispatcher
-    based on actual execution flow. Strip them here so downstream
-    code sees the canonical None sentinel.
-
-    Args:
-        plan: The planner's plan.
-    """
-    for step in plan.steps:
-        step.input_dataset_uri = None
-        step.output_dataset_uri = None
-
-
 def _name_error_location(
     location: tuple[int | str, ...], plan_args: dict
 ) -> str:
@@ -279,8 +328,11 @@ def _name_error_location(
     Returns:
         The path joined with dots, with a step's position replaced by
         its step_id, e.g. "step_3.web_lookup". A plan-level path stays as
-        it is, e.g. "missing_value_summary".
+        it is, e.g. "missing_value_summary", and an error on the whole
+        plan, whose path is empty, is named "plan".
     """
+    if not location:
+        return 'plan'
     location_parts = [str(part) for part in location]
 
     # an error inside a step starts with "steps" and the step's position,
@@ -320,10 +372,10 @@ def _format_plan_errors(
               instruction per target column, ...
 
             Fix only what these errors name and keep the rest of the plan
-            unchanged. If a fix changes a web_lookup spec, check the spec
-            again with web_source_spot_check. After the fixes, check that
-            every other step still works with them, especially steps that
-            depend on a fixed step. Then submit the whole plan again.
+            unchanged. If a fix changes a step, check the step again with
+            its check tool. After the fixes, check that every other step
+            still works with them, especially steps that depend on a
+            fixed step. Then submit the whole plan again.
     """
     error_lines = []
     for error in validation_error.errors():
@@ -335,36 +387,44 @@ def _format_plan_errors(
         'Your plan was not accepted because it breaks these rules:\n'
         + '\n'.join(error_lines)
         + '\n\nFix only what these errors name and keep the rest of the '
-        'plan unchanged. If a fix changes a web_lookup spec, check the '
-        'spec again with web_source_spot_check. After the fixes, check '
-        'that every other step still works with them, especially steps '
-        'that depend on a fixed step. Then submit the whole plan again.'
+        'plan unchanged. If a fix changes a step, check the step again '
+        'with its check tool. After the fixes, check that every other '
+        'step still works with them, especially steps that depend on a '
+        'fixed step. Then submit the whole plan again.'
     )
 
 
 def _check_call_limit(
     tool_call: ToolCall, call_counts: dict[tuple, int]
-) -> str | None:
+) -> tuple[str | None, str | None]:
     """Count a call of a limited tool, or stop it when over the limit.
 
     Args:
         tool_call: The planner's tool call, with its `name` and `args`,
-            e.g. {"name": "explore_target_column", "args": {"column":
-            "city"}, "id": "call_3"}.
+            e.g. {"name": "explore_target_columns", "args": {"columns":
+            ["city"]}, "id": "call_3"}.
         call_counts: How often each limited tool ran so far this run, one
             counter per tool and counted_per argument values, e.g.
-            {("explore_target_column", ("city",)): 1}; the call is counted
-            here when it may run.
+            {("explore_target_columns", (("city",),)): 1}; the call is
+            counted here when it may run.
 
     Returns:
-        The message the planner gets instead of the tool's result when
-        the call is over its tool's limit, e.g. "You already have the
-        statistics of column city."; None when the call may run because
-        its tool has no limit or is within it.
+        Two values:
+        - The message the planner gets instead of the tool's result when
+          the call is over its tool's limit, e.g. "You already have the
+          statistics of column city."; None when the call may run because
+          its tool has no limit or is within it.
+        - The notice added to the tool's result when this call uses up
+          the limit, e.g. "This was your last `open_url` call in this
+          run."; None for every other call, and always None for a tool
+          whose entry in TOOL_CALL_LIMITS has no last_call_notice.
     """
     call_limit = TOOL_CALL_LIMITS.get(tool_call['name'])
+    # a tool not in TOOL_CALL_LIMITS, e.g. a check tool or find_web_sources,
+    # may run any number of times, so it is never stopped or counted and
+    # gets no notice
     if call_limit is None:
-        return None
+        return None, None
 
     if not call_limit['counted_per']:
         # a tool counted per run: one counter for all its calls
@@ -388,10 +448,18 @@ def _check_call_limit(
 
     if call_counts.get(count_key, 0) >= call_limit['limit']:
         # fill the message's placeholders from the call's arguments
-        return call_limit['message'].format(**tool_call['args'])
+        return call_limit['message'].format(**tool_call['args']), None
     # the call may run: add it to its counter, starting at 0
     call_counts[count_key] = call_counts.get(count_key, 0) + 1
-    return None
+    # the call that brings its counter to the limit is the last one
+    # allowed, e.g. the second open_url call, so its result gets the
+    # tool's notice; a tool without a last_call_notice gets none
+    is_last_call = call_counts[count_key] == call_limit['limit']
+    notice = call_limit.get('last_call_notice')
+    if is_last_call and notice:
+        # fill the notice's placeholders from the call's arguments
+        return None, notice.format(**tool_call['args'])
+    return None, None
 
 
 # define loop that runs the planner agent, driven by the parameters passed
@@ -442,20 +510,32 @@ def _run_planner_agent_loop(
     # bind exploration tools + plan_class (the structured output schema
     # the LLM emits as a terminal tool call). cache_control caches the
     # stable prefix so only new messages cost full tokens per iteration.
-    llm_with_tools = llm.bind_tools(tools + [plan_class]).bind(
+    planner_tools = tools + [plan_class]
+    # for an Anthropic client each tool becomes an Anthropic tool description
+    # marked to stream its calls' arguments. Other LLMs get the tools as they
+    # are
+    bound_tools = (
+        mark_tools_for_streaming(planner_tools)
+        if isinstance(llm, ChatAnthropic)
+        else planner_tools
+    )
+    llm_with_tools = llm.bind_tools(bound_tools).bind(
         cache_control={'type': 'ephemeral'},
     )
 
     iteration = 0
     # calls of limited tools so far this run, one counter per tool and
     # counted_per argument values, e.g. {('open_url', ()): 2,
-    # ('explore_target_column', ('city',)): 1}
+    # ('explore_target_columns', (('city',),)): 1}
     call_counts: dict[tuple, int] = {}
     while iteration < max_iterations:
         # ask the LLM for the next move (tool call or terminal plan), timed
         # for the log, e.g. how long writing the plan takes
         call_started = time.monotonic()
-        response = llm_with_tools.invoke(messages)
+        # streamed, so a long reply such as a whole plan keeps the
+        # connection busy and finishes; sent in one piece at the end, it
+        # times out once writing it takes longer than the request timeout
+        response = stream_llm_reply(llm_with_tools, messages)
         call_seconds = time.monotonic() - call_started
         messages.append(response)
 
@@ -510,8 +590,26 @@ def _run_planner_agent_loop(
                 )
                 log.warning('[planner] plan rejected: %s', plan_errors)
 
+        # LangChain lists a tool call in invalid_tool_calls when it cannot
+        # read its streamed arguments as JSON, even after closing brackets a
+        # cut-off call left open; such a call does not run, the loop goes on
+        for invalid_call in response.invalid_tool_calls:
+            log.warning(
+                '⚠️ [planner] invalid tool call name=%s error=%s',
+                invalid_call.get('name'),
+                invalid_call.get('error'),
+            )
+            # the planner agent gets, as the call's result, a message saying
+            # the call did not run and asking for it again in full
+            messages.append(
+                ToolMessage(
+                    content=INVALID_TOOL_CALL_MESSAGE,
+                    tool_call_id=invalid_call['id'],
+                )
+            )
+
         # LLM stopped without calling any tools — cannot continue
-        if not response.tool_calls:
+        if not response.tool_calls and not response.invalid_tool_calls:
             log.warning(
                 '[planner] LLM returned no tool calls at iteration=%d',
                 iteration,
@@ -529,8 +627,14 @@ def _run_planner_agent_loop(
                 and tool_call['name'] not in FINAL_TURN_TOOLS
             ):
                 limit_message: str | None = FINAL_TURNS_MESSAGE
+                last_call_notice: str | None = None
+            # every call outside the last turns: block the call with its
+            # tool's message when it is over the limit, and warn when it is
+            # the last call the limit allows
             else:
-                limit_message = _check_call_limit(tool_call, call_counts)
+                limit_message, last_call_notice = _check_call_limit(
+                    tool_call, call_counts
+                )
             log.warning(
                 '[planner] calling tool=%s over_limit=%s args=%s',
                 tool_call['name'],
@@ -548,11 +652,26 @@ def _run_planner_agent_loop(
                 # the call is over its tool's limit: the tool does not run
                 result = limit_message
             else:
-                # merge LLM-supplied args with node-injected args (target_uri
-                # etc). tools silently ignore args they don't declare, so a
-                # single shared injected_args dict works for all of them.
-                merged_args = {**tool_call['args'], **injected_args}
+                # merge LLM-supplied args with node-injected args. Tools
+                # ignore args they don't declare, so one dict serves them all
+                merged_args = {
+                    **tool_call['args'],
+                    **injected_args,
+                    'plan_context': plan_context,
+                }
                 result = tool_fn.invoke(merged_args)
+                # append the tool's last call notice to the tool call result
+                if last_call_notice:
+                    result = f'{result}\n\n{last_call_notice}'
+                if tool_call['name'] in STEP_CHECK_TOOLS.values():
+                    # every step check with what the planner saw, so a run's
+                    # evidence for each step can be read back from the logs
+                    log.info(
+                        '🔎 [planner] step check tool=%s args=%s reply=%s',
+                        tool_call['name'],
+                        json.dumps(tool_call['args'], default=str),
+                        result,
+                    )
             messages.append(
                 ToolMessage(content=result, tool_call_id=tool_call['id'])
             )
@@ -575,11 +694,20 @@ def _run_planner_agent_loop(
     # TODO: measure structured output calls too; their cost is not in the
     # run's cost table yet, only counted as unmeasured
     record_unmeasured_call('planner')
+    # TODO: validate the forced plan too; it skips every plan validator (web
+    # lookup rules, step columns, passing checks, dependencies), so a broken
+    # plan can reach the gate
+    # TODO: stream the forced plan too; unstreamed, no bytes arrive until the
+    # plan's last token is written, so a longer write times out, is sent 5
+    # more times, then raises APITimeoutError and planning fails
     forced_llm = llm.with_structured_output(plan_class)
-    forced_plan = forced_llm.invoke(
-        messages + [HumanMessage(content='Submit your plan now.')]
+    forced_plan = cast(
+        Plan,
+        forced_llm.invoke(
+            messages + [HumanMessage(content='Submit your plan now.')]
+        ),
     )
-    return cast(Plan, forced_plan)
+    return forced_plan
 
 
 def _plan(
@@ -591,10 +719,10 @@ def _plan(
     Args:
         state: Current PipelineBuilderState. Requires `target_dataset_uri`.
         mode: 'initial' for first-time planning, 'fix' for revising
-            after plan_reviewer feedback.
+            after plan review feedback.
 
     Returns:
-        {'pending_plan': Plan} on success,
+        {'pending_plan': EnrichedPlan} on success,
         {'error': GraphError} on failure.
     """
     # validate required state
@@ -626,15 +754,29 @@ def _plan(
         'sources_metadata': sources_metadata,
     }
 
-    # construct the dataset context for the plan validators with the
-    # target's columns and the target columns with missing values from the
-    # missing value report, e.g. ["ticker", "city"]
+    # the dataset context for the plan validators: the target's columns,
+    # the columns with missing values, e.g. ["ticker", "city"], and each
+    # one's missing count from the report, e.g. {"ticker": 12, "city": 5}
     plan_context = (
         {
             'dataset_columns': target_lf.collect_schema().names(),
             'columns_with_missing_values': [
                 column.name for column in state.missing_value_report.columns
             ],
+            'missing_counts': {
+                column.name: column.null_count
+                for column in state.missing_value_report.columns
+            },
+            # results of tool calls the validators check the plan against,
+            # keyed by tool name, filled while the planner explores
+            'tool_call_results': {
+                # one entry per call, oldest first, with its args, result
+                # and column counts
+                'check_source_join_step': [],
+                'check_target_lookup_step': [],
+                'check_web_lookup_step': [],
+                'check_target_compute_step': [],
+            },
         }
         if state.missing_value_report
         else None
@@ -664,16 +806,23 @@ def _plan(
                 )
             }
 
-        # strip URI fields the LLM may have populated; the dispatcher
-        # fills them based on actual execution flow
-        _strip_uri_fields(plan)
+        # enrich each step with computed facts for what was left missing and
+        # add dataset urls only used by downstream consumers of the plan
+        enriched_plan = enrich_plan(plan, plan_context)
+        # TODO: drop steps whose check shows they fill nothing, take them out
+        # of other steps' depends_on and move their columns to
+        # columns_not_filled. Without it, an unvalidated forced plan can
+        # dispatch such a step, which fails its validation cell after paid
+        # engineer retries and fails every step that waits for it
 
         log.info(
             '🧠 [planner] plan emitted: %d steps, mode=%s',
-            len(plan.steps),
+            len(enriched_plan.steps),
             mode,
         )
-        return {'pending_plan': plan}
+        # the full plan as JSON, so a run's log keeps what the planner wrote
+        log.info('🧠 [planner] plan: %s', enriched_plan.model_dump_json())
+        return {'pending_plan': enriched_plan}
 
     except Exception as exc:
         log.exception('[planner] planning failed')
@@ -701,12 +850,12 @@ def planner(state: PipelineBuilderState) -> PlannerOutput:
         state: Current PipelineBuilderState.
 
     Returns:
-        {'pending_plan': Plan} on success,
+        {'pending_plan': EnrichedPlan} on success,
         {'error': GraphError} on failure.
     """
     # reviewer feedback revises the prior plan; otherwise plan from scratch
-    # NOTE: nothing sets plan_review_feedback yet. It will be used once the
-    # user can review the plan (#339) (plan_reviewer node will be removed)
+    # TODO: nothing sets plan_review_feedback yet; set from the user's
+    # requested changes in #339
     mode: Literal['initial', 'fix'] = (
         'fix' if state.plan_review_feedback is not None else 'initial'
     )
