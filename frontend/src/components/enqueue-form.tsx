@@ -10,6 +10,7 @@ import { GlowCard } from '@/components/ui/glow-card';
 import { Loader2 } from 'lucide-react';
 import FileInputField from '@/components/file-input-field';
 import { track } from '@/lib/analytics/track';
+import { wakeWorkers } from '@/lib/api/wake-workers';
 import { getDeviceHeader } from '@/lib/cookies';
 import {
   enqueueFormSchema,
@@ -25,6 +26,12 @@ const EnqueueForm = () => {
   useEffect(() => {
     setStep(STEPS.upload);
   }, [setStep]);
+
+  // the workers take about a minute to start, so start them if they are
+  // idle when the page opens rather than after the user submits
+  useEffect(() => {
+    wakeWorkers();
+  }, []);
 
   const enqueueMutation = useMutation({
     // define the mutation function to send the files to the backend
