@@ -12,8 +12,42 @@ import { readCookie } from '@/lib/cookies';
 import { setAmplitudeReady, track } from '@/lib/analytics/track';
 
 const APP_LOADED_GUARD_KEY = 'solantis_app_loaded_fired';
+const USER_INTERACTED_GUARD_KEY = 'solantis_user_interacted_fired';
+// a person taps, types or scrolls; a bot that only loads the page does not
+const INTERACTION_EVENTS = ['pointerdown', 'keydown', 'scroll'];
 
 let initialized = false;
+
+// for analytics only, sends User Interacted once per browser session, on
+// the user's first tap, key press or scroll
+function recordUserInteraction(): void {
+  // stop listening, since one interaction is all this event needs
+  INTERACTION_EVENTS.forEach((name) =>
+    window.removeEventListener(name, recordUserInteraction, { capture: true })
+  );
+  // sessionStorage lasts as long as the browser tab, so this is set when
+  // the event was already sent in this tab, e.g. before a page reload
+  if (sessionStorage.getItem(USER_INTERACTED_GUARD_KEY)) return;
+  // remember the event is sent, so a page reload doesn't send it again
+  sessionStorage.setItem(USER_INTERACTED_GUARD_KEY, '1');
+  // track the interaction in Amplitude, for analytics only
+  track('User Interacted');
+}
+
+// for analytics only, waits for the user's first interaction and then runs
+// recordUserInteraction, which is what tells a person from a bot
+function listenForFirstInteraction(): void {
+  // nothing to wait for when the event was already sent in this tab
+  if (sessionStorage.getItem(USER_INTERACTED_GUARD_KEY)) return;
+  // capture also catches scrolling inside the page's scroll area, since a
+  // scroll event does not bubble up to the window
+  INTERACTION_EVENTS.forEach((name) =>
+    window.addEventListener(name, recordUserInteraction, {
+      capture: true,
+      passive: true,
+    })
+  );
+}
 
 // Only run in deployed envs with a key; local dev / preview-without-key no-op.
 function analyticsEnabled(): boolean {
@@ -37,6 +71,8 @@ export async function syncAmplitudeConsent(): Promise<void> {
           // to the JS-readable solantis_device cookie
           deviceId: readCookie('solantis_device') ?? undefined,
         },
+        // record every session that accepted analytics
+        sessionReplay: { sampleRate: 1 },
       });
       // tag every event (incl. autocapture) with the deploy env so charts
       // can filter staging vs production
@@ -63,6 +99,7 @@ export async function syncAmplitudeConsent(): Promise<void> {
       sessionStorage.setItem(APP_LOADED_GUARD_KEY, '1');
       track('App Loaded');
     }
+    listenForFirstInteraction();
     return;
   }
 

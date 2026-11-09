@@ -171,8 +171,7 @@ export default function FeedbackRejectModal({
         confidence_threshold: confidenceThreshold,
         timestamp: new Date().toISOString(),
       });
-      // TODO: rename to 'Result Rejected' now that there is one review
-      track('Full Result Rejected');
+      track('Result Rejected');
       // only advance to the thank-you state after S3 confirms write
       setState('thankyou');
     } catch {

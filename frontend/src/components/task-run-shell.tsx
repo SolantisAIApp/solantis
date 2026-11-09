@@ -34,6 +34,23 @@ export const STAGE_LABELS: Record<RunStage, string> = {
   processing: 'Filling missing values in your dataset',
 };
 
+// why the page shows an error instead of a result
+type RunFailureReason = 'result_unreadable' | 'task_failed' | 'run_error';
+
+// reads why a task that stopped running ended on an error, or null when
+// it ended well
+function readRunFailureReason(
+  data: TaskResultResponse,
+  isError: boolean
+): RunFailureReason | null {
+  if (isError) return 'result_unreadable';
+  if (data.state === 'FAILURE') return 'task_failed';
+  if (data.state === 'SUCCESS' && data.result?.final_response?.errors?.length) {
+    return 'run_error';
+  }
+  return null;
+}
+
 interface TaskRunShellProps {
   taskId: string;
   stage: RunStage;
@@ -52,6 +69,8 @@ const TaskRunShell = ({
   // ref persists across re-renders without triggering one;
   // guards the analytics event so polling SUCCESS doesn't refire it
   const fullDatasetResultReached = useRef(false);
+  const planReached = useRef(false);
+  const runFailed = useRef(false);
 
   useEffect(() => {
     // while the task runs, the stage picks the navbar step
@@ -62,6 +81,13 @@ const TaskRunShell = ({
     // the backend response shape decides whether the navbar shows Plan
     // review or Review
     setStep(data.result?.gate ? STEPS.planReview : STEPS.review);
+    if (
+      !planReached.current &&
+      data.result?.gate?.gate_kind === 'plan_approval'
+    ) {
+      planReached.current = true;
+      track('Plan Reached', { run_id: data.result.run_id });
+    }
     // graph-level errors come back as Celery SUCCESS, so gate the
     // event on an empty errors array — only true completions count
     const finalResponse = data.result?.final_response;
@@ -70,11 +96,11 @@ const TaskRunShell = ({
     // a gate is no result yet, so only a final response counts
     if (!fullDatasetResultReached.current && finalResponse && noErrors) {
       fullDatasetResultReached.current = true;
-      // TODO: rename to 'Result Reached' now that there is one review
-      track('Full Result Reached');
+      track('Result Reached');
     }
   }, [
     data?.state,
+    data?.result?.run_id,
     data?.result?.gate,
     data?.result?.final_response,
     stage,
@@ -87,6 +113,21 @@ const TaskRunShell = ({
     data.state === 'PENDING' ||
     data.state === 'STARTED' ||
     data.state === 'RETRY';
+
+  // set only while the page shows an error page below
+  const failureReason = isProcessing
+    ? null
+    : readRunFailureReason(data, isError);
+
+  useEffect(() => {
+    if (!failureReason || runFailed.current) return;
+    runFailed.current = true;
+    track('Run Failed', {
+      reason: failureReason,
+      stage,
+      run_id: data?.result?.run_id,
+    });
+  }, [failureReason, stage, data?.result?.run_id]);
 
   if (isProcessing) {
     return <ProcessingView label={STAGE_LABELS[stage]} />;

@@ -27,6 +27,7 @@ import { Alert, AlertTitle } from '@/components/ui/alert';
 import { GateReplyError, respondToGate } from '@/lib/api/respond-to-gate';
 import type { GateReply } from '@/lib/types/task-result';
 import { slideUp } from '@/lib/animations/motion-variants';
+import { track } from '@/lib/analytics/track';
 
 interface ResultsPageProps {
   taskId: string;
@@ -45,7 +46,8 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
     mutationFn: respondToGate,
     // open the processing view of the task that runs the plan; replace,
     // so the back button can't return to the answered plan
-    onSuccess: (newTaskId) => {
+    onSuccess: (newTaskId, reply) => {
+      track('Plan Approved', { run_id: reply.run_id });
       router.replace(`/results/${newTaskId}?stage=processing`);
     },
     // the plan shows again with the reason, and Approve works again
