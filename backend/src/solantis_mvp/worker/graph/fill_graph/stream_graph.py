@@ -167,6 +167,10 @@ def build_graph_and_config(
         # bumped to 200 to accommodate the pipeline builder subgraph's
         # internal loops
         'recursion_limit': 200,
+        # metadata for tracing
+        'run_name': 'Solantis fill run',
+        'metadata': {'app_version': settings.app_version},
+        'tags': [f'v{settings.app_version}'],
     }
     return graph, cfg
 
