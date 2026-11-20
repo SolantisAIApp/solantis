@@ -73,7 +73,7 @@ export function GatePage({
         )}
       </GlowCard>
 
-      <div className='sticky bottom-0 flex flex-col gap-2 border-t bg-background py-3 sm:static sm:border-0 sm:bg-transparent sm:py-0'>
+      <div className='sticky bottom-0 flex flex-col gap-2 border-t bg-background pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:static sm:border-0 sm:bg-transparent sm:py-0'>
         {runGone ? (
           <Button asChild size='lg' className='text-[15px] sm:self-end'>
             <Link href='/'>Start a new run</Link>

@@ -31,6 +31,10 @@ from solantis_mvp.worker.helpers.llm_streaming import (
 from solantis_mvp.worker.helpers.missing_value_report import (
     format_missing_value_summary,
 )
+from solantis_mvp.worker.helpers.planner_progress import (
+    PlannerProgress,
+    read_reply_text,
+)
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.plan import (
     STEP_CHECK_TOOLS,
@@ -473,6 +477,7 @@ def _run_planner_agent_loop(
     *,
     plan_context: dict | None = None,
     max_iterations: int = MAX_ITERATIONS,
+    progress: PlannerProgress | None = None,
 ) -> Plan | None:
     """Run the planner's tool-calling loop.
 
@@ -496,6 +501,8 @@ def _run_planner_agent_loop(
             "columns_with_missing_values": ["city"]}; None skips the check.
         max_iterations: Hard cap on LLM calls; on exhaustion, falls
             back to a single forced `with_structured_output` call.
+        progress: Writes what the loop is doing to Redis as run events;
+            None writes nothing.
 
     Returns:
         The plan, or None if the LLM stopped without calling any tools
@@ -535,7 +542,16 @@ def _run_planner_agent_loop(
         # streamed, so a long reply such as a whole plan keeps the
         # connection busy and finishes; sent in one piece at the end, it
         # times out once writing it takes longer than the request timeout
-        response = stream_llm_reply(llm_with_tools, messages)
+        if progress is not None:
+            progress.start_turn()
+        response = stream_llm_reply(
+            llm_with_tools,
+            messages,
+            # writes run events to Redis while each reply is being written
+            on_partial_reply=(
+                progress.save_updates_from_partial_reply if progress else None
+            ),
+        )
         call_seconds = time.monotonic() - call_started
         messages.append(response)
 
@@ -555,14 +571,7 @@ def _run_planner_agent_loop(
             )
 
         # log the LLM's reasoning text (content blocks before tool calls)
-        if isinstance(response.content, list):
-            reasoning = ' '.join(
-                block['text']
-                for block in response.content
-                if isinstance(block, dict) and block.get('type') == 'text'
-            )
-        else:
-            reasoning = response.content
+        reasoning = read_reply_text(response)
         if reasoning:
             log.warning('[planner] reasoning: %s', reasoning)
 
@@ -641,6 +650,9 @@ def _run_planner_agent_loop(
                 limit_message is not None,
                 json.dumps(tool_call['args'], default=str),
             )
+            # a call blocked by its limit does not run, so it gets no line
+            if progress is not None and limit_message is None:
+                progress.save_tool_call_activity(tool_call)
             if tool_call['name'] == plan_tool_name:
                 # the rejected plan submission gets its validation errors
                 result = plan_errors
@@ -793,6 +805,12 @@ def _plan(
             injected_args=injected_args,
             plan_class=Plan,
             plan_context=plan_context,
+            progress=PlannerProgress(
+                state.run_id,
+                sources_metadata,
+                Plan.__name__,
+                target_lf.collect_schema().names(),
+            ),
         )
 
         if plan is None:

@@ -28,12 +28,6 @@ import { Button } from '@/components/ui/button';
 // after the user approves the plan
 export type RunStage = 'planning' | 'processing';
 
-// the spinner text of each stage
-export const STAGE_LABELS: Record<RunStage, string> = {
-  planning: 'Planning how to fill your dataset',
-  processing: 'Filling missing values in your dataset',
-};
-
 // why the page shows an error instead of a result
 type RunFailureReason = 'result_unreadable' | 'task_failed' | 'run_error';
 
@@ -130,7 +124,7 @@ const TaskRunShell = ({
   }, [failureReason, stage, data?.result?.run_id]);
 
   if (isProcessing) {
-    return <ProcessingView label={STAGE_LABELS[stage]} />;
+    return <ProcessingView stage={stage} events={data?.events} />;
   }
 
   if (isError) {

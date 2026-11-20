@@ -22,6 +22,7 @@ from solantis_mvp.helpers.file_storage import (
     generate_run_tmp_path,
     s3_uri_to_key,
 )
+from solantis_mvp.redis.run_events import add_run_event
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
 from solantis_mvp.worker.helpers.step_dispatch import (
@@ -42,6 +43,47 @@ from solantis_mvp.worker.schemas.step_execution import (
 )
 
 log = logging.getLogger('solantis.graph')
+
+
+def _write_step_statuses_event(
+    state: PipelineBuilderState,
+    status_updates: list[StepStatus],
+) -> None:
+    """Write every step of the plan with its status to Redis as a run event.
+
+    Args:
+        state: Current PipelineBuilderState with plan and user_plan.
+        status_updates: The status changes this dispatcher run is about to
+            save to state, e.g. the steps it starts.
+
+    Returns:
+        None.
+    """
+    if state.plan is None or state.user_plan is None:
+        return
+    step_status = {
+        status.step_id: status.status
+        for status in merge_step_statuses(state.step_statuses, status_updates)
+    }
+    # the user plan has no step ids, its steps are numbered by their
+    # position in the plan
+    step_title = {
+        user_step.step_number: user_step.step_title
+        for user_step in state.user_plan.fill_steps
+    }
+    steps = [
+        {
+            'step_number': step_number,
+            'title': step_title.get(step_number, ''),
+            'status': step_status.get(step.step_id, 'pending'),
+        }
+        for step_number, step in enumerate(state.plan.steps, start=1)
+    ]
+    # the event's data, e.g. {'steps': [{'step_number': 1, 'title': 'Copy
+    # `unit_price` from other rows', 'status': 'completed'}]}
+    add_run_event(
+        state.run_id, 'step_statuses', 'step_dispatcher', {'steps': steps}
+    )
 
 
 @measure_node_runtime('step_dispatcher')
@@ -253,6 +295,9 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             len(statuses) - completed_count,
             final_local_path,
         )
+        _write_step_statuses_event(
+            state, merge_failed_statuses + blocked_statuses
+        )
         # end the step loop with the merged dataset as the result and
         # terminate the subgraph
         return Command(
@@ -292,6 +337,11 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 'ending — %d steps still in_progress, siblings will '
                 'finalize',
                 len(in_progress),
+            )
+            # a step just finished while others still run, so without this
+            # it would only show as done once those finish too
+            _write_step_statuses_event(
+                state, merge_failed_statuses + blocked_statuses
             )
             # propagate this branch's merge work to shared state so
             # the sibling's later dispatcher invocation doesn't redo
@@ -358,6 +408,9 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             dispatched_step.input_dataset_uri,
             dispatched_step.output_dataset_uri,
         )
+    _write_step_statuses_event(
+        state, merge_failed_statuses + blocked_statuses + status_updates
+    )
     # dispatch all ready steps + flip their statuses to in_progress
     return Command(
         update={

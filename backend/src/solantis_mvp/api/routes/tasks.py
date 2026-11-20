@@ -45,9 +45,10 @@ from solantis_mvp.constants import (
     TTL_SECONDS,
 )
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
-from solantis_mvp.redis import paused_runs
+from solantis_mvp.redis import paused_runs, run_events, task_runs
 from solantis_mvp.schemas.gate_reply import GateReply
 from solantis_mvp.schemas.graph_response import GraphResponse
+from solantis_mvp.schemas.run_event import RunEvent
 from solantis_mvp.worker.celery_app import app as celery_app
 
 # groups endpoints under /tasks prefix
@@ -63,6 +64,9 @@ _USER_MISMATCH = 'This run was started by another user.'
 _INTERRUPT_MISMATCH = 'This reply does not answer the question the run is on.'
 _REDIS_UNAVAILABLE = 'Service temporarily unavailable. Please try again.'
 _RESUME_NOT_QUEUED = 'The run could not be resumed. Please try again.'
+# the most run events one poll returns; enough to keep a whole planning
+# run's activity lines on the page
+MAX_RUN_EVENTS_PER_POLL = 100
 
 
 # define response schema for enqueue endpoint
@@ -76,6 +80,7 @@ class ResultResponse(BaseModel):
     ]
     result: GraphResponse | None = None
     error: str | None = None
+    events: list[RunEvent] = []
 
 
 class CancelResponse(BaseModel):
@@ -325,15 +330,36 @@ def respond_to_gate(
         f'✅ resume queued run_id={reply.run_id} '
         f'interrupt_id={reply.interrupt_id} task_id={async_result.id}'
     )
+    # the page polls this new task from now on, so link it to the run
+    # whose events it needs
+    task_runs.write_task_run(async_result.id, reply.run_id)
     return EnqueueResponse(task_id=async_result.id)
+
+
+def _read_events_of_task_run(task_id: str) -> list[RunEvent]:
+    """Read the newest run events of the run a polled task belongs to.
+
+    Args:
+        task_id: The polled task's id.
+
+    Returns:
+        The run's newest events, oldest first.
+    """
+    # a resume task has a link to its run, a run's first task has none
+    # because its task id is the run id
+    run_id = task_runs.read_run_id_of_task(task_id) or task_id
+    # the run's last MAX_RUN_EVENTS_PER_POLL events, however old, counted
+    # back from the newest; earlier polls may have returned them already
+    return run_events.read_latest_run_events(run_id, MAX_RUN_EVENTS_PER_POLL)
 
 
 @router.get('/result/{task_id}', status_code=200)
 def get_result(task_id: str) -> ResultResponse:
     """Poll the Celery result backend for the given task id and return its state
-    and result if available."""
+    and result if available, along with the run's newest events."""
     try:
         res = AsyncResult(task_id, app=celery_app)
+        events = _read_events_of_task_run(task_id)
 
         if res.state == 'SUCCESS':
             try:
@@ -341,19 +367,25 @@ def get_result(task_id: str) -> ResultResponse:
             except ValidationError as err:
                 # a result the frontend can't render is a failed run
                 logger.error(f'Task {task_id} result is invalid: {err}')
-                return ResultResponse(state='FAILURE', error=_FAILED_RUN)
-            return ResultResponse(state='SUCCESS', result=graph_response)
+                return ResultResponse(
+                    state='FAILURE', error=_FAILED_RUN, events=events
+                )
+            return ResultResponse(
+                state='SUCCESS', result=graph_response, events=events
+            )
 
         if res.state == 'FAILURE':
             # log the Celery error with full traceback for debugging
             logger.error(f'Task {task_id} failed: {res.info}\n{res.traceback}')
-            return ResultResponse(state='FAILURE', error=_FAILED_RUN)
+            return ResultResponse(
+                state='FAILURE', error=_FAILED_RUN, events=events
+            )
 
         if res.state == 'PENDING':
-            return ResultResponse(state='PENDING')
+            return ResultResponse(state='PENDING', events=events)
 
         if res.state == 'STARTED':
-            return ResultResponse(state='STARTED')
+            return ResultResponse(state='STARTED', events=events)
 
         if res.state == 'REVOKED':
             logger.info(f'Task {task_id} was cancelled')
@@ -361,7 +393,7 @@ def get_result(task_id: str) -> ResultResponse:
                 state='REVOKED', error='Task was cancelled by user'
             )
 
-        return ResultResponse(state=res.state)
+        return ResultResponse(state=res.state, events=events)
     except OperationalError:
         # Redis result backend error, tell caller to try again
         raise HTTPException(

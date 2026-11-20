@@ -95,7 +95,7 @@ const inlineMarkdown = {
 };
 
 // one plan text, e.g. "I'll fill **2** of the **16** missing values."
-function PlanText({ text }: { text: string }) {
+export function PlanText({ text }: { text: string }) {
   return <ReactMarkdown components={inlineMarkdown}>{text}</ReactMarkdown>;
 }
 
@@ -234,7 +234,7 @@ function StepRow({ step }: { step: UserPlanStep }) {
               }
               return (
                 <li key={column.column}>
-                  <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-primary'>
+                  <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-primary'>
                     {column.column}
                   </code>{' '}
                   {countText}
@@ -423,7 +423,7 @@ export function PlanView({ plan }: { plan: UserPlan }) {
                   {group.columns.map((column) => (
                     <code
                       key={column}
-                      className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-primary'
+                      className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-primary'
                     >
                       {column}
                     </code>

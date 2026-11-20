@@ -8,7 +8,11 @@ from typing import cast
 import anthropic
 import httpx
 from langchain_anthropic import convert_to_anthropic_tool
-from langchain_core.messages import AIMessage, message_chunk_to_message
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    message_chunk_to_message,
+)
 from langchain_core.runnables import Runnable
 
 log = logging.getLogger(__name__)
@@ -85,12 +89,36 @@ def is_retryable_anthropic_stream_error(error: Exception) -> bool:
     return False
 
 
+def _run_partial_reply_function(
+    on_partial_reply: Callable[[AIMessageChunk], None],
+    partial_reply: AIMessageChunk,
+) -> None:
+    """Run the caller's function on the reply so far, logging any error.
+
+    An error is only logged, since whatever the function does with the
+    reply must never stop the LLM call.
+
+    Args:
+        on_partial_reply: The caller's function, which takes the reply so
+            far and returns nothing.
+        partial_reply: The reply as far as it has arrived.
+
+    Returns:
+        None.
+    """
+    try:
+        on_partial_reply(partial_reply)
+    except Exception as error:
+        log.warning('⚠️ [llm] on_partial_reply failed: %r', error)
+
+
 def stream_llm_reply(
     llm: Runnable,
     messages: list,
     is_retryable: Callable[
         [Exception], bool
     ] = is_retryable_anthropic_stream_error,
+    on_partial_reply: Callable[[AIMessageChunk], None] | None = None,
 ) -> AIMessage:
     """Stream an LLM's next reply, retrying a stream that breaks off.
 
@@ -105,6 +133,9 @@ def stream_llm_reply(
         messages: The conversation so far.
         is_retryable: Tells whether an error is worth another attempt; the
             default knows Anthropic's errors.
+        on_partial_reply: Called with the reply as far as it has arrived,
+            after every piece, to act on a reply while it is being written;
+            None when nothing needs to. A retried stream starts over.
 
     Returns:
         The whole reply with its text, tool calls and token usage, the same
@@ -127,6 +158,10 @@ def stream_llm_reply(
                 reply_chunk = (
                     chunk if reply_chunk is None else reply_chunk + chunk
                 )
+                # runs once for every piece that arrives from the LLM, with
+                # all of the reply that has arrived so far
+                if on_partial_reply is not None:
+                    _run_partial_reply_function(on_partial_reply, reply_chunk)
             if reply_chunk is None:
                 raise ValueError('The LLM stream ended without sending a reply')
             return cast(AIMessage, message_chunk_to_message(reply_chunk))

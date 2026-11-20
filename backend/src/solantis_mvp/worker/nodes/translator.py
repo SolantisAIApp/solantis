@@ -7,6 +7,7 @@ import time
 from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
 
+from solantis_mvp.redis.run_events import add_run_event
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.constants import NO_LEFT_EMPTY_REASON
 from solantis_mvp.worker.helpers.cost_and_runtime import (
@@ -54,6 +55,7 @@ def translator(state: PipelineBuilderState) -> dict:
         raise ValueError('pending_plan and missing_value_report required')
     plan = state.pending_plan
     sources_metadata = state.sources_metadata or []
+    add_run_event(state.run_id, 'plan_translating', 'translator', {})
 
     # --- 1. Build the context pieces the LLM gets: the plan facts and the
     # plan

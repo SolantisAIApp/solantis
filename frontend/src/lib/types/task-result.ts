@@ -217,10 +217,34 @@ export const taskResultSchema = z
   );
 export type TaskResult = z.infer<typeof taskResultSchema>;
 
+// the plan as far as the planner has written it
+export interface PlanDraft {
+  attempt: number;
+  section: string | null;
+  steps: { columns: string[]; label: string | null }[];
+}
+
+// one step of the plan with its current status
+export interface StepProgress {
+  step_number: number;
+  title: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'failed';
+}
+
+// a progress update of a run, oldest first in the polled response
+export type RunEvent =
+  | { type: 'planner_activity'; data: { text: string } }
+  | { type: 'planner_reasoning'; data: { text: string } }
+  | { type: 'plan_draft'; data: PlanDraft }
+  | { type: 'plan_translating'; data: Record<string, never> }
+  | { type: 'step_statuses'; data: { steps: StepProgress[] } }
+  | { type: 'dataset_preview'; data: Record<string, unknown> };
+
 // body of GET /tasks/result/{task_id}: task state, plus the result on
-// SUCCESS or the error message on FAILURE
+// SUCCESS or the error message on FAILURE, and the run's newest events
 export interface TaskResultResponse {
   state: TaskStatus;
   result: TaskResult | null;
   error: string | null;
+  events?: RunEvent[];
 }

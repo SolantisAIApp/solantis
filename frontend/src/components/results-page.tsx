@@ -16,10 +16,7 @@ import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
-import TaskRunShell, {
-  RunStage,
-  STAGE_LABELS,
-} from '@/components/task-run-shell';
+import TaskRunShell, { RunStage } from '@/components/task-run-shell';
 import { ResultsContent } from '@/components/results-content';
 import { GatePage } from '@/components/gate/gate-page';
 import { ProcessingView } from '@/components/processing-view';
@@ -64,7 +61,7 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
     // @ts-expect-error
     <motion.div {...slideUp} className='flex w-full flex-1 flex-col'>
       {replied ? (
-        <ProcessingView label={STAGE_LABELS.processing} />
+        <ProcessingView stage='processing' />
       ) : (
         <TaskRunShell
           taskId={taskId}

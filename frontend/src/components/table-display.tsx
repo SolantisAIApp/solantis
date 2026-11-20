@@ -105,8 +105,8 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
   return (
     <div>
       {/* Legend + row filter toggle */}
-      <div className='mb-2 flex items-center justify-between'>
-        <div className='flex items-center gap-4 text-xs text-muted-foreground'>
+      <div className='mb-2 flex flex-wrap items-center justify-between gap-2'>
+        <div className='flex flex-wrap items-center gap-4 text-xs text-muted-foreground'>
           <div className='flex items-center gap-1.5'>
             <div className='h-3 w-4 rounded border border-primary/25 bg-primary/10' />
             <span>Filled</span>
