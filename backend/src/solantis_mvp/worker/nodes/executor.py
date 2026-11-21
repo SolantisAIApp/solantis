@@ -16,7 +16,10 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     measure_node_runtime,
     record_notebook_costs,
 )
-from solantis_mvp.worker.helpers.notebook_executor import run_notebook
+from solantis_mvp.worker.helpers.notebook_executor import (
+    mark_trace_entry_failed,
+    run_notebook,
+)
 from solantis_mvp.worker.schemas.step_execution import (
     CodeAttempt,
     StepStatus,
@@ -144,6 +147,9 @@ def executor(worker_state: StepWorkerState) -> Command:
         step.step_id,
         len(updated_attempts),
         execution_error[:200],
+    )
+    mark_trace_entry_failed(
+        f'Execution failed in cell {cell_index}: {execution_error}'
     )
     return Command(
         goto='step_dispatcher',

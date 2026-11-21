@@ -21,7 +21,10 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     record_llm_call,
 )
 from solantis_mvp.worker.helpers.llm_config import get_engineer_llm
-from solantis_mvp.worker.helpers.notebook_executor import load_executed_notebook
+from solantis_mvp.worker.helpers.notebook_executor import (
+    load_executed_notebook,
+    mark_trace_entry_failed,
+)
 from solantis_mvp.worker.helpers.operators import (
     find_operator,
     write_operator_functions_text,
@@ -513,6 +516,9 @@ def engineer(worker_state: StepWorkerState) -> Command:
 
     # no loop passed: the step fails with the last error trace, or the
     # reason in words when no validate run failed
+    mark_trace_entry_failed(
+        loop_result.last_error or loop_result.failure_reason or 'step failed'
+    )
     return Command(
         goto='step_dispatcher',
         update={
