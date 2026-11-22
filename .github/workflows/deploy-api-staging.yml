@@ -22,7 +22,8 @@ env:
   STAGING_API_TARGET_GROUP_ARN: arn:aws:elasticloadbalancing:us-east-1:158040762597:targetgroup/horizonapp-staging-api-tg/d75214d671bf3a7a
   # Set via GitHub repo variables:
   # - STAGING_API_SHUTDOWN_AFTER_DEPLOY (true/false)
-  # - STAGING_API_SHUTDOWN_DELAY_MINUTES (number of minutes to wait before teardown)
+  # - STAGING_API_SHUTDOWN_DELAY_MINUTES (number of minutes to wait before
+  #   teardown; 20 when it is not set)
 
 jobs:
   build-and-push:
@@ -212,7 +213,7 @@ jobs:
             })
 
   scale-down-after-deploy:
-    name: 'Shutdown staging after ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} min delay (scale ECS to 0 + delete ALB + DNS)'
+    name: 'Shutdown staging after ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES || 20 }} min delay (scale ECS to 0 + delete ALB + DNS)'
     needs: [notify-ready-for-prod]
     runs-on: ubuntu-latest
 
@@ -230,8 +231,8 @@ jobs:
       - name: Wait before teardown
         if: steps.check-shutdown.outputs.skip != 'true'
         run: |
-          echo "Waiting ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} minutes before teardown..."
-          sleep $(( ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES }} * 60 ))
+          echo "Waiting ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES || 20 }} minutes before teardown..."
+          sleep $(( ${{ vars.STAGING_API_SHUTDOWN_DELAY_MINUTES || 20 }} * 60 ))
 
       - name: Checkout code
         if: steps.check-shutdown.outputs.skip != 'true'

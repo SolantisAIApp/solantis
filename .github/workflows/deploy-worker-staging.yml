@@ -26,9 +26,9 @@ env:
   # Set to true to scale service to 0 after smoke tests pass.
   # Set to false to keep the service running after deployment.
   SCALE_TO_ZERO_AFTER_DEPLOY: true
-  # minutes to wait before scaling down, from the repository variable; 15
+  # minutes to wait before scaling down, from the repository variable; 20
   # when it is not set
-  SCALE_DOWN_DELAY_MINUTES: ${{ vars.STAGING_WORKER_SHUTDOWN_DELAY_MINUTES || 15 }}
+  SCALE_DOWN_DELAY_MINUTES: ${{ vars.STAGING_WORKER_SHUTDOWN_DELAY_MINUTES || 20 }}
 
 jobs:
   build-and-push:
