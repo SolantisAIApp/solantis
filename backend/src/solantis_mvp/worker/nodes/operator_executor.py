@@ -19,6 +19,7 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
 )
 from solantis_mvp.worker.helpers.notebook_executor import (
     mark_trace_entry_failed,
+    open_step_trace_entry,
     run_notebook,
 )
 from solantis_mvp.worker.schemas.step_execution import (
@@ -37,6 +38,19 @@ MAX_CODE_ATTEMPTS = 2
 
 @measure_node_runtime('operator_executor')
 def operator_executor(worker_state: StepWorkerState) -> Command:
+    """Run the operator step under the step's trace entry.
+
+    Args:
+        worker_state: StepWorkerState with notebook_uri set.
+
+    Returns:
+        What execute_operator_step returns.
+    """
+    with open_step_trace_entry(worker_state.step):
+        return execute_operator_step(worker_state)
+
+
+def execute_operator_step(worker_state: StepWorkerState) -> Command:
     """Execute the notebook and route based on the result.
 
     Args:

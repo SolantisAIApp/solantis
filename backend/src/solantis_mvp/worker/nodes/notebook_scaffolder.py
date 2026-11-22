@@ -11,6 +11,9 @@ from solantis_mvp.worker.helpers.notebook_builder import (
     insert_seed_code_cell,
     insert_task_cell,
 )
+from solantis_mvp.worker.helpers.notebook_executor import (
+    open_step_trace_entry,
+)
 from solantis_mvp.worker.helpers.operators import is_operator_step
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
@@ -22,6 +25,19 @@ log = logging.getLogger('solantis.graph')
 
 @measure_node_runtime('notebook_scaffolder')
 def notebook_scaffolder(worker_state: StepWorkerState) -> Command:
+    """Build the step's notebook under the step's trace entry.
+
+    Args:
+        worker_state: StepWorkerState of the step.
+
+    Returns:
+        What scaffold_step_notebook returns.
+    """
+    with open_step_trace_entry(worker_state.step):
+        return scaffold_step_notebook(worker_state)
+
+
+def scaffold_step_notebook(worker_state: StepWorkerState) -> Command:
     """Build the step's notebook and send it to the node that runs it.
 
     Args:

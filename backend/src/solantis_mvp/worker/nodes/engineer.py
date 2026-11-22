@@ -24,6 +24,7 @@ from solantis_mvp.worker.helpers.llm_config import get_engineer_llm
 from solantis_mvp.worker.helpers.notebook_executor import (
     load_executed_notebook,
     mark_trace_entry_failed,
+    open_step_trace_entry,
 )
 from solantis_mvp.worker.helpers.operators import (
     find_operator,
@@ -320,6 +321,20 @@ def _run_engineer_agent_loop(
 
 @measure_node_runtime('engineer')
 def engineer(worker_state: StepWorkerState) -> Command:
+    """Write the step's code under the step's trace entry.
+
+    Args:
+        worker_state: StepWorkerState with notebook_uri set by the
+            notebook scaffolder.
+
+    Returns:
+        What run_engineer_step returns.
+    """
+    with open_step_trace_entry(worker_state.step):
+        return run_engineer_step(worker_state)
+
+
+def run_engineer_step(worker_state: StepWorkerState) -> Command:
     """Write step code into the step notebook via an LLM agent.
 
     For an engineer step, runs the agent on the notebook the scaffolder
