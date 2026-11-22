@@ -29,7 +29,7 @@ def notebook_scaffolder(worker_state: StepWorkerState) -> Command:
             output dataset URIs set.
 
     Returns:
-        Command sending the step to the executor or the engineer, or
+        Command sending the step to operator_executor or the engineer, or
         back to step_dispatcher as failed when its notebook could not
         be built.
     """
@@ -49,7 +49,7 @@ def notebook_scaffolder(worker_state: StepWorkerState) -> Command:
             # the operator cells: a short task cell, the Operator parameters
             # and the locked calls of the operator functions
             insert_operator_cells(notebook_path, step)
-            target_node = 'executor'
+            target_node = 'operator_executor'
         else:
             # engineer step: the setup cells run now, so the agent can
             # read the data preview, profile and null report

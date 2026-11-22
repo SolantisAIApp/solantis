@@ -54,7 +54,7 @@ class CodeAttempt(BaseModel):
 
     error: str
     cell_index: int
-    # populated by engineer on re-entry after executor failure —
+    # populated by engineer on re-entry after operator_executor failure —
     # diff of cells changed during correction. Used by code_reviewer
     # node post-MVP to give targeted feedback. Not used in MVP.
     cell_diff: Optional[str] = None

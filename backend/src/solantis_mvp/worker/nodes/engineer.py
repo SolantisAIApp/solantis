@@ -324,10 +324,10 @@ def engineer(worker_state: StepWorkerState) -> Command:
 
     For an engineer step, runs the agent on the notebook the scaffolder
     built, and when that loop does not pass, runs a second loop with a
-    fresh context and the fix prompt. For an operator step the executor
-    ran and saw fail, runs one loop with the operator fix prompt. When
-    validate passes, the output dataset is written and the step is
-    completed; otherwise the step is failed.
+    fresh context and the fix prompt. For an operator step
+    operator_executor ran and saw fail, runs one loop with the operator
+    fix prompt. When validate passes, the output dataset is written and
+    the step is completed; otherwise the step is failed.
 
     Args:
         worker_state: StepWorkerState with notebook_uri set by the
@@ -346,7 +346,7 @@ def engineer(worker_state: StepWorkerState) -> Command:
         is_correction,
     )
 
-    # an operator step back from the executor with an error: the engineer
+    # an operator step back from operator_executor with an error: the engineer
     # fixes the failed run's notebook, which shows every output up to the
     # error, and can read the operator's code
     operator = find_operator(step)
@@ -409,8 +409,8 @@ def engineer(worker_state: StepWorkerState) -> Command:
         'run_id': worker_state.run_id,
     }
 
-    # on re-entry after executor failure, build correction context
-    # from the last code attempt's error. The executor stores the
+    # on re-entry after operator_executor failure, build correction context
+    # from the last code attempt's error. operator_executor stores the
     # traceback in CodeAttempt.error and the failing cell index in
     # CodeAttempt.cell_index.
     correction_context = None
@@ -424,7 +424,7 @@ def engineer(worker_state: StepWorkerState) -> Command:
         }
 
     # loop 1: the engineer writes the step's code, or on a fix, fixes the
-    # notebook the executor ran
+    # notebook operator_executor ran
     loop_result = _run_engineer_agent_loop(
         llm=llm_with_tools,
         tools=tools,

@@ -2,7 +2,7 @@
 
 Runs on the 'sandbox' queue, a shared isolated worker pool for heavy
 or LLM-driven compute (this task plus run_sql_query). Both the coding
-engineer's validate tool and the executor node dispatch work here via
+engineer's validate tool and the operator_executor node dispatch work here via
 the notebook_executor helper.
 """
 

@@ -351,7 +351,7 @@ def record_notebook_costs(
     """Add a notebook run's LLM calls and web requests to the run's costs.
 
     Args:
-        node: The node that ran the notebook, e.g. "executor".
+        node: The node that ran the notebook, e.g. "operator_executor".
         notebook_costs: What find_notebook_costs found in the notebook's
             output, or None when the sandbox task did not report any.
 

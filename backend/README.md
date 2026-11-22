@@ -179,7 +179,7 @@ Pipeline builder subgraph:
   into the running dataset
 - **notebook_scaffolder**: Scaffolds a notebook for a step
 - **engineer**: Writes and corrects the step's code
-- **executor**: Runs the notebook on the sandbox worker
+- **operator_executor**: Runs an operator step's notebook on the sandbox worker
 
 ### Storage
 
