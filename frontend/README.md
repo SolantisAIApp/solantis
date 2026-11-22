@@ -31,6 +31,12 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Deploy on Vercel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The frontend is the Vercel project `solantis`, with `frontend` as its root
+directory.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Preview deployments (any branch but `main`) call the staging API,
+  `https://api-staging.solantis.app`, through `NEXT_PUBLIC_API_URL`.
+- Production deployments (`main`) call the production API. A `main` build
+  is promoted to production by hand.
+- A push builds only when it changes something under `frontend/`; the
+  project's Ignored Build Step skips the rest.
