@@ -289,8 +289,8 @@ def _count_target_lookup_results(
     # one expression per target column, and each gives a struct of that
     # column's counts, e.g. {"missing": 3, "filled": 0, ...}
     column_count_exprs = []
-    is_filled_exprs = {}
-    cause_exprs = {}
+    is_filled_exprs: dict[str, pl.Expr] = {}
+    cause_exprs: dict[str, pl.Expr] = {}
     for column in target_columns:
         # --- Outcome of each missing cell ---
         # expression for the column "__distinct_values_cost_basis", which

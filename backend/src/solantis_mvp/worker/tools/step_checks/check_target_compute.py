@@ -284,8 +284,8 @@ def _count_target_compute_results(
     """
     target_schema = target_lf.collect_schema()
     column_results = []
-    is_filled_exprs = {}
-    cause_exprs = {}
+    is_filled_exprs: dict[str, pl.Expr] = {}
+    cause_exprs: dict[str, pl.Expr] = {}
     for target_column in target_columns:
         formula_sql = formulas[target_column]
         formula_expr = pl.sql_expr(formula_sql)

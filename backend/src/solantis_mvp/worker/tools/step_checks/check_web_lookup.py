@@ -836,7 +836,7 @@ def _count_web_lookup_results(
     key_columns_not_null = pl.all_horizontal(pl.col(key_columns).is_not_null())
     key_filled_by_parent = _build_key_filled_by_parent_check(key_columns)
     exact_count_exprs = []
-    exact_cause_exprs = {}
+    exact_cause_exprs: dict[str, pl.Expr] = {}
     for column in target_columns:
         # a cell a parent fills is the parent's to fill, not this step's
         missing = pl.col(column).is_null() & ~pl.col(

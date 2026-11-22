@@ -331,8 +331,8 @@ def _count_source_join_results(
     # one expression per target column; each gives a struct of that
     # column's counts, e.g. {"missing": 521, "filled": 472, ...}
     column_count_exprs = []
-    is_filled_exprs = {}
-    cause_exprs = {}
+    is_filled_exprs: dict[str, pl.Expr] = {}
+    cause_exprs: dict[str, pl.Expr] = {}
     for column in target_columns:
         # --- Outcome of each missing cell ---
         # expression for the column "__source_values_industry", which holds
