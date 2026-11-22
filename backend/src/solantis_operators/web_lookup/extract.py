@@ -389,9 +389,9 @@ def _extract_values_from_pages(
         # raw, parsed and parsing_error
         reply = cast(
             dict[str, Any],
-            llm.with_structured_output(Answers, include_raw=True).invoke(
-                [('system', SYSTEM_PROMPT), ('human', task)]
-            ),
+            llm.with_structured_output(Answers, include_raw=True)
+            .with_config(run_name='extract values from page')
+            .invoke([('system', SYSTEM_PROMPT), ('human', task)]),
         )
     except Exception as exc:
         log.warning(
