@@ -146,13 +146,15 @@ def read_gate_payload(snapshot: StateSnapshot) -> HumanGatePayload:
 
 
 def build_graph_and_config(
-    run_id: str,
+    run_id: str, run_name: str
 ) -> tuple[CompiledStateGraph, RunnableConfig]:
     """Build the fill graph and the config that keys a run's saved state.
 
     Args:
         run_id: The run's id; the checkpointer saves and loads the run's
             state under it.
+        run_name: The name of this part of the run in the trace, e.g.
+            'Solantis planning'.
 
     Returns:
         The compiled graph and its config, e.g. (graph, {'configurable':
@@ -180,7 +182,7 @@ def build_graph_and_config(
         # internal loops
         'recursion_limit': 200,
         # metadata for tracing
-        'run_name': 'Solantis fill run',
+        'run_name': run_name,
         'metadata': {
             'app_version': settings.app_version,
             **prompt_versions,
@@ -337,7 +339,8 @@ def stream_fill_graph(
 
     graph_state = FillGraphState(input_state=input_state)
     run_id = graph_state.input_state.run_id
-    graph, cfg = build_graph_and_config(run_id)
+    # a new run plans and pauses at plan review, so its trace is the planning
+    graph, cfg = build_graph_and_config(run_id, 'Solantis planning')
     log.info(
         '🚀 [run] start run_id=%s app_version=%s',
         run_id,
@@ -438,7 +441,8 @@ def stream_resumed_run(reply: dict[str, Any]) -> dict[str, Any]:
     run_id = reply['run_id']
     # get the compiled graph, which holds no run data, and the config that
     # points it to this run's saved state in Redis
-    graph, cfg = build_graph_and_config(run_id)
+    # a resumed run runs the approved plan, so its trace is the execution
+    graph, cfg = build_graph_and_config(run_id, 'Solantis execution')
     # load the run's state snapshot; it holds an interrupt only while the
     # run waits at a gate
     snapshot = graph.get_state(cfg)
