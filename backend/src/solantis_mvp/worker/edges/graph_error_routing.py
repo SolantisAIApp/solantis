@@ -24,7 +24,19 @@ def route_on_error(
         error_node.
     """
 
-    def route(state: FillGraphState | PipelineBuilderState) -> str:
+    def check_for_error(state: FillGraphState | PipelineBuilderState) -> str:
+        """Pick the node to run next, after the node this check follows.
+
+        LangGraph calls this with the state each time that node finishes.
+        It keeps the next_node and error_node of the route_on_error call
+        that made it, and LangGraph names its trace entry after it.
+
+        Args:
+            state: The graph state after the node ran.
+
+        Returns:
+            error_node when the node set an error, else next_node.
+        """
         return error_node if state.error is not None else next_node
 
-    return route
+    return check_for_error

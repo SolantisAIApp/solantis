@@ -19,6 +19,7 @@ from solantis_mvp.helpers.file_storage import (
 from solantis_mvp.redis import paused_runs
 from solantis_mvp.schemas.graph_response import GraphResponse, HumanGatePayload
 from solantis_mvp.worker.config import checkpoint_redis_settings
+from solantis_mvp.worker.config import settings as worker_settings
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.graph.fill_graph.build_graph import (
     build_fill_graph,
@@ -161,6 +162,17 @@ def build_graph_and_config(
     # state; built once per worker process, later calls reuse it
     graph = build_fill_graph(checkpoint_redis_settings)
 
+    # the worker settings hold one field per prompt, read from its
+    # *_PROMPT_VERSION env var, e.g. planner_system_prompt_version='13';
+    # these are the versions the nodes load their prompts by
+    prompt_versions = worker_settings.model_dump(
+        include={
+            name
+            for name in type(worker_settings).model_fields
+            if name.endswith('_prompt_version')
+        }
+    )
+
     cfg: RunnableConfig = {
         # the checkpointer keys the run's state by thread_id
         'configurable': {'thread_id': run_id},
@@ -169,7 +181,10 @@ def build_graph_and_config(
         'recursion_limit': 200,
         # metadata for tracing
         'run_name': 'Solantis fill run',
-        'metadata': {'app_version': settings.app_version},
+        'metadata': {
+            'app_version': settings.app_version,
+            **prompt_versions,
+        },
         'tags': [f'v{settings.app_version}'],
     }
     return graph, cfg
