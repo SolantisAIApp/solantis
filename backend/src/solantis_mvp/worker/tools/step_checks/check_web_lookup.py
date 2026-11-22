@@ -884,7 +884,7 @@ def _count_web_lookup_results(
         # reads it, and null when it does not read, e.g. "about 1M" for a
         # number column
         found_value = _cast_to_column(
-            pl.col(column), pl.String, target_schema[column]
+            pl.col(column), pl.String(), target_schema[column]
         ).alias('__found')
         # the site of the page extract cites for the value, from the URL
         # column extract returns next to it; the regex matches the host
@@ -998,27 +998,32 @@ def _count_web_lookup_results(
 
         # a found key fills all its missing cells, so every count below is
         # in cells, each key weighted by its missing count
-        target_requested_cells = target_keys_df[missing_count_column_name].sum()
+        target_requested_cells = int(
+            target_keys_df[missing_count_column_name].sum()
+        )
         # the found sample keys' cells, exact, and the untested keys' cells
         # that count as filled, an estimate
-        target_filled_cells = (
+        target_filled_cells = int(
             sample_found_keys_df[missing_count_column_name].sum()
-            + target_untested_keys_filled_df[missing_count_column_name].sum()
-        )
+        ) + int(target_untested_keys_filled_df[missing_count_column_name].sum())
         # the filled cells whose key a parent fills, so they wait for it
-        target_filled_using_parent_values_cells = (
+        target_filled_using_parent_values_cells = int(
             target_untested_keys_filled_df.filter(
                 pl.col('__key_filled_by_parent')
             )[missing_count_column_name].sum()
         )
         # the sample cells the web found no value for, and those of them
         # whose request returned no page
-        sample_failed_cells = sample_keys_df.filter(
-            pl.col('__found').is_null()
-        )[missing_count_column_name].sum()
-        sample_no_page_cells = sample_keys_df.filter(
-            ~pl.col('__page_returned')
-        )[missing_count_column_name].sum()
+        sample_failed_cells = int(
+            sample_keys_df.filter(pl.col('__found').is_null())[
+                missing_count_column_name
+            ].sum()
+        )
+        sample_no_page_cells = int(
+            sample_keys_df.filter(~pl.col('__page_returned'))[
+                missing_count_column_name
+            ].sum()
+        )
         # the target cells not counted as filled, sample and untested alike
         target_not_filled_cells = target_requested_cells - target_filled_cells
         # the sample's no-page share of its failed cells, applied to the
@@ -1560,7 +1565,7 @@ def _pick_web_lookup_examples(
             .with_columns(
                 _cast_to_column(
                     pl.col(target_column),
-                    pl.String,
+                    pl.String(),
                     target_schema[target_column],
                 ).alias(f'__found_{target_column}')
                 for target_column in target_columns
@@ -1763,7 +1768,7 @@ def _pick_web_lookup_examples(
                 *(filter_columns if excluded_by_filter else []),
                 *target_columns,
             ]
-            web_values = {}
+            web_values: dict[str, Any] = {}
             for column in target_columns:
                 web_values[column] = None
                 web_values[f'{column}_url'] = None

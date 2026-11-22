@@ -190,7 +190,7 @@ def _join_target_to_source(
     ]
     source_by_key_lf = (
         # the source's keys under the shared key names, and its value columns
-        source_lf.select(source_key_exprs + value_columns)
+        source_lf.select(*source_key_exprs, *value_columns)
         # a source row with an empty key part matches no target row
         .drop_nulls(key_names)
         # one group per key, holding all source rows of that key
@@ -254,7 +254,7 @@ def _join_target_to_source(
     per_column_exprs = []
     for target_column, source_column in zip(target_columns, source_columns):
         source_values = pl.col(f'__values_{source_column}').fill_null(0)
-        fill_value = pl.when(source_values == 1).then(
+        fill_value: pl.Expr = pl.when(source_values == 1).then(
             pl.col(f'__first_{source_column}')
         )
         known_value = pl.col(target_column)
