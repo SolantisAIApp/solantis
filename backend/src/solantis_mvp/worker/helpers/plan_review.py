@@ -128,8 +128,8 @@ def build_plan_facts(
         # why
         unfilled_by_column = {}
         # one not_filled entry per target column of the step, from its check
-        for unfilled in step.not_filled:
-            unfilled_by_column[unfilled.column] = unfilled
+        for not_filled_entry in step.not_filled:
+            unfilled_by_column[not_filled_entry.column] = not_filled_entry
 
         columns_filled = []
         for column in step.target_columns:
@@ -159,13 +159,13 @@ def build_plan_facts(
             if unfilled and missing_after > 0:
                 # the cause names ordered by their cell counts, the cause
                 # with the most cells first
-                for cause in sorted(
-                    unfilled.causes, key=unfilled.causes.get, reverse=True
+                for cause, count in sorted(
+                    unfilled.causes.items(),
+                    key=lambda cause_count: cause_count[1],
+                    reverse=True,
                 ):
                     not_filled_causes.append(
-                        NotFilledCause(
-                            cause=cause, count=unfilled.causes[cause]
-                        )
+                        NotFilledCause(cause=cause, count=count)
                     )
             columns_filled.append(
                 StepColumnFacts(
