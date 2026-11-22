@@ -27,20 +27,20 @@ ipykernel = "^7.2.0"
 fastapi = "^0.116.1"
 uvicorn = {extras = ["standard"], version = "^0.35.0"}
 pydantic-settings = "^2.10.1"
-langgraph = "^0.6.6"
+langgraph = "^1.2.24"
 celery = "^5.5.3"
-langgraph-checkpoint = "^2.1.1"
-redisvl = "^0.8.1"
+langgraph-checkpoint = "^4.3.2"
+redisvl = "^0.32.1"
 redis = ">=6.2.0,<7.0.0"
-langgraph-checkpoint-redis = "^0.1.1"
+langgraph-checkpoint-redis = "^0.6.0"
 gcsfs = "^2025.7.0"
 polars = "^1.44.2"
 fsspec = "^2025.7.0"
 s3fs = "^2025.7.0"
 boto3 = "^1.41.5"
 python-multipart = "^0.0.20"
-langchain-openai = "^1.1.0"
-langchain-anthropic = "^1.2.0"
+langchain-openai = "^1.8.5"
+langchain-anthropic = "^1.7.12"
 tavily-python = "^0.5"
 
 # TODO: split into [tool.poetry.group.graph] / [tool.poetry.group.sandbox]
@@ -57,6 +57,8 @@ tiktoken = "^0.12.0"
 nbformat = "^5.10"
 papermill = {extras = ["s3"], version = "^2.6"}
 jupytext = "^1.16"
+langsmith = "^0.16.0"
+langchain-core = "^1.8.4"
 
 [build-system]
 requires = ['poetry-core>=2.0.0,<3.0.0']
