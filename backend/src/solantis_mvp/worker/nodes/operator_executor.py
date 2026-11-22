@@ -1,4 +1,5 @@
-"""Executor node: runs the completed notebook and handles pass/fail routing.
+"""Operator executor node: runs an operator step's notebook and handles
+pass/fail routing.
 
 On success, routes to step_dispatcher with status='completed'.
 On failure with code_attempts below the limit, routes back to
@@ -16,7 +17,11 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     measure_node_runtime,
     record_notebook_costs,
 )
-from solantis_mvp.worker.helpers.notebook_executor import run_notebook
+from solantis_mvp.worker.helpers.notebook_executor import (
+    mark_trace_entry_failed,
+    open_step_trace_entry,
+    run_notebook,
+)
 from solantis_mvp.worker.schemas.step_execution import (
     CodeAttempt,
     StepStatus,
@@ -25,14 +30,27 @@ from solantis_mvp.worker.schemas.step_execution import (
 
 log = logging.getLogger('solantis.graph')
 
-# code attempts per step: the executor's run, then the engineer's fix; the
-# engineer never sends a step back here, so reaching the limit is only a
-# safety net that routes to step_dispatcher with status='failed'
+# code attempts per step: the operator executor's run, then the engineer's
+# fix; the engineer never sends a step back here, so reaching the limit is
+# only a safety net that routes to step_dispatcher with status='failed'
 MAX_CODE_ATTEMPTS = 2
 
 
-@measure_node_runtime('executor')
-def executor(worker_state: StepWorkerState) -> Command:
+@measure_node_runtime('operator_executor')
+def operator_executor(worker_state: StepWorkerState) -> Command:
+    """Run the operator step under the step's trace entry.
+
+    Args:
+        worker_state: StepWorkerState with notebook_uri set.
+
+    Returns:
+        What execute_operator_step returns.
+    """
+    with open_step_trace_entry(worker_state.step):
+        return execute_operator_step(worker_state)
+
+
+def execute_operator_step(worker_state: StepWorkerState) -> Command:
     """Execute the notebook and route based on the result.
 
     Args:
@@ -47,11 +65,11 @@ def executor(worker_state: StepWorkerState) -> Command:
     if worker_state.notebook_uri is None:
         raise ValueError(
             f'step {step.step_id}: notebook_uri is not set — '
-            'engineer must set it before executor runs'
+            'engineer must set it before operator_executor runs'
         )
 
     log.info(
-        '🚀 [executor] step=%r notebook=%r attempts_so_far=%d',
+        '🚀 [operator_executor] step=%r notebook=%r attempts_so_far=%d',
         step.step_id,
         worker_state.notebook_uri,
         len(worker_state.code_attempts),
@@ -78,7 +96,9 @@ def executor(worker_state: StepWorkerState) -> Command:
         parameters=parameters,
     )
     # the notebook's LLM calls and web requests go to the run's cost table
-    record_notebook_costs('executor', result.pop('notebook_costs', None))
+    record_notebook_costs(
+        'operator_executor', result.pop('notebook_costs', None)
+    )
     execution_passed = result.get('passed', False)
     execution_error = result.get('error', 'Unknown execution error')
     cell_index = result.get('cell_index', -1)
@@ -96,7 +116,7 @@ def executor(worker_state: StepWorkerState) -> Command:
             )
         )
         log.info(
-            '✅ [executor] step=%r notebook execution passed',
+            '✅ [operator_executor] step=%r notebook execution passed',
             step.step_id,
         )
         return Command(
@@ -124,7 +144,7 @@ def executor(worker_state: StepWorkerState) -> Command:
         # the error appended to code_attempts so it can compose
         # the correction prompt
         log.warning(
-            '⚠️  [executor] step=%r failed (attempt %d/%d), '
+            '⚠️  [operator_executor] step=%r failed (attempt %d/%d), '
             'routing back to engineer: %s',
             step.step_id,
             len(updated_attempts),
@@ -140,10 +160,14 @@ def executor(worker_state: StepWorkerState) -> Command:
 
     # retry limit reached — give up and signal failure to step_dispatcher
     log.error(
-        '❌ [executor] step=%r failed after %d attempts, giving up: %s',
+        '❌ [operator_executor] step=%r failed after %d attempts, '
+        'giving up: %s',
         step.step_id,
         len(updated_attempts),
         execution_error[:200],
+    )
+    mark_trace_entry_failed(
+        f'Execution failed in cell {cell_index}: {execution_error}'
     )
     return Command(
         goto='step_dispatcher',

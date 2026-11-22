@@ -1,12 +1,16 @@
 """Read missing values out of fetched web pages."""
 
+import json
 import logging
+import os
 import re
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional, cast
 
 import polars as pl
 from langchain_anthropic import ChatAnthropic
+from langchain_core.tracers.langchain import wait_for_all_tracers
+from langsmith.run_helpers import tracing_context
+from langsmith.utils import ContextThreadPoolExecutor
 from pydantic import BaseModel, Field
 
 from solantis_operators.web_lookup.fetch import (
@@ -385,9 +389,9 @@ def _extract_values_from_pages(
         # raw, parsed and parsing_error
         reply = cast(
             dict[str, Any],
-            llm.with_structured_output(Answers, include_raw=True).invoke(
-                [('system', SYSTEM_PROMPT), ('human', task)]
-            ),
+            llm.with_structured_output(Answers, include_raw=True)
+            .with_config(run_name='extract values from page')
+            .invoke([('system', SYSTEM_PROMPT), ('human', task)]),
         )
     except Exception as exc:
         log.warning(
@@ -560,7 +564,7 @@ def _fill_empty_values_from_top_pages(
         # open this round's pages at once and ask the extract LLM for the
         # values of each page's empty rows, e.g. each search's first page in
         # the first round
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        with ContextThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             pending_reads = [
                 pool.submit(
                     _extract_values_from_top_page,
@@ -695,37 +699,44 @@ def extract(
             MAX_PAGE_READS,
         )
 
-    llm = ChatAnthropic(  # type: ignore[call-arg]
-        model=EXTRACT_MODEL, temperature=0.0, max_retries=3
-    )
-    # run the calls MAX_WORKERS at a time
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        # start one call per group of key values sharing pages
-        pending_calls = [
-            pool.submit(
-                _extract_values_from_pages,
+    trace_parent = os.environ.get('NOTEBOOK_TRACE_PARENT')
+    try:
+        with tracing_context(
+            parent=json.loads(trace_parent) if trace_parent else None
+        ):
+            llm = ChatAnthropic(  # type: ignore[call-arg]
+                model=EXTRACT_MODEL, temperature=0.0, max_retries=3
+            )
+            # run the calls MAX_WORKERS at a time
+            with ContextThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+                # start one call per group of key values sharing pages
+                pending_calls = [
+                    pool.submit(
+                        _extract_values_from_pages,
+                        llm,
+                        key_columns,
+                        key_values,
+                        pages,
+                        extract_instructions,
+                    )
+                    for key_values, pages in zip(call_key_values, call_pages)
+                ]
+                # wait for each call and collect its rows, in call order
+                rows_per_call = [call.result() for call in pending_calls]
+
+            # fill the empty values the snippets did not hold by reading 1 to
+            # 3 of a search's result pages in order, stopping at the first
+            # page that holds them, within the page reads left
+            rows_per_call = _fill_empty_values_from_top_pages(
                 llm,
                 key_columns,
-                key_values,
-                pages,
+                rows_per_call,
+                call_pages,
                 extract_instructions,
+                MAX_PAGE_READS - page_reads,
             )
-            for key_values, pages in zip(call_key_values, call_pages)
-        ]
-        # wait for each call and collect its rows, in call order
-        rows_per_call = [call.result() for call in pending_calls]
-
-    # fill the empty values the snippets did not hold by reading 1 to 3 of a
-    # search's result pages in order, stopping at the first page that holds
-    # them, within the page reads left
-    rows_per_call = _fill_empty_values_from_top_pages(
-        llm,
-        key_columns,
-        rows_per_call,
-        call_pages,
-        extract_instructions,
-        MAX_PAGE_READS - page_reads,
-    )
+    finally:
+        wait_for_all_tracers()
 
     # output column types: key columns as in fetched, so the join onto the
     # target matches; values and URLs as strings, e.g.

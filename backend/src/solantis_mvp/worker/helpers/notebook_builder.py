@@ -122,6 +122,12 @@ counts = (
 )
 
 for column in TARGET_COLUMNS:
+    print(
+        f'{column}: {counts[f"{column} empty"]} empty, '
+        f'{counts[f"{column} filled"]} filled'
+    )
+
+for column in TARGET_COLUMNS:
     assert counts[f'{column} changed'] == 0, (
         f'{column}: {counts[f"{column} changed"]} existing values '
         'changed, fill only the empty cells'
