@@ -49,7 +49,7 @@ All of stage 1 comes before any eval work.
 GitHub: feature #523 Processing UX, stories #550 Run event backbone, #551 Graph structured
 event emission, #552 Human-phrased messages and #553 Dataset preview filling in. All code is
 on the branch `feat/live-progress-ui`, and its pull request says `Closes #550, #551, #552,
-#553`. Steps 7 to 10 have no story.
+#553`. Steps 7 to 11 have no story.
 
 1. **Alex knows what every uncommitted file does.** (#550 to #553) A walkthrough of the uncommitted work in
    the order it was added, with a short reason why each piece was added: the Redis list of
@@ -65,21 +65,25 @@ on the branch `feat/live-progress-ui`, and its pull request says `Closes #550, #
 4. **Lines no longer vanish without reason.** (#552) One rule decides what is on screen at each
    moment of planning.
 5. **A plan that needs another attempt does not look like a failure.** (#552) The "Solantis is
-   improving your plan" state is replaced by a message that says what is being checked. The
-   real fix, fewer failed attempts, comes in stage 3.
+   improving your plan" title becomes "Refining your plan", with the line "A few quick
+   corrections so it meets our quality standards." The real fix, fewer failed attempts, comes
+   in stage 3.
 6. **The user watches their own data fill in during execution.** (#551, #553) The execution
-   view of #553 with the events it needs from #551: a preview of the user's rows that fills in as steps
-   finish, a color per running step shared with the columns it fills, each step with how many
-   cells it is filling and has filled, failed steps with how many cells stay empty and why,
-   and a running total of finished steps.
-7. **The submit button responds at once.** First diagnose what makes it slow, then fix that.
-8. **The user is told when the web request limit cuts a fill short.** The planner's web lookup
+   view of #553 with the events it needs from #551, as in the mockup
+   `claude_scratchpad/mockups/execution_view.html`: a preview of the user's rows that fills in
+   as steps finish, a color per running step shared with the columns it fills, each step with
+   how many cells it is filling and has filled, and a running total of finished steps. A step
+   that fills nothing or only part shows only its counts; why is shown on the result page.
+7. **The result page shows what stayed empty and why.** The reasons the progress page leaves
+   out are shown with the result. What exactly improves is worked out with a mockup first.
+8. **The submit button responds at once.** First diagnose what makes it slow, then fix that.
+9. **The user is told when the web request limit cuts a fill short.** The planner's web lookup
    check reports the cells over the limit, plan review shows them before Approve, and the
    summary states them after the run. No silent partial fill.
-9. **The translator's first draft passes its checks.** It failed in three of the demo dataset
+10. **The translator's first draft passes its checks.** It failed in three of the demo dataset
    runs, so a prompt rule for `rows_filled` and `source_usage` fixes it now instead of after
    the baseline.
-10. **The UX release is live.** Stage 1 ships as its own release, before any eval work:
+11. **The UX release is live.** Stage 1 ships as its own release, before any eval work:
     staging deploy, mobile test, production deploy, and the check that the worker wake-up
     removes the upload delay. Release steps and rollback follow the 0.3.0 plan.
 
@@ -114,6 +118,9 @@ tracing & evaluation, and each step here names its story once it exists.
    datasets as a retrieval source); where each lives (S3, LangSmith or both); what privacy
    allows; and which writes we can drop to save cost. What we know reuse needs is never
    deleted, and more can be kept later. Expiry rules and the privacy policy follow from it.
+   The data in Redis is part of this assessment: what each key holds, for how long, and
+   whether it should. For example, the run events keep a few of the user's rows (the dataset
+   preview of the UX release) for 24 hours after the run's last event.
 7. **One command runs a dataset several times and stores the results.** The harness submits,
    approves the gate, collects the outputs, calls the evaluators, and writes results in a
    format that can be compared across versions and over time.
