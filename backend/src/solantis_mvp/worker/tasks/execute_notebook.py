@@ -2,12 +2,14 @@
 
 Runs on the 'sandbox' queue, a shared isolated worker pool for heavy
 or LLM-driven compute (this task plus run_sql_query). Both the coding
-engineer's validate tool and the executor node dispatch work here via
+engineer's validate tool and the operator_executor node dispatch work here via
 the notebook_executor helper.
 """
 
 import ast
+import json
 import logging
+import os
 import re
 import traceback
 from pathlib import Path
@@ -40,6 +42,10 @@ MAX_ERROR_TRACE_CHARS = 8000
 # terminal color codes in Papermill's trace: ESC, '[', digits and ';',
 # then 'm', e.g. '\x1b[0;31mKeyError\x1b[0m' → 'KeyError' once removed
 ANSI_COLOR_PATTERN = re.compile(r'\x1b\[[0-9;]*m')
+# the trace entry of the step running this notebook, so the LLM calls made
+# in the notebook show under that step, e.g.
+# '{"langsmith-trace": "2026...Z9f1c..."}'
+TRACE_PARENT_ENV_VAR = 'NOTEBOOK_TRACE_PARENT'
 
 
 def _format_error_trace(error: PapermillExecutionError) -> str:
@@ -92,6 +98,50 @@ def _read_notebook_costs(nb: nbformat.NotebookNode) -> dict:
     return find_notebook_costs('\n'.join(printed))
 
 
+def _read_cell_runs(nb: nbformat.NotebookNode) -> list[dict]:
+    """Read how each code cell of an executed notebook ran, for its trace.
+
+    Args:
+        nb: The executed notebook, with Papermill's metadata on each cell.
+
+    Returns:
+        One cell run per code cell, in order. A cell that never ran is
+        'pending' with no times. Example:
+            [{"tag": "code", "start_time": "2026-11-21T14:00:01.2Z",
+              "end_time": "2026-11-21T14:00:41.9Z", "status": "completed"},
+             {"tag": "validation", ..., "status": "completed",
+              "stdout": "ticker: 3 empty, 2 filled\\n"}]
+    """
+    cell_runs = []
+    for cell in nb.cells:
+        if cell.cell_type != 'code':
+            continue
+        papermill = cell.metadata.get('papermill', {})
+        tags = cell.metadata.get('tags') or [None]
+        cell_run = {
+            'tag': tags[0],
+            'start_time': papermill.get('start_time'),
+            'end_time': papermill.get('end_time'),
+            'status': papermill.get('status'),
+        }
+        if cell_run['tag'] == 'validation':
+            # the validation cell's printed counts, e.g. 'ticker: 3 empty,
+            # 2 filled'. A cell's outputs also hold errors and results, so
+            # only the printed text, a 'stream' named 'stdout', is kept
+            printed = []
+            for output in cell.get('outputs', []):
+                if (
+                    output.get('output_type') == 'stream'
+                    and output.get('name') == 'stdout'
+                ):
+                    # a string, or a list of lines in an older notebook format
+                    text = output.get('text', '')
+                    printed.append(''.join(text))
+            cell_run['stdout'] = ''.join(printed)
+        cell_runs.append(cell_run)
+    return cell_runs
+
+
 def _syntax_check_cells(nb: nbformat.NotebookNode) -> dict | None:
     """Run ast.parse on all code cells as a fast pre-execution check.
 
@@ -128,6 +178,7 @@ def execute_notebook(
     user_id: str,
     run_id: str,
     parameters: dict | None = None,
+    trace_headers: dict | None = None,
 ) -> dict:
     """Execute a notebook via Papermill in an isolated kernel.
 
@@ -143,11 +194,14 @@ def execute_notebook(
         parameters: If set, passed to Papermill to override defaults
             declared in the parameters-tagged cell. Typical keys:
             input_path, output_path, dataset_profile.
+        trace_headers: The trace entry of the step running this notebook,
+            when tracing is on.
 
     Returns:
-        {"passed": True, "notebook_costs": dict} on success.
-        {"passed": False, "cell_index": int, "error": str} on failure,
-        with "notebook_costs" when the notebook ran up to a failed cell.
+        {"passed": True, "notebook_costs": dict, "cell_runs": list} on
+        success. {"passed": False, "cell_index": int, "error": str} on
+        failure, with "notebook_costs" and "cell_runs" when the notebook
+        ran up to a failed cell.
     """
     bucket = _settings.aws_data_bucket
     # locally both workers share /tmp, so the sandbox keeps its notebook
@@ -186,6 +240,11 @@ def execute_notebook(
         executed_s3_key = build_executed_notebook_key(notebook_s3_key)
         output_path = f's3://{bucket}/{executed_s3_key}'
 
+        # makes the graph worker's trace entry for this step available to the
+        # notebook's kernel, which starts with this worker's env vars
+        if trace_headers is not None:
+            os.environ[TRACE_PARENT_ENV_VAR] = json.dumps(trace_headers)
+
         executed_nb = pm.execute_notebook(
             notebook_path,
             output_path,
@@ -199,6 +258,9 @@ def execute_notebook(
         return {
             'passed': True,
             'notebook_costs': _read_notebook_costs(executed_nb),
+            # each cell's tag, start and end time and status, plus the
+            # validation cell's fill counts
+            'cell_runs': _read_cell_runs(executed_nb),
         }
 
     except PapermillExecutionError as exc:
@@ -212,6 +274,7 @@ def execute_notebook(
         try:
             executed_nb = pm.iorw.load_notebook_node(output_path)
             failed_result['notebook_costs'] = _read_notebook_costs(executed_nb)
+            failed_result['cell_runs'] = _read_cell_runs(executed_nb)
         except Exception as read_error:
             log.warning(
                 'could not read the costs of failed notebook %s: %s',
@@ -237,3 +300,5 @@ def execute_notebook(
         # executed copy is in S3, where the engineer reads it back to fix a
         # failed step, and the next execution downloads the notebook anew
         delete_run_tmp_file(notebook_path)
+        # the next notebook on this worker may belong to another step
+        os.environ.pop(TRACE_PARENT_ENV_VAR, None)

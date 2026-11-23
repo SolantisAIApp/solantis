@@ -3,6 +3,7 @@
 import json
 import logging
 import time
+from typing import Any, cast
 
 from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
@@ -116,7 +117,9 @@ def translator(state: PipelineBuilderState) -> dict:
         # user never sees the plan written for the engineer instead; the
         # client already retried it 3 times, so this is the 4th failure
         try:
-            output = llm.invoke(messages)
+            # with include_raw=True the reply is always a dict with the keys
+            # raw, parsed and parsing_error
+            output = cast(dict[str, Any], llm.invoke(messages))
         except Exception as exc:
             log.exception('⚠️ [translator] LLM call failed')
             return {

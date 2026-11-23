@@ -21,7 +21,11 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     record_llm_call,
 )
 from solantis_mvp.worker.helpers.llm_config import get_engineer_llm
-from solantis_mvp.worker.helpers.notebook_executor import load_executed_notebook
+from solantis_mvp.worker.helpers.notebook_executor import (
+    load_executed_notebook,
+    mark_trace_entry_failed,
+    open_step_trace_entry,
+)
 from solantis_mvp.worker.helpers.operators import (
     find_operator,
     write_operator_functions_text,
@@ -317,14 +321,28 @@ def _run_engineer_agent_loop(
 
 @measure_node_runtime('engineer')
 def engineer(worker_state: StepWorkerState) -> Command:
+    """Write the step's code under the step's trace entry.
+
+    Args:
+        worker_state: StepWorkerState with notebook_uri set by the
+            notebook scaffolder.
+
+    Returns:
+        What run_engineer_step returns.
+    """
+    with open_step_trace_entry(worker_state.step):
+        return run_engineer_step(worker_state)
+
+
+def run_engineer_step(worker_state: StepWorkerState) -> Command:
     """Write step code into the step notebook via an LLM agent.
 
     For an engineer step, runs the agent on the notebook the scaffolder
     built, and when that loop does not pass, runs a second loop with a
-    fresh context and the fix prompt. For an operator step the executor
-    ran and saw fail, runs one loop with the operator fix prompt. When
-    validate passes, the output dataset is written and the step is
-    completed; otherwise the step is failed.
+    fresh context and the fix prompt. For an operator step
+    operator_executor ran and saw fail, runs one loop with the operator
+    fix prompt. When validate passes, the output dataset is written and
+    the step is completed; otherwise the step is failed.
 
     Args:
         worker_state: StepWorkerState with notebook_uri set by the
@@ -343,7 +361,7 @@ def engineer(worker_state: StepWorkerState) -> Command:
         is_correction,
     )
 
-    # an operator step back from the executor with an error: the engineer
+    # an operator step back from operator_executor with an error: the engineer
     # fixes the failed run's notebook, which shows every output up to the
     # error, and can read the operator's code
     operator = find_operator(step)
@@ -406,8 +424,8 @@ def engineer(worker_state: StepWorkerState) -> Command:
         'run_id': worker_state.run_id,
     }
 
-    # on re-entry after executor failure, build correction context
-    # from the last code attempt's error. The executor stores the
+    # on re-entry after operator_executor failure, build correction context
+    # from the last code attempt's error. operator_executor stores the
     # traceback in CodeAttempt.error and the failing cell index in
     # CodeAttempt.cell_index.
     correction_context = None
@@ -421,7 +439,7 @@ def engineer(worker_state: StepWorkerState) -> Command:
         }
 
     # loop 1: the engineer writes the step's code, or on a fix, fixes the
-    # notebook the executor ran
+    # notebook operator_executor ran
     loop_result = _run_engineer_agent_loop(
         llm=llm_with_tools,
         tools=tools,
@@ -513,6 +531,9 @@ def engineer(worker_state: StepWorkerState) -> Command:
 
     # no loop passed: the step fails with the last error trace, or the
     # reason in words when no validate run failed
+    mark_trace_entry_failed(
+        loop_result.last_error or loop_result.failure_reason or 'step failed'
+    )
     return Command(
         goto='step_dispatcher',
         update={

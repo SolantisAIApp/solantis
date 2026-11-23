@@ -19,7 +19,11 @@ from solantis_mvp.worker.nodes.graph_output_handler import (
 from solantis_mvp.worker.nodes.load_null_profiler import load_null_profiler
 from solantis_mvp.worker.nodes.profiler import profiler
 from solantis_mvp.worker.nodes.sampler import sampler
-from solantis_mvp.worker.schemas.state import FillGraphState
+from solantis_mvp.worker.schemas.state import (
+    FillGraphState,
+    PipelineBuilderState,
+)
+from solantis_mvp.worker.schemas.step_execution import StepWorkerState
 
 # module-level cache so the graph is built once per worker process
 _graph: Optional[CompiledStateGraph] = None
@@ -78,6 +82,10 @@ def build_fill_graph(
     builder.add_edge('confidence_scorer', 'graph_output_handler')
     builder.add_edge('graph_output_handler', END)
 
-    checkpointer = get_checkpointer(redis_settings)
+    # the checkpointer only loads back the classes declared in the graph state
+    checkpointer = get_checkpointer(
+        redis_settings,
+        (FillGraphState, PipelineBuilderState, StepWorkerState),
+    )
     _graph = builder.compile(checkpointer=checkpointer, debug=debug)
     return _graph

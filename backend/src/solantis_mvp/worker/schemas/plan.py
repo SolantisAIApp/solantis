@@ -1,7 +1,7 @@
 """The fill plan the planner emits and the steps it consists of."""
 
 import json
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, cast
 
 import polars as pl
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
@@ -773,7 +773,9 @@ def _find_step_check_differences(step: Step, check: dict) -> list[str]:
         if name in Step.model_fields:
             plan_value = getattr(step, name)
         elif name == 'formulas':
-            plan_value = step.target_compute_spec.formulas
+            plan_value = cast(
+                TargetComputeSpec, step.target_compute_spec
+            ).formulas
         else:
             plan_value = getattr(step.web_lookup_spec, name)
         check_raw_value = (
@@ -1087,7 +1089,7 @@ class EnrichedPlan(Plan):
     """The plan with every step enriched."""
 
     # the one field it changes, its steps are EnrichedStep instead of Step
-    steps: list[EnrichedStep]
+    steps: list[EnrichedStep]  # type: ignore[assignment]
 
 
 def enrich_plan(plan: Plan, plan_context: Optional[dict]) -> EnrichedPlan:
