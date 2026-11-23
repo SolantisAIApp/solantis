@@ -1,4 +1,4 @@
-# MVP release plan (written 2026-11-18, revised 2026-11-19)
+# MVP release plan (written 2026-11-18, revised 2026-11-23)
 
 ## Context
 
@@ -14,14 +14,16 @@ run on every test dataset we have; until release only the demo dataset has to re
 targets. The other datasets are worked on after release, while Alex shows the product and
 collects feedback, and what users submit then informs new test datasets.
 
-This plan replaces the order of older stories where they conflict. It is the commitment: no
-separate feature or stories are created for it. Each step gets its own brief and is built
-only when Alex says start.
+This plan replaces the order of older stories where they conflict. It is the commitment, and
+it is linked to GitHub: a step that an existing story covers names that story, and the pull
+request of each stage closes the stories it finishes. Steps without a story are tracked here
+only; no extra stories are created for them. Each step gets its own brief and is built only
+when Alex says start.
 
 Where things stand in the code today:
 
-- The live progress page is uncommitted on `feat/532-plan-review-page-ui` and Alex has not
-  reviewed it: 14 changed files and 6 new ones (`git status`).
+- The live progress page is committed on `feat/live-progress-ui` (commit `459d617`) and Alex
+  has not reviewed it yet.
 - Web requests are capped at 100 per fetch call (`DEFAULT_MAX_WEB_REQUESTS` in
   `backend/src/solantis_operators/web_lookup/fetch.py:35`). Requests over the cap are skipped
   with a log line, and the user is told nothing. The cause `'over web request limit'` in
@@ -40,40 +42,54 @@ Where things stand in the code today:
 Alex reads up on evals, tracing, datasets, online evals and the experiment toolkit, from the
 link list given in the conversation. LangSmith is decided. Nothing is built.
 
-## Stage 1. Review of the unreviewed code, then UX fixes
+## Stage 1. UX release: review of the unreviewed code, UX fixes
 
 All of stage 1 comes before any eval work.
 
-1. **Alex knows what every uncommitted file does.** A walkthrough of the uncommitted work in
+GitHub: feature #523 Processing UX, stories #550 Run event backbone, #551 Graph structured
+event emission, #552 Human-phrased messages and #553 Dataset preview filling in. All code is
+on the branch `feat/live-progress-ui`, and its pull request says `Closes #550, #551, #552,
+#553`. Steps 7 to 10 have no story.
+
+1. **Alex knows what every uncommitted file does.** (#550 to #553) A walkthrough of the uncommitted work in
    the order it was added, with a short reason why each piece was added: the Redis list of
    updates, reading the planner's reply while it is written, the planner's activity lines and
    thinking, step statuses and the dataset preview, the API returning events, the page, the
    mobile changes. Alex reviews each piece, and fixes found on the way are made then. The
    code is committed by Alex once reviewed.
-2. **The planning and step execution pages follow one mapped design.** Write down what each
+2. **The planning and step execution pages follow one mapped design.** (#552, #553) Write down what each
    agent does at each moment and what the user wants to know then, and update the mockup
    `claude_scratchpad/mockups/processing_stream.html` from it. Steps 3 to 6 build on this.
-3. **The user understands every progress line.** Event lines are reworded so each says what
+3. **The user understands every progress line.** (#552) Event lines are reworded so each says what
    Solantis is doing to the user's data in plain words.
-4. **Lines no longer vanish without reason.** One rule decides what is on screen at each
+4. **Lines no longer vanish without reason.** (#552) One rule decides what is on screen at each
    moment of planning.
-5. **A plan that needs another attempt does not look like a failure.** The "Solantis is
+5. **A plan that needs another attempt does not look like a failure.** (#552) The "Solantis is
    improving your plan" state is replaced by a message that says what is being checked. The
    real fix, fewer failed attempts, comes in stage 3.
-6. **Running steps show numbers.** Each step shows how many cells it is filling and has
-   filled.
+6. **The user watches their own data fill in during execution.** (#551, #553) The execution
+   view of #553 with the events it needs from #551: a preview of the user's rows that fills in as steps
+   finish, a color per running step shared with the columns it fills, each step with how many
+   cells it is filling and has filled, failed steps with how many cells stay empty and why,
+   and a running total of finished steps.
 7. **The submit button responds at once.** First diagnose what makes it slow, then fix that.
 8. **The user is told when the web request limit cuts a fill short.** The planner's web lookup
    check reports the cells over the limit, plan review shows them before Approve, and the
    summary states them after the run. No silent partial fill.
-
-The worker wake-up can only be confirmed once its code runs in production, so that check
-sits in the release stage.
+9. **The translator's first draft passes its checks.** It failed in three of the demo dataset
+   runs, so a prompt rule for `rows_filled` and `source_usage` fixes it now instead of after
+   the baseline.
+10. **The UX release is live.** Stage 1 ships as its own release, before any eval work:
+    staging deploy, mobile test, production deploy, and the check that the worker wake-up
+    removes the upload delay. Release steps and rollback follow the 0.3.0 plan.
 
 ## Stage 2. Evals and baseline
 
 One step each. The scorer and the results format are built as a standalone package from the
 first step, so the open source repo is the same code Solantis runs.
+
+GitHub: the features and stories for this stage are created under #463 Agentic pipeline
+tracing & evaluation, and each step here names its story once it exists.
 
 1. **The MVP targets are fixed before anything runs.** Revise the existing objectives
    (accuracy at least 85%, recall at least 70%, fabrication at most 3%, non-destructiveness
@@ -89,25 +105,34 @@ first step, so the open source repo is the same code Solantis runs.
    and returns accuracy, recall, fabrication and non-destructiveness.
 5. **The demo dataset is a complete eval example.** Ground truth (exists), expected plan and
    steps, expected text reply, taken from `positions_fill_sources.md`.
-6. **One command runs a dataset several times and stores the results.** The harness submits,
+6. **We keep the run data we need, and nothing else.** Done once we know what we want to
+   evaluate and which data that needs. Today every run's uploads, step outputs and results
+   stay in the prod S3 bucket forever, and debug logs keep dataset rows in CloudWatch for 14
+   days, while the privacy policy says uploaded data is deleted after the task. A proper
+   assessment comes first, not a quick expiry rule: what we want to analyze about runs, what
+   the evals need, and what the reuse of solved work needs (stored plans, pipelines and
+   datasets as a retrieval source); where each lives (S3, LangSmith or both); what privacy
+   allows; and which writes we can drop to save cost. What we know reuse needs is never
+   deleted, and more can be kept later. Expiry rules and the privacy policy follow from it.
+7. **One command runs a dataset several times and stores the results.** The harness submits,
    approves the gate, collects the outputs, calls the evaluators, and writes results in a
    format that can be compared across versions and over time.
-7. **The plan is scored.** Are the right fill strategies chosen for the right columns, and are
+8. **The plan is scored.** Are the right fill strategies chosen for the right columns, and are
    the steps defined right.
-8. **The pipeline is scored.** Solantis builds a data pipeline for every run (the notebooks
+9. **The pipeline is scored.** Solantis builds a data pipeline for every run (the notebooks
    that fill the data). This dimension is measured from the start, on the one pipeline task
    Solantis does today: does the pipeline run, does it produce the right table, are its steps
    the right ones, and does it avoid typing values into code. It widens as Solantis learns to
    build other pipelines.
-9. **The agents' paths are scored.** Trajectory evaluators for the planner and the engineer:
-   tool calls, order, repeats, where they got stuck.
-10. **The text reply is checked against what really happened.** The summary and the plan text
+10. **The agents' paths are scored.** Trajectory evaluators for the planner and the engineer:
+    tool calls, order, repeats, where they got stuck.
+11. **The text reply is checked against what really happened.** The summary and the plan text
     are compared with the actual fills.
-11. **The other test datasets are complete eval examples.** Ground truth is added where
+12. **The other test datasets are complete eval examples.** Ground truth is added where
     missing.
-12. **The baseline exists for every test dataset.** Several runs each, results stored,
+13. **The baseline exists for every test dataset.** Several runs each, results stored,
     failures grouped by type.
-13. **We know how to run each public benchmark.** I have read only summaries, so this is a
+14. **We know how to run each public benchmark.** I have read only summaries, so this is a
     research step first: per benchmark, what the task and its own score are, whether the
     licence allows publishing results, and how it plugs into the harness. Candidates:
     WideSearch (web fill of tables), the Mangussi et al. datasets (statistical fills),
@@ -117,9 +142,9 @@ first step, so the open source repo is the same code Solantis runs.
     are added next to it. The ideal is to run a benchmark as it is. Where one does not fully
     apply to Solantis, it still serves as inspiration: we take from it how to evaluate that
     kind of task and build our own version.
-14. **Solantis has results on the benchmarks that fit.** Run them through the harness as
-    defined in step 13. ELT-Bench and KramaBench may need pipeline abilities Solantis does not
-    have yet; step 13 says which tasks are in reach now.
+15. **Solantis has results on the benchmarks that fit.** Run them through the harness as
+    defined in step 14. ELT-Bench and KramaBench may need pipeline abilities Solantis does not
+    have yet; step 14 says which tasks are in reach now.
 
 ## Stage 3. Improvements chosen from results
 
@@ -129,7 +154,12 @@ order, context reduction and summarization, orchestration, planner subagents, sk
 choice. Work continues on the demo dataset until it meets the targets of stage 2 step 1. The
 harness is improved along the way whenever a result cannot be explained with what it measures.
 
-## Stage 4. Release
+Already known and fixed in this stage: **the confidence a user sees matches how sure Solantis
+really is.** Today a correct copy, join or formula fill drops to 60% when it lies outside the
+range of the column's other values. The rules for scoring each kind of fill are worked out
+first; the starting idea is that being an outlier no longer marks down an exact fill.
+
+## Stage 4. Eval release
 
 1. **Live runs are scored.** Online evaluators on production runs, without ground truth.
 2. **Alex is alerted when something goes wrong.** Alerts on failed runs, cost and time over
