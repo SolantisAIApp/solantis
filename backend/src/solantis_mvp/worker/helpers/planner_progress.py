@@ -298,9 +298,10 @@ class PlannerProgress:
             plan_args: The plan as far as it is written.
 
         Returns:
-            The summary, e.g. {'attempt': 1, 'section': None, 'steps':
+            The summary, e.g. {'attempt': 1, 'summary_field': None, 'steps':
             [{'columns': ['unit_price'], 'label': 'Copy from other rows'}]}.
-            While no step is ready, section names the text being written.
+            While no step is ready, summary_field names the summary field
+            of the plan being written.
         """
         steps = [
             {
@@ -310,16 +311,16 @@ class PlannerProgress:
             for step in plan_args.get('steps') or []
             if _read_finished_columns(step)
         ]
-        section = None
+        summary_field = None
         if not steps:
-            section = (
+            summary_field = (
                 'Summing up what is missing'
                 if 'missing_value_summary' in plan_args
                 else 'Describing your data'
             )
         return {
             'attempt': self.plan_attempt,
-            'section': section,
+            'summary_field': summary_field,
             'steps': steps,
         }
 

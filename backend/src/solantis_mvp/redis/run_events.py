@@ -4,11 +4,16 @@ import logging
 from typing import Any
 
 import redis
+from pydantic import ValidationError
 
 from solantis_mvp.config import Settings
 from solantis_mvp.constants import TTL_SECONDS
 from solantis_mvp.redis.client import get_client
-from solantis_mvp.schemas.run_event import RunEvent, RunEventType
+from solantis_mvp.schemas.run_event import (
+    RUN_EVENT_DATA_MODELS,
+    RunEvent,
+    RunEventType,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +40,9 @@ def add_run_event(
 ) -> None:
     """Add one progress update to the end of a run's Redis list.
 
-    A Redis failure is only logged, since a missing update must never
-    stop a run.
+    The data is checked against its type's model first. An update whose
+    data does not fit, and a Redis failure, are only logged, since a
+    missing update must never stop a run.
 
     Args:
         run_id: The run's id.
@@ -47,6 +53,16 @@ def add_run_event(
     Returns:
         None.
     """
+    try:
+        RUN_EVENT_DATA_MODELS[event_type].model_validate(data)
+    except ValidationError as error:
+        logger.warning(
+            '⚠️ [run_events] update not saved run_id=%s type=%s error=%s',
+            run_id,
+            event_type,
+            error,
+        )
+        return
     key = _build_run_events_key(run_id)
     event = RunEvent(type=event_type, node=node, data=data)
     try:
@@ -70,25 +86,29 @@ def add_run_event(
         )
 
 
-def read_latest_run_events(run_id: str, max_events: int) -> list[RunEvent]:
-    """Read a run's newest progress updates from its Redis list.
+def read_run_events(run_id: str, start_index: int) -> list[RunEvent]:
+    """Read a run's progress updates from a position in its Redis list on.
 
     A Redis failure is only logged, since a missing update must never
     stop the page from getting the run's state.
 
     Args:
         run_id: The run's id.
-        max_events: The most updates to read, e.g. 30.
+        start_index: The position in the run's list of the first update to
+            read, counted from 0 for the run's first update. The caller
+            passes the number of updates it already has, so it gets only the
+            new ones: with 42 updates already read, reading starts at the
+            43rd. 0 reads all of the run's updates.
 
     Returns:
-        The updates, oldest first; [] when there are none or Redis failed.
+        The updates, oldest first; [] when there are none, when start_index
+        is past the last update, or when Redis failed.
     """
     key = _build_run_events_key(run_id)
     try:
-        # read the last max_events items of the list, oldest first; -1
-        # is the list's last item
+        # read from start_index to the list's last item, which is -1
         saved_events = get_client(settings.broker_redis_settings).lrange(
-            key, -max_events, -1
+            key, start_index, -1
         )
     except redis.RedisError as error:
         logger.warning(

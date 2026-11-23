@@ -10,6 +10,7 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -64,9 +65,6 @@ _USER_MISMATCH = 'This run was started by another user.'
 _INTERRUPT_MISMATCH = 'This reply does not answer the question the run is on.'
 _REDIS_UNAVAILABLE = 'Service temporarily unavailable. Please try again.'
 _RESUME_NOT_QUEUED = 'The run could not be resumed. Please try again.'
-# the most run events one poll returns; enough to keep a whole planning
-# run's activity lines on the page
-MAX_RUN_EVENTS_PER_POLL = 100
 
 
 # define response schema for enqueue endpoint
@@ -336,30 +334,33 @@ def respond_to_gate(
     return EnqueueResponse(task_id=async_result.id)
 
 
-def _read_events_of_task_run(task_id: str) -> list[RunEvent]:
-    """Read the newest run events of the run a polled task belongs to.
+def _read_events_of_task_run(task_id: str, start_index: int) -> list[RunEvent]:
+    """Read the run events of the run a polled task belongs to.
 
     Args:
         task_id: The polled task's id.
+        start_index: The position of the first event to read in the run's
+            list, counted from 0; the caller passes how many events it has.
 
     Returns:
-        The run's newest events, oldest first.
+        The run's events from start_index on, oldest first.
     """
     # a resume task has a link to its run, a run's first task has none
     # because its task id is the run id
     run_id = task_runs.read_run_id_of_task(task_id) or task_id
-    # the run's last MAX_RUN_EVENTS_PER_POLL events, however old, counted
-    # back from the newest; earlier polls may have returned them already
-    return run_events.read_latest_run_events(run_id, MAX_RUN_EVENTS_PER_POLL)
+    return run_events.read_run_events(run_id, start_index)
 
 
 @router.get('/result/{task_id}', status_code=200)
-def get_result(task_id: str) -> ResultResponse:
-    """Poll the Celery result backend for the given task id and return its state
-    and result if available, along with the run's newest events."""
+def get_result(
+    task_id: str, start_index: int = Query(default=0, ge=0)
+) -> ResultResponse:
+    """Poll the Celery result backend for the given task id and return its
+    state and result if available, along with the run's events from
+    start_index on, the number of events the caller already has."""
     try:
         res = AsyncResult(task_id, app=celery_app)
-        events = _read_events_of_task_run(task_id)
+        events = _read_events_of_task_run(task_id, start_index)
 
         if res.state == 'SUCCESS':
             try:

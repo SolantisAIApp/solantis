@@ -136,7 +136,7 @@ function PlanDraftCard({
   const lastIndex = planDraft.steps.length - 1;
   return (
     <ProgressCard>
-      {planDraft.section && <RunningRow text={planDraft.section} />}
+      {planDraft.summary_field && <RunningRow text={planDraft.summary_field} />}
       {planDraft.steps.map((step, index) => {
         const columnNames = nameStepColumns(step.columns);
         if (index === lastIndex && !isFinished && !step.label) {

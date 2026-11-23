@@ -220,7 +220,7 @@ export type TaskResult = z.infer<typeof taskResultSchema>;
 // the plan as far as the planner has written it
 export interface PlanDraft {
   attempt: number;
-  section: string | null;
+  summary_field: string | null;
   steps: { columns: string[]; label: string | null }[];
 }
 
@@ -237,8 +237,7 @@ export type RunEvent =
   | { type: 'planner_reasoning'; data: { text: string } }
   | { type: 'plan_draft'; data: PlanDraft }
   | { type: 'plan_translating'; data: Record<string, never> }
-  | { type: 'step_statuses'; data: { steps: StepProgress[] } }
-  | { type: 'dataset_preview'; data: Record<string, unknown> };
+  | { type: 'step_statuses'; data: { steps: StepProgress[] } };
 
 // body of GET /tasks/result/{task_id}: task state, plus the result on
 // SUCCESS or the error message on FAILURE, and the run's newest events
