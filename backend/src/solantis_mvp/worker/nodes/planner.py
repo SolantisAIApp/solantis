@@ -549,7 +549,7 @@ def _run_planner_agent_loop(
             messages,
             # writes run events to Redis while each reply is being written
             on_partial_reply=(
-                progress.save_updates_from_partial_reply if progress else None
+                progress.add_run_events_from_partial_reply if progress else None
             ),
         )
         call_seconds = time.monotonic() - call_started
