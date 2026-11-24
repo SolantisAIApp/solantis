@@ -6,11 +6,13 @@
   is approved it shows every step ticking off.
 */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, X } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { PlanText } from '@/components/gate/plan-view';
 import { GlowCard } from '@/components/ui/glow-card';
+import { ShimmerText } from '@/components/ui/shimmer-text';
+import { StatusDot } from '@/components/ui/status-dot';
 import { useVisiblePlannerReasoning } from '@/hooks/use-visible-planner-reasoning';
 import { fadeIn } from '@/lib/animations/motion-variants';
 import { readPlanningProgress, readStepProgress } from '@/lib/run-progress';
@@ -23,35 +25,30 @@ import type {
 // a plan step shows this many of its columns, then how many more
 const MAX_STEP_COLUMNS = 3;
 
-const NUMBER_BADGE =
-  'grid size-[22px] shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-primary';
-const ROW = 'flex items-start gap-2.5 py-2 text-[15px] leading-[22px]';
-
-function RunningMark() {
-  return <span aria-hidden className='run-dot' />;
-}
-
-function DoneMark() {
-  return (
-    <span className='grid size-[22px] shrink-0 place-items-center rounded-full bg-success text-success-foreground'>
-      <Check className='size-3.5' strokeWidth={3} />
-    </span>
-  );
-}
-
-function FailedMark() {
-  return (
-    <span className='grid size-[22px] shrink-0 place-items-center rounded-full bg-destructive text-white'>
-      <X className='size-3.5' strokeWidth={3} />
-    </span>
-  );
-}
+const ROW = 'flex items-start gap-2.5 py-1.5 text-[14.5px] leading-[22px]';
+// lifts a StatusDot onto the middle of the first 22px line of text beside it
+const DOT_ON_FIRST_LINE = 'mt-[3px]';
+// a line keeps to one line on a phone, cut with "…"
+const ONE_LINE_ON_PHONE = 'min-w-0 max-sm:truncate';
+// the activity card shows this many of the newest lines, older ones fold
+const SHOWN_ACTIVITY_LINES = 3;
 
 function RunningRow({ text }: { text: string }) {
   return (
     <li className={ROW}>
-      <RunningMark />
-      <span className='run-sweep min-w-0 font-semibold'>
+      <StatusDot status='running' className={DOT_ON_FIRST_LINE} />
+      <ShimmerText className={`${ONE_LINE_ON_PHONE} font-semibold`}>
+        <PlanText text={text} />
+      </ShimmerText>
+    </li>
+  );
+}
+
+function FinishedRow({ text }: { text: string }) {
+  return (
+    <li className={`${ROW} text-muted-foreground`}>
+      <StatusDot status='done' className={DOT_ON_FIRST_LINE} />
+      <span className={ONE_LINE_ON_PHONE}>
         <PlanText text={text} />
       </span>
     </li>
@@ -61,7 +58,7 @@ function RunningRow({ text }: { text: string }) {
 function ProgressCard({ children }: { children: React.ReactNode }) {
   return (
     <GlowCard>
-      <div className='rounded-2xl border bg-card p-4'>
+      <div className='rounded-2xl border bg-card px-4 py-3'>
         <ul>{children}</ul>
       </div>
     </GlowCard>
@@ -70,7 +67,7 @@ function ProgressCard({ children }: { children: React.ReactNode }) {
 
 function ReasoningRow({ text }: { text: string }) {
   return (
-    <li className='animate-in fade-in ml-8 line-clamp-3 pb-1 text-[13.5px] leading-5 text-muted-foreground duration-500'>
+    <li className='animate-in fade-in ml-[26px] line-clamp-3 pb-1 text-[13px] leading-[19px] text-muted-foreground duration-500'>
       <PlanText text={text} />
     </li>
   );
@@ -87,34 +84,47 @@ function ActivityCard({
   const reasoningIndex = reasoning
     ? lines.lastIndexOf(reasoning.afterLine ?? '')
     : -1;
-  const listEnd = useRef<HTMLDivElement>(null);
-
-  // the list grows downward, so keep its newest line in view
-  useEffect(() => {
-    listEnd.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [lines.length, reasoning]);
+  const [isFoldOpen, setIsFoldOpen] = useState(false);
+  // the lines older than the newest SHOWN_ACTIVITY_LINES fold into one row
+  const foldedCount = Math.max(0, lines.length - SHOWN_ACTIVITY_LINES);
 
   return (
     <ProgressCard>
       {lines.length === 0 && <RunningRow text='Looking at your file' />}
-      {lines.map((line, index) => (
-        <div key={`${index}-${line}`}>
-          {index === lines.length - 1 ? (
-            <RunningRow text={line} />
-          ) : (
-            <li className={ROW}>
-              <DoneMark />
-              <span className='min-w-0 font-medium'>
-                <PlanText text={line} />
-              </span>
-            </li>
-          )}
-          {reasoning && index === reasoningIndex && (
-            <ReasoningRow text={reasoning.text} />
-          )}
-        </div>
-      ))}
-      <div ref={listEnd} />
+      {foldedCount > 0 && (
+        <li>
+          <button
+            type='button'
+            aria-expanded={isFoldOpen}
+            onClick={() => setIsFoldOpen(!isFoldOpen)}
+            className='flex w-full items-center gap-2.5 py-1.5 text-left text-[13.5px] leading-[22px] text-muted-foreground'
+          >
+            <StatusDot status='done' />
+            {foldedCount}{' '}
+            {foldedCount === 1 ? 'earlier check' : 'earlier checks'}
+            <ChevronDown
+              className={`ml-auto size-3.5 transition-transform ${isFoldOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+        </li>
+      )}
+      {lines.map((line, index) => {
+        if (index < foldedCount && !isFoldOpen) {
+          return null;
+        }
+        return (
+          <div key={`${index}-${line}`}>
+            {index === lines.length - 1 ? (
+              <RunningRow text={line} />
+            ) : (
+              <FinishedRow text={line} />
+            )}
+            {reasoning && index === reasoningIndex && (
+              <ReasoningRow text={reasoning.text} />
+            )}
+          </div>
+        );
+      })}
     </ProgressCard>
   );
 }
@@ -128,10 +138,10 @@ function nameStepColumns(columns: string[]): string {
 
 function PlanDraftCard({
   planDraft,
-  isFinished,
+  isPreparingReview,
 }: {
   planDraft: PlanDraft;
-  isFinished: boolean;
+  isPreparingReview: boolean;
 }) {
   const lastIndex = planDraft.steps.length - 1;
   return (
@@ -139,15 +149,21 @@ function PlanDraftCard({
       {planDraft.summary_field && <RunningRow text={planDraft.summary_field} />}
       {planDraft.steps.map((step, index) => {
         const columnNames = nameStepColumns(step.columns);
-        if (index === lastIndex && !isFinished && !step.label) {
+        // the step the planner agent is writing right now
+        const isBeingWritten = index === lastIndex && !isPreparingReview;
+        if (isBeingWritten && !step.label) {
           return <RunningRow key={index} text={`Working out ${columnNames}`} />;
         }
         return (
           <li key={index} className={ROW}>
-            {index === lastIndex && !isFinished ? (
-              <RunningMark />
+            {isBeingWritten ? (
+              <StatusDot status='running' className={DOT_ON_FIRST_LINE} />
             ) : (
-              <span className={NUMBER_BADGE}>{index + 1}</span>
+              <StatusDot
+                status='number'
+                stepNumber={index + 1}
+                className={DOT_ON_FIRST_LINE}
+              />
             )}
             <span className='min-w-0 font-semibold'>
               <PlanText text={step.label ?? columnNames} />
@@ -158,6 +174,11 @@ function PlanDraftCard({
           </li>
         );
       })}
+      {isPreparingReview && (
+        <div className='mt-1 border-t pt-1'>
+          <RunningRow text='Getting the plan ready for review' />
+        </div>
+      )}
     </ProgressCard>
   );
 }
@@ -169,9 +190,19 @@ function StepRow({ step }: { step: StepProgress }) {
   const isWaiting = step.status === 'pending';
   return (
     <li className={`${ROW} ${isWaiting ? 'text-muted-foreground' : ''}`}>
-      {step.status === 'completed' && <DoneMark />}
-      {step.status === 'failed' && <FailedMark />}
-      {isWaiting && <span className={NUMBER_BADGE}>{step.step_number}</span>}
+      {step.status === 'completed' && (
+        <StatusDot status='done' className={DOT_ON_FIRST_LINE} />
+      )}
+      {step.status === 'failed' && (
+        <StatusDot status='failed' className={DOT_ON_FIRST_LINE} />
+      )}
+      {isWaiting && (
+        <StatusDot
+          status='number'
+          stepNumber={step.step_number}
+          className={DOT_ON_FIRST_LINE}
+        />
+      )}
       <span
         className={`min-w-0 ${isWaiting ? 'font-medium' : 'font-semibold'}`}
       >
@@ -192,14 +223,16 @@ function isStepFinished(step: StepProgress): boolean {
 
 function PlanningContent({ events }: { events: RunEvent[] }) {
   const progress = readPlanningProgress(events);
-  const isTranslating = progress.title.startsWith('Putting');
   return (
     <>
       <h1 className='heading-lg font-heading'>{progress.title}</h1>
+      {progress.subtitle && (
+        <p className='text-[13px] text-muted-foreground'>{progress.subtitle}</p>
+      )}
       {progress.planDraft ? (
         <PlanDraftCard
           planDraft={progress.planDraft}
-          isFinished={isTranslating}
+          isPreparingReview={progress.isPreparingReview}
         />
       ) : (
         <ActivityCard lines={progress.activityLines} events={events} />

@@ -8,11 +8,20 @@ import type {
 
 export interface PlanningProgress {
   title: string;
+  // the grey line under the title; only a plan written again has one, the
+  // line under "Refining your plan"; null otherwise
+  subtitle: string | null;
   // what the planner has been doing, oldest first
   activityLines: string[];
   // the plan as far as it is written, null before writing starts
   planDraft: PlanDraft | null;
+  // true while the translator node turns the finished plan into the plan
+  // the user reviews
+  isPreparingReview: boolean;
 }
+
+const REFINING_SUBTITLE =
+  'A few quick corrections so it meets our quality standards.';
 
 function findLastPlanDraftIndex(events: RunEvent[]): number {
   return events.findLastIndex((event) => event.type === 'plan_draft');
@@ -37,33 +46,40 @@ export function readPlanningProgress(events: RunEvent[]): PlanningProgress {
     lastDraftEvent?.type === 'plan_draft' ? lastDraftEvent.data : null;
   if (events.some((event) => event.type === 'plan_translating')) {
     return {
-      title: 'Putting your plan in plain words',
+      title: 'Writing your plan',
+      subtitle: null,
       activityLines: [],
       planDraft,
+      isPreparingReview: true,
     };
   }
   if (planDraft === null) {
     return {
       title: 'Getting to know your data',
+      subtitle: null,
       activityLines: readActivityLines(events),
       planDraft: null,
+      isPreparingReview: false,
     };
   }
   const linesAfterDraft = readActivityLines(events.slice(lastDraftIndex + 1));
   if (linesAfterDraft.length > 0) {
     return {
       title: 'Checking your plan',
+      subtitle: null,
       activityLines: linesAfterDraft,
       planDraft: null,
+      isPreparingReview: false,
     };
   }
+  // a second attempt writes the whole plan again after its checks failed
+  const isRefining = planDraft.attempt > 1;
   return {
-    title:
-      planDraft.attempt > 1
-        ? 'Solantis is improving your plan'
-        : 'Solantis is writing your plan',
+    title: isRefining ? 'Refining your plan' : 'Writing your plan',
+    subtitle: isRefining ? REFINING_SUBTITLE : null,
     activityLines: [],
     planDraft,
+    isPreparingReview: false,
   };
 }
 

@@ -1,5 +1,6 @@
-// Decides which of the planner's reasoning should be visible right now and
-// for how long. It renders nothing, ProcessingView shows what it returns.
+// Decides when the planner agent's reasoning shows and for how long: after 8
+// seconds without a new activity line, under the newest line, for 4 to 8
+// seconds, long enough to read. ProcessingView shows what it returns.
 
 import { useEffect, useRef, useState } from 'react';
 import type { RunEvent } from '@/lib/types/task-result';

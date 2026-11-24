@@ -52,6 +52,31 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+  --color-brand-1: var(--brand-1);
+  --color-brand-2: var(--brand-2);
+  --color-brand-3: var(--brand-3);
+  --color-brand-4: var(--brand-4);
+}
+
+/* the animations of StatusDot and ShimmerText, the marks of work in progress */
+@theme {
+  --animate-run-breathe: run-breathe 1.8s ease-in-out infinite;
+  --animate-run-sweep: run-sweep 2.4s linear infinite;
+
+  @keyframes run-breathe {
+    50% {
+      transform: scale(0.55);
+      opacity: 0.75;
+    }
+  }
+  @keyframes run-sweep {
+    from {
+      background-position: 130% 0;
+    }
+    to {
+      background-position: -130% 0;
+    }
+  }
 }
 
 :root {
@@ -151,73 +176,6 @@
   --sidebar-accent-foreground: oklch(0.93 0.01 280);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.65 0.025 280);
-}
-
-/* a running item while a run works, in the logo's colors */
-.run-dot {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-}
-.run-dot::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--brand-1), var(--brand-3));
-  opacity: 0.35;
-  animation: run-breathe 1.8s ease-in-out infinite;
-}
-.run-dot::after {
-  content: '';
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--brand-1), var(--brand-4));
-}
-.run-sweep {
-  background: linear-gradient(
-    100deg,
-    var(--foreground) 35%,
-    var(--brand-2) 50%,
-    var(--foreground) 65%
-  );
-  background-size: 260% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: run-sweep 2.4s linear infinite;
-}
-.run-sweep code {
-  color: var(--foreground);
-  -webkit-text-fill-color: var(--foreground);
-}
-@keyframes run-breathe {
-  50% {
-    transform: scale(0.55);
-    opacity: 0.75;
-  }
-}
-@keyframes run-sweep {
-  from {
-    background-position: 130% 0;
-  }
-  to {
-    background-position: -130% 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .run-dot::before,
-  .run-sweep {
-    animation: none;
-  }
-  .run-sweep {
-    color: var(--foreground);
-    background: none;
-  }
 }
 
 @layer base {
