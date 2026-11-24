@@ -116,6 +116,26 @@ def choose_preview_rows(report: MissingValueReport, max_rows: int) -> list[int]:
     return sorted(chosen_rows_df['solantis_idx'].to_list())
 
 
+def choose_preview_columns(
+    report: MissingValueReport, merged_dataset_uri: str
+) -> list[str]:
+    """Choose which columns the preview dataset shows: those with missing
+    cells, in the order of the user's file.
+
+    Args:
+        report: The run's missing value report, listing the columns with
+            missing cells.
+        merged_dataset_uri: The merged dataset's URI, whose column order is
+            the user's file order.
+
+    Returns:
+        The column names, e.g. ['unit_price', 'quantity'].
+    """
+    columns_with_missing = {column.name for column in report.columns}
+    file_columns = pl.scan_parquet(merged_dataset_uri).collect_schema().names()
+    return [column for column in file_columns if column in columns_with_missing]
+
+
 def read_preview_rows(
     merged_dataset_uri: str,
     preview_solantis_idxs: list[int],

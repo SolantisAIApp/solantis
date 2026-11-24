@@ -56,6 +56,10 @@
   --color-brand-2: var(--brand-2);
   --color-brand-3: var(--brand-3);
   --color-brand-4: var(--brand-4);
+  --color-brand-1-strong: var(--brand-1-strong);
+  --color-brand-2-strong: var(--brand-2-strong);
+  --color-brand-3-strong: var(--brand-3-strong);
+  --color-brand-4-strong: var(--brand-4-strong);
 }
 
 /* the animations of StatusDot and ShimmerText, the marks of work in progress */
@@ -123,6 +127,12 @@
   --brand-2: #9fb9f8;
   --brand-3: #7fc3f4;
   --brand-4: #92dbe9;
+  /* the logo's colors with more color and a little darker, to tell things
+     apart, e.g. the steps running at once */
+  --brand-1-strong: #8b74e8;
+  --brand-2-strong: #5f86ef;
+  --brand-3-strong: #3d9fe6;
+  --brand-4-strong: #3dbcd3;
   /* the glow behind the main card of a page, the logo's colors at 22% */
   --brand-glow-gradient: linear-gradient(
     135deg,
@@ -140,6 +150,11 @@
 }
 
 .dark {
+  /* a touch lighter so they read on the dark cards */
+  --brand-1-strong: #a08ef0;
+  --brand-2-strong: #7a9ef4;
+  --brand-3-strong: #5fb3ef;
+  --brand-4-strong: #5ccbdf;
   --background: oklch(0.16 0.025 280);
   --foreground: oklch(0.93 0.01 270);
   --card: oklch(0.21 0.03 280);

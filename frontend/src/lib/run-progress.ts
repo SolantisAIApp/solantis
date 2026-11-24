@@ -1,6 +1,7 @@
 // Reads a run's events and works out what the waiting page should show.
 
 import type {
+  DatasetPreview,
   PlanDraft,
   RunEvent,
   StepProgress,
@@ -83,10 +84,45 @@ export function readPlanningProgress(events: RunEvent[]): PlanningProgress {
   };
 }
 
-// the newest status of every step, [] before the first step starts
-export function readStepProgress(events: RunEvent[]): StepProgress[] {
-  const lastStatuses = events.findLast(
-    (event) => event.type === 'step_statuses'
+export interface ExecutionProgress {
+  // every step with its newest status and counts
+  steps: StepProgress[];
+  // the steps that finished in the newest status update; they show on
+  // their own until the next update folds them into the total
+  justFinishedNumbers: number[];
+  // the preview rows as filled now, null before the first preview arrives
+  preview: DatasetPreview | null;
+  // the preview sent before any step ran, telling which cells were empty
+  firstPreview: DatasetPreview | null;
+  // the preview before the newest, so only newly filled cells fade in
+  previousPreview: DatasetPreview | null;
+}
+
+function isFinished(step: StepProgress): boolean {
+  return step.status === 'completed' || step.status === 'failed';
+}
+
+export function readExecutionProgress(events: RunEvent[]): ExecutionProgress {
+  const statusUpdates = events.flatMap((event) =>
+    event.type === 'step_statuses' ? [event.data.steps] : []
   );
-  return lastStatuses?.type === 'step_statuses' ? lastStatuses.data.steps : [];
+  const previews = events.flatMap((event) =>
+    event.type === 'dataset_preview' ? [event.data] : []
+  );
+  const steps = statusUpdates.at(-1) ?? [];
+  const earlierSteps = statusUpdates.at(-2) ?? [];
+  const finishedEarlier = new Set(
+    earlierSteps.filter(isFinished).map((step) => step.step_number)
+  );
+  return {
+    steps,
+    justFinishedNumbers: steps
+      .filter(
+        (step) => isFinished(step) && !finishedEarlier.has(step.step_number)
+      )
+      .map((step) => step.step_number),
+    preview: previews.at(-1) ?? null,
+    firstPreview: previews.at(0) ?? null,
+    previousPreview: previews.at(-2) ?? null,
+  };
 }

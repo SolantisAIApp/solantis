@@ -28,6 +28,7 @@ from solantis_mvp.worker.helpers.execution_progress import (
     MAX_PREVIEW_ROWS,
     add_dataset_preview_event,
     add_step_statuses_event,
+    choose_preview_columns,
     choose_preview_rows,
 )
 from solantis_mvp.worker.helpers.step_dispatch import (
@@ -199,9 +200,9 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
         preview_solantis_idxs = choose_preview_rows(
             missing_value_report, MAX_PREVIEW_ROWS
         )
-        preview_columns = [
-            column.name for column in missing_value_report.columns
-        ]
+        preview_columns = choose_preview_columns(
+            missing_value_report, current_merged_uri
+        )
         preview_update = {
             'preview_solantis_idxs': preview_solantis_idxs,
             'preview_columns': preview_columns,

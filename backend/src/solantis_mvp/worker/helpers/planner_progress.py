@@ -377,12 +377,14 @@ class PlannerProgress:
             if _is_field_complete(step, 'target_columns')
             and step['target_columns']
         ]
+        # the summary fields named like the plan review sections they
+        # become, Data understanding and Left empty
         summary_field = None
         if not steps:
             summary_field = (
-                'Summing up what is missing'
+                'Writing what stays empty'
                 if 'missing_value_summary' in plan_args
-                else 'Describing your data'
+                else 'Writing the data understanding'
             )
         return {
             'attempt': self.plan_attempt,

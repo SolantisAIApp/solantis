@@ -15,7 +15,11 @@ import { ShimmerText } from '@/components/ui/shimmer-text';
 import { StatusDot } from '@/components/ui/status-dot';
 import { useVisiblePlannerReasoning } from '@/hooks/use-visible-planner-reasoning';
 import { fadeIn } from '@/lib/animations/motion-variants';
-import { readPlanningProgress, readStepProgress } from '@/lib/run-progress';
+import { DatasetPreview } from '@/components/dataset-preview';
+import {
+  readExecutionProgress,
+  readPlanningProgress,
+} from '@/lib/run-progress';
 import type {
   PlanDraft,
   RunEvent,
@@ -35,6 +39,14 @@ const ONE_LINE_ON_PHONE = 'min-w-0 max-sm:truncate';
 const IN_LINE_WITH_CARD = 'max-sm:px-3';
 // the activity card shows this many of the newest lines, older ones fold
 const SHOWN_ACTIVITY_LINES = 3;
+// each step's color by its step number, the brand's strong shades in turn;
+// a running step's row and its columns in the preview share it
+const STEP_COLORS = [
+  'var(--brand-1-strong)',
+  'var(--brand-2-strong)',
+  'var(--brand-3-strong)',
+  'var(--brand-4-strong)',
+];
 
 function RunningRow({ text }: { text: string }) {
   return (
@@ -186,42 +198,140 @@ function PlanDraftCard({
   );
 }
 
-function StepRow({ step }: { step: StepProgress }) {
-  if (step.status === 'in_progress') {
-    return <RunningRow text={step.title} />;
-  }
-  const isWaiting = step.status === 'pending';
+function stepColor(stepNumber: number): string {
+  return STEP_COLORS[(stepNumber - 1) % STEP_COLORS.length];
+}
+
+function formatCount(count: number): string {
+  return count.toLocaleString('en-US');
+}
+
+function nameColumns(columns: string[]): string {
+  return columns.map((column) => `\`${column}\``).join(', ');
+}
+
+function isStepFinished(step: StepProgress): boolean {
+  return step.status === 'completed' || step.status === 'failed';
+}
+
+// a step that finished but filled fewer cells than the plan expected
+function isPartlyFilled(step: StepProgress): boolean {
   return (
-    <li className={`${ROW} ${isWaiting ? 'text-muted-foreground' : ''}`}>
-      {step.status === 'completed' && (
-        <StatusDot status='done' className={DOT_ON_FIRST_LINE} />
-      )}
-      {step.status === 'failed' && (
-        <StatusDot status='failed' className={DOT_ON_FIRST_LINE} />
-      )}
-      {isWaiting && (
-        <StatusDot
-          status='number'
-          stepNumber={step.step_number}
-          className={DOT_ON_FIRST_LINE}
-        />
-      )}
-      <span
-        className={`min-w-0 ${isWaiting ? 'font-medium' : 'font-semibold'}`}
-      >
-        <PlanText text={step.title} />
-        {step.status === 'failed' && (
-          <span className='block text-[13px] font-normal text-muted-foreground'>
-            This step could not finish, its cells stay empty
-          </span>
-        )}
+    step.status === 'completed' &&
+    step.cells_filled !== null &&
+    step.cells_filled < step.cells_to_fill
+  );
+}
+
+function StepDetailRow({
+  dot,
+  title,
+  detail,
+  isTitleRunning = false,
+}: {
+  dot: React.ReactNode;
+  title: string;
+  detail: string;
+  isTitleRunning?: boolean;
+}) {
+  const titleText = <PlanText text={title} />;
+  return (
+    <li className={ROW}>
+      {dot}
+      <span className='min-w-0 font-semibold'>
+        {isTitleRunning ? <ShimmerText>{titleText}</ShimmerText> : titleText}
+        <span className='block text-[13px] font-normal text-muted-foreground'>
+          <PlanText text={detail} />
+        </span>
       </span>
     </li>
   );
 }
 
-function isStepFinished(step: StepProgress): boolean {
-  return step.status === 'completed' || step.status === 'failed';
+function ExecutionStepRows({
+  steps,
+  justFinishedNumbers,
+}: {
+  steps: StepProgress[];
+  justFinishedNumbers: number[];
+}) {
+  const running = steps.filter((step) => step.status === 'in_progress');
+  const failed = steps.filter((step) => step.status === 'failed');
+  const partlyFilled = steps.filter(isPartlyFilled);
+  const fullyFilled = steps.filter(
+    (step) => step.status === 'completed' && !isPartlyFilled(step)
+  );
+  // a step that finished in the newest update shows on its own until the
+  // next update folds it into the total
+  const justFilled = fullyFilled.filter((step) =>
+    justFinishedNumbers.includes(step.step_number)
+  );
+  const folded = fullyFilled.filter((step) => !justFilled.includes(step));
+  const foldedCellsFilled = folded.reduce(
+    (total, step) => total + (step.cells_filled ?? 0),
+    0
+  );
+  const hasRows =
+    running.length + failed.length + partlyFilled.length + fullyFilled.length >
+    0;
+
+  return (
+    <ul>
+      {!hasRows && <RunningRow text='Starting the first steps' />}
+      {running.map((step) => (
+        <StepDetailRow
+          key={step.step_number}
+          dot={
+            <StatusDot
+              status='running'
+              color={stepColor(step.step_number)}
+              className={DOT_ON_FIRST_LINE}
+            />
+          }
+          title={step.title}
+          detail={`${formatCount(step.cells_to_fill)} values to fill`}
+          isTitleRunning
+        />
+      ))}
+      {failed.map((step) => (
+        <StepDetailRow
+          key={step.step_number}
+          dot={<StatusDot status='failed' className={DOT_ON_FIRST_LINE} />}
+          title={step.title}
+          detail={`Could not fill these, ${formatCount(step.cells_to_fill)} cells stay empty`}
+        />
+      ))}
+      {partlyFilled.map((step) => {
+        const cellsFilled = step.cells_filled ?? 0;
+        const cellsEmpty = step.cells_to_fill - cellsFilled;
+        return (
+          <StepDetailRow
+            key={step.step_number}
+            dot={<StatusDot status='partial' className={DOT_ON_FIRST_LINE} />}
+            title={step.title}
+            detail={`${formatCount(cellsFilled)} of ${formatCount(step.cells_to_fill)} filled, ${formatCount(cellsEmpty)} stay empty`}
+          />
+        );
+      })}
+      {justFilled.map((step) => (
+        <StepDetailRow
+          key={step.step_number}
+          dot={<StatusDot status='done' className={DOT_ON_FIRST_LINE} />}
+          title={`${nameColumns(step.target_columns)} filled`}
+          detail={`${formatCount(step.cells_filled ?? 0)} values`}
+        />
+      ))}
+      {folded.length > 0 && (
+        <li className={`${ROW} text-muted-foreground`}>
+          <StatusDot status='done' className={DOT_ON_FIRST_LINE} />
+          <span className='min-w-0'>
+            {folded.length} {folded.length === 1 ? 'step' : 'steps'} done ·{' '}
+            {formatCount(foldedCellsFilled)} values filled
+          </span>
+        </li>
+      )}
+    </ul>
+  );
 }
 
 function PlanningContent({ events }: { events: RunEvent[] }) {
@@ -248,10 +358,33 @@ function PlanningContent({ events }: { events: RunEvent[] }) {
   );
 }
 
-function FillingContent({ events }: { events: RunEvent[] }) {
-  const steps = readStepProgress(events);
+function ExecutionContent({ events }: { events: RunEvent[] }) {
+  const progress = readExecutionProgress(events);
+  const { steps, preview, firstPreview } = progress;
   const finishedCount = steps.filter(isStepFinished).length;
   const allFinished = steps.length > 0 && finishedCount === steps.length;
+  // each column a running step fills, in that step's color
+  const workingColumnColors = Object.fromEntries(
+    steps
+      .filter((step) => step.status === 'in_progress')
+      .flatMap((step) =>
+        step.target_columns.map((column) => [
+          column,
+          stepColor(step.step_number),
+        ])
+      )
+  );
+  // a column only stays empty once no step that fills it is left to run
+  const columnsStillToFill = new Set(
+    steps
+      .filter((step) => !isStepFinished(step))
+      .flatMap((step) => step.target_columns)
+  );
+  const finishedColumns = steps
+    .filter(isStepFinished)
+    .flatMap((step) => step.target_columns)
+    .filter((column) => !columnsStillToFill.has(column));
+
   return (
     <>
       <h1 className={`heading-lg font-heading ${IN_LINE_WITH_CARD}`}>
@@ -262,12 +395,27 @@ function FillingContent({ events }: { events: RunEvent[] }) {
           {finishedCount} of {steps.length} steps finished
         </p>
       )}
-      <ProgressCard>
-        {steps.length === 0 && <RunningRow text='Starting the first steps' />}
-        {steps.map((step) => (
-          <StepRow key={step.step_number} step={step} />
-        ))}
-      </ProgressCard>
+      <GlowCard>
+        <div className='flex flex-col gap-3 rounded-2xl border bg-card px-4 py-3 lg:flex-row lg:items-start lg:gap-6'>
+          {preview && firstPreview && (
+            <div className='min-w-0 lg:flex-[1.6]'>
+              <DatasetPreview
+                preview={preview}
+                firstPreview={firstPreview}
+                previousPreview={progress.previousPreview}
+                workingColumnColors={workingColumnColors}
+                finishedColumns={finishedColumns}
+              />
+            </div>
+          )}
+          <div className='min-w-0 lg:flex-1'>
+            <ExecutionStepRows
+              steps={steps}
+              justFinishedNumbers={progress.justFinishedNumbers}
+            />
+          </div>
+        </div>
+      </GlowCard>
     </>
   );
 }
@@ -293,14 +441,15 @@ export function ProcessingView({ stage, events = [] }: ProcessingViewProps) {
   return (
     <motion.div
       {...fadeIn}
-      className='mx-auto flex w-full max-w-xl flex-1 flex-col gap-3 sm:pt-6'
+      className={`mx-auto flex w-full flex-1 flex-col gap-3 sm:pt-6 ${stage === 'planning' ? 'max-w-xl' : 'max-w-xl lg:max-w-5xl'}`}
     >
       {/* before the plan is approved: what Solantis is doing, then the plan
-          as it is written. After approval: every step ticking off */}
+          as it is written. After approval: the user's rows filling in
+          beside the running steps, which needs the wider page */}
       {stage === 'planning' ? (
         <PlanningContent events={events} />
       ) : (
-        <FillingContent events={events} />
+        <ExecutionContent events={events} />
       )}
       <p className='mt-2 text-center font-mono text-xs text-muted-foreground/60'>
         {elapsedMinutes}m elapsed
