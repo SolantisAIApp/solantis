@@ -49,7 +49,7 @@ All of stage 1 comes before any eval work.
 GitHub: feature #523 Processing UX, stories #550 Run event backbone, #551 Graph structured
 event emission, #552 Human-phrased messages and #553 Dataset preview filling in. All code is
 on the branch `feat/live-progress-ui`, and its pull request says `Closes #550, #551, #552,
-#553`. Steps 7 to 11 have no story.
+#553`. Steps 7 to 12 have no story.
 
 1. **Alex knows what every uncommitted file does.** (#550 to #553) A walkthrough of the uncommitted work in
    the order it was added, with a short reason why each piece was added: the Redis list of
@@ -76,14 +76,18 @@ on the branch `feat/live-progress-ui`, and its pull request says `Closes #550, #
    that fills nothing or only part shows only its counts; why is shown on the result page.
 7. **The result page shows what stayed empty and why.** The reasons the progress page leaves
    out are shown with the result. What exactly improves is worked out with a mockup first.
-8. **The submit button responds at once.** First diagnose what makes it slow, then fix that.
-9. **The user is told when the web request limit cuts a fill short.** The planner's web lookup
+8. **Every page of the run has a production-ready layout.** A proper design pass over the
+   input, planning, plan review, execution and result pages on phone and desktop: where the
+   title sits on the page (it sits too high today), spacing, alignment with the cards, and one
+   consistent look across the pages.
+9. **The submit button responds at once.** First diagnose what makes it slow, then fix that.
+10. **The user is told when the web request limit cuts a fill short.** The planner's web lookup
    check reports the cells over the limit, plan review shows them before Approve, and the
    summary states them after the run. No silent partial fill.
-10. **The translator's first draft passes its checks.** It failed in three of the demo dataset
+11. **The translator's first draft passes its checks.** It failed in three of the demo dataset
    runs, so a prompt rule for `rows_filled` and `source_usage` fixes it now instead of after
    the baseline.
-11. **The UX release is live.** Stage 1 ships as its own release, before any eval work:
+12. **The UX release is live.** Stage 1 ships as its own release, before any eval work:
     staging deploy, mobile test, production deploy, and the check that the worker wake-up
     removes the upload delay. Release steps and rollback follow the 0.3.0 plan.
 

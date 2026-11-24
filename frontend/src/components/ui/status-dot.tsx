@@ -20,7 +20,7 @@ const statusDotVariants = cva(
           'before:absolute before:inset-0 before:animate-run-breathe before:rounded-full before:bg-[linear-gradient(135deg,var(--brand-1),var(--brand-3))] before:opacity-35 after:size-[43.75%] after:rounded-full after:bg-[linear-gradient(135deg,var(--brand-1),var(--brand-4))] motion-reduce:before:animate-none',
         done: 'bg-success/16 text-success',
         failed: 'bg-destructive/18 text-destructive',
-        number: 'bg-accent text-[10.5px] font-bold text-primary',
+        number: 'bg-accent text-[10.5px] leading-none font-bold text-primary',
       },
     },
     defaultVariants: {

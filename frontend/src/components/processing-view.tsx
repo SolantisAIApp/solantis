@@ -30,6 +30,9 @@ const ROW = 'flex items-start gap-2.5 py-1.5 text-[14.5px] leading-[22px]';
 const DOT_ON_FIRST_LINE = 'mt-[3px]';
 // a line keeps to one line on a phone, cut with "…"
 const ONE_LINE_ON_PHONE = 'min-w-0 max-sm:truncate';
+// on a phone the card sits 12px in from the page edge, the GlowCard's
+// padding, so the heading and the line under it move in to line up with it
+const IN_LINE_WITH_CARD = 'max-sm:px-3';
 // the activity card shows this many of the newest lines, older ones fold
 const SHOWN_ACTIVITY_LINES = 3;
 
@@ -225,9 +228,13 @@ function PlanningContent({ events }: { events: RunEvent[] }) {
   const progress = readPlanningProgress(events);
   return (
     <>
-      <h1 className='heading-lg font-heading'>{progress.title}</h1>
+      <h1 className={`heading-lg font-heading ${IN_LINE_WITH_CARD}`}>
+        {progress.title}
+      </h1>
       {progress.subtitle && (
-        <p className='text-[13px] text-muted-foreground'>{progress.subtitle}</p>
+        <p className={`text-[13px] text-muted-foreground ${IN_LINE_WITH_CARD}`}>
+          {progress.subtitle}
+        </p>
       )}
       {progress.planDraft ? (
         <PlanDraftCard
@@ -247,11 +254,11 @@ function FillingContent({ events }: { events: RunEvent[] }) {
   const allFinished = steps.length > 0 && finishedCount === steps.length;
   return (
     <>
-      <h1 className='heading-lg font-heading'>
+      <h1 className={`heading-lg font-heading ${IN_LINE_WITH_CARD}`}>
         {allFinished ? 'Getting your result ready' : 'Filling your dataset'}
       </h1>
       {steps.length > 0 && (
-        <p className='text-[13px] text-muted-foreground'>
+        <p className={`text-[13px] text-muted-foreground ${IN_LINE_WITH_CARD}`}>
           {finishedCount} of {steps.length} steps finished
         </p>
       )}
@@ -274,8 +281,8 @@ export function ProcessingView({ stage, events = [] }: ProcessingViewProps) {
   const [elapsedMinutes, setElapsedMinutes] = useState(0);
 
   useEffect(() => {
-    // tick once per minute — runs typically take 2-5 minutes,
-    // so a per-second counter is noisy without adding signal
+    // tick once per minute, since a per-second counter is noisy without
+    // adding signal
     const minuteTimer = setInterval(
       () => setElapsedMinutes((prev) => prev + 1),
       60_000
@@ -296,7 +303,7 @@ export function ProcessingView({ stage, events = [] }: ProcessingViewProps) {
         <FillingContent events={events} />
       )}
       <p className='mt-2 text-center font-mono text-xs text-muted-foreground/60'>
-        {elapsedMinutes}m elapsed · typically takes 2-5 minutes
+        {elapsedMinutes}m elapsed
       </p>
     </motion.div>
   );
