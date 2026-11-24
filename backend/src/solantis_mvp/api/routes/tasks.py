@@ -46,7 +46,7 @@ from solantis_mvp.constants import (
     TTL_SECONDS,
 )
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
-from solantis_mvp.redis import paused_runs, run_events, task_runs
+from solantis_mvp.redis import paused_runs, run_events, run_owners, task_runs
 from solantis_mvp.schemas.gate_reply import GateReply
 from solantis_mvp.schemas.graph_response import GraphResponse
 from solantis_mvp.schemas.run_event import RunEvent
@@ -170,6 +170,23 @@ def enqueue_task(
             status_code=503,
             detail='Failed to upload source file(s) to storage',
         )
+
+    # save who started the run before it is queued, so only they can poll
+    # its events and result; without an owner the run is not started
+    try:
+        run_owners.write_run_owner(run_id, user_id)
+    # a wrong Redis password or config is our error and fails every request
+    # until fixed; caught first since it subclasses ConnectionError
+    except redis.AuthenticationError as error:
+        logger.error('🚨 run owner not saved run_id=%s error=%r', run_id, error)
+        raise HTTPException(status_code=500, detail='Internal server error')
+    # Redis unreachable, too slow, full or read-only: temporary, so the
+    # user can submit again
+    except redis.RedisError as error:
+        logger.warning(
+            '⚠️ run owner not saved run_id=%s error=%r', run_id, error
+        )
+        raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
 
     # scale up ECS workers if at 0 — non-blocking, task is queued
     # in Redis immediately regardless of whether workers are running
@@ -334,33 +351,46 @@ def respond_to_gate(
     return EnqueueResponse(task_id=async_result.id)
 
 
-def _read_events_of_task_run(task_id: str, start_index: int) -> list[RunEvent]:
-    """Read the run events of the run a polled task belongs to.
+def _require_run_owner(run_id: str, user_id: str) -> None:
+    """Let only the user who started a run read its events and result.
 
     Args:
-        task_id: The polled task's id.
-        start_index: The position of the first event to read in the run's
-            list, counted from 0; the caller passes how many events it has.
+        run_id: The run's id.
+        user_id: The caller's user id, from the solantis_user cookie.
 
     Returns:
-        The run's events from start_index on, oldest first.
+        None.
+
+    Raises:
+        HTTPException: 403 when the run has no saved owner or another user
+            started it, 503 when Redis fails.
     """
-    # a resume task has a link to its run, a run's first task has none
-    # because its task id is the run id
-    run_id = task_runs.read_run_id_of_task(task_id) or task_id
-    return run_events.read_run_events(run_id, start_index)
+    try:
+        owner_id = run_owners.read_run_owner(run_id)
+    except redis.RedisError as error:
+        logger.warning('⚠️ run owner not read run_id=%s error=%r', run_id, error)
+        raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
+    if owner_id != user_id:
+        raise HTTPException(status_code=403, detail=_USER_MISMATCH)
 
 
 @router.get('/result/{task_id}', status_code=200)
 def get_result(
-    task_id: str, start_index: int = Query(default=0, ge=0)
+    task_id: str,
+    start_index: int = Query(default=0, ge=0),
+    user_id: str = Depends(resolve_known_user),
 ) -> ResultResponse:
     """Poll the Celery result backend for the given task id and return its
     state and result if available, along with the run's events from
-    start_index on, the number of events the caller already has."""
+    start_index on, the number of events the caller already has. Only the
+    user who started the run gets an answer."""
+    # a resume task has a link to its run, a run's first task has none
+    # because its task id is the run id
+    run_id = task_runs.read_run_id_of_task(task_id) or task_id
+    _require_run_owner(run_id, user_id)
     try:
         res = AsyncResult(task_id, app=celery_app)
-        events = _read_events_of_task_run(task_id, start_index)
+        events = run_events.read_run_events(run_id, start_index)
 
         if res.state == 'SUCCESS':
             try:
