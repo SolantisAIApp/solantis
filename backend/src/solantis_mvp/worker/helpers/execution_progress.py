@@ -6,11 +6,17 @@ from typing import Any
 import polars as pl
 
 from solantis_mvp.redis.run_events import add_run_event
+from solantis_mvp.worker.helpers.missing_value_report import (
+    list_missing_cells,
+)
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
 from solantis_mvp.worker.schemas.state import PipelineBuilderState
 from solantis_mvp.worker.schemas.step_execution import (
     StepStatus,
     merge_step_statuses,
+)
+from solantis_mvp.worker.tools.step_checks.shared import (
+    _find_current_checks,
 )
 
 log = logging.getLogger('solantis.graph')
@@ -87,29 +93,79 @@ def choose_preview_rows(report: MissingValueReport, max_rows: int) -> list[int]:
         The chosen rows' solantis_idx in file order, e.g. [1, 2]; between
         rows with as many missing cells, the earlier row is chosen.
     """
-    spans = [span for column in report.columns for span in column.spans]
-    if not spans:
-        return []
-    # one row per span with its first and last solantis_idx, e.g. the
-    # spans (0, 2) and (5, 5) of `price` and (1, 1) of `city`
-    spans_lf = pl.LazyFrame(
-        {
-            'start': [start for start, _ in spans],
-            'end': [end for _, end in spans],
-        },
-        schema={'start': pl.Int64, 'end': pl.Int64},
-    )
-    # one solantis_idx per missing cell: a row with 3 missing cells has its
-    # solantis_idx added 3 times
-    missing_cells_lf = spans_lf.select(
-        pl.int_ranges('start', pl.col('end') + 1).alias('solantis_idx')
-    ).explode('solantis_idx', empty_as_null=False)
+    missing_cells_lf = list_missing_cells(report)
     # the preview shows the rows with the most missing cells across columns,
     # so the user sees the most cells fill in
     chosen_rows_lf = (
         missing_cells_lf.group_by('solantis_idx')
         .len(name='missing_cells')
         .sort(['missing_cells', 'solantis_idx'], descending=[True, False])
+        .head(max_rows)
+    )
+    chosen_rows_df = chosen_rows_lf.collect(engine='streaming')
+    return sorted(chosen_rows_df['solantis_idx'].to_list())
+
+
+def choose_fillable_rows(
+    planned_step_ids: list[str],
+    plan_context: dict | None,
+    report: MissingValueReport,
+    max_rows: int,
+) -> list[int] | None:
+    """Choose which rows of the user's dataset the execution progress page
+    shows in the preview dataset: the rows the plan's steps are expected to
+    fill the most cells in.
+
+    Args:
+        planned_step_ids: The step ids of the accepted plan, e.g.
+            ['step_1', 'step_2'].
+        plan_context: The planner agent's context, whose check records hold
+            per step and column the rows the check expects the step to fill.
+        report: The run's missing value report.
+        max_rows: The most rows to choose, e.g. 8.
+
+    Returns:
+        The chosen rows' solantis_idx in file order, e.g. [4, 7, 9]; None
+        when no check recorded rows, so the caller can choose otherwise.
+    """
+    if plan_context is None:
+        return None
+    current_checks, _ = _find_current_checks(plan_context)
+    planned_row_ids = [
+        row_ids
+        for step_id in planned_step_ids
+        if step_id in current_checks
+        for row_ids in current_checks[step_id]['filled_row_ids'].values()
+    ]
+    if not planned_row_ids:
+        return None
+    # one solantis_idx per cell a step is expected to fill
+    planned_cells_lf = pl.LazyFrame(
+        {'solantis_idx': pl.concat(planned_row_ids).cast(pl.Int64)}
+    )
+    planned_per_row_lf = planned_cells_lf.group_by('solantis_idx').len(
+        name='planned_cells'
+    )
+    missing_per_row_lf = (
+        list_missing_cells(report)
+        .group_by('solantis_idx')
+        .len(name='missing_cells')
+    )
+    # the rows with the most planned cells first; between rows with as many,
+    # the row where the fewest cells stay empty, then the earlier row
+    chosen_rows_lf = (
+        planned_per_row_lf.join(
+            missing_per_row_lf, on='solantis_idx', how='left'
+        )
+        .with_columns(
+            (pl.col('missing_cells') - pl.col('planned_cells')).alias(
+                'cells_left_empty'
+            )
+        )
+        .sort(
+            ['planned_cells', 'cells_left_empty', 'solantis_idx'],
+            descending=[True, False, False],
+        )
         .head(max_rows)
     )
     chosen_rows_df = chosen_rows_lf.collect(engine='streaming')

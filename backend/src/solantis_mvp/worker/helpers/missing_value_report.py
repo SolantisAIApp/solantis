@@ -126,6 +126,45 @@ def mask_ids_by_column(report: MissingValueReport) -> dict[str, list[int]]:
     }
 
 
+def list_missing_cells(report: MissingValueReport) -> pl.LazyFrame:
+    """List every missing cell of the dataset with its column and row.
+
+    Expands the report's spans inside polars, so no Python list holds every
+    cell of a large dataset.
+
+    Args:
+        report: Missing value report for the target dataset, whose columns
+            hold their missing cells as inclusive spans of solantis_idx.
+
+    Returns:
+        One row per missing cell, e.g. for the spans (0, 1) of `price` and
+        (1, 1) of `city`:
+
+            column | solantis_idx
+            price  | 0
+            price  | 1
+            city   | 1
+
+        No rows when nothing is missing.
+    """
+    # one row per span with its column and its first and last solantis_idx
+    spans_lf = pl.LazyFrame(
+        {
+            'column': [col.name for col in report.columns for _ in col.spans],
+            'start': [
+                start for col in report.columns for start, _ in col.spans
+            ],
+            'end': [end for col in report.columns for _, end in col.spans],
+        },
+        schema={'column': pl.String, 'start': pl.Int64, 'end': pl.Int64},
+    )
+    # each span becomes one row per solantis_idx it covers, its end included
+    return spans_lf.select(
+        'column',
+        pl.int_ranges('start', pl.col('end') + 1).alias('solantis_idx'),
+    ).explode('solantis_idx', empty_as_null=False)
+
+
 def restore_cells_not_in_mask(
     baseline: pl.DataFrame,
     recovered: pl.DataFrame,

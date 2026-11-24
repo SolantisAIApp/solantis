@@ -49,7 +49,7 @@ All of stage 1 comes before any eval work.
 GitHub: feature #523 Processing UX, stories #550 Run event backbone, #551 Graph structured
 event emission, #552 Human-phrased messages and #553 Dataset preview filling in. All code is
 on the branch `feat/live-progress-ui`, and its pull request says `Closes #550, #551, #552,
-#553`. Steps 7 to 12 have no story.
+#553`. Steps 7 to 13 have no story.
 
 1. **Alex knows what every uncommitted file does.** (#550 to #553) A walkthrough of the uncommitted work in
    the order it was added, with a short reason why each piece was added: the Redis list of
@@ -87,7 +87,11 @@ on the branch `feat/live-progress-ui`, and its pull request says `Closes #550, #
 11. **The translator's first draft passes its checks.** It failed in three of the demo dataset
    runs, so a prompt rule for `rows_filled` and `source_usage` fixes it now instead of after
    the baseline.
-12. **The UX release is live.** Stage 1 ships as its own release, before any eval work:
+12. **A visitor understands Solantis before they see the upload form.** A landing page for
+    people who open the link cold, non-technical ones included: what Solantis does, the use
+    cases, and one easy way into the product. Done last in this stage. Decided first: what the
+    page contains, when it is shown, and how a visitor gets to the product.
+13. **The UX release is live.** Stage 1 ships as its own release, before any eval work:
     staging deploy, mobile test, production deploy, and the check that the worker wake-up
     removes the upload delay. Release steps and rollback follow the 0.3.0 plan.
 

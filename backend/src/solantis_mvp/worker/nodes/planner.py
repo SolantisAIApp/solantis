@@ -73,6 +73,8 @@ class PlannerOutput(TypedDict, total=False):
     """Partial state update returned by the planner node."""
 
     pending_plan: EnrichedPlan
+    # the rows the execution progress page's preview dataset shows
+    preview_solantis_idxs: list[int]
     error: GraphError
 
 
