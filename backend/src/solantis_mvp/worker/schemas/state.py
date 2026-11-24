@@ -151,6 +151,11 @@ class PipelineBuilderState(BaseModel):
     # reducer unions new ids with existing across dispatcher invocations
     merged_step_ids: Annotated[set[str], lambda a, b: a | b] = set()
 
+    # the rows and columns the execution progress page's dataset preview
+    # shows, chosen once before the first step; None until then
+    preview_solantis_idxs: Optional[list[int]] = None
+    preview_columns: Optional[list[str]] = None
+
     # recovered values dropped at merge; reducer concatenates entries
     # written by concurrent dispatcher invocations
     uncommitted_fills: Annotated[list[UncommittedFills], operator.add] = []

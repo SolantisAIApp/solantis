@@ -16,6 +16,9 @@ RunEventType = Literal[
     # all steps of the plan with their current status, sent each time
     # step_dispatcher runs, when steps start and when they finish
     'step_statuses',
+    # the same few rows of the user's dataset, as filled so far, sent before
+    # the first step and after each step's values are merged
+    'dataset_preview',
 ]
 
 
@@ -68,6 +71,11 @@ class StepStatusData(BaseModel):
     step_number: int
     title: str
     status: Literal['pending', 'in_progress', 'completed', 'failed']
+    target_columns: list[str]
+    # the cells the plan expects the step to fill
+    cells_to_fill: int
+    # the cells the merge put into the dataset; None until merged
+    cells_filled: int | None
 
 
 class StepStatusesData(BaseModel):
@@ -78,12 +86,33 @@ class StepStatusesData(BaseModel):
     steps: list[StepStatusData]
 
 
+class DatasetPreviewRow(BaseModel):
+    """One row of the dataset preview."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    # the row's position in the user's file, counted from 1
+    row_number: int
+    # the row's values in the preview's columns; None for a missing cell
+    values: list[str | None]
+
+
+class DatasetPreviewData(BaseModel):
+    """The few rows of the user's dataset the execution progress page shows."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    columns: list[str]
+    rows: list[DatasetPreviewRow]
+
+
 RUN_EVENT_DATA_MODELS: dict[RunEventType, type[BaseModel]] = {
     'planner_activity': PlannerActivityData,
     'planner_reasoning': PlannerReasoningData,
     'plan_draft': PlanDraftData,
     'plan_translating': PlanTranslatingData,
     'step_statuses': StepStatusesData,
+    'dataset_preview': DatasetPreviewData,
 }
 
 

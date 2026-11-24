@@ -22,9 +22,14 @@ from solantis_mvp.helpers.file_storage import (
     generate_run_tmp_path,
     s3_uri_to_key,
 )
-from solantis_mvp.redis.run_events import add_run_event
 from solantis_mvp.worker.config import settings as app_settings
 from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
+from solantis_mvp.worker.helpers.execution_progress import (
+    MAX_PREVIEW_ROWS,
+    add_dataset_preview_event,
+    add_step_statuses_event,
+    choose_preview_rows,
+)
 from solantis_mvp.worker.helpers.step_dispatch import (
     find_blocked_steps,
     find_ready_steps,
@@ -43,47 +48,6 @@ from solantis_mvp.worker.schemas.step_execution import (
 )
 
 log = logging.getLogger('solantis.graph')
-
-
-def _write_step_statuses_event(
-    state: PipelineBuilderState,
-    status_updates: list[StepStatus],
-) -> None:
-    """Write every step of the plan with its status to Redis as a run event.
-
-    Args:
-        state: Current PipelineBuilderState with plan and user_plan.
-        status_updates: The status changes this dispatcher run is about to
-            save to state, e.g. the steps it starts.
-
-    Returns:
-        None.
-    """
-    if state.plan is None or state.user_plan is None:
-        return
-    step_status = {
-        status.step_id: status.status
-        for status in merge_step_statuses(state.step_statuses, status_updates)
-    }
-    # the user plan has no step ids, its steps are numbered by their
-    # position in the plan
-    step_title = {
-        user_step.step_number: user_step.step_title
-        for user_step in state.user_plan.fill_steps
-    }
-    steps = [
-        {
-            'step_number': step_number,
-            'title': step_title.get(step_number, ''),
-            'status': step_status.get(step.step_id, 'pending'),
-        }
-        for step_number, step in enumerate(state.plan.steps, start=1)
-    ]
-    # the event's data, e.g. {'steps': [{'step_number': 1, 'title': 'Copy
-    # `unit_price` from other rows', 'status': 'completed'}]}
-    add_run_event(
-        state.run_id, 'step_statuses', 'step_dispatcher', {'steps': steps}
-    )
 
 
 @measure_node_runtime('step_dispatcher')
@@ -123,6 +87,7 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             'missing_value_report is unset on state — load_null_profiler '
             'must initialize it'
         )
+    missing_value_report = state.missing_value_report
 
     # completed steps whose outputs haven't been folded in yet
     unmerged_completed = [
@@ -132,6 +97,10 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
         and step.step_id not in state.merged_step_ids
     ]
     new_merged_ids: set[str] = set()
+    # the statuses of the steps merged now, each with cells_filled set to how
+    # many cells the merge put into the dataset; only the execution progress
+    # page shows cells_filled
+    statuses_with_cells_filled: list[StepStatus] = []
     # the steps whose merge failed, each saved as failed with the reason
     merge_failed_statuses: list[StepStatus] = []
     # values the merges refused, reported to the user by the output handler
@@ -152,7 +121,11 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 'output_dataset_uri — cannot merge'
             )
         try:
-            current_merged_uri, step_uncommitted = merge_step_output(
+            (
+                current_merged_uri,
+                step_uncommitted,
+                cells_filled,  # only for the execution progress page
+            ) = merge_step_output(
                 # merge logic args
                 base_s3_uri=current_merged_uri,
                 step=step,
@@ -166,6 +139,9 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 known_handles=known_handles,
             )
             new_merged_ids.add(step.step_id)
+            statuses_with_cells_filled.append(
+                step_status.model_copy(update={'cells_filled': cells_filled})
+            )
             # add this step's entries, one per column and reason, to
             # those of the steps already merged in this pass. a step
             # that refused nothing adds no new entry
@@ -194,6 +170,11 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 )
             )
 
+    # every status change of this merge pass: the failed merges, and the
+    # merged steps with cells_filled for the execution progress page; each
+    # branch below writes them into step_statuses in the graph state
+    merge_pass_statuses = statuses_with_cells_filled + merge_failed_statuses
+
     # the rest of this call reads the statuses from state: there, a step
     # whose merge failed is failed, so its dependents are blocked and the
     # finish check counts it as failed; the returns save these statuses
@@ -204,6 +185,36 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                     state.step_statuses, merge_failed_statuses
                 )
             }
+        )
+
+    # ============================================================
+    #  DATASET PREVIEW — only for the execution progress page
+    # ============================================================
+    preview_update: dict = {}
+    preview_solantis_idxs = state.preview_solantis_idxs
+    preview_columns = state.preview_columns
+    # before the first step runs, no preview rows are chosen yet: choose the
+    # rows and columns the preview shows for the whole run
+    if preview_solantis_idxs is None or preview_columns is None:
+        preview_solantis_idxs = choose_preview_rows(
+            missing_value_report, MAX_PREVIEW_ROWS
+        )
+        preview_columns = [
+            column.name for column in missing_value_report.columns
+        ]
+        preview_update = {
+            'preview_solantis_idxs': preview_solantis_idxs,
+            'preview_columns': preview_columns,
+        }
+    # before the first step runs, and after this dispatcher run merged a step:
+    # add the preview rows, with the values the merged dataset holds now, to
+    # the run's events in Redis
+    if preview_update or new_merged_ids:
+        add_dataset_preview_event(
+            state.run_id,
+            current_merged_uri,
+            preview_solantis_idxs,
+            preview_columns,
         )
 
     # ============================================================
@@ -295,9 +306,9 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             len(statuses) - completed_count,
             final_local_path,
         )
-        _write_step_statuses_event(
-            state, merge_failed_statuses + blocked_statuses
-        )
+        # add every step with its final status and cell counts to the run's
+        # events in Redis, for the execution progress page
+        add_step_statuses_event(state, merge_pass_statuses + blocked_statuses)
         # end the step loop with the merged dataset as the result and
         # terminate the subgraph
         return Command(
@@ -306,10 +317,12 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 'merged_dataset_uri': current_merged_uri,
                 'merged_step_ids': new_merged_ids,
                 'uncommitted_fills': uncommitted_fills,
-                # save every step with its correct status as of the end of
-                # the run: steps whose merge failed and steps blocked by a
-                # failed step as failed
-                'step_statuses': merge_failed_statuses + blocked_statuses,
+                # save every step's status as of the end of the run: failed
+                # merges and blocked steps as failed, and the merged steps'
+                # cells_filled for the execution progress page
+                'step_statuses': merge_pass_statuses + blocked_statuses,
+                # the dataset preview's rows and columns
+                **preview_update,
             },
             goto=END,
         )
@@ -338,10 +351,11 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 'finalize',
                 len(in_progress),
             )
-            # a step just finished while others still run, so without this
-            # it would only show as done once those finish too
-            _write_step_statuses_event(
-                state, merge_failed_statuses + blocked_statuses
+            # add every step with its status and cell counts to the run's
+            # events in Redis, for the execution progress page, so a step that
+            # finished while others still run shows as done now
+            add_step_statuses_event(
+                state, merge_pass_statuses + blocked_statuses
             )
             # propagate this branch's merge work to shared state so
             # the sibling's later dispatcher invocation doesn't redo
@@ -351,10 +365,12 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                     'merged_dataset_uri': current_merged_uri,
                     'merged_step_ids': new_merged_ids,
                     'uncommitted_fills': uncommitted_fills,
-                    # save blocked steps and steps whose merge failed as
-                    # failed now, so the state is correct while siblings
-                    # run and each one is logged once
-                    'step_statuses': merge_failed_statuses + blocked_statuses,
+                    # save failed merges and blocked steps as failed now, so
+                    # the state is correct while siblings run, and the merged
+                    # steps' cells_filled for the execution progress page
+                    'step_statuses': merge_pass_statuses + blocked_statuses,
+                    # the dataset preview's rows and columns
+                    **preview_update,
                 },
                 goto=END,
             )
@@ -408,21 +424,25 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             dispatched_step.input_dataset_uri,
             dispatched_step.output_dataset_uri,
         )
-    _write_step_statuses_event(
-        state, merge_failed_statuses + blocked_statuses + status_updates
+    # add every step with its status and cell counts to the run's events in
+    # Redis, for the execution progress page, with the started steps running
+    add_step_statuses_event(
+        state, merge_pass_statuses + blocked_statuses + status_updates
     )
     # dispatch all ready steps + flip their statuses to in_progress
     return Command(
         update={
-            # this call's status changes in one update: steps whose merge
-            # failed and blocked steps as failed, the steps being started
-            # as in_progress
-            'step_statuses': merge_failed_statuses
+            # this call's status changes: failed merges and blocked steps as
+            # failed, the merged steps' cells_filled for the execution
+            # progress page, and the steps being started as in_progress
+            'step_statuses': merge_pass_statuses
             + blocked_statuses
             + status_updates,
             'merged_dataset_uri': current_merged_uri,
             'merged_step_ids': new_merged_ids,
             'uncommitted_fills': uncommitted_fills,
+            # the dataset preview's rows and columns
+            **preview_update,
         },
         goto=sends,
     )
