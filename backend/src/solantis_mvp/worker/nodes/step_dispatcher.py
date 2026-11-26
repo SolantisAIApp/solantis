@@ -28,7 +28,6 @@ from solantis_mvp.worker.helpers.execution_progress import (
     MAX_PREVIEW_ROWS,
     add_dataset_preview_event,
     add_step_statuses_event,
-    choose_preview_columns,
     choose_preview_rows,
 )
 from solantis_mvp.worker.helpers.step_dispatch import (
@@ -191,31 +190,26 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
     # ============================================================
     #  DATASET PREVIEW — only for the execution progress page
     # ============================================================
-    preview_update: dict = {}
-    preview_solantis_idxs = state.preview_solantis_idxs
-    preview_columns = state.preview_columns
-    # before the first step runs, no preview rows are chosen yet: choose the
-    # rows and columns the preview shows for the whole run
-    if preview_solantis_idxs is None or preview_columns is None:
-        preview_solantis_idxs = choose_preview_rows(
+    # the planner node saved the rows and columns. If it found no rows, pick
+    # the rows with the most gaps, and save them so later runs reuse them
+    preview_rows = state.preview_rows
+    preview_rows_to_save: dict = {}
+    if preview_rows is None:
+        preview_rows = choose_preview_rows(
             missing_value_report, MAX_PREVIEW_ROWS
         )
-        preview_columns = choose_preview_columns(
-            missing_value_report, current_merged_uri
-        )
-        preview_update = {
-            'preview_solantis_idxs': preview_solantis_idxs,
-            'preview_columns': preview_columns,
-        }
-    # before the first step runs, and after this dispatcher run merged a step:
-    # add the preview rows, with the values the merged dataset holds now, to
-    # the run's events in Redis
-    if preview_update or new_merged_ids:
+        preview_rows_to_save = {'preview_rows': preview_rows}
+    # sends the preview rows: first with their gaps, before any step starts,
+    # then again after each merged step, with the newly filled values
+    is_first_run = all(
+        step_status.status == 'pending' for step_status in state.step_statuses
+    )
+    if is_first_run or new_merged_ids:
         add_dataset_preview_event(
             state.run_id,
             current_merged_uri,
-            preview_solantis_idxs,
-            preview_columns,
+            preview_rows,
+            state.preview_columns or [],
         )
 
     # ============================================================
@@ -322,8 +316,8 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 # merges and blocked steps as failed, and the merged steps'
                 # cells_filled for the execution progress page
                 'step_statuses': merge_pass_statuses + blocked_statuses,
-                # the dataset preview's rows and columns
-                **preview_update,
+                # the preview's rows, when this node picked them
+                **preview_rows_to_save,
             },
             goto=END,
         )
@@ -370,8 +364,8 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                     # the state is correct while siblings run, and the merged
                     # steps' cells_filled for the execution progress page
                     'step_statuses': merge_pass_statuses + blocked_statuses,
-                    # the dataset preview's rows and columns
-                    **preview_update,
+                    # the preview's rows, when this node picked them
+                    **preview_rows_to_save,
                 },
                 goto=END,
             )
@@ -442,8 +436,8 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
             'merged_dataset_uri': current_merged_uri,
             'merged_step_ids': new_merged_ids,
             'uncommitted_fills': uncommitted_fills,
-            # the dataset preview's rows and columns
-            **preview_update,
+            # the preview's rows, when this node picked them
+            **preview_rows_to_save,
         },
         goto=sends,
     )

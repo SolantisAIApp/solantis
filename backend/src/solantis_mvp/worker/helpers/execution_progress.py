@@ -173,7 +173,7 @@ def choose_fillable_rows(
 
 
 def choose_preview_columns(
-    report: MissingValueReport, merged_dataset_uri: str
+    report: MissingValueReport, dataset_uri: str
 ) -> list[str]:
     """Choose which columns the preview dataset shows: those with missing
     cells, in the order of the user's file.
@@ -181,20 +181,19 @@ def choose_preview_columns(
     Args:
         report: The run's missing value report, listing the columns with
             missing cells.
-        merged_dataset_uri: The merged dataset's URI, whose column order is
-            the user's file order.
+        dataset_uri: The URI of the user's dataset.
 
     Returns:
         The column names, e.g. ['unit_price', 'quantity'].
     """
     columns_with_missing = {column.name for column in report.columns}
-    file_columns = pl.scan_parquet(merged_dataset_uri).collect_schema().names()
+    file_columns = pl.scan_parquet(dataset_uri).collect_schema().names()
     return [column for column in file_columns if column in columns_with_missing]
 
 
 def read_preview_rows(
     merged_dataset_uri: str,
-    preview_solantis_idxs: list[int],
+    preview_rows: list[int],
     columns: list[str],
 ) -> dict[str, Any]:
     """Read the dataset preview's rows from the run's merged dataset.
@@ -204,8 +203,8 @@ def read_preview_rows(
 
     Args:
         merged_dataset_uri: The merged dataset's URI, e.g. an s3:// URI.
-        preview_solantis_idxs: The solantis_idx of the rows the preview
-            shows, from choose_preview_rows.
+        preview_rows: The solantis_idx of the rows the preview shows,
+            e.g. [4, 7, 9].
         columns: The columns the preview shows, e.g. ['price', 'city'].
 
     Returns:
@@ -224,7 +223,7 @@ def read_preview_rows(
         )
     preview_lf = (
         pl.scan_parquet(merged_dataset_uri)
-        .filter(pl.col('solantis_idx').is_in(preview_solantis_idxs))
+        .filter(pl.col('solantis_idx').is_in(preview_rows))
         .select('solantis_idx', *text_columns)
         .sort('solantis_idx')
     )
@@ -246,7 +245,7 @@ def read_preview_rows(
 def add_dataset_preview_event(
     run_id: str,
     merged_dataset_uri: str,
-    preview_solantis_idxs: list[int],
+    preview_rows: list[int],
     columns: list[str],
 ) -> None:
     """Add the dataset preview, as filled so far, to the run's events.
@@ -257,17 +256,15 @@ def add_dataset_preview_event(
     Args:
         run_id: The run's id.
         merged_dataset_uri: The merged dataset's URI, e.g. an s3:// URI.
-        preview_solantis_idxs: The solantis_idx of the rows the preview
-            shows, from choose_preview_rows.
+        preview_rows: The solantis_idx of the rows the preview shows,
+            e.g. [4, 7, 9].
         columns: The columns the preview shows, e.g. ['price', 'city'].
 
     Returns:
         None.
     """
     try:
-        preview = read_preview_rows(
-            merged_dataset_uri, preview_solantis_idxs, columns
-        )
+        preview = read_preview_rows(merged_dataset_uri, preview_rows, columns)
     except Exception as error:
         log.warning(
             '⚠️ [step_dispatcher] dataset preview not read run_id=%s error=%s',

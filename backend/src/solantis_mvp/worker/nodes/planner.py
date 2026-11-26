@@ -26,6 +26,7 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
 from solantis_mvp.worker.helpers.execution_progress import (
     MAX_PREVIEW_ROWS,
     choose_fillable_rows,
+    choose_preview_columns,
 )
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
 from solantis_mvp.worker.helpers.llm_streaming import (
@@ -77,8 +78,9 @@ class PlannerOutput(TypedDict, total=False):
     """Partial state update returned by the planner node."""
 
     pending_plan: EnrichedPlan
-    # the rows the execution progress page's preview dataset shows
-    preview_solantis_idxs: list[int]
+    # the rows and columns the execution progress page's preview dataset shows
+    preview_rows: list[int]
+    preview_columns: list[str]
     error: GraphError
 
 
@@ -847,17 +849,21 @@ def _plan(
         # the full plan as JSON, so a run's log keeps what the planner wrote
         log.info('🧠 [planner] plan: %s', enriched_plan.model_dump_json())
         planner_output: PlannerOutput = {'pending_plan': enriched_plan}
-        # only for the execution progress page: the rows the plan's step
-        # checks expect to fill the most cells in, for its preview dataset
+        # for the progress page's preview: the columns with gaps and the 8
+        # rows the plan fills most. No rows if no step check recorded any;
+        # the step dispatcher node then picks its own
         if state.missing_value_report is not None:
-            preview_solantis_idxs = choose_fillable_rows(
+            planner_output['preview_columns'] = choose_preview_columns(
+                state.missing_value_report, state.target_dataset_uri
+            )
+            preview_rows = choose_fillable_rows(
                 [step.step_id for step in enriched_plan.steps],
                 plan_context,
                 state.missing_value_report,
                 MAX_PREVIEW_ROWS,
             )
-            if preview_solantis_idxs is not None:
-                planner_output['preview_solantis_idxs'] = preview_solantis_idxs
+            if preview_rows is not None:
+                planner_output['preview_rows'] = preview_rows
         return planner_output
 
     except Exception as exc:
