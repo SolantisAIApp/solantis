@@ -10,7 +10,7 @@ import * as React from 'react';
 import { cn } from '@/lib/utils';
 
 const FADE =
-  'pointer-events-none absolute inset-y-px w-18 transition-opacity duration-200 motion-reduce:transition-none';
+  'pointer-events-none absolute inset-y-px z-20 w-12 transition-opacity duration-200 motion-reduce:transition-none';
 
 // which edges have content hidden past them, with 2px slack for rounding
 function readHiddenSides(scroller: HTMLDivElement) {
@@ -64,7 +64,7 @@ function ScrollFade({
         role={isScrollable ? 'region' : undefined}
         tabIndex={isScrollable ? 0 : undefined}
         className={cn(
-          'overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
           className
         )}
         {...props}
@@ -75,7 +75,7 @@ function ScrollFade({
         aria-hidden
         className={cn(
           FADE,
-          'left-px rounded-l-lg bg-gradient-to-r from-card to-transparent',
+          'left-px rounded-l-lg bg-gradient-to-r from-card/80 to-transparent',
           hiddenSides.left ? 'opacity-100' : 'opacity-0'
         )}
       />
@@ -83,7 +83,7 @@ function ScrollFade({
         aria-hidden
         className={cn(
           FADE,
-          'right-px rounded-r-lg bg-gradient-to-l from-card to-transparent',
+          'right-px rounded-r-lg bg-gradient-to-l from-card/80 to-transparent',
           hiddenSides.right ? 'opacity-100' : 'opacity-0'
         )}
       />

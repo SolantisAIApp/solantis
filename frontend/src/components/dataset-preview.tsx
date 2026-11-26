@@ -4,6 +4,7 @@
   still empty, being worked on, filled, or stays empty.
 */
 
+import { ScrollFade } from '@/components/ui/scroll-fade';
 import {
   Table,
   TableBody,
@@ -52,7 +53,10 @@ export function DatasetPreview({
 }: DatasetPreviewProps) {
   return (
     <div>
-      <div className='overflow-x-auto rounded-lg border border-border'>
+      <ScrollFade
+        aria-label='Dataset preview'
+        className='rounded-lg border border-border'
+      >
         <Table>
           <TableHeader>
             <TableRow>
@@ -120,7 +124,7 @@ export function DatasetPreview({
             ))}
           </TableBody>
         </Table>
-      </div>
+      </ScrollFade>
       <div className='flex flex-wrap gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground'>
         <LegendItem swatch={`border-border ${EMPTY}`} label='empty' />
         {/* the same swatch as "Filled" in the result table's legend */}
