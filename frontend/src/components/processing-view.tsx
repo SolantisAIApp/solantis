@@ -173,7 +173,9 @@ function PlanDraftCard({
         // the step the planner agent is writing right now
         const isBeingWritten = index === lastIndex && !isPreparingReview;
         if (isBeingWritten && !step.label) {
-          return <RunningRow key={index} text={`Working out ${columnNames}`} />;
+          return (
+            <RunningRow key={index} text={`Planning step for ${columnNames}`} />
+          );
         }
         return (
           <li key={index} className={ROW}>

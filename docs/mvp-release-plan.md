@@ -56,9 +56,11 @@ GitHub: feature #523 Processing UX, stories #550 to #553, on the branch
 steps have no story.
 
 1. **The user watches rows fill in that the plan really fills.** (#551, #553) The preview
-   shows the rows the plan's step checks expect to fill. Columns no step fills show as
-   staying empty from the start, empty cells are visible in dark mode, and the table takes the
-   full width with the running steps under it.
+   shows the rows the plan's step checks expect to fill. Columns no step fills are striped as
+   staying empty from the start, and the table takes the full width with the steps under it;
+   the steps can be hidden. Still to do: the step being planned says "Planning step for …"
+   instead of "Working out …", the table appears smoothly instead of popping in, and the user
+   can see that the table scrolls sideways.
 2. **A filled dataset gets a score against its ground truth.** The offline eval the CV claims.
    One command takes a run's output and the ground truth and compares them cell by cell:
    correct fills, wrong fills, missed fills, and cells changed that should have been left
@@ -68,24 +70,33 @@ steps have no story.
 3. **LangSmith shows what a run cost and how long it took.** Our cost and run time numbers are
    attached to the run's trace, per LLM call and as a total, and they are on in production. The
    cost limits are visible next to them: the target per run and the web request limit.
-4. **The result view holds up on camera.** A correct copy, join or formula fill no longer
-   shows 60% confidence. The fill summary's numbers and claims match what the run did.
-5. **The user is told when the web request limit cuts a fill short.** The guardrail the
+4. **One e2e test round shows the eval and the cost in LangSmith.** A local run on a test
+   dataset, with its eval scores and its cost and run time on the run's trace.
+5. **The translator node does what it is told, and writes the result summary.** Its hard
+   rules, in a new translator prompt version: `rows_filled`
+   right on the first draft, and a column left empty for several reasons in one group naming
+   all of them. As a second task it writes the result summary, from the user-facing plan plus
+   what the run really did: which steps ran in what order, what each filled, what stayed
+   empty and why. This replaces today's summary, which rewords the planner agent's notes from
+   before the run and so states guesses, judges the data and uses the future tense. The
+   average confidence shows as a percentage.
+6. **The result view holds up on camera.** A correct copy, join or formula fill no longer
+   shows 60% confidence.
+7. **The user is told when the web request limit cuts a fill short.** The guardrail the
    recording can point at. The planner's web lookup check reports the cells over the limit,
    plan review shows them before Approve, and the summary states them after the run.
-6. **The submit button responds at once and cannot start a second run.** It stays on
+8. **The submit button responds at once and cannot start a second run.** It stays on
    "Uploading" until the next page shows. The slow upload request is measured, and fixed if
    the cause is simple.
-7. **The translator node's first draft passes its checks.** It failed on `rows_filled` in
-   every run so far, so a hard prompt rule in a new translator prompt version fixes it.
-8. **The download view fits the rest.** A minimal alignment only: no red countdown, no
-   automatic redirect. The proper redesign is in release 2.
-9. **Nothing sensitive leaves in the traces.** Look at what a production trace of the demo
-   run contains. If anything is a red flag, a minimal masking is added here and improved in
-   release 2. Until then, tracing in production is on for test data only.
-10. **Production runs all of it.** Staging deploy, production deploy, and one production run
+9. **The download view fits the rest.** A minimal alignment only: no red countdown, no
+    automatic redirect, the spinner only on long downloads, and modals that look current and
+    use the brand gradient more. The proper redesign is in release 2.
+10. **Nothing sensitive leaves in the traces.** Look at what a production trace of the demo
+    run contains. If anything is a red flag, a minimal masking is added here and improved in
+    release 2. Until then, tracing in production is on for test data only.
+11. **Production runs all of it.** Staging deploy, production deploy, and one production run
     of the demo dataset from start to download, with its trace in LangSmith.
-11. **Recorded, version 0.** App and LangSmith in a split screen, following
+12. **Recorded, version 0.** App and LangSmith in a split screen, following
     `claude_scratchpad/demo_recording_structure.md`.
 
 ## Demo release 2. Online evals, full MVP UX
@@ -228,4 +239,5 @@ avoidable plan rejection and the wrong summary numbers seen in the runs of 2026-
 
 ## Next action
 
-Release 1 step 1: the planner node returns the preview rows and the step dispatcher uses them.
+Release 1 step 1, what is still to do: "Planning step for …", the table appearing smoothly,
+and the scroll hint.
