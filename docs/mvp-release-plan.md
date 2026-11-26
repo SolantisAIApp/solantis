@@ -112,6 +112,11 @@ Online evals come first, the UX work after them.
    execution, result and download, on phone and desktop: the title at the same place on every
    page, one column width, one type scale, one spacing scale. The draft spec is
    `claude_scratchpad/mockups/design_spec.md`; Alex reviews it before anything is built.
+   Everything the frontend reuses lives in shared modules, motion included: the
+   collapsibles in `ui/collapsible-section.tsx` and `gate/plan-view.tsx` use the shared
+   `slideOpen`, the navbar's spring uses `scaleSpring`, animation speeds come from one scale
+   instead of five, and the four spinners become one. Beyond these, everything that can be
+   standardized is, so Solantis has one solid design and motion language and a clear brand.
 3. **The final summary reads like the plan.** Its shape and language match the plan review:
    short sections with counts, and what stayed empty and why.
 4. **The download view is redesigned properly.**
