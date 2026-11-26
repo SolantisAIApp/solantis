@@ -380,10 +380,12 @@ function ExecutionContent({ events }: { events: RunEvent[] }) {
       .filter((step) => !isStepFinished(step))
       .flatMap((step) => step.target_columns)
   );
-  const finishedColumns = steps
-    .filter(isStepFinished)
-    .flatMap((step) => step.target_columns)
-    .filter((column) => !columnsStillToFill.has(column));
+  // striped from the start if no step fills the column, else once its last
+  // step finishes
+  const finishedColumns =
+    steps.length > 0 && preview
+      ? preview.columns.filter((column) => !columnsStillToFill.has(column))
+      : [];
 
   return (
     <>
