@@ -20,7 +20,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useVisiblePlannerReasoning } from '@/hooks/use-visible-planner-reasoning';
-import { fadeIn } from '@/lib/animations/motion-variants';
+import { fadeIn, slideOpen } from '@/lib/animations/motion-variants';
 import { DatasetPreview } from '@/components/dataset-preview';
 import {
   readExecutionProgress,
@@ -410,17 +410,20 @@ function ExecutionContent({ events }: { events: RunEvent[] }) {
       <GlowCard>
         {/* the table takes the card's full width, the steps sit under it */}
         <div className='flex flex-col gap-3 rounded-2xl border bg-card px-4 py-3'>
-          {preview && firstPreview && (
-            <div className='min-w-0'>
-              <DatasetPreview
-                preview={preview}
-                firstPreview={firstPreview}
-                previousPreview={progress.previousPreview}
-                workingColumnColors={workingColumnColors}
-                finishedColumns={finishedColumns}
-              />
-            </div>
-          )}
+          {/* the table slides open when the first preview arrives */}
+          <AnimatePresence initial={false}>
+            {preview && firstPreview && (
+              <motion.div {...slideOpen} className='min-w-0 overflow-hidden'>
+                <DatasetPreview
+                  preview={preview}
+                  firstPreview={firstPreview}
+                  previousPreview={progress.previousPreview}
+                  workingColumnColors={workingColumnColors}
+                  finishedColumns={finishedColumns}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
           {preview && firstPreview && (
             <div className='flex justify-end border-t border-border pt-2'>
               <TooltipProvider>
@@ -445,16 +448,9 @@ function ExecutionContent({ events }: { events: RunEvent[] }) {
               </TooltipProvider>
             </div>
           )}
-          {/* the same slide and fade as CollapsibleSection */}
           <AnimatePresence initial={false}>
             {areStepsOpen && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
-                className='min-w-0 overflow-hidden'
-              >
+              <motion.div {...slideOpen} className='min-w-0 overflow-hidden'>
                 <ExecutionStepRows
                   steps={steps}
                   justFinishedNumbers={progress.justFinishedNumbers}
