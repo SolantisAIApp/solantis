@@ -23,6 +23,10 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     record_llm_call,
     record_unmeasured_call,
 )
+from solantis_mvp.worker.helpers.execution_progress import (
+    MAX_PREVIEW_ROWS,
+    choose_fillable_rows,
+)
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
 from solantis_mvp.worker.helpers.llm_streaming import (
     mark_tools_for_streaming,
@@ -842,7 +846,19 @@ def _plan(
         )
         # the full plan as JSON, so a run's log keeps what the planner wrote
         log.info('🧠 [planner] plan: %s', enriched_plan.model_dump_json())
-        return {'pending_plan': enriched_plan}
+        planner_output: PlannerOutput = {'pending_plan': enriched_plan}
+        # only for the execution progress page: the rows the plan's step
+        # checks expect to fill the most cells in, for its preview dataset
+        if state.missing_value_report is not None:
+            preview_solantis_idxs = choose_fillable_rows(
+                [step.step_id for step in enriched_plan.steps],
+                plan_context,
+                state.missing_value_report,
+                MAX_PREVIEW_ROWS,
+            )
+            if preview_solantis_idxs is not None:
+                planner_output['preview_solantis_idxs'] = preview_solantis_idxs
+        return planner_output
 
     except Exception as exc:
         log.exception('[planner] planning failed')
