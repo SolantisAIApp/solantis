@@ -398,9 +398,10 @@ function ExecutionContent({ events }: { events: RunEvent[] }) {
         </p>
       )}
       <GlowCard>
-        <div className='flex flex-col gap-3 rounded-2xl border bg-card px-4 py-3 lg:flex-row lg:items-start lg:gap-6'>
+        {/* the table takes the card's full width, the steps sit under it */}
+        <div className='flex flex-col gap-3 rounded-2xl border bg-card px-4 py-3'>
           {preview && firstPreview && (
-            <div className='min-w-0 lg:flex-[1.6]'>
+            <div className='min-w-0'>
               <DatasetPreview
                 preview={preview}
                 firstPreview={firstPreview}
@@ -410,7 +411,7 @@ function ExecutionContent({ events }: { events: RunEvent[] }) {
               />
             </div>
           )}
-          <div className='min-w-0 lg:flex-1'>
+          <div className='min-w-0'>
             <ExecutionStepRows
               steps={steps}
               justFinishedNumbers={progress.justFinishedNumbers}
@@ -443,11 +444,11 @@ export function ProcessingView({ stage, events = [] }: ProcessingViewProps) {
   return (
     <motion.div
       {...fadeIn}
-      className={`mx-auto flex w-full flex-1 flex-col gap-3 sm:pt-6 ${stage === 'planning' ? 'max-w-xl' : 'max-w-xl lg:max-w-5xl'}`}
+      className={`mx-auto flex w-full flex-1 flex-col gap-3 sm:pt-6 ${stage === 'planning' ? 'max-w-xl' : 'max-w-4xl'}`}
     >
       {/* before the plan is approved: what Solantis is doing, then the plan
           as it is written. After approval: the user's rows filling in
-          beside the running steps, which needs the wider page */}
+          above the running steps, which needs the wider page */}
       {stage === 'planning' ? (
         <PlanningContent events={events} />
       ) : (
