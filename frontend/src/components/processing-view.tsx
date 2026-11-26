@@ -7,12 +7,18 @@
 */
 
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import { PlanText } from '@/components/gate/plan-view';
 import { GlowCard } from '@/components/ui/glow-card';
 import { ShimmerText } from '@/components/ui/shimmer-text';
 import { StatusDot } from '@/components/ui/status-dot';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { useVisiblePlannerReasoning } from '@/hooks/use-visible-planner-reasoning';
 import { fadeIn } from '@/lib/animations/motion-variants';
 import { DatasetPreview } from '@/components/dataset-preview';
@@ -361,6 +367,8 @@ function PlanningContent({ events }: { events: RunEvent[] }) {
 function ExecutionContent({ events }: { events: RunEvent[] }) {
   const progress = readExecutionProgress(events);
   const { steps, preview, firstPreview } = progress;
+  // the user can hide the steps to see only the table; open at first
+  const [areStepsOpen, setAreStepsOpen] = useState(true);
   const finishedCount = steps.filter(isStepFinished).length;
   const allFinished = steps.length > 0 && finishedCount === steps.length;
   // each column a running step fills, in that step's color
@@ -411,12 +419,47 @@ function ExecutionContent({ events }: { events: RunEvent[] }) {
               />
             </div>
           )}
-          <div className='min-w-0'>
-            <ExecutionStepRows
-              steps={steps}
-              justFinishedNumbers={progress.justFinishedNumbers}
-            />
-          </div>
+          {preview && firstPreview && (
+            <div className='flex justify-end border-t border-border pt-2'>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type='button'
+                      aria-expanded={areStepsOpen}
+                      aria-label={areStepsOpen ? 'Hide steps' : 'Show steps'}
+                      onClick={() => setAreStepsOpen(!areStepsOpen)}
+                      className='cursor-pointer text-muted-foreground hover:text-foreground'
+                    >
+                      <ChevronDown
+                        className={`size-4 transition-transform duration-200 ${areStepsOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {areStepsOpen ? 'Hide steps' : 'Show steps'}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            </div>
+          )}
+          {/* the same slide and fade as CollapsibleSection */}
+          <AnimatePresence initial={false}>
+            {areStepsOpen && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
+                className='min-w-0 overflow-hidden'
+              >
+                <ExecutionStepRows
+                  steps={steps}
+                  justFinishedNumbers={progress.justFinishedNumbers}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </GlowCard>
     </>
