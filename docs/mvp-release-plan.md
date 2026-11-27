@@ -9,7 +9,7 @@ page still confuses, and the planner is slow and unreliable on the demo dataset 
 of planning, $1.53 for the run).
 
 The MVP is reached when Solantis meets its targets on the demo dataset
-`backend/test_data/positions/us_equities/`, so Alex can present and sell it. The baseline is
+`positions_us_equities` (in S3 under `offline/test_cases/`), so Alex can present and sell it. The baseline is
 run on every test dataset we have; until release only the demo dataset has to reach the
 targets. The other datasets are worked on after release, while Alex shows the product and
 collects feedback, and what users submit then informs new test datasets.
@@ -41,7 +41,7 @@ Where things stand in the code today:
 - No eval exists yet. Nothing scores a filled dataset against its ground truth.
 - CI runs `ruff` and `mypy` only, and nothing checks quality before a deploy.
 - Amplitude tracks `Plan Reached` and `Plan Approved` with session replay on. No user id is set.
-- Ground truth exists for `us_equities`, `crm` and `us_listed_companies`. The other test
+- Ground truth exists for `positions_us_equities`, `crm_accounts` and `us_listed_companies`. The other test
   datasets have only their `_fill_sources.md`.
 
 ## Demo release 1. Processing UX done, offline eval MVP
@@ -61,18 +61,86 @@ steps have no story.
    the steps can be hidden. Still to do: the step being planned says "Planning step for …"
    instead of "Working out …", the table appears smoothly instead of popping in, and the user
    can see that the table scrolls sideways.
-2. **A filled dataset gets a score against its ground truth.** The offline eval the CV claims.
-   One command takes a run's output and the ground truth and compares them cell by cell:
-   correct fills, wrong fills, missed fills, and cells changed that should have been left
-   alone. From those it reports accuracy, recall, fabrication and non-destructiveness, prints
-   a results table and saves it per run, so two versions of Solantis can be compared. Built as
-   a standalone package from the start, and run on the demo dataset.
-3. **LangSmith shows what a run cost and how long it took.** Our cost and run time numbers are
-   attached to the run's trace, per LLM call and as a total, and they are on in production. The
-   cost limits are visible next to them: the target per run and the web request limit.
-4. **One e2e test round shows the eval and the cost in LangSmith.** A local run on a test
+2. **A filled dataset gets a score against its ground truth.** The offline eval the CV claims,
+   built as the public package `solantis-evals` (its own repo, `SolantisAIApp/solantis-evals`,
+   Apache 2.0) and run on Solantis through a small private harness in this repo.
+   - **Ground truth is checked first.** No dataset counts as truth until its ground truth is
+     verified: every missing cell has a value or is meant to stay empty, the values make
+     sense, and web lookup values match the real world. `positions_us_equities`, the demo dataset, and
+     `crm_accounts` were checked on 2026-11-26 by two independent reviews: no errors.
+   - **What a user brings:** test cases, one folder each with the input, the ground truth and a
+     `test_case.yaml` naming the files (local paths or storage addresses such as `s3://`),
+     optional sources and optional accepted answers (other correct values for specific cells);
+     and their system, connected in the config as a terminal command or one Python function
+     that returns the filled table's path, CSV or Parquet, exactly what the system returns
+     anyway. Nothing else is asked of the system.
+   - **What it does:** runs the system on each chosen test case `runs_per_test_case` times (3 by
+     default; rerun inconclusive test cases with more), measures each run's time, and scores each
+     output cell by cell against the ground truth. All settings sit in a default YAML config a
+     user overrides in part: what counts as missing, the targets, runs, pass rate, which test
+     cases, results folder and system version.
+   - **Scores per run:** accuracy, recall, fabrication and non-destructiveness, overall and per
+     column, plus time, each against its target (fabrication 0 by default). Cost is not part
+     of the package: Solantis tracks it in LangSmith (step 4). Accuracy of high-confidence fills
+     waits for real confidence (release 4). The right sequence of plan steps comes after the
+     baseline.
+   - **Scores across runs:** a test case passes when at least `min_pass_rate` (0.9) of its runs
+     meet every target; generalization is the share of test cases that pass (target 1.0).
+   - **Results for analysis:** each evaluation writes a folder of Parquet tables (runs, scores
+     per column, wrong cells, test cases) plus the config and version used, so evaluations can
+     be read together to see trends over versions and where the system fails most.
+   - **Build steps, each reviewed before the next.** In `solantis-evals`: the config, reading a
+     test case, loading the tables, comparing values, scoring a run, running a system (command
+     or function), the pass rate and generalization, writing the results, the terminal
+     command, then the examples, README usage, minimal tests and CI, and the first release.
+     In this repo: the test cases of `positions_us_equities` and `crm_accounts` with their accepted answers; the
+     Solantis function (submit, approve the plan, wait, fetch the output, read cost and time);
+     sending each run's scores and the evaluation to LangSmith.
+   - **Only the end result is evaluated for now.** The Solantis function carries a TODO to also
+     save the plan, the translated plan, the summary text and every intermediate output, and
+     to evaluate them, the agents' trajectories included. LangSmith reporting lives in the
+     private harness; the package's README explains how users can integrate it with
+     LangSmith or another framework themselves, and when to connect by command or by a
+     wrapper function.
+   - **The baseline.** `positions_us_equities` and `crm_accounts`, 3 runs each, locally; Alex approves the paid
+     runs first.
+   - **Next feature after this release:** a test data generator that turns a complete table
+     into a test case by removing values in realistic patterns and keeping them as the truth.
+3. **Every run writes to an evals bucket laid out for evals.** Run folders are the material
+   evals score, so they move out of the data bucket into a new bucket per environment, next
+   to the data, logs and feedback buckets: `solantis-{env}-evals-{account}`. The graph writes
+   there:
+
+   ```text
+   solantis-{env}-evals-{account}/
+       offline/
+           test_cases/{test_case}/v0/…      test case folders: tables, test_case.yaml, md and the dataset's md
+           results/…                        one results folder per evaluation
+           runs/{run_id}/…                  run folders of eval runs
+       online/
+           runs/{user_id}/{run_id}/…        run folders of real users' runs
+           results/…                        online scores, from release 2
+   ```
+
+   A run folder holds what it holds today; what it needs is trimmed in release 3. Each
+   bucket deletes everything after 2 years for now, and the privacy policy says so. The API
+   and both workers get read and write access. The dev bucket is created first, since the
+   harness is tested on it while it is built; the staging and production buckets are
+   created before the release, with the same settings. Alex approves each infrastructure
+   change before it is applied. Past data in the data bucket is
+   deleted only after the new layout is confirmed working in production, from a list Alex
+   approves.
+4. **LangSmith shows each run's stats: what it filled, what it cost and how long it took.** At
+   the end of each run, Solantis attaches its run stats to the run's trace, and keeps them in
+   `run_stats.json`, which the result page reads. The file gets `run_cost` (total, LLM, web
+   search) and `run_time` (total, planning, execution, without the wait at plan review), and
+   `recovery_stats` is renamed `fill_stats`, its fields too (the frontend follows). Cost per
+   LLM call is on the trace as well, and all of it is on in production, with the cost limits
+   next to it: the target per run and the web request limit. The online evals of release 2
+   read these stats from the trace.
+5. **One e2e test round shows the eval and the cost in LangSmith.** A local run on a test
    dataset, with its eval scores and its cost and run time on the run's trace.
-5. **The translator node does what it is told, and writes the result summary.** Its hard
+6. **The translator node does what it is told, and writes the result summary.** Its hard
    rules, in a new translator prompt version: `rows_filled`
    right on the first draft, and a column left empty for several reasons in one group naming
    all of them. As a second task it writes the result summary, from the user-facing plan plus
@@ -80,23 +148,23 @@ steps have no story.
    empty and why. This replaces today's summary, which rewords the planner agent's notes from
    before the run and so states guesses, judges the data and uses the future tense. The
    average confidence shows as a percentage.
-6. **The result view holds up on camera.** A correct copy, join or formula fill no longer
+7. **The result view holds up on camera.** A correct copy, join or formula fill no longer
    shows 60% confidence.
-7. **The user is told when the web request limit cuts a fill short.** The guardrail the
+8. **The user is told when the web request limit cuts a fill short.** The guardrail the
    recording can point at. The planner's web lookup check reports the cells over the limit,
    plan review shows them before Approve, and the summary states them after the run.
-8. **The submit button responds at once and cannot start a second run.** It stays on
+9. **The submit button responds at once and cannot start a second run.** It stays on
    "Uploading" until the next page shows. The slow upload request is measured, and fixed if
    the cause is simple.
-9. **The download view fits the rest.** A minimal alignment only: no red countdown, no
+10. **The download view fits the rest.** A minimal alignment only: no red countdown, no
     automatic redirect, the spinner only on long downloads, and modals that look current and
     use the brand gradient more. The proper redesign is in release 2.
-10. **Nothing sensitive leaves in the traces.** Look at what a production trace of the demo
+11. **Nothing sensitive leaves in the traces.** Look at what a production trace of the demo
     run contains. If anything is a red flag, a minimal masking is added here and improved in
     release 2. Until then, tracing in production is on for test data only.
-11. **Production runs all of it.** Staging deploy, production deploy, and one production run
+12. **Production runs all of it.** Staging deploy, production deploy, and one production run
     of the demo dataset from start to download, with its trace in LangSmith.
-12. **Recorded, version 0.** App and LangSmith in a split screen, following
+13. **Recorded, version 0.** App and LangSmith in a split screen, following
     `claude_scratchpad/demo_recording_structure.md`.
 
 ## Demo release 2. Online evals, full MVP UX
@@ -108,7 +176,10 @@ Online evals come first, the UX work after them.
    show in the trace and as columns in the runs list: no original value was changed, the
    cells filled against what the plan promised, cost within its limit, and time within its
    target.
-2. **Every page of the run follows one design system.** Upload, planning, plan review,
+2. **The agents' paths are evaluated.** Trajectory evals for the planner agent and the
+   engineering agents: which tool calls, in what order, repeats, where an agent got stuck.
+   Agent trajectories are a field of their own, so this starts with research.
+3. **Every page of the run follows one design system.** Upload, planning, plan review,
    execution, result and download, on phone and desktop: the title at the same place on every
    page, one column width, one type scale, one spacing scale. The draft spec is
    `claude_scratchpad/mockups/design_spec.md`; Alex reviews it before anything is built.
@@ -117,18 +188,18 @@ Online evals come first, the UX work after them.
    `slideOpen`, the navbar's spring uses `scaleSpring`, animation speeds come from one scale
    instead of five, and the four spinners become one. Beyond these, everything that can be
    standardized is, so Solantis has one solid design and motion language and a clear brand.
-3. **The final summary reads like the plan.** Its shape and language match the plan review:
+4. **The final summary reads like the plan.** Its shape and language match the plan review:
    short sections with counts, and what stayed empty and why.
-4. **The download view is redesigned properly.**
-5. **The processing pages improve further.** The planner agent's reasoning shows sentence by
+5. **The download view is redesigned properly.**
+6. **The processing pages improve further.** The planner agent's reasoning shows sentence by
    sentence while it thinks, with a shorter wait than 8 seconds. The elapsed time counts from
    the run's start, and a step being written no longer says "Working out".
-6. **Trace masking is improved** where release 1 only added the minimum.
-7. **A visitor understands Solantis before they see the upload form.** A landing page for
+7. **Trace masking is improved** where release 1 only added the minimum.
+8. **A visitor understands Solantis before they see the upload form.** A landing page for
    people who open the link cold, non-technical ones included: what Solantis does, the use
    cases, and one easy way into the product. Decided first: what the page contains, when it
    is shown, and how a visitor gets to the product.
-8. **Released**, and the recording is updated.
+9. **Released**, and the recording is updated.
 
 ## Demo release 3. Full eval setup
 
@@ -178,7 +249,10 @@ tracing & evaluation, and each step here names its story once it exists.
 11. **The text reply is checked against what really happened.** The summary and the plan text
     are compared with the actual fills.
 12. **The other test datasets are complete eval examples.** Ground truth is added where
-    missing.
+    missing. `crm_accounts` gets a v1 that looks like a real CRM export: realistic ids,
+    company and people names, missingness that clusters instead of an even 10% per column, and
+    minor data quality issues such as spelling and format inconsistencies, without making the
+    data bad overall. Its md and expected results are updated to match.
 13. **The baseline exists for every test dataset.** Several runs each, results stored,
     failures grouped by type.
 14. **We know how to run each public benchmark.** I have read only summaries, so this is a
