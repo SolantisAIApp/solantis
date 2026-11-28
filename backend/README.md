@@ -151,7 +151,6 @@ backend/
 │   ├── app/          # Celery app + LangGraph nodes
 │   ├── helpers/      # Shared utilities
 │   └── redis/        # Redis client utilities
-├── notebooks/        # Jupyter notebooks for exploration
 ├── compose.yml       # Docker Compose (Redis)
 ├── Makefile          # Development commands
 └── pyproject.toml    # Python dependencies
