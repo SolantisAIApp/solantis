@@ -81,11 +81,6 @@ class ResultResponse(BaseModel):
     events: list[RunEvent] = []
 
 
-class CancelResponse(BaseModel):
-    task_id: str
-    message: str
-
-
 @router.post(
     '/enqueue', status_code=202
 )  # 202: request is valid, async work will be done
@@ -433,55 +428,6 @@ def get_result(
     except Exception:
         # for everything else, raise 500
         raise HTTPException(status_code=500, detail='internal error')
-
-
-@router.post('/cancel/{task_id}', status_code=202)
-def cancel_task(task_id: str) -> CancelResponse:
-    """
-    Cancel a running Celery task by revoking it with termination.
-
-    This sends a SIGTERM signal to the worker process executing the task.
-    If the task has already completed or failed, this will have no effect.
-
-    Args:
-        task_id: The Celery task ID to cancel
-
-    Returns:
-        CancelResponse with cancellation status
-    """
-    try:
-        # Get the task result to check current state
-        res = AsyncResult(task_id, app=celery_app)
-
-        # If task is already in terminal state, return early
-        if res.state in ('SUCCESS', 'FAILURE'):
-            return CancelResponse(
-                task_id=task_id,
-                message=f'Task already completed with state: {res.state}',
-            )
-
-        # TODO: doesn't stop a running run; the local solo pool can't interrupt
-        # it, and prefork kills it unacked, so Redis redelivers and restarts it.
-        # Fix: stream_run checks a per-run cancel flag in Redis and stops itself
-        # Revoke the task with termination
-        # terminate=True sends SIGTERM to worker
-        # signal='SIGTERM' is the graceful shutdown signal
-        celery_app.control.revoke(task_id, terminate=True, signal='SIGTERM')
-
-        logger.info(f'Task {task_id} cancellation requested')
-
-        return CancelResponse(
-            task_id=task_id, message='Task cancellation requested'
-        )
-
-    except OperationalError:
-        # Redis/broker unavailable
-        raise HTTPException(
-            status_code=503, detail='Broker unavailable, cannot cancel task'
-        )
-    except Exception as e:
-        logger.error(f'Error cancelling task {task_id}: {str(e)}')
-        raise HTTPException(status_code=500, detail='Failed to cancel task')
 
 
 @router.post(
