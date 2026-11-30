@@ -28,10 +28,11 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     RunCosts,
     delete_run_costs,
     load_run_costs,
-    log_run_costs,
+    log_run_usage,
     save_run_costs,
     start_cost_recording,
     stop_cost_recording,
+    summarize_run_usage,
 )
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import (
@@ -297,14 +298,25 @@ def stream_run(
         # a paused run goes on after the user's reply, so its cost totals
         # are saved for the resume and its files kept
         if paused:
-            save_run_costs(run_id, runtime_seconds)
-        # the run has ended, so its costs are logged and its files deleted
-        else:
-            # log the run's cost table, also for a failed run
+            # the run's usage up to the pause, its planning, saved with the
+            # totals so the run's end can split planning from execution
             try:
-                log_run_costs(run_id, runtime_seconds)
+                planning_usage = summarize_run_usage(
+                    runtime_seconds, at_pause=True
+                )
+                if planning_usage is not None:
+                    save_run_costs(run_id, planning_usage)
             except Exception as cost_err:
-                logging.exception(f'Failed to log run costs: {cost_err}')
+                logging.exception(f'Failed to save run costs: {cost_err}')
+        # the run has ended, so its usage is logged and its files deleted
+        else:
+            # log the run's usage, also for a failed run
+            try:
+                usage = summarize_run_usage(runtime_seconds, at_pause=False)
+                if usage is not None:
+                    log_run_usage(run_id, usage)
+            except Exception as cost_err:
+                logging.exception(f'Failed to log run usage: {cost_err}')
             delete_run_costs(run_id)
             # delete the run's local files, also for a failed run; the run
             # has ended and the user got its response, so nothing reads
