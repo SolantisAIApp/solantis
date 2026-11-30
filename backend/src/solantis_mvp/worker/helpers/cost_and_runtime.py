@@ -20,8 +20,7 @@ log = logging.getLogger('solantis.graph')
 NodeFn = TypeVar('NodeFn', bound=Callable[..., Any])
 
 # LiteLLM prices the LLM calls; its price list is downloaded when it loads,
-# so prices stay current. It is a dev-only dependency (55 packages) because
-# cost logging is for testing: the prod image logs calls with tokens only
+# so prices stay current
 try:
     from litellm import cost_per_token
 except ImportError:
@@ -64,13 +63,37 @@ class NodeCosts(BaseModel):
     seconds: float = 0.0
 
 
+class RunUsage(BaseModel):
+    """What a run cost and how long it ran, without the wait at plan review.
+
+    Planning runs until plan review, execution after it.
+    execution_cost_usd and execution_runtime_seconds are None until
+    execution starts. cost_usd, llm_cost_usd, planning_cost_usd and
+    execution_cost_usd are None when at least one LLM call could not be
+    priced.
+    """
+
+    # the costs, in USD; the whole run's is its LLM cost plus its web
+    # search cost, the latter at Tavily's list price
+    cost_usd: Optional[float]
+    llm_cost_usd: Optional[float]
+    web_search_cost_usd: float
+    planning_cost_usd: Optional[float]
+    execution_cost_usd: Optional[float]
+    # the run times, in seconds
+    runtime_seconds: float
+    planning_runtime_seconds: Optional[float]
+    execution_runtime_seconds: Optional[float]
+
+
 class RunCosts(BaseModel):
     """The costs of one graph run, per node, e.g. {"planner": NodeCosts}."""
 
     nodes: dict[str, NodeCosts] = {}
-    # how long the run ran before its last pause at a gate, without the
-    # time it waited for the user; 0 for a run that never paused
-    saved_runtime_seconds: float = 0.0
+    # the run's planning usage, saved when it pauses for plan review, so
+    # the run's end can split its totals into planning and execution; None
+    # until then
+    planning_usage: Optional[RunUsage] = None
 
 
 # the current run's costs, one value per run; LangGraph copies the context
@@ -122,7 +145,7 @@ def get_run_costs_key(run_id: str) -> str:
     return f'{settings.app_env.value}:run_costs:{run_id}'
 
 
-def save_run_costs(run_id: str, runtime_seconds: float) -> None:
+def save_run_costs(run_id: str, planning_usage: RunUsage) -> None:
     """Save the run's cost totals when it pauses at a gate.
 
     The totals expire after TTL_SECONDS, together with the run's saved
@@ -130,7 +153,7 @@ def save_run_costs(run_id: str, runtime_seconds: float) -> None:
 
     Args:
         run_id: The run's id.
-        runtime_seconds: This invocation's runtime in seconds, e.g. 95.3.
+        planning_usage: The run's usage up to the pause.
 
     Returns:
         None; a failure is logged, since cost tracking must not fail a run.
@@ -141,8 +164,9 @@ def save_run_costs(run_id: str, runtime_seconds: float) -> None:
     run_costs = _run_costs.get()
     if run_costs is None:
         return
-    # add this invocation's runtime to the runtime saved at earlier pauses
-    run_costs.saved_runtime_seconds += runtime_seconds
+    # keep the planning usage with the totals, so the run's end can split
+    # its totals into planning and execution
+    run_costs.planning_usage = planning_usage
     try:
         get_client(checkpoint_redis_settings).set(
             get_run_costs_key(run_id),
@@ -161,7 +185,7 @@ def load_run_costs(run_id: str) -> Optional[RunCosts]:
 
     Returns:
         The saved totals, e.g. RunCosts(nodes={'planner': NodeCosts(...)},
-        saved_runtime_seconds=95.3), or None when they are missing or
+        planning_usage=RunUsage(...)), or None when they are missing or
         can't be read.
     """
     try:
@@ -383,21 +407,105 @@ def format_cost(cost: Optional[float]) -> str:
     return '?' if cost is None else f'${cost:.4f}'
 
 
-def log_run_costs(run_id: str, runtime_seconds: float) -> None:
-    """Log the current run's costs as one table.
+def round_cost(cost_usd: Optional[float]) -> Optional[float]:
+    """Round a cost to millionths of a dollar, keeping an unknown cost None.
 
-    Every node times itself with `measure_node_runtime`. The table's
-    runtime adds the runtime saved at the run's last pause, so it covers
-    every invocation of the run without the time it waited for the user.
+    Args:
+        cost_usd: The cost in USD, e.g. 0.7999999999999999, or None.
+
+    Returns:
+        The rounded cost, e.g. 0.8, or None.
+    """
+    return None if cost_usd is None else round(cost_usd, 6)
+
+
+def summarize_run_usage(
+    runtime_seconds: float, at_pause: bool
+) -> Optional[RunUsage]:
+    """Sum up what the run cost and how long it ran, at its pause or end.
+
+    Args:
+        runtime_seconds: This invocation's runtime in seconds, e.g. 188.0.
+        at_pause: True when the run pauses for plan review, False when the
+            run ends.
+
+    Returns:
+        The run's usage, e.g. RunUsage(cost_usd=1.42, ...); None when no
+        totals are recorded, which should never happen in a run.
+    """
+    run_costs = _run_costs.get()
+    if run_costs is None:
+        return None
+
+    # sum the nodes' LLM costs and Tavily credits; one unpriced LLM call
+    # makes the LLM cost unknown
+    llm_cost_usd: Optional[float] = 0.0
+    tavily_credits = 0.0
+    for node_costs in run_costs.nodes.values():
+        if node_costs.cost_usd is None or llm_cost_usd is None:
+            llm_cost_usd = None
+        else:
+            llm_cost_usd += node_costs.cost_usd
+        tavily_credits += node_costs.tavily_credits
+    web_search_cost_usd = tavily_credits * TAVILY_USD_PER_CREDIT
+    # the run's cost is its LLM cost plus its web search cost
+    cost_usd = (
+        None if llm_cost_usd is None else llm_cost_usd + web_search_cost_usd
+    )
+    planning_usage = run_costs.planning_usage
+    # the run's runtime is the planning runtime, if it paused, plus this
+    # invocation
+    total_runtime_seconds = runtime_seconds + (
+        planning_usage.runtime_seconds if planning_usage else 0.0
+    )
+
+    # still planning, at the pause or ended before plan review: all of it
+    # is planning, and there is no execution yet
+    if at_pause or planning_usage is None:
+        planning_cost_usd = cost_usd
+        planning_runtime_seconds = total_runtime_seconds
+        execution_cost_usd = None
+        execution_runtime_seconds = None
+    # ended after plan review: planning is what was saved at the pause,
+    # execution is everything since
+    else:
+        planning_cost_usd = planning_usage.cost_usd
+        planning_runtime_seconds = planning_usage.runtime_seconds
+        execution_cost_usd = (
+            None
+            if cost_usd is None or planning_cost_usd is None
+            else cost_usd - planning_cost_usd
+        )
+        # this invocation started at plan approval
+        execution_runtime_seconds = runtime_seconds
+
+    # round the costs to millionths of a dollar, so sums and differences
+    # show without float noise, e.g. 0.8 instead of 0.7999999999999999
+    return RunUsage(
+        cost_usd=round_cost(cost_usd),
+        llm_cost_usd=round_cost(llm_cost_usd),
+        web_search_cost_usd=round(web_search_cost_usd, 6),
+        planning_cost_usd=round_cost(planning_cost_usd),
+        execution_cost_usd=round_cost(execution_cost_usd),
+        runtime_seconds=total_runtime_seconds,
+        planning_runtime_seconds=planning_runtime_seconds,
+        execution_runtime_seconds=execution_runtime_seconds,
+    )
+
+
+def log_run_usage(run_id: str, usage: RunUsage) -> None:
+    """Log the run's usage: its totals, then its costs per node as a table.
+
+    Every node times itself with `measure_node_runtime`.
 
     Args:
         run_id: The run's id, e.g. "244a192d".
-        runtime_seconds: This invocation's runtime in seconds, e.g. 247.3.
+        usage: The run's usage at its end.
 
     Returns:
         None; logs a table like:
-            💰 RUN COST run=244a192d total=$0.8300 (llm $0.6900 + tavily
-            list price $0.1400) runtime=247s
+            💰 RUN USAGE run=244a192d cost=$1.4200 (llm $1.2900 + web
+            search $0.1300) runtime=284s (planning 96s, execution 188s)
             node          llm calls  in tokens  out tokens   llm cost ...
             planner              14    312,400      11,200    $0.4350 ...
     """
@@ -412,8 +520,6 @@ def log_run_costs(run_id: str, runtime_seconds: float) -> None:
         f'{"llm cost":>11}{"tavily":>8}{"tavily $":>11}{"unmeasured":>12}'
         f'{"seconds":>9}'
     ]
-    total_llm_cost: Optional[float] = 0.0
-    total_tavily_credits = 0.0
     for node, costs in sorted(run_costs.nodes.items()):
         tavily_cost = costs.tavily_credits * TAVILY_USD_PER_CREDIT
         rows.append(
@@ -423,25 +529,19 @@ def log_run_costs(run_id: str, runtime_seconds: float) -> None:
             f'{costs.unmeasured_calls:>12}'
             f'{costs.seconds:>9.1f}'
         )
-        # one unknown node cost makes the total unknown
-        if costs.cost_usd is None or total_llm_cost is None:
-            total_llm_cost = None
-        else:
-            total_llm_cost += costs.cost_usd
-        total_tavily_credits += costs.tavily_credits
-    total_tavily_cost = total_tavily_credits * TAVILY_USD_PER_CREDIT
-    total_cost = (
-        None if total_llm_cost is None else total_llm_cost + total_tavily_cost
-    )
+    # the runtime split, e.g. 'planning 96s, execution 188s'; execution is
+    # left out when it did not happen
+    runtime_split = f'planning {usage.planning_runtime_seconds:.0f}s'
+    if usage.execution_runtime_seconds is not None:
+        runtime_split += f', execution {usage.execution_runtime_seconds:.0f}s'
     log.info(
-        '💰 RUN COST run=%s total=%s (llm %s + tavily list price %s) '
-        'runtime=%.0fs\n%s',
+        '💰 RUN USAGE run=%s cost=%s (llm %s + web search %s) '
+        'runtime=%.0fs (%s)\n%s',
         run_id,
-        format_cost(total_cost),
-        format_cost(total_llm_cost),
-        format_cost(total_tavily_cost),
-        # the run's whole runtime, the part before its last pause plus this
-        # invocation's
-        run_costs.saved_runtime_seconds + runtime_seconds,
+        format_cost(usage.cost_usd),
+        format_cost(usage.llm_cost_usd),
+        format_cost(usage.web_search_cost_usd),
+        usage.runtime_seconds,
+        runtime_split,
         '\n'.join(rows),
     )

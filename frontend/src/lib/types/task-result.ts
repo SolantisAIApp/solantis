@@ -217,10 +217,47 @@ export const taskResultSchema = z
   );
 export type TaskResult = z.infer<typeof taskResultSchema>;
 
+// the plan as far as the planner has written it
+export interface PlanDraft {
+  attempt: number;
+  summary_field: string | null;
+  steps: { columns: string[]; label: string | null }[];
+}
+
+// one step of the plan with its current status
+export interface StepProgress {
+  step_number: number;
+  title: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'failed';
+  target_columns: string[];
+  // the cells the plan expects the step to fill
+  cells_to_fill: number;
+  // the cells the merge put into the dataset; null until merged
+  cells_filled: number | null;
+}
+
+// the few rows of the user's dataset the execution progress page shows
+export interface DatasetPreview {
+  columns: string[];
+  // row_number is the row's position in the user's file, counted from 1;
+  // a missing cell is null
+  rows: { row_number: number; values: (string | null)[] }[];
+}
+
+// a progress update of a run, oldest first in the polled response
+export type RunEvent =
+  | { type: 'planner_activity'; data: { text: string } }
+  | { type: 'planner_reasoning'; data: { text: string } }
+  | { type: 'plan_draft'; data: PlanDraft }
+  | { type: 'plan_translating'; data: Record<string, never> }
+  | { type: 'step_statuses'; data: { steps: StepProgress[] } }
+  | { type: 'dataset_preview'; data: DatasetPreview };
+
 // body of GET /tasks/result/{task_id}: task state, plus the result on
-// SUCCESS or the error message on FAILURE
+// SUCCESS or the error message on FAILURE, and the run's newest events
 export interface TaskResultResponse {
   state: TaskStatus;
   result: TaskResult | null;
   error: string | null;
+  events?: RunEvent[];
 }

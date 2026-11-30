@@ -4,6 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { ToggleBar } from '@/components/ui/toggle-bar';
 import type { CellMeta, Preview } from '@/lib/types/task-result';
 
@@ -105,8 +113,8 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
   return (
     <div>
       {/* Legend + row filter toggle */}
-      <div className='mb-2 flex items-center justify-between'>
-        <div className='flex items-center gap-4 text-xs text-muted-foreground'>
+      <div className='mb-2 flex flex-wrap items-center justify-between gap-2'>
+        <div className='flex flex-wrap items-center gap-4 text-xs text-muted-foreground'>
           <div className='flex items-center gap-1.5'>
             <div className='h-3 w-4 rounded border border-primary/25 bg-primary/10' />
             <span>Filled</span>
@@ -141,25 +149,20 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
 
       {/* Table */}
       <div className='h-[31vh] min-h-[200px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
-        <table className='w-full border-collapse'>
-          <thead>
-            <tr>
+        <Table>
+          <TableHeader>
+            <TableRow>
               {columns.map((col) => (
-                <th
-                  key={col}
-                  className='sticky top-0 z-10 border-b border-border bg-muted px-3.5 py-2.5 text-left text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground whitespace-nowrap'
-                >
-                  {col}
-                </th>
+                <TableHead key={col}>{col}</TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {pageRows.map(({ row, originalIndex }, rowIdx) => {
               const rowMeta = cellMeta[String(originalIndex)];
 
               return (
-                <tr
+                <TableRow
                   key={rowIdx}
                   className={rowIdx % 2 !== 0 ? 'bg-muted/30' : undefined}
                 >
@@ -174,9 +177,9 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
                     const isNull = cell === null || cell === undefined;
 
                     return (
-                      <td
+                      <TableCell
                         key={colIdx}
-                        className={`relative border-b border-border px-3.5 py-2 font-mono text-xs whitespace-nowrap ${
+                        className={`relative ${
                           isAboveThreshold
                             ? 'cursor-pointer border-l-2 border-l-primary/25 bg-primary/10 text-primary'
                             : isFilled && !isAboveThreshold
@@ -232,14 +235,14 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
                             </div>
                           </div>
                         )}
-                      </td>
+                      </TableCell>
                     );
                   })}
-                </tr>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
 
       {/* Pagination */}

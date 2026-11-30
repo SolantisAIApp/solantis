@@ -37,7 +37,7 @@ jobs:
       - name: Verify Celery app imports
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
-          APP_VERSION: "0.3.1"
+          APP_VERSION: "0.4.0"
           PLANNER_SYSTEM_PROMPT_VERSION: "13"
           PLANNER_INITIAL_USER_PROMPT_VERSION: "0"
           PLANNER_INITIAL_FIX_USER_PROMPT_VERSION: "0"
@@ -60,7 +60,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/backend/src:${{ github.workspace }}/backend
           REDIS_BROKER_URL: redis://localhost:6379/0
           REDIS_RESULT_BACKEND_URL: redis://localhost:6379/0
-          APP_VERSION: "0.3.1"
+          APP_VERSION: "0.4.0"
           PLANNER_SYSTEM_PROMPT_VERSION: "13"
           PLANNER_INITIAL_USER_PROMPT_VERSION: "0"
           PLANNER_INITIAL_FIX_USER_PROMPT_VERSION: "0"
@@ -91,7 +91,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/backend/src
           REDIS_BROKER_URL: redis://localhost:6379/0
           REDIS_RESULT_BACKEND_URL: redis://localhost:6379/0
-          APP_VERSION: "0.3.1"
+          APP_VERSION: "0.4.0"
           PLANNER_SYSTEM_PROMPT_VERSION: "13"
           PLANNER_INITIAL_USER_PROMPT_VERSION: "0"
           PLANNER_INITIAL_FIX_USER_PROMPT_VERSION: "0"

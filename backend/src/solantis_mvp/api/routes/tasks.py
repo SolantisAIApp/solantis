@@ -10,6 +10,7 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -45,9 +46,10 @@ from solantis_mvp.constants import (
     TTL_SECONDS,
 )
 from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
-from solantis_mvp.redis import paused_runs
+from solantis_mvp.redis import paused_runs, run_events, run_owners, task_runs
 from solantis_mvp.schemas.gate_reply import GateReply
 from solantis_mvp.schemas.graph_response import GraphResponse
+from solantis_mvp.schemas.run_event import RunEvent
 from solantis_mvp.worker.celery_app import app as celery_app
 
 # groups endpoints under /tasks prefix
@@ -76,11 +78,7 @@ class ResultResponse(BaseModel):
     ]
     result: GraphResponse | None = None
     error: str | None = None
-
-
-class CancelResponse(BaseModel):
-    task_id: str
-    message: str
+    events: list[RunEvent] = []
 
 
 @router.post(
@@ -167,6 +165,23 @@ def enqueue_task(
             status_code=503,
             detail='Failed to upload source file(s) to storage',
         )
+
+    # save who started the run before it is queued, so only they can poll
+    # its events and result; without an owner the run is not started
+    try:
+        run_owners.write_run_owner(run_id, user_id)
+    # a wrong Redis password or config is our error and fails every request
+    # until fixed; caught first since it subclasses ConnectionError
+    except redis.AuthenticationError as error:
+        logger.error('🚨 run owner not saved run_id=%s error=%r', run_id, error)
+        raise HTTPException(status_code=500, detail='Internal server error')
+    # Redis unreachable, too slow, full or read-only: temporary, so the
+    # user can submit again
+    except redis.RedisError as error:
+        logger.warning(
+            '⚠️ run owner not saved run_id=%s error=%r', run_id, error
+        )
+        raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
 
     # scale up ECS workers if at 0 — non-blocking, task is queued
     # in Redis immediately regardless of whether workers are running
@@ -325,15 +340,52 @@ def respond_to_gate(
         f'✅ resume queued run_id={reply.run_id} '
         f'interrupt_id={reply.interrupt_id} task_id={async_result.id}'
     )
+    # the page polls this new task from now on, so link it to the run
+    # whose events it needs
+    task_runs.write_task_run(async_result.id, reply.run_id)
     return EnqueueResponse(task_id=async_result.id)
 
 
+def _require_run_owner(run_id: str, user_id: str) -> None:
+    """Let only the user who started a run read its events and result.
+
+    Args:
+        run_id: The run's id.
+        user_id: The caller's user id, from the solantis_user cookie.
+
+    Returns:
+        None.
+
+    Raises:
+        HTTPException: 403 when the run has no saved owner or another user
+            started it, 503 when Redis fails.
+    """
+    try:
+        owner_id = run_owners.read_run_owner(run_id)
+    except redis.RedisError as error:
+        logger.warning('⚠️ run owner not read run_id=%s error=%r', run_id, error)
+        raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
+    if owner_id != user_id:
+        raise HTTPException(status_code=403, detail=_USER_MISMATCH)
+
+
 @router.get('/result/{task_id}', status_code=200)
-def get_result(task_id: str) -> ResultResponse:
-    """Poll the Celery result backend for the given task id and return its state
-    and result if available."""
+def get_result(
+    task_id: str,
+    start_index: int = Query(default=0, ge=0),
+    user_id: str = Depends(resolve_known_user),
+) -> ResultResponse:
+    """Poll the Celery result backend for the given task id and return its
+    state and result if available, along with the run's events from
+    start_index on, the number of events the caller already has. Only the
+    user who started the run gets an answer."""
+    # a resume task has a link to its run, a run's first task has none
+    # because its task id is the run id
+    run_id = task_runs.read_run_id_of_task(task_id) or task_id
+    _require_run_owner(run_id, user_id)
     try:
         res = AsyncResult(task_id, app=celery_app)
+        events = run_events.read_run_events(run_id, start_index)
 
         if res.state == 'SUCCESS':
             try:
@@ -341,19 +393,25 @@ def get_result(task_id: str) -> ResultResponse:
             except ValidationError as err:
                 # a result the frontend can't render is a failed run
                 logger.error(f'Task {task_id} result is invalid: {err}')
-                return ResultResponse(state='FAILURE', error=_FAILED_RUN)
-            return ResultResponse(state='SUCCESS', result=graph_response)
+                return ResultResponse(
+                    state='FAILURE', error=_FAILED_RUN, events=events
+                )
+            return ResultResponse(
+                state='SUCCESS', result=graph_response, events=events
+            )
 
         if res.state == 'FAILURE':
             # log the Celery error with full traceback for debugging
             logger.error(f'Task {task_id} failed: {res.info}\n{res.traceback}')
-            return ResultResponse(state='FAILURE', error=_FAILED_RUN)
+            return ResultResponse(
+                state='FAILURE', error=_FAILED_RUN, events=events
+            )
 
         if res.state == 'PENDING':
-            return ResultResponse(state='PENDING')
+            return ResultResponse(state='PENDING', events=events)
 
         if res.state == 'STARTED':
-            return ResultResponse(state='STARTED')
+            return ResultResponse(state='STARTED', events=events)
 
         if res.state == 'REVOKED':
             logger.info(f'Task {task_id} was cancelled')
@@ -361,7 +419,7 @@ def get_result(task_id: str) -> ResultResponse:
                 state='REVOKED', error='Task was cancelled by user'
             )
 
-        return ResultResponse(state=res.state)
+        return ResultResponse(state=res.state, events=events)
     except OperationalError:
         # Redis result backend error, tell caller to try again
         raise HTTPException(
@@ -370,55 +428,6 @@ def get_result(task_id: str) -> ResultResponse:
     except Exception:
         # for everything else, raise 500
         raise HTTPException(status_code=500, detail='internal error')
-
-
-@router.post('/cancel/{task_id}', status_code=202)
-def cancel_task(task_id: str) -> CancelResponse:
-    """
-    Cancel a running Celery task by revoking it with termination.
-
-    This sends a SIGTERM signal to the worker process executing the task.
-    If the task has already completed or failed, this will have no effect.
-
-    Args:
-        task_id: The Celery task ID to cancel
-
-    Returns:
-        CancelResponse with cancellation status
-    """
-    try:
-        # Get the task result to check current state
-        res = AsyncResult(task_id, app=celery_app)
-
-        # If task is already in terminal state, return early
-        if res.state in ('SUCCESS', 'FAILURE'):
-            return CancelResponse(
-                task_id=task_id,
-                message=f'Task already completed with state: {res.state}',
-            )
-
-        # TODO: doesn't stop a running run; the local solo pool can't interrupt
-        # it, and prefork kills it unacked, so Redis redelivers and restarts it.
-        # Fix: stream_run checks a per-run cancel flag in Redis and stops itself
-        # Revoke the task with termination
-        # terminate=True sends SIGTERM to worker
-        # signal='SIGTERM' is the graceful shutdown signal
-        celery_app.control.revoke(task_id, terminate=True, signal='SIGTERM')
-
-        logger.info(f'Task {task_id} cancellation requested')
-
-        return CancelResponse(
-            task_id=task_id, message='Task cancellation requested'
-        )
-
-    except OperationalError:
-        # Redis/broker unavailable
-        raise HTTPException(
-            status_code=503, detail='Broker unavailable, cannot cancel task'
-        )
-    except Exception as e:
-        logger.error(f'Error cancelling task {task_id}: {str(e)}')
-        raise HTTPException(status_code=500, detail='Failed to cancel task')
 
 
 @router.post(

@@ -17,6 +17,8 @@ class StepStatus(BaseModel):
     output_dataset_uri: Optional[str] = None
     error_details: Optional[str] = None
     notebook_uri: Optional[str] = None
+    # how many cells the merge put into the dataset; None until merged
+    cells_filled: Optional[int] = None
 
 
 def merge_step_statuses(

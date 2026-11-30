@@ -271,7 +271,7 @@ def apply_step_fills(
     step: EnrichedStep,
     mask_ids: dict[str, list[int]],
     known_handles: set[str],
-) -> tuple[pl.DataFrame, list[UncommittedFills]]:
+) -> tuple[pl.DataFrame, list[UncommittedFills], int]:
     """Write the step's values into the columns it is responsible for.
 
     A cell takes the step's value only if it is still missing, meaning
@@ -289,7 +289,8 @@ def apply_step_fills(
         known_handles: Semantic handles of the run's uploaded sources.
 
     Returns:
-        (dataset with the step's values applied, refused value counts).
+        (dataset with the step's values applied, refused value counts,
+        number of cells that took a value from the step).
     """
     # bool: whether the step annotated the fills it made
     step_has_source = '__source_step' in merged.columns
@@ -387,6 +388,18 @@ def apply_step_fills(
         & ~unknown_source[col]
         for col in step.target_columns
     }
+    # a cell counts as filled by this step when the merge takes the step's
+    # value for it (commit) and that value is not empty, since commit is
+    # also True where the step left a missing cell empty
+    cells_filled = sum(
+        _count_matches(
+            merged,
+            {
+                col: commit[col] & pl.col(f'__cast_{col}').is_not_null()
+                for col in step.target_columns
+            },
+        ).values()
+    )
     merged = merged.with_columns(
         [
             pl.when(commit[col])
@@ -472,7 +485,7 @@ def apply_step_fills(
             step.step_id, 'unknown_source', unknown_source_counts
         )
     )
-    return merged, uncommitted
+    return merged, uncommitted, cells_filled
 
 
 def merge_step_output(
@@ -484,7 +497,7 @@ def merge_step_output(
     bucket: str,
     report: MissingValueReport,
     known_handles: set[str],
-) -> tuple[str, list[UncommittedFills]]:
+) -> tuple[str, list[UncommittedFills], int]:
     """Merge a step's target_columns into the running base dataset.
 
     Reads base + step output from S3 and takes the step's value only for
@@ -503,7 +516,8 @@ def merge_step_output(
         known_handles: Semantic handles of the run's uploaded sources.
 
     Returns:
-        (S3 URI of the new merged base, refused value counts).
+        (S3 URI of the new merged base, refused value counts, number of
+        cells that took a value from the step).
 
     Raises:
         ValueError: On merge invariant violation (row-count mismatch,
@@ -556,7 +570,7 @@ def merge_step_output(
     # --- Apply the fills that passed every check ---
     # values that failed a check are left out of the base and returned
     # as counts per column and reason
-    merged, uncommitted = apply_step_fills(
+    merged, uncommitted, cells_filled = apply_step_fills(
         merged=merged,
         step=step,
         mask_ids=mask_ids_by_column(report),
@@ -619,7 +633,7 @@ def merge_step_output(
     )
     # --- Write ---
     merged.write_parquet(new_s3_uri)
-    return new_s3_uri, uncommitted
+    return new_s3_uri, uncommitted, cells_filled
 
 
 def merge_source_entries(

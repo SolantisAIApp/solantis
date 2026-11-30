@@ -1,0 +1,3 @@
+test_cases:
+  - s3://solantis-dev-evals-879753557329/offline/test_cases/crm_accounts/v0
+  - s3://solantis-dev-evals-879753557329/offline/test_cases/positions_us_equities/v0

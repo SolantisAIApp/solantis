@@ -54,7 +54,7 @@ REDIS_CHECKPOINT_URL=redis://localhost:6380/0
 AWS_REGION=us-east-1
 AWS_DATA_BUCKET=your-bucket-name
 ANTHROPIC_API_KEY=sk-ant-...
-APP_VERSION=0.3.0
+APP_VERSION=0.4.0
 ```
 
 The above Redis values are aligned with the instances created by `docker compose up`.
@@ -151,7 +151,6 @@ backend/
 │   ├── app/          # Celery app + LangGraph nodes
 │   ├── helpers/      # Shared utilities
 │   └── redis/        # Redis client utilities
-├── notebooks/        # Jupyter notebooks for exploration
 ├── compose.yml       # Docker Compose (Redis)
 ├── Makefile          # Development commands
 └── pyproject.toml    # Python dependencies

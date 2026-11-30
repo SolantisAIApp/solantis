@@ -23,6 +23,11 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     record_llm_call,
     record_unmeasured_call,
 )
+from solantis_mvp.worker.helpers.execution_progress import (
+    MAX_PREVIEW_ROWS,
+    choose_fillable_rows,
+    choose_preview_columns,
+)
 from solantis_mvp.worker.helpers.llm_config import get_planner_llm
 from solantis_mvp.worker.helpers.llm_streaming import (
     mark_tools_for_streaming,
@@ -30,6 +35,10 @@ from solantis_mvp.worker.helpers.llm_streaming import (
 )
 from solantis_mvp.worker.helpers.missing_value_report import (
     format_missing_value_summary,
+)
+from solantis_mvp.worker.helpers.planner_progress import (
+    PlannerProgress,
+    read_reply_text,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.plan import (
@@ -69,6 +78,9 @@ class PlannerOutput(TypedDict, total=False):
     """Partial state update returned by the planner node."""
 
     pending_plan: EnrichedPlan
+    # the rows and columns the execution progress page's preview dataset shows
+    preview_rows: list[int]
+    preview_columns: list[str]
     error: GraphError
 
 
@@ -473,6 +485,7 @@ def _run_planner_agent_loop(
     *,
     plan_context: dict | None = None,
     max_iterations: int = MAX_ITERATIONS,
+    progress: PlannerProgress | None = None,
 ) -> Plan | None:
     """Run the planner's tool-calling loop.
 
@@ -496,6 +509,8 @@ def _run_planner_agent_loop(
             "columns_with_missing_values": ["city"]}; None skips the check.
         max_iterations: Hard cap on LLM calls; on exhaustion, falls
             back to a single forced `with_structured_output` call.
+        progress: Writes what the loop is doing to Redis as run events;
+            None writes nothing.
 
     Returns:
         The plan, or None if the LLM stopped without calling any tools
@@ -535,7 +550,16 @@ def _run_planner_agent_loop(
         # streamed, so a long reply such as a whole plan keeps the
         # connection busy and finishes; sent in one piece at the end, it
         # times out once writing it takes longer than the request timeout
-        response = stream_llm_reply(llm_with_tools, messages)
+        if progress is not None:
+            progress.start_turn()
+        response = stream_llm_reply(
+            llm_with_tools,
+            messages,
+            # writes run events to Redis while each reply is being written
+            on_partial_reply=(
+                progress.add_run_events_from_partial_reply if progress else None
+            ),
+        )
         call_seconds = time.monotonic() - call_started
         messages.append(response)
 
@@ -555,14 +579,7 @@ def _run_planner_agent_loop(
             )
 
         # log the LLM's reasoning text (content blocks before tool calls)
-        if isinstance(response.content, list):
-            reasoning = ' '.join(
-                block['text']
-                for block in response.content
-                if isinstance(block, dict) and block.get('type') == 'text'
-            )
-        else:
-            reasoning = response.content
+        reasoning = read_reply_text(response)
         if reasoning:
             log.warning('[planner] reasoning: %s', reasoning)
 
@@ -641,6 +658,9 @@ def _run_planner_agent_loop(
                 limit_message is not None,
                 json.dumps(tool_call['args'], default=str),
             )
+            # a call blocked by its limit does not run, so it gets no line
+            if progress is not None and limit_message is None:
+                progress.save_tool_call_activity(tool_call)
             if tool_call['name'] == plan_tool_name:
                 # the rejected plan submission gets its validation errors
                 result = plan_errors
@@ -793,6 +813,12 @@ def _plan(
             injected_args=injected_args,
             plan_class=Plan,
             plan_context=plan_context,
+            progress=PlannerProgress(
+                state.run_id,
+                sources_metadata,
+                Plan.__name__,
+                target_lf.collect_schema().names(),
+            ),
         )
 
         if plan is None:
@@ -822,7 +848,23 @@ def _plan(
         )
         # the full plan as JSON, so a run's log keeps what the planner wrote
         log.info('🧠 [planner] plan: %s', enriched_plan.model_dump_json())
-        return {'pending_plan': enriched_plan}
+        planner_output: PlannerOutput = {'pending_plan': enriched_plan}
+        # for the progress page's preview: the columns with gaps and the 8
+        # rows the plan fills most. No rows if no step check recorded any;
+        # the step dispatcher node then picks its own
+        if state.missing_value_report is not None:
+            planner_output['preview_columns'] = choose_preview_columns(
+                state.missing_value_report, state.target_dataset_uri
+            )
+            preview_rows = choose_fillable_rows(
+                [step.step_id for step in enriched_plan.steps],
+                plan_context,
+                state.missing_value_report,
+                MAX_PREVIEW_ROWS,
+            )
+            if preview_rows is not None:
+                planner_output['preview_rows'] = preview_rows
+        return planner_output
 
     except Exception as exc:
         log.exception('[planner] planning failed')
