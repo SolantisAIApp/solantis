@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { getDeviceHeader } from '@/lib/cookies';
 import {
   RunEvent,
   TaskResultResponse,
@@ -24,11 +25,12 @@ export const useTaskResult = (taskId: string | null) => {
         received.current = { taskId, events: [] };
       }
       // asks for the run's events from start_index on, skipping the ones
-      // already received; the cookie proves the caller started the run
+      // already received; the cookie proves the caller started the run, the
+      // device header when the browser blocks the cookie cross-site
       const startIndex = received.current.events.length;
       const response = await fetch(
         `${process.env.NEXT_PUBLIC_API_URL}/tasks/result/${taskId}?start_index=${startIndex}`,
-        { credentials: 'include' }
+        { credentials: 'include', headers: { ...getDeviceHeader() } }
       );
       if (!response.ok) {
         throw new Error('Failed to fetch result');

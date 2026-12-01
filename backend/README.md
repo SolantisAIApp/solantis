@@ -54,7 +54,7 @@ REDIS_CHECKPOINT_URL=redis://localhost:6380/0
 AWS_REGION=us-east-1
 AWS_DATA_BUCKET=your-bucket-name
 ANTHROPIC_API_KEY=sk-ant-...
-APP_VERSION=0.4.0
+APP_VERSION=0.4.1
 ```
 
 The above Redis values are aligned with the instances created by `docker compose up`.
