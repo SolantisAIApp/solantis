@@ -49,7 +49,7 @@ const Navbar = () => {
                 <span
                   className={`text-[13px] transition-colors duration-300 ${
                     isCurrent
-                      ? 'font-bold text-primary'
+                      ? 'font-bold text-brand-accent'
                       : isActive
                         ? 'font-medium text-muted-foreground'
                         : 'font-medium text-muted-foreground/50'
@@ -63,7 +63,7 @@ const Navbar = () => {
         </nav>
 
         {/* Mobile step indicator */}
-        <span className='text-xs font-semibold text-primary lg:hidden'>
+        <span className='text-xs font-semibold text-brand-accent lg:hidden'>
           {steps[step]}{' '}
           <span className='font-medium text-muted-foreground'>
             ({step + 1} of {steps.length})

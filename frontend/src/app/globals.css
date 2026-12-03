@@ -54,6 +54,7 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+  --color-brand-accent: var(--brand-accent);
   --color-brand-1: var(--brand-1);
   --color-brand-2: var(--brand-2);
   --color-brand-3: var(--brand-3);
@@ -252,7 +253,7 @@
   --cc-bg: var(--card);
   --cc-primary-color: var(--foreground);
   --cc-secondary-color: var(--muted-foreground);
-  --cc-font-family: var(--font-plus-jakarta), system-ui, sans-serif;
+  --cc-font-family: var(--font-geist), system-ui, sans-serif;
   --cc-modal-border-radius: 0;
   --cc-btn-border-radius: calc(var(--radius) - 2px);
 

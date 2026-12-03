@@ -30,7 +30,9 @@ const ConfidenceThreshold = ({
           <span className='text-sm font-semibold'>Confidence Threshold</span>
           <span className='text-xs text-muted-foreground'>{description}</span>
         </div>
-        <span className='font-mono text-lg font-bold text-primary'>{pct}%</span>
+        <span className='font-mono text-lg font-bold text-brand-accent'>
+          {pct}%
+        </span>
       </div>
 
       <Slider
@@ -44,7 +46,7 @@ const ConfidenceThreshold = ({
       <div className='mt-1.5 flex justify-between text-xs text-muted-foreground'>
         <span>0%</span>
         <span>
-          <span className='font-bold text-primary'>{activeCount}</span> of{' '}
+          <span className='font-bold text-brand-accent'>{activeCount}</span> of{' '}
           {filledCount} cells active
         </span>
         <span>100%</span>

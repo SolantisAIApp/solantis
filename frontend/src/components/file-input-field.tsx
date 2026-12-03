@@ -77,7 +77,7 @@ const FileInputField = ({
         <label
           htmlFor={field.name}
           aria-hidden='true'
-          className='text-primary peer-focus-visible:ring-ring/50 cursor-pointer rounded text-[15px] font-medium peer-focus-visible:ring-[3px]'
+          className='text-brand-accent peer-focus-visible:ring-ring/50 cursor-pointer rounded text-[15px] font-medium peer-focus-visible:ring-[3px]'
         >
           {files.length > 0
             ? 'Change'

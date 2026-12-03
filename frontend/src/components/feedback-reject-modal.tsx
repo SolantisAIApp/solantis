@@ -220,7 +220,7 @@ export default function FeedbackRejectModal({
                       className={cn(
                         'cursor-pointer rounded-lg border px-3 py-2 text-left text-[13px] transition-all',
                         isSelected
-                          ? 'border-primary/30 bg-primary/8 font-semibold text-primary'
+                          ? 'border-primary/30 bg-primary/8 font-semibold text-brand-accent'
                           : 'border-border bg-card text-muted-foreground hover:bg-muted'
                       )}
                     >
@@ -338,7 +338,7 @@ export default function FeedbackRejectModal({
             <div className='flex flex-1 flex-col justify-center'>
               <DialogHeader>
                 <div className='flex items-center gap-2'>
-                  <Heart className='h-5 w-5 text-primary' />
+                  <Heart className='h-5 w-5 text-brand-accent' />
                   <DialogTitle>Thank you!</DialogTitle>
                 </div>
                 <DialogDescription>

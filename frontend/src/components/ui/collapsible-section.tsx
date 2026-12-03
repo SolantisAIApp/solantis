@@ -30,10 +30,12 @@ function CollapsibleSection({
     <Collapsible open={isOpen} onOpenChange={setIsOpen}>
       <div className='rounded-lg border border-border bg-gradient-to-br from-card via-card to-primary/25 p-3 sm:p-4'>
         <CollapsibleTrigger className='flex w-full cursor-pointer items-center justify-between'>
-          <span className='text-sm font-semibold text-primary'>{title}</span>
+          <span className='text-sm font-semibold text-brand-accent'>
+            {title}
+          </span>
           <ChevronDown
             className={cn(
-              'h-4 w-4 text-primary transition-transform duration-200',
+              'h-4 w-4 text-brand-accent transition-transform duration-200',
               isOpen && 'rotate-180'
             )}
           />

@@ -58,7 +58,6 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
   const replied = replyMutation.isSuccess;
 
   return (
-    // @ts-expect-error
     <motion.div {...slideUp} className='flex w-full flex-1 flex-col'>
       {replied ? (
         <ProcessingView stage='processing' />

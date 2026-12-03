@@ -39,7 +39,7 @@ const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
   // Color based on lowest confidence score
   const confidenceAccent = confidenceRange
     ? confidenceRange.min >= 75
-      ? 'text-primary'
+      ? 'text-brand-accent'
       : confidenceRange.min >= 50
         ? 'text-warning'
         : 'text-destructive'
@@ -74,7 +74,7 @@ const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
         label='Missing → Filled'
         value={String(recovery_stats.recovered_cells_count)}
         sub={remainingText}
-        accent='text-primary'
+        accent='text-brand-accent'
       />
 
       {/* Percentage of missing cells filled */}

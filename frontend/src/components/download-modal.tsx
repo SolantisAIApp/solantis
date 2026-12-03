@@ -145,7 +145,7 @@ export default function DownloadModal({
                 onClick={() => handleSelect('csv')}
                 className='flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-10 transition-all hover:border-primary/30 hover:bg-primary/5'
               >
-                <FileSpreadsheet className='h-10 w-10 text-primary' />
+                <FileSpreadsheet className='h-10 w-10 text-brand-accent' />
                 <span className='text-sm font-semibold'>CSV</span>
               </button>
               <button
@@ -153,7 +153,7 @@ export default function DownloadModal({
                 onClick={() => handleSelect('parquet')}
                 className='flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-10 transition-all hover:border-primary/30 hover:bg-primary/5'
               >
-                <Zap className='h-10 w-10 text-primary' />
+                <Zap className='h-10 w-10 text-brand-accent' />
                 <span className='text-sm font-semibold'>Parquet</span>
               </button>
             </div>
