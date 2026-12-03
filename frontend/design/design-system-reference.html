@@ -36,7 +36,7 @@
         --primary-solid-hover: #6582d2;
         --on-primary: #fff;
         --accent-text: #9fb9f8;
-        --accent-light: #5172cd;
+        --accent-light: #4165c8;
         --ui: 'Geist';
         --head: 'Geist';
         --strong: #fff;
@@ -1497,7 +1497,28 @@
         return frameHtml(p, ph, true);
       }
 
+      // every color the app uses, as in frontend/src/app/globals.css
+      const PALETTE = {
+        dark: { page: 'oklch(0.16 0.025 280)', card: 'oklch(0.21 0.03 280)', muted: 'oklch(0.25 0.02 280)', border: 'oklch(0.3 0.02 280)',
+          text: 'oklch(0.93 0.01 270)', 'muted text': 'oklch(0.65 0.025 280)', fill: '#5172cd', hover: '#6582d2', accent: '#9fb9f8',
+          step1: '#a08ef0', step2: '#7a9ef4', step3: '#5fb3ef', step4: '#5ccbdf', success: '#4fd1a5', warning: '#f2bb55', error: '#f27d85' },
+        light: { page: 'oklch(0.945 0.025 288)', card: 'oklch(0.985 0.008 290)', muted: 'oklch(0.93 0.018 290)', border: 'oklch(0.88 0.022 290)',
+          text: 'oklch(0.2 0.035 280)', 'muted text': 'oklch(0.5 0.035 288)', fill: '#5172cd', hover: '#6582d2', accent: '#4165c8',
+          step1: '#8b74e8', step2: '#5f86ef', step3: '#3d9fe6', step4: '#3dbcd3', success: '#157958', warning: '#92610c', error: '#cc3e47' },
+      };
+      const LOGO_COLORS = { lavender: '#c2b2f4', periwinkle: '#9fb9f8', sky: '#7fc3f4', aqua: '#92dbe9' };
+      const swatch = (name, color, bg) => `<div style="display:flex;flex-direction:column;align-items:center;gap:5px;width:58px">
+        <div style="width:44px;height:44px;border-radius:10px;background:${color};box-shadow:0 0 0 1px rgba(128,128,160,.25)"></div>
+        <div style="font-size:10.5px;color:${bg === 'light' ? '#4a4a60' : '#9a9ab0'};text-align:center;line-height:1.2">${name}</div></div>`;
+      const paletteRow = (theme) => `<div style="background:${PALETTE[theme].page};border-radius:12px;padding:14px 12px;display:flex;flex-wrap:wrap;gap:8px 4px;align-items:flex-start">
+        <div style="width:52px;font-size:11px;font-weight:600;padding-top:14px;color:${theme === 'light' ? '#1b1b2e' : '#eef0f8'}">${theme}</div>
+        ${Object.entries(PALETTE[theme]).map(([n, c]) => swatch(n, c, theme)).join('')}
+        ${Object.entries(LOGO_COLORS).map(([n, c]) => swatch(n, c, theme)).join('')}
+        ${swatch('glow', 'linear-gradient(135deg,#c2b2f4,#9fb9f8,#7fc3f4,#92dbe9)', theme)}</div>`;
+
       const COMPONENTS = () => `
+  <div class="comp" style="width:100%"><h4>Palette: every color in the app</h4><p class="r">Surfaces, text and lines, the brand fill, hover and accent, the four step colors of the fill view, the four logo colors and their glow, and the status colors.</p>
+    <div style="display:flex;flex-direction:column;gap:10px">${paletteRow('dark')}${paletteRow('light')}</div></div>
   <div class="comp"><h4>Type: one family for all text</h4><p class="r">Geist for titles, labels, body and the wordmark; Geist Mono, its twin, only for the user's data. One family, built for precise, technical interfaces.</p>
     <div style="font-weight:700;font-size:28px;letter-spacing:-.015em">Page title 28 / 22</div>
     <div style="font-size:15px;color:var(--muted-foreground);margin:6px 0 10px">Line under the title 15 / 14, muted</div>
@@ -1508,8 +1529,8 @@
     <div style="margin-top:6px"><span class="chip">column_name</span> data 12 mono</div></div>
   <div class="comp"><h4>Spacing: 4, 8, 12, 16, 24, 32, 48, 64, 104</h4><p class="r">Navbar to title 40 desktop, 20 phone. Title to its line 8. Line to card 24. Card padding 24 (16 on a phone). Card to actions 24. Sections inside a card 20 apart, split by a divider.</p>
     ${[4, 8, 12, 16, 24, 32, 48, 64].map((n) => `<div class="swatch"><span style="display:inline-block;height:10px;width:${n * 2}px;background:var(--brand-1-strong);border-radius:2px"></span>${n}</div>`).join('')}</div>
-  <div class="comp"><h4>Brand color: periwinkle, one hue in a few shades</h4><p class="r">Fill #5172cd with white text (4.5:1) for buttons and selected states, the same in both themes. Accent #9fb9f8 for links and outlines on dark; the fill color itself on light. The blue-to-aqua glow stays as the brand's signature around cards and the logo.</p>
-    <div style="display:flex;gap:8px">${['#5172cd', '#6582d2', '#9fb9f8', '#5172cd'].map((c) => `<div style="flex:1;height:44px;border-radius:8px;background:${c}"></div>`).join('')}</div>
+  <div class="comp"><h4>Brand color: periwinkle, one hue in a few shades</h4><p class="r">Fill #5172cd with white text (4.5:1) for buttons and selected states, the same in both themes. Accent #9fb9f8 for links and outlines on dark; the deeper #4165c8 on light, since the fill is too pale as text on the tinted page. The blue-to-aqua glow stays as the brand's signature around cards and the logo.</p>
+    <div style="display:flex;gap:8px">${['#5172cd', '#6582d2', '#9fb9f8', '#4165c8'].map((c) => `<div style="flex:1;height:44px;border-radius:8px;background:${c}"></div>`).join('')}</div>
     <div style="display:flex;gap:8px;font-size:11px;color:#8d8da3;margin-top:4px"><span style="flex:1">fill</span><span style="flex:1">hover</span><span style="flex:1">accent, dark</span><span style="flex:1">accent, light</span></div></div>
   <div class="comp"><h4>Status colors, tuned to the periwinkle</h4><p class="r">Success mint, warning amber, error cool red, tuned to sit with the blue periwinkle. Each has a darker version for the light theme. Errors and warnings never use the brand color.</p>
     ${[
