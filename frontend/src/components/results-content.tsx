@@ -136,7 +136,6 @@ export function ResultsContent({
           {/* TODO(#546): send the gate reply (decision, threshold, format)
               via respondToGate() and download the one URL it returns */}
           <Button
-            variant='success'
             onClick={() => {
               setStep(STEPS.download);
               setDownloadOpen(true);

@@ -272,7 +272,6 @@ export default function FeedbackRejectModal({
                   <TooltipTrigger asChild>
                     <span tabIndex={0}>
                       <Button
-                        variant='success'
                         onClick={handleSubmit}
                         disabled={needsMoreInput || isSubmitting}
                       >

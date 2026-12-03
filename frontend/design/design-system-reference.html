@@ -1499,21 +1499,66 @@
 
       // every color the app uses, as in frontend/src/app/globals.css
       const PALETTE = {
-        dark: { page: 'oklch(0.16 0.025 280)', card: 'oklch(0.21 0.03 280)', muted: 'oklch(0.25 0.02 280)', border: 'oklch(0.3 0.02 280)',
-          text: 'oklch(0.93 0.01 270)', 'muted text': 'oklch(0.65 0.025 280)', fill: '#5172cd', hover: '#6582d2', accent: '#9fb9f8',
-          step1: '#a08ef0', step2: '#7a9ef4', step3: '#5fb3ef', step4: '#5ccbdf', success: '#4fd1a5', warning: '#f2bb55', error: '#f27d85' },
-        light: { page: 'oklch(0.945 0.025 288)', card: 'oklch(0.985 0.008 290)', muted: 'oklch(0.93 0.018 290)', border: 'oklch(0.88 0.022 290)',
-          text: 'oklch(0.2 0.035 280)', 'muted text': 'oklch(0.5 0.035 288)', fill: '#5172cd', hover: '#6582d2', accent: '#4165c8',
-          step1: '#8b74e8', step2: '#5f86ef', step3: '#3d9fe6', step4: '#3dbcd3', success: '#157958', warning: '#92610c', error: '#cc3e47' },
+        dark: {
+          page: 'oklch(0.16 0.025 280)',
+          card: 'oklch(0.21 0.03 280)',
+          muted: 'oklch(0.25 0.02 280)',
+          border: 'oklch(0.3 0.02 280)',
+          text: 'oklch(0.93 0.01 270)',
+          'muted text': 'oklch(0.65 0.025 280)',
+          fill: '#5172cd',
+          hover: '#6582d2',
+          accent: '#9fb9f8',
+          step1: '#a08ef0',
+          step2: '#7a9ef4',
+          step3: '#5fb3ef',
+          step4: '#5ccbdf',
+          success: '#4fd1a5',
+          warning: '#f2bb55',
+          error: '#f27d85',
+        },
+        light: {
+          page: 'oklch(0.945 0.025 288)',
+          card: 'oklch(0.985 0.008 290)',
+          muted: 'oklch(0.93 0.018 290)',
+          border: 'oklch(0.88 0.022 290)',
+          text: 'oklch(0.2 0.035 280)',
+          'muted text': 'oklch(0.5 0.035 288)',
+          fill: '#5172cd',
+          hover: '#6582d2',
+          accent: '#4165c8',
+          step1: '#8b74e8',
+          step2: '#5f86ef',
+          step3: '#3d9fe6',
+          step4: '#3dbcd3',
+          success: '#157958',
+          warning: '#92610c',
+          error: '#cc3e47',
+        },
       };
-      const LOGO_COLORS = { lavender: '#c2b2f4', periwinkle: '#9fb9f8', sky: '#7fc3f4', aqua: '#92dbe9' };
-      const swatch = (name, color, bg) => `<div style="display:flex;flex-direction:column;align-items:center;gap:5px;width:58px">
+      const LOGO_COLORS = {
+        lavender: '#c2b2f4',
+        periwinkle: '#9fb9f8',
+        sky: '#7fc3f4',
+        aqua: '#92dbe9',
+      };
+      const swatch = (
+        name,
+        color,
+        bg
+      ) => `<div style="display:flex;flex-direction:column;align-items:center;gap:5px;width:58px">
         <div style="width:44px;height:44px;border-radius:10px;background:${color};box-shadow:0 0 0 1px rgba(128,128,160,.25)"></div>
         <div style="font-size:10.5px;color:${bg === 'light' ? '#4a4a60' : '#9a9ab0'};text-align:center;line-height:1.2">${name}</div></div>`;
-      const paletteRow = (theme) => `<div style="background:${PALETTE[theme].page};border-radius:12px;padding:14px 12px;display:flex;flex-wrap:wrap;gap:8px 4px;align-items:flex-start">
+      const paletteRow = (
+        theme
+      ) => `<div style="background:${PALETTE[theme].page};border-radius:12px;padding:14px 12px;display:flex;flex-wrap:wrap;gap:8px 4px;align-items:flex-start">
         <div style="width:52px;font-size:11px;font-weight:600;padding-top:14px;color:${theme === 'light' ? '#1b1b2e' : '#eef0f8'}">${theme}</div>
-        ${Object.entries(PALETTE[theme]).map(([n, c]) => swatch(n, c, theme)).join('')}
-        ${Object.entries(LOGO_COLORS).map(([n, c]) => swatch(n, c, theme)).join('')}
+        ${Object.entries(PALETTE[theme])
+          .map(([n, c]) => swatch(n, c, theme))
+          .join('')}
+        ${Object.entries(LOGO_COLORS)
+          .map(([n, c]) => swatch(n, c, theme))
+          .join('')}
         ${swatch('glow', 'linear-gradient(135deg,#c2b2f4,#9fb9f8,#7fc3f4,#92dbe9)', theme)}</div>`;
 
       const COMPONENTS = () => `

@@ -263,7 +263,6 @@ export default function DownloadModal({
                 Cancel
               </Button>
               <Button
-                variant='success'
                 onClick={() => {
                   if (selectedFormat) handleSelect(selectedFormat);
                 }}
