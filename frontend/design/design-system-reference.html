@@ -72,10 +72,9 @@
         --track: oklch(0.88 0.01 290);
         --accent-text: var(--accent-light, #4974ca);
         /* proposed motion scale: one easing, three speeds */
-        --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+        --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
         --fast: 150ms;
-        --base: 220ms;
-        --slow: 320ms;
+        --base: 250ms;
       }
       * {
         box-sizing: border-box;
@@ -743,10 +742,7 @@
       }
       .exp-b > div > div {
         opacity: 0;
-        transform: translateY(-4px);
-        transition:
-          opacity var(--base) var(--ease),
-          transform var(--base) var(--ease);
+        transition: opacity var(--base) var(--ease);
       }
       .exp.open .exp-b > div > div {
         opacity: 1;
@@ -935,13 +931,17 @@
     </div>
 
     <div class="intro">
-      <b style="font-size: 16px">Solantis design system, reference</b> (decided
-      2026-12-02). Every screen a user can see, drawn as sketches: the frame,
-      titles, main blocks and actions are exact; the copy and data are examples.
-      Build new pages and components to match it, and change this file first
-      when a rule changes. Click a screen to see it at full size (arrow keys
-      step through all of them). The pink guides mark the title line and the
-      column's edge. Every collapsible here opens, so the motion can be tried.
+      <b style="font-size: 16px">Solantis design system, reference.</b>
+      Every screen a user can see, drawn as sketches: the frame, titles, main
+      blocks and actions are exact; the copy and data are examples. Build new
+      pages and components to match it, and change this file first when a rule
+      changes. Click a screen to see it at full size (arrow keys step through
+      all of them). The pink guides mark the title line and the column's edge.
+      Every collapsible here opens, so the motion can be tried. Every movement
+      in the app, with live demos, is in the
+      <a href="motion-reference.html" style="color: var(--brand-2)"
+        >motion reference</a
+      >.
       <ul>
         <li>
           <b>Layout:</b> one 896 px column on every page, centered. 40 px from
@@ -973,14 +973,21 @@
           sections inside split by dividers, never boxes in boxes. Solid primary
           button, outline secondary, disabled grey with the reason next to it.
           Primary always last. One dialog pattern: dimmed page, title, one line,
-          content, actions bottom right.
+          content, actions bottom right. No spinners: a wait of unknown length
+          changes the button's label with quiet dots ("Uploading..."); a
+          download fills its button from left to right and counts ("Downloading
+          54%", then "Downloaded ✓"), gliding to each new value; waits under
+          half a second show nothing.
         </li>
         <li>
-          <b>Motion:</b> one ease-out curve (0.2, 0.8, 0.2, 1); 150 ms for
-          hovers and presses, 220 ms for expanding, 320 ms for page changes.
-          Expanding content fades in and slides 4 px. Every collapsible opens
-          the same way. Motion only shows what changed or what Solantis is
-          doing; it stops when the user turns off motion.
+          <b>Motion:</b> cohesive, not identical: every kind of movement has the
+          timing that fits it, and together they feel like one product. Page
+          entrances slide up 20 px over half a second, slowing gently at the
+          end. Expanding glides open in a quarter of a second, speeding up and
+          slowing down softly, content fading in. Hovers change color almost
+          instantly. Every collapsible opens the same way. Motion is judged as a
+          whole: nothing jumps or clashes. Motion only shows what changed or
+          what Solantis is doing; it stops when the user turns off motion.
         </li>
         <li>
           <b>Words:</b> buttons say what happens ("Start", "Approve", "Accept
@@ -1597,7 +1604,7 @@
     <div class="reason" style="margin-top:8px">Choose a target dataset to continue</div></div>
   <div class="comp"><h4>Containers</h4><p class="r">One container per surface: the branded card. Inside it, sections split by dividers, never boxes inside boxes. Everything starts on the card's content edge.</p>
     <div class="card" style="padding:16px"><div class="sec"><div class="lab2">Section</div><div class="help">Helper text.</div></div><div class="sec"><div class="lab2">Section</div><div class="help">Helper text.</div></div></div></div>
-  <div class="comp"><h4>Motion</h4><p class="r">One ease-out curve (0.2, 0.8, 0.2, 1): starts fast, settles softly. 150 ms for hovers and presses, 220 ms for expanding, 320 ms for page changes. Expanding content fades in and slides 4 px, so it never pops. Every collapsible uses the same expand. The navbar keeps its spring.</p>
+  <div class="comp"><h4>Motion: cohesive, not identical</h4><p class="r">Each movement has the timing that fits it. Page entrances: slide up 20 px, 500 ms, ease-out. Expanding: glides open in a quarter of a second, speeding up and slowing down softly, content fading in, the same for every collapsible (250 ms, 0.25, 0.1, 0.25, 1). Hovers: 150 ms color change. The navbar's progress moves with a spring. Judged as a whole: nothing jumps or clashes. Every movement is in the motion reference.</p>
     <div class="exp open" data-exp style="margin-top:0"><div class="exp-h">${chev}Click to try the expand</div><div class="exp-b"><div><div style="padding-bottom:10px">${bars(3)}</div></div></div></div></div>
   <div class="comp" style="width:auto"><h4>Logo: a sun rising over filled rows</h4><p class="r">Sol-antis: the sun in the brand glow, the rows in periwinkle. Wordmark in Geist bold, the mark at the wordmark's height. On dark and light, from 16 px up.</p>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${[

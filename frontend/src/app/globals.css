@@ -71,6 +71,33 @@
 @theme {
   --animate-run-breathe: run-breathe 1.8s ease-in-out infinite;
   --animate-run-sweep: run-sweep 2.4s linear infinite;
+  /* the app's one expand, used by every Collapsible: a quarter second on the
+     smooth curve, to the height Radix measures for the content */
+  --animate-collapsible-down: collapsible-down var(--duration-expand)
+    var(--ease-smooth);
+  --animate-collapsible-up: collapsible-up var(--duration-expand)
+    var(--ease-smooth);
+
+  @keyframes collapsible-down {
+    from {
+      height: 0;
+      opacity: 0;
+    }
+    to {
+      height: var(--radix-collapsible-content-height);
+      opacity: 1;
+    }
+  }
+  @keyframes collapsible-up {
+    from {
+      height: var(--radix-collapsible-content-height);
+      opacity: 1;
+    }
+    to {
+      height: 0;
+      opacity: 0;
+    }
+  }
 
   @keyframes run-breathe {
     50% {
@@ -90,6 +117,12 @@
 
 :root {
   --radius: 0.625rem;
+  /* the motion values, the same in both themes (motion-reference.html):
+     the smooth curve and speed every expand uses, and the hover speed;
+     Framer Motion uses the same numbers in src/lib/animations/motion-variants.ts */
+  --ease-smooth: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --duration-fast: 150ms;
+  --duration-expand: 250ms;
   /* a purple-tinted page with lighter cards, so the cards and their glow
      stand out (design-system-reference.html) */
   --background: oklch(0.945 0.025 288);
