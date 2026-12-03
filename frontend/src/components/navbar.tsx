@@ -24,7 +24,7 @@ const Navbar = () => {
             alt='Solantis'
             width={28}
             height={28}
-            className='h-7 w-7 drop-shadow-[0_1px_3px_oklch(0.5_0.12_274)] sm:h-8 sm:w-8'
+            className='h-7 w-7 drop-shadow-[0_1px_3px_var(--brand-2-strong)] sm:h-8 sm:w-8'
           />
           <span className='font-heading text-base font-bold text-foreground sm:text-[17px]'>
             Solantis

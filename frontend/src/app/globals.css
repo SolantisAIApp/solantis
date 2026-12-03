@@ -31,6 +31,8 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-overlay: var(--overlay);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
@@ -111,6 +113,9 @@
   --brand-accent: #4165c8;
   /* status colors, darker than in dark mode so they read as text */
   --destructive: #cc3e47;
+  --destructive-foreground: #ffffff;
+  /* the dim layer behind a dialog */
+  --overlay: oklch(0.3 0.04 285 / 35%);
   --success: #157958;
   --success-foreground: #ffffff;
   --warning: #92610c;
@@ -185,6 +190,8 @@
   --brand-accent: #9fb9f8;
   /* status colors tuned to sit with the periwinkle */
   --destructive: #f27d85;
+  --destructive-foreground: oklch(0.2 0.035 280);
+  --overlay: oklch(0.1 0.02 280 / 60%);
   --success: #4fd1a5;
   --success-foreground: oklch(0.2 0.035 280);
   --warning: #f2bb55;
