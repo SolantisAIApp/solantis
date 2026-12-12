@@ -1,44 +1,54 @@
 # Solantis
 
-**Solantis** is a project in the experimentation phase exploring intelligent, agent-driven workflows for data cleaning and preparation. The goal is to build the foundation for a future Python library and SaaS platform that autonomously assesses, repairs, and enhances tabular datasets using modular, learning-based strategies.
+Solantis fills the missing values in a dataset with real values. A multi-agent system recovers them from your other datasets, from related rows and columns of the same dataset, or from the web. It does not estimate: a cell it cannot back with a source stays empty. Every filled value comes with a confidence score and where it came from.
 
-## 📁 Repository Structure
+Live at [solantis.app](https://www.solantis.app).
 
-This is a monorepo containing:
+## Why It Matters
 
-- **[backend/](./backend)** - Python backend (FastAPI + Celery + LangGraph)
-- **[frontend/](./frontend)** - Next.js frontend
+Agents and analytics act on single records, and a guessed value in a record is a wrong value. Most tools that fill missing values estimate them with a mean, a median or a trained model. Solantis recovers the value that is actually true, or leaves the cell empty.
 
-## 🚀 Quick Start
+- **Real values or nothing.** A fill is a value found in a source, never an estimate. What cannot be backed stays empty, and the plan says why.
+- **Your own data first.** It recovers values that exist only in your other files, which a web lookup cannot find, and uses the web for the rest.
+- **One agent chooses the strategy for each column.** It decides between matching to a source dataset, copying from related rows, a formula and a web lookup. Nobody has to build the joins by hand.
+- **Every fill can be checked.** Each value carries a confidence score and its source, whatever strategy produced it, and you set the confidence a fill needs to be accepted.
+- **A person approves before anything runs.** The plan is reviewed first, and the code that ran is kept as notebooks.
 
-For backend setup and development instructions, see [backend/README.md](./backend/README.md).
+## How It Works
 
-## 🚀 Project Overview
+1. **Upload** a dataset (CSV or Parquet) with blank cells, and optionally source datasets to fill from.
+2. **Plan.** A planner agent profiles and explores the data, then writes a fill plan: which strategy fills which column (match to a source dataset, copy from related rows, compute with a formula, look up on the web), and which cells stay empty and why.
+3. **Review.** You approve the plan or request changes. Nothing is filled before that.
+4. **Fill.** Engineer agents carry out the plan's steps, in parallel where the plan allows. Each one writes and runs code in a sandboxed notebook and checks its own result.
+5. **Score.** The results merge into one dataset, and every filled value gets a confidence score.
+6. **Download.** You review the result, choose a confidence threshold, and download the filled dataset as CSV or Parquet.
 
-Horizon is structured around four core proof-of-concept (PoC) epics:
-### 1. **True Missing Value Recovery with Confidence Score**
+## Status
 
-A system that fills missing values using external data sources, offering confidence scores and source information to indicate the reliability of the fills.
-**This is the only PoC in the initial MVP.**
+Solantis is live in production as an MVP, free to use, and in active development. It is also a research project for self-improving agents: agents that learn from human feedback and from how their past work scored.
 
-### 2. **Automated Dataset Quality Profiling & Fix Strategy Recommendation**
+## Architecture
 
-An agentic system that evaluates datasets, providing semantic summaries, quality scores, detected issues, and actionable improvement plans.
+- **Frontend:** Next.js (React, TypeScript, Tailwind), deployed on Vercel
+- **API:** FastAPI. Takes the uploads, queues each run and streams live progress.
+- **Workers:** two Celery services. One runs the agent graph, the other executes the generated notebooks in a sandbox.
+- **Agents:** LangGraph, with Redis checkpointing so a run pauses for plan review and resumes
+- **Data processing:** Polars, with datasets and notebooks stored in S3
+- **Infrastructure:** Docker services on AWS ECS, in staging and production, deployed with GitHub Actions
+- **Observability:** LangSmith tracing, plus cost and run time for every run
+- **Evaluation:** filled values are scored against ground truth on synthetic datasets with known answers
 
+## Repository
 
-### 3. **Automated Join & Append Detection with Table Repair and Scripts**
+- **[backend/](./backend)**: the API, the workers and the agent graph (Python)
+- **[frontend/](./frontend)**: the web app (Next.js)
+- **[frontend/design/](./frontend/design)**: the design system and motion references
+- **[.github/workflows/](./.github/workflows)**: CI and deployment
 
-A tool that identifies relationships between user-submitted tables, detects constraints preventing joins, resolves data quality issues, and provides prepared tables along with Python, SQL, and plain English instructions for joining.
+## Running Locally
 
-### 4. **Agentic Data Cleaning with Multi-Step Decomposition and Feedback-Driven RL**
+See [backend/README.md](./backend/README.md) for the API and workers, and [frontend/README.md](./frontend/README.md) for the web app.
 
-A multi-agent system featuring a core strategy agent and task-specific agents that collaboratively perform data cleaning tasks. The system learns from human feedback, using reinforcement learning to improve its strategies over time.
+## Author
 
-## 🧪 Status
-
-Each epic is in the proof-of-concept phase, focusing on validating assumptions and exploring the capabilities of agentic systems in data preparation tasks.
-
-## 🛣️ Next Steps
-
-- All 4 PoC units will be combined into a user-facing PoC with UI (MVP).
-- Create more PoCs and integrate them into the product.
+Built and maintained by [Alexandra Hepburn](https://www.linkedin.com/in/alexandra-hepburn).

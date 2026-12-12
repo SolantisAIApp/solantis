@@ -1,0 +1,51 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(poetry run pytest:*)",
+      "Bash(poetry run ruff:*)",
+      "Bash(poetry run mypy:*)",
+      "Bash(pnpm lint:*)",
+      "Bash(pnpm exec tsc:*)",
+      "Bash(pnpm build:*)",
+      "Bash(node --test:*)",
+      "Bash(gh issue view:*)",
+      "Bash(gh issue list:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run watch:*)",
+      "Bash(aws ecs describe-services:*)",
+      "Bash(aws ecs describe-tasks:*)",
+      "Bash(aws ecs list-tasks:*)",
+      "Bash(aws logs tail:*)",
+      "Bash(aws logs get-log-events:*)",
+      "Edit(/claude_scratchpad/**)"
+    ],
+    "ask": [
+      "Bash(solantis-evals evaluate:*)",
+      "Bash(poetry run solantis-evals:*)",
+      "Bash(aws s3 rm:*)",
+      "Bash(aws s3api delete-*)",
+      "Bash(aws secretsmanager put-secret-value:*)",
+      "Bash(aws secretsmanager update-secret:*)",
+      "Bash(aws secretsmanager create-secret:*)",
+      "Bash(aws ecs describe-task-definition:*)"
+    ],
+    "deny": [
+      "Bash(uv:*)",
+      "Bash(uvx:*)",
+      "Bash(pip install:*)",
+      "Bash(make dev_as_prod:*)",
+      "Bash(make start_api_prod:*)",
+      "Bash(make stop_api_prod:*)",
+      "Bash(make scale_up_worker_prod:*)",
+      "Bash(make scale_down_worker_prod:*)",
+      "Bash(make scale_up_notebook_prod:*)",
+      "Bash(make scale_down_notebook_prod:*)",
+      "Bash(gh workflow run deploy-api-production.yml:*)",
+      "Bash(gh workflow run deploy-worker-production.yml:*)"
+    ]
+  }
+}
