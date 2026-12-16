@@ -91,7 +91,6 @@ const EnqueueForm = () => {
   });
 
   return (
-    // @ts-expect-error
     <motion.div
       {...slideUp}
       className='mx-auto flex w-full max-w-4xl flex-col gap-3'

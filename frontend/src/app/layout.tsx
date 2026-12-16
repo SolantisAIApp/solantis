@@ -1,10 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import {
-  Plus_Jakarta_Sans,
-  Oxanium,
-  Geist_Mono,
-  Inter_Tight,
-} from 'next/font/google';
+import { Geist, Geist_Mono } from 'next/font/google';
 import { ThemeProvider } from 'next-themes';
 import { Analytics } from '@vercel/analytics/next';
 import './globals.css';
@@ -13,26 +8,16 @@ import { StepProvider } from '@/components/providers/step-provider';
 import Navbar from '@/components/navbar';
 import CookieConsentBanner from '@/lib/analytics/cookie-consent';
 
-const plusJakarta = Plus_Jakarta_Sans({
-  variable: '--font-plus-jakarta',
-  subsets: ['latin'],
-});
-
-const oxanium = Oxanium({
-  variable: '--font-oxanium',
+// the design system's one family: Geist for all text, Geist Mono for the
+// user's data (design-system-reference.html)
+const geist = Geist({
+  variable: '--font-geist',
   subsets: ['latin'],
 });
 
 const geistMono = Geist_Mono({
   variable: '--font-geist-mono',
   subsets: ['latin'],
-});
-
-// the value proposition headline font
-const interTight = Inter_Tight({
-  variable: '--font-inter-tight',
-  subsets: ['latin'],
-  weight: ['600'],
 });
 
 // NOTE: first pass at the search copy — tune the title and description
@@ -55,9 +40,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang='en' suppressHydrationWarning>
-      <body
-        className={`${plusJakarta.variable} ${oxanium.variable} ${geistMono.variable} ${interTight.variable} antialiased`}
-      >
+      <body className={`${geist.variable} ${geistMono.variable} antialiased`}>
         <CookieConsentBanner />
         <Analytics />
         <ThemeProvider attribute='class' defaultTheme='system' enableSystem>

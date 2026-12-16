@@ -22,14 +22,14 @@ const PrivacyPolicyPage = () => {
           data controller for any personal information processed through{' '}
           <a
             href='https://solantis.app'
-            className='text-primary hover:underline'
+            className='text-brand-accent hover:underline'
           >
             solantis.app
           </a>
           . For any privacy question or request, email{' '}
           <a
             href={`mailto:${PRIVACY_EMAIL}`}
-            className='text-primary hover:underline'
+            className='text-brand-accent hover:underline'
           >
             {PRIVACY_EMAIL}
           </a>
@@ -77,7 +77,10 @@ const PrivacyPolicyPage = () => {
           <li>
             <strong className='text-foreground'>Consent</strong> — for analytics
             cookies; you can withdraw it at any time via the{' '}
-            <a href='/cookie-policy' className='text-primary hover:underline'>
+            <a
+              href='/cookie-policy'
+              className='text-brand-accent hover:underline'
+            >
               Cookie Policy
             </a>{' '}
             page.
@@ -153,7 +156,7 @@ const PrivacyPolicyPage = () => {
           of these rights, email{' '}
           <a
             href={`mailto:${PRIVACY_EMAIL}`}
-            className='text-primary hover:underline'
+            className='text-brand-accent hover:underline'
           >
             {PRIVACY_EMAIL}
           </a>
@@ -165,7 +168,7 @@ const PrivacyPolicyPage = () => {
             href='https://ec.europa.eu/justice/data-protection/bodies/authorities/index_en.htm'
             target='_blank'
             rel='noopener noreferrer'
-            className='text-primary hover:underline'
+            className='text-brand-accent hover:underline'
           >
             data protection authority
           </a>{' '}
@@ -174,7 +177,7 @@ const PrivacyPolicyPage = () => {
             href='https://ico.org.uk/make-a-complaint/data-protection-complaints/data-protection-complaints/'
             target='_blank'
             rel='noopener noreferrer'
-            className='text-primary hover:underline'
+            className='text-brand-accent hover:underline'
           >
             UK ICO
           </a>
@@ -188,7 +191,7 @@ const PrivacyPolicyPage = () => {
           provided us with personal information, email{' '}
           <a
             href={`mailto:${PRIVACY_EMAIL}`}
-            className='text-primary hover:underline'
+            className='text-brand-accent hover:underline'
           >
             {PRIVACY_EMAIL}
           </a>{' '}
@@ -199,7 +202,10 @@ const PrivacyPolicyPage = () => {
         <p>
           Details of every cookie we set, what each one does, and how to change
           your consent are on the{' '}
-          <a href='/cookie-policy' className='text-primary hover:underline'>
+          <a
+            href='/cookie-policy'
+            className='text-brand-accent hover:underline'
+          >
             Cookie Policy
           </a>{' '}
           page. We also honor the Global Privacy Control (GPC) browser signal:
@@ -215,7 +221,7 @@ const PrivacyPolicyPage = () => {
           question about this notice or your privacy, email{' '}
           <a
             href={`mailto:${PRIVACY_EMAIL}`}
-            className='text-primary hover:underline'
+            className='text-brand-accent hover:underline'
           >
             {PRIVACY_EMAIL}
           </a>

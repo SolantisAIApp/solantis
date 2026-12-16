@@ -53,7 +53,6 @@ export function ReviewDecisionButtons({
         </Tooltip>
       </TooltipProvider>
       <Button
-        variant='success'
         size='lg'
         className='text-[15px]'
         onClick={onApprove}

@@ -1,0 +1,1952 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Solantis design system, reference</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Oxanium:wght@600;700&family=Inter+Tight:wght@600;700&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* the app's dark theme, from frontend/src/app/globals.css */
+      :root {
+        --background: oklch(0.16 0.025 280);
+        --foreground: oklch(0.93 0.01 270);
+        --card: oklch(0.21 0.03 280);
+        --muted: oklch(0.25 0.02 280);
+        --muted-foreground: oklch(0.65 0.025 280);
+        --border: oklch(1 0 0 / 10%);
+        --input: oklch(1 0 0 / 15%);
+        --primary: oklch(0.685 0.11 273.91);
+        --primary-foreground: oklch(0.98 0.005 280);
+        --destructive: oklch(0.72 0.15 18);
+        --brand-1: #c2b2f4;
+        --brand-2: #9fb9f8;
+        --brand-3: #7fc3f4;
+        --brand-4: #92dbe9;
+        --brand-1-strong: #a08ef0;
+        --brand-2-strong: #7a9ef4;
+        --brand-3-strong: #5fb3ef;
+        --brand-4-strong: #5ccbdf;
+        --success: #4fd1a5;
+        --warning: #f2bb55;
+        --destructive: #f2607e;
+        /* proposed: a solid primary with white text that reads as active (contrast about 5:1) */
+        --primary-solid: #5172cd;
+        --primary-solid-hover: #6582d2;
+        --on-primary: #fff;
+        --accent-text: #9fb9f8;
+        --accent-light: #4165c8;
+        --ui: 'Geist';
+        --head: 'Geist';
+        --strong: #fff;
+        --line-strong: oklch(1 0 0 / 22%);
+        --line-mid: oklch(1 0 0 / 35%);
+        --step-ring: oklch(1 0 0 / 55%);
+        --tint: oklch(1 0 0 / 3%);
+        --off-bg: oklch(0.3 0.02 280);
+        --off-fg: oklch(0.6 0.02 280);
+        --track: oklch(0.32 0.03 280);
+      }
+      /* the light theme, from frontend/src/app/globals.css */
+      html.light {
+        --background: oklch(0.945 0.025 288);
+        --foreground: oklch(0.2 0.035 280);
+        --card: oklch(0.985 0.008 290);
+        --muted: oklch(0.93 0.018 290);
+        --muted-foreground: oklch(0.5 0.035 288);
+        --border: oklch(0.88 0.022 290);
+        --input: oklch(0.85 0.022 290);
+        --primary: oklch(0.6388 0.17 273.91);
+        --primary-foreground: oklch(0.98 0.005 280);
+        --success: #1f9e74;
+        --warning: #b9801a;
+        --destructive: #d23f60;
+        --strong: oklch(0.18 0.03 280);
+        --line-strong: oklch(0.8 0.02 290);
+        --line-mid: oklch(0.82 0.02 290);
+        --step-ring: oklch(0.6 0.03 290);
+        --tint: oklch(0.97 0.01 290);
+        --off-bg: oklch(0.9 0.01 290);
+        --off-fg: oklch(0.6 0.02 290);
+        --track: oklch(0.88 0.01 290);
+        --accent-text: var(--accent-light, #4974ca);
+        /* proposed motion scale: one easing, three speeds */
+        --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+        --fast: 150ms;
+        --base: 250ms;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #08080d;
+        color: #ddd;
+        font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      }
+
+      /* board controls, not part of the design */
+      .controls {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        padding: 12px 24px;
+        background: #08080d;
+        border-bottom: 1px solid #222;
+        font-size: 13px;
+      }
+      .controls .label {
+        color: #888;
+        margin-right: 2px;
+      }
+      .controls button {
+        font: inherit;
+        padding: 6px 12px;
+        border-radius: 8px;
+        cursor: pointer;
+        border: 1px solid #333;
+        background: #15151d;
+        color: #ccc;
+      }
+      .controls button.on {
+        background: #2a2540;
+        border-color: var(--brand-1-strong);
+        color: #fff;
+      }
+      .controls .sep {
+        width: 1px;
+        height: 22px;
+        background: #333;
+        margin: 0 6px;
+      }
+      .intro {
+        max-width: 1040px;
+        padding: 16px 24px 0;
+        font-size: 13.5px;
+        line-height: 1.6;
+        color: #a8a8bc;
+      }
+      .intro b {
+        color: #e6e6f0;
+      }
+      .intro ul {
+        margin: 6px 0 0;
+        padding-left: 18px;
+      }
+      h3.group {
+        margin: 28px 24px 10px;
+        font-size: 14px;
+        color: #fff;
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        gap: 18px;
+        overflow-x: auto;
+        padding: 4px 24px 18px;
+        align-items: flex-start;
+      }
+      .tile {
+        flex: none;
+      }
+      .tile .name {
+        font-size: 12px;
+        color: #9a9ab0;
+        margin: 0 0 6px 2px;
+      }
+      .tile .why {
+        font-size: 11.5px;
+        color: #7d7d92;
+        margin: 6px 0 0 2px;
+        max-width: 480px;
+        line-height: 1.45;
+      }
+      .phone .why {
+        max-width: 240px;
+      }
+
+      /* a screen is drawn at its real size, then scaled down */
+      .viewport {
+        overflow: hidden;
+        border-radius: 10px;
+        border: 1px solid #262636;
+        position: relative;
+      }
+      .screen {
+        transform-origin: 0 0;
+        background: var(--background);
+        color: var(--foreground);
+        position: relative;
+        font-family: 'Plus Jakarta Sans';
+        overflow: hidden;
+      }
+      body.proposed .screen,
+      .comp {
+        font-family: var(--ui);
+      }
+      .desk .screen {
+        width: 1180px;
+        height: 760px;
+      }
+      .phone .screen {
+        width: 390px;
+        height: 800px;
+      }
+
+      /* guides: where the title and the left edge sit in the proposed system */
+      .guide-h,
+      .guide-v {
+        position: absolute;
+        pointer-events: none;
+        z-index: 40;
+        display: none;
+      }
+      .guide-h {
+        left: 0;
+        right: 0;
+        border-top: 2px dashed #ff5fa2;
+      }
+      .guide-v {
+        top: 0;
+        bottom: 0;
+        border-left: 2px dashed #ff5fa2;
+      }
+      body.guides .guide-h,
+      body.guides .guide-v {
+        display: block;
+      }
+
+      /* navbar, today */
+      .nav {
+        height: 56px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        border-bottom: 1px solid var(--border);
+      }
+      .logo {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        font-family: Oxanium;
+        font-weight: 700;
+        font-size: 16px;
+      }
+      .logo i {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        flex: none;
+        background: radial-gradient(
+          circle at 35% 35%,
+          #fff,
+          var(--brand-2) 55%,
+          var(--brand-1-strong)
+        );
+      }
+      .stages {
+        font-size: 11px;
+        color: var(--muted-foreground);
+        display: flex;
+        gap: 10px;
+      }
+      .stages b {
+        color: var(--brand-1-strong);
+        font-weight: 600;
+      }
+      .phone .stages .other {
+        display: none;
+      }
+
+      /* navbar, proposed: orb sized to the wordmark, a stepper with done, current and upcoming */
+      .nav2 {
+        height: 56px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 24px;
+        border-bottom: 1px solid var(--border);
+      }
+      .logo2 {
+        display: flex;
+        gap: 9px;
+        align-items: center;
+        font-size: 17px;
+        letter-spacing: -0.01em;
+      }
+      .logo2 i {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        flex: none;
+        background: radial-gradient(
+          circle at 35% 35%,
+          #fff,
+          var(--brand-2) 50%,
+          var(--primary-solid)
+        );
+        box-shadow: 0 0 14px -2px
+          color-mix(in srgb, var(--brand-2) 70%, transparent);
+      }
+      .stepper {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+      }
+      .st {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--strong);
+      }
+      .st .dot {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 10.5px;
+        font-weight: 700;
+        border: 1.5px solid var(--step-ring);
+        color: var(--strong);
+      }
+      .st.done {
+        color: var(--strong);
+      }
+      .st.done .dot {
+        background: color-mix(in srgb, var(--primary-solid) 30%, transparent);
+        border-color: var(--accent-text);
+        color: var(--strong);
+      }
+      .st.cur {
+        color: var(--strong);
+        font-weight: 600;
+      }
+      .st.cur .dot {
+        background: var(--primary-solid);
+        border-color: var(--primary-solid);
+        color: var(--on-primary);
+      }
+      .st-line {
+        width: 18px;
+        height: 1.5px;
+        background: var(--line-mid);
+      }
+      .st-line.done {
+        background: var(--accent-text);
+      }
+      .mstep {
+        font-size: 12px;
+        color: var(--strong);
+        text-align: right;
+      }
+      .mstep .pb {
+        width: 110px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--track);
+        margin-top: 5px;
+        margin-left: auto;
+        overflow: hidden;
+      }
+      .mstep .pb i {
+        display: block;
+        height: 100%;
+        background: var(--primary-solid);
+      }
+
+      /* shared page pieces */
+      .col {
+        position: absolute;
+        left: 0;
+        right: 0;
+        margin: 0 auto;
+      }
+      .ttl {
+        font-family: Oxanium;
+        font-weight: 700;
+        font-size: 24px;
+        letter-spacing: 0.015em;
+        margin: 0;
+      }
+      /* proposed: one heading family */
+      .pt {
+        font-family: var(--head);
+        font-weight: 700;
+        font-size: 28px;
+        letter-spacing: -0.015em;
+        line-height: 1.2;
+        margin: 0;
+      }
+      .phone .pt {
+        font-size: 22px;
+      }
+      .sub {
+        font-size: 15px;
+        color: var(--muted-foreground);
+        margin: 8px 0 0;
+        line-height: 1.5;
+      }
+      .phone .sub {
+        font-size: 14px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px;
+      }
+      .phone .card {
+        padding: 16px;
+      }
+      .glow {
+        box-shadow: 0 0 60px -12px
+          color-mix(in srgb, var(--brand-2) 35%, transparent);
+      }
+      html.light .glow {
+        box-shadow:
+          0 0 0 1px color-mix(in srgb, var(--brand-1) 55%, transparent),
+          -30px 10px 90px -20px
+            color-mix(in srgb, var(--brand-1) 85%, transparent),
+          30px 20px 90px -20px
+            color-mix(in srgb, var(--brand-4) 80%, transparent),
+          0 0 60px -10px color-mix(in srgb, var(--brand-2) 70%, transparent);
+      }
+      .bar {
+        height: 10px;
+        border-radius: 5px;
+        background: var(--muted);
+        margin: 10px 0;
+      }
+      .chip {
+        display: inline-block;
+        font-family: 'Geist Mono';
+        font-size: 12px;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: var(--muted);
+        color: var(--accent-text, var(--brand-2));
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        font-size: 15px;
+        padding: 10px 20px;
+        border-radius: 10px;
+        background: var(--primary);
+        color: var(--primary-foreground);
+        min-width: 130px;
+      }
+      .btn.ghost {
+        background: transparent;
+        border: 1px solid var(--input);
+        color: var(--foreground);
+      }
+      .btn.sm {
+        font-size: 13px;
+        padding: 7px 14px;
+        min-width: 0;
+      }
+      .btn2 {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font-weight: 600;
+        font-size: 15px;
+        padding: 11px 22px;
+        border-radius: 10px;
+        background: var(--primary-solid);
+        color: var(--on-primary);
+        min-width: 132px;
+        cursor: pointer;
+        transition: background var(--fast) var(--ease);
+      }
+      .btn2:hover {
+        background: var(--primary-solid-hover);
+      }
+      .btn2.ghost {
+        background: transparent;
+        border: 1px solid var(--line-strong);
+        color: var(--foreground);
+      }
+      .btn2.off {
+        background: var(--off-bg);
+        color: var(--off-fg);
+        cursor: not-allowed;
+      }
+      .btn2.sm {
+        font-size: 13.5px;
+        padding: 8px 14px;
+        min-width: 0;
+      }
+      .phone .btn2 {
+        font-size: 14px;
+        padding: 9px 16px;
+        min-width: 0;
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 12px;
+        margin-top: 24px;
+        align-items: center;
+      }
+      .reason {
+        font-size: 13px;
+        color: var(--muted-foreground);
+        margin-right: auto;
+      }
+      .dim {
+        position: absolute;
+        inset: 56px 0 0 0;
+        background: rgba(5, 5, 12, 0.6);
+        z-index: 20;
+      }
+      .blur {
+        position: absolute;
+        inset: 56px 0 0 0;
+        backdrop-filter: blur(6px);
+        background: rgba(5, 5, 12, 0.45);
+        z-index: 20;
+      }
+      .dialog {
+        position: absolute;
+        z-index: 30;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px;
+        width: 440px;
+      }
+      .phone .dialog {
+        width: 350px;
+      }
+      .dialog .dt {
+        font-weight: 600;
+        font-size: 18px;
+        margin: 0 0 6px;
+      }
+      .dialog .dd {
+        font-size: 14px;
+        color: var(--muted-foreground);
+        margin: 0;
+      }
+      .table {
+        width: 100%;
+        border-collapse: collapse;
+        font-family: 'Geist Mono';
+        font-size: 12px;
+      }
+      .table td,
+      .table th {
+        border-bottom: 1px solid var(--border);
+        padding: 8px 10px;
+        text-align: left;
+        color: var(--muted-foreground);
+      }
+      .table th {
+        color: var(--foreground);
+        font-weight: 500;
+      }
+      .fill {
+        color: var(--brand-2) !important;
+        background: color-mix(in srgb, var(--brand-2) 10%, transparent);
+      }
+      .phone .hide-phone {
+        display: none;
+      }
+      .sticky-today {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        bottom: 0;
+        background: oklch(0.12 0.02 280);
+        border-top: 1px solid var(--border);
+        padding: 12px;
+        display: flex;
+        gap: 8px;
+        z-index: 5;
+      }
+      .sticky-new {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        padding: 48px 16px 20px;
+        display: flex;
+        gap: 8px;
+        z-index: 5;
+        background: linear-gradient(
+          to bottom,
+          transparent,
+          var(--background) 50%
+        );
+      }
+      .sticky-today .btn,
+      .sticky-new .btn2 {
+        flex: 1;
+        min-width: 0;
+      }
+      .sticky-desk {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 6;
+        padding: 14px 24px;
+        background: color-mix(in srgb, var(--background) 72%, transparent);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+      }
+
+      /* proposed form: one container, sections split by dividers, labels brightest, helpers muted */
+      .sec {
+        padding: 4px 0 20px;
+      }
+      .sec + .sec {
+        border-top: 1px solid var(--border);
+        padding-top: 20px;
+        padding-bottom: 4px;
+      }
+      .lab2 {
+        font-weight: 600;
+        font-size: 15px;
+        color: var(--strong);
+      }
+      .help {
+        font-size: 13px;
+        color: var(--muted-foreground);
+        margin: 4px 0 12px;
+        line-height: 1.45;
+      }
+      .drop {
+        border: 1.5px dashed var(--line-strong);
+        border-radius: 12px;
+        padding: 20px;
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        font-size: 14px;
+        color: var(--muted-foreground);
+      }
+      .drop svg {
+        flex: none;
+        color: var(--brand-2);
+      }
+      .drop b {
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+      .phone .drop {
+        padding: 16px;
+        font-size: 13px;
+      }
+      .file {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 16px;
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        background: var(--tint);
+      }
+      .file .fn {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .file .meta {
+        font-size: 12.5px;
+        color: var(--muted-foreground);
+        margin-top: 2px;
+      }
+      .file .meta b {
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+      .file .x {
+        margin-left: auto;
+        color: var(--muted-foreground);
+        font-size: 13px;
+      }
+
+      /* the one expand animation, used for every collapsible */
+      .exp {
+        border-top: 1px solid var(--border);
+        margin-top: 24px;
+      }
+      .exp-h {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 14px 0;
+        cursor: pointer;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .exp-h .chev {
+        transition: transform var(--base) var(--ease);
+        color: var(--muted-foreground);
+      }
+      .exp.open .exp-h .chev {
+        transform: rotate(90deg);
+      }
+      .exp-h .hint {
+        font-weight: 400;
+        color: var(--muted-foreground);
+        font-size: 13px;
+      }
+      .exp:not(.link) > .exp-h,
+      body.proposed .dialog .dt {
+        font-family: var(--head);
+      }
+      .exp.link {
+        border-top: 0;
+        margin: 12px 0 0;
+      }
+      .exp.link .exp-h {
+        font-size: 14px;
+        padding: 0;
+        color: var(--accent-text);
+        width: fit-content;
+      }
+      .exp.link .exp-h .chev {
+        color: var(--accent-text);
+      }
+      .exp.link .how {
+        padding: 14px 0 4px;
+      }
+      .exp-b {
+        display: grid;
+        grid-template-rows: 0fr;
+        transition: grid-template-rows var(--base) var(--ease);
+      }
+      .exp.open .exp-b {
+        grid-template-rows: 1fr;
+      }
+      .exp-b > div {
+        overflow: hidden;
+      }
+      .exp-b > div > div {
+        opacity: 0;
+        transition: opacity var(--base) var(--ease);
+      }
+      .exp.open .exp-b > div > div {
+        opacity: 1;
+        transform: none;
+      }
+      .how {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 16px;
+        padding: 2px 0 16px;
+      }
+      .phone .how {
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+      .how .s {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--muted-foreground);
+      }
+      .how .s b {
+        color: var(--foreground);
+        display: block;
+        font-size: 13.5px;
+      }
+      .how .n {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        font-weight: 700;
+        flex: none;
+        position: relative;
+      }
+      .plan-sec {
+        border-top: 1px solid var(--border);
+        padding: 14px 0;
+        font-weight: 600;
+        font-size: 14px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .plan-sec span {
+        color: var(--muted-foreground);
+        font-weight: 400;
+        margin-left: auto;
+        font-size: 13px;
+      }
+
+      /* component sheet */
+      .comp {
+        background: var(--background);
+        border: 1px solid #262636;
+        border-radius: 10px;
+        padding: 20px;
+        width: 400px;
+        color: var(--foreground);
+      }
+      .comp h4 {
+        margin: 0 0 4px;
+        font-size: 13px;
+        color: var(--strong);
+      }
+      .comp p.r {
+        margin: 0 0 14px;
+        font-size: 12px;
+        color: #8d8da3;
+        line-height: 1.45;
+      }
+      .swatch {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin: 6px 0;
+        font-size: 12px;
+      }
+      .logo-opt {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 0;
+        border-bottom: 1px solid #222;
+      }
+      .logo-opt:last-child {
+        border: 0;
+      }
+      .logo-opt .cap {
+        margin-left: auto;
+        font-size: 11.5px;
+        color: #8d8da3;
+      }
+      .viewport {
+        cursor: zoom-in;
+      }
+      body.centered.proposed .col {
+        text-align: center;
+      }
+      body.centered.proposed .col .card,
+      body.centered.proposed .col .exp.link .exp-h {
+        margin-left: auto;
+        margin-right: auto;
+      }
+      body.centered.proposed .col .card {
+        text-align: left;
+      }
+      body.centered.proposed .col .actions {
+        justify-content: flex-end;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      body.centered.proposed .col .actions .reason {
+        margin-right: auto;
+      }
+      body.centered.proposed .exp.link .how {
+        text-align: left;
+      }
+      #zoom {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        background: rgba(0, 0, 0, 0.85);
+        display: none;
+        overflow: auto;
+        padding: 56px 24px 24px;
+      }
+      #zoom.on {
+        display: block;
+      }
+      #zoom .close {
+        position: fixed;
+        top: 14px;
+        right: 24px;
+        font-size: 13px;
+        color: #ccc;
+        cursor: pointer;
+        border: 1px solid #444;
+        padding: 6px 12px;
+        border-radius: 8px;
+        background: #15151d;
+      }
+      #zoom .big {
+        margin: 0 auto;
+        width: fit-content;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid #333;
+      }
+      #zoom .big .screen {
+        transform: none;
+      }
+      #zoom .nav-z {
+        position: fixed;
+        top: 14px;
+        left: 24px;
+        display: flex;
+        gap: 8px;
+      }
+      #zoom .nav-z span {
+        font-size: 13px;
+        color: #ccc;
+        cursor: pointer;
+        border: 1px solid #444;
+        padding: 6px 12px;
+        border-radius: 8px;
+        background: #15151d;
+      }
+    </style>
+  </head>
+  <body class="proposed guides centered">
+    <div class="controls">
+      <span class="label">Theme</span>
+      <button data-theme="dark" class="on">Dark</button>
+      <button data-theme="light">Light</button>
+      <span class="sep"></span>
+      <span class="label">Screen</span>
+      <button data-size="desk" class="on">Desktop</button>
+      <button data-size="phone">Phone</button>
+      <span class="sep"></span>
+      <button id="guides" class="on">Guides</button>
+    </div>
+
+    <div class="intro">
+      <b style="font-size: 16px">Solantis design system, reference.</b>
+      Every screen a user can see, drawn as sketches: the frame, titles, main
+      blocks and actions are exact; the copy and data are examples. Build new
+      pages and components to match it, and change this file first when a rule
+      changes. Click a screen to see it at full size (arrow keys step through
+      all of them). The pink guides mark the title line and the column's edge.
+      Every collapsible here opens, so the motion can be tried. Every movement
+      in the app, with live demos, is in the
+      <a href="motion-reference.html" style="color: var(--brand-2)"
+        >motion reference</a
+      >.
+      <ul>
+        <li>
+          <b>Layout:</b> one 896 px column on every page, centered. 40 px from
+          the navbar to the title (20 on a phone). Title, the line under it and
+          cards are centered; everything inside a card is left-aligned on the
+          card's content edge. The main action ends on the card's right edge; on
+          a phone, actions float over a fade at the bottom.
+        </li>
+        <li>
+          <b>Type:</b> Geist for everything, Geist Mono for the user's data
+          (column names, file names, values). Logo and headings in the same
+          font. Sizes: title 28 / 22 bold, section 16 semibold, label 15
+          semibold and brightest, body 14, helper 13 muted, data 12 mono.
+        </li>
+        <li>
+          <b>Spacing:</b> 4, 8, 12, 16, 24, 32, 40, 48, 64. Title to its line 8,
+          line to card 24, card padding 24 (16 on a phone), card to actions 24.
+        </li>
+        <li>
+          <b>Color:</b> blue periwinkle #5172cd for every button and selected
+          state, the same in both themes, with white text. Light periwinkle
+          #9fb9f8 for links and outlines on dark; #4165c8 on light. The
+          lavender-to-aqua glow around cards and the logo is part of the brand.
+          Status colors only for status: mint success, amber warning, cool red
+          error. Pages are purple-black in dark and purple-tinted in light.
+        </li>
+        <li>
+          <b>Components:</b> one container per surface (the glowing card),
+          sections inside split by dividers, never boxes in boxes. Solid primary
+          button, outline secondary, disabled grey with the reason next to it.
+          Primary always last. One dialog pattern: dimmed page, title, one line,
+          content, actions bottom right. No spinners: a wait of unknown length
+          changes the button's label with quiet dots ("Uploading..."); a
+          download fills its button from left to right and counts ("Downloading
+          54%", then "Downloaded ✓"), gliding to each new value; waits under
+          half a second show nothing.
+        </li>
+        <li>
+          <b>Motion:</b> cohesive, not identical: every kind of movement has the
+          timing that fits it, and together they feel like one product. Page
+          entrances slide up 20 px over half a second, slowing gently at the
+          end. Expanding glides open in a quarter of a second, speeding up and
+          slowing down softly, content fading in. Hovers change color almost
+          instantly. Every collapsible opens the same way. Motion is judged as a
+          whole: nothing jumps or clashes. Motion only shows what changed or
+          what Solantis is doing; it stops when the user turns off motion.
+        </li>
+        <li>
+          <b>Words:</b> buttons say what happens ("Start", "Approve", "Accept
+          and download"). Errors say what happened and what to do next.
+        </li>
+      </ul>
+    </div>
+
+    <div id="board"></div>
+    <div id="zoom">
+      <div class="nav-z">
+        <span id="prev">← Previous</span><span id="next">Next →</span>
+      </div>
+      <span class="close" id="zclose">Close (Esc)</span>
+      <div class="big" id="zbig"></div>
+    </div>
+
+    <script>
+      const D = { w: 1180, h: 760 };
+      const P = { w: 390, h: 800 };
+      // proposed frame: title 104 px under the navbar on desktop, 48 on a phone; one 896 px column
+      const FRAME = { top: 40, topPhone: 20, col: 896 };
+      let LABEL = 'Start';
+      // single-task pages can take a narrower column; data pages keep 896
+      let NARROW = false;
+      const SINGLE_TASK = [
+        'upload',
+        'upload2',
+        'planning',
+        'waiting',
+        'error',
+        'notfound',
+        'download',
+        'policy',
+      ];
+      let WORDMARK = 'Geist';
+      const STAGES = [
+        'Upload',
+        'Planning',
+        'Plan review',
+        'Processing',
+        'Result review',
+        'Download',
+      ];
+
+      const navToday = (stage) =>
+        `<div class="nav"><div class="logo"><i></i>Solantis</div><div class="stages">${STAGES.map(
+          (s) =>
+            s === stage ? `<b>${s}</b>` : `<span class="other">${s}</span>`
+        ).join(
+          ''
+        )}</div><div style="color:var(--muted-foreground)">···</div></div>`;
+      const navNew = (stage, ph) => {
+        const cur = Math.max(0, STAGES.indexOf(stage));
+        const wm = `font-family:'${WORDMARK}';font-weight:${WORDMARK === 'Oxanium' ? 700 : 700}`;
+        const logo = `<div class="logo2" style="${wm}">${orb('sun', 26, LOGO_N++)}Solantis</div>`;
+        if (!stage)
+          return `<div class="nav2">${logo}<div style="color:var(--muted-foreground)">···</div></div>`;
+        const right = ph
+          ? `<div class="mstep">Step ${cur + 1} of 6 · <b>${STAGES[cur]}</b><div class="pb"><i style="width:${((cur + 1) / 6) * 100}%"></i></div></div>`
+          : `<div class="stepper">${STAGES.map((s, i) => `${i ? `<span class="st-line ${i <= cur ? 'done' : ''}"></span>` : ''}<span class="st ${i < cur ? 'done' : i === cur ? 'cur' : ''}"><span class="dot">${i < cur ? '✓' : i + 1}</span>${s}</span>`).join('')}</div>`;
+        return `<div class="nav2">${logo}${right}<div style="color:var(--muted-foreground)">···</div></div>`;
+      };
+
+      const bars = (n, widths = [90, 70, 80, 60, 75]) =>
+        Array.from(
+          { length: n },
+          (_, i) =>
+            `<div class="bar" style="width:${widths[i % widths.length]}%"></div>`
+        ).join('');
+      const field = (
+        label
+      ) => `<div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px">
+  <div style="font-weight:600;font-size:14px;margin-bottom:8px">${label}</div>
+  <div style="border:1px solid var(--input);border-radius:8px;padding:9px 12px;font-size:13px;color:var(--muted-foreground)"><b style="color:var(--brand-1-strong)">Choose file</b> CSV or Parquet</div>
+  <div style="font-size:13px;margin-top:8px">Only blank cells count as missing.</div></div>`;
+      const lines = (items, active) =>
+        items
+          .map(
+            (
+              t,
+              i
+            ) => `<div style="display:flex;gap:10px;align-items:center;padding:7px 0;font-size:14px;${i === active ? 'font-weight:600' : 'color:var(--muted-foreground)'}">
+  <span style="width:8px;height:8px;border-radius:50%;background:${i === active ? 'var(--brand-1-strong)' : 'var(--success)'}"></span>${t}</div>`
+          )
+          .join('');
+      const table = (rows = 5, cols = 5, filled = true) =>
+        `<table class="table"><tr>${Array.from({ length: cols }, (_, c) => `<th>col_${c + 1}</th>`).join('')}</tr>${Array.from(
+          { length: rows },
+          (_, r) =>
+            `<tr>${Array.from({ length: cols }, (_, c) => `<td class="${filled && (r + c) % 3 === 0 ? 'fill' : ''}">${(r + 1) * 37 + c}</td>`).join('')}</tr>`
+        ).join('')}</table>`;
+      const section = (t) =>
+        `<div style="border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-top:10px;font-weight:600;font-size:14px">› ${t}</div>`;
+      const sheetIcon = `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5M8 13h8M8 17h8M12 11v8"/></svg>`;
+      const zapIcon = `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 2L3 14h9l-1 8 10-12h-9z"/></svg>`;
+      const fmtTile = (name, icon, sel) =>
+        `<div style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:28px 12px;border-radius:12px;border:1px solid ${sel ? 'var(--primary-solid)' : 'var(--border)'};${sel ? 'box-shadow:0 0 0 1px var(--primary-solid) inset;background:color-mix(in srgb,var(--primary-solid) 10%,transparent);' : ''}color:var(--accent-text,#8594de)">${icon}<span style="font-size:14px;font-weight:600;color:var(--foreground)">${name}</span></div>`;
+      const chev = `<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 6l6 6-6 6"/></svg>`;
+      const upIcon = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>`;
+      const fileIcon = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--brand-2)" stroke-width="1.8"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M10 3v18"/></svg>`;
+
+      // the proposed upload card: one container, two sections, drop zones or chosen files
+      const uploadCard = (chosen, ph) => `<div class="card glow">
+  <div class="sec"><div class="lab2">Target dataset</div><div class="help">The table with blank cells to fill. Only blank cells count as missing.</div>
+    ${
+      chosen
+        ? `<div class="file">${fileIcon}<div><div class="fn">positions.csv</div><div class="meta">812 KB · 10,000 rows · 11 columns · <b>12,823 missing cells</b></div></div><span class="x">Remove</span></div>`
+        : `<div class="drop">${upIcon}<div>Drop a CSV or Parquet file, or <b>browse</b><div style="font-size:12px;margin-top:2px">Up to 200 MB</div></div></div>`
+    }</div>
+  <div class="sec"><div class="lab2">Source datasets <span style="font-weight:400;color:var(--muted-foreground)">(optional)</span></div>
+    <div class="help">Files that hold the missing values. Without them, Solantis fills from other rows of your table or from the web.</div>
+    ${
+      chosen
+        ? `<div class="file">${fileIcon}<div><div class="fn">transactions.csv</div><div class="meta">19 KB · 900 rows · 4 columns</div></div><span class="x">Remove</span></div>`
+        : `<div class="drop">${upIcon}<div>Drop up to 3 CSV or Parquet files, or <b>browse</b></div></div>`
+    }</div>
+</div>`;
+      // the result card: numbers, summary and sources, a toolbar, the table with confidence on each filled value
+      const confPill = (v) =>
+        `<span style="font-family:'Geist Mono';font-size:10.5px;padding:1px 5px;border-radius:5px;margin-left:6px;background:${v >= 80 ? 'color-mix(in srgb, var(--success) 18%, transparent);color:var(--success)' : 'color-mix(in srgb, var(--warning) 20%, transparent);color:var(--warning)'}">${v}%</span>`;
+      const resultTable = (ph) => {
+        const cols = ph
+          ? ['instrument', 'unit_price', 'quantity']
+          : [
+              'position_id',
+              'instrument',
+              'company',
+              'unit_price',
+              'quantity',
+              'market_value',
+              'headquarters',
+            ];
+        const rows = [
+          [
+            'POS001885',
+            'PH',
+            'Parker Hannifin',
+            ['760.18', 90],
+            ['590', 90],
+            ['448506.2', 90],
+            ['Cleveland', 60],
+          ],
+          [
+            'POS002340',
+            'LVS',
+            'Las Vegas Sands',
+            ['55.25', 90],
+            ['480', 90],
+            ['26520.0', 90],
+            ['Las Vegas', 60],
+          ],
+          [
+            'POS002512',
+            'AMGN',
+            'Amgen',
+            ['274.71', 90],
+            '220',
+            ['60436.2', 90],
+            ['Thousand Oaks', 60],
+          ],
+          [
+            'POS002975',
+            'WFC',
+            'Wells Fargo',
+            '85.16',
+            ['1400', 90],
+            ['119224.0', 90],
+            ['San Francisco', 90],
+          ],
+          [
+            'POS003207',
+            'HPQ',
+            'HP',
+            ['28.37', 90],
+            ['130', 90],
+            '3688.1',
+            ['Palo Alto', 60],
+          ],
+        ];
+        const pick = ph ? [1, 3, 4] : [0, 1, 2, 3, 4, 5, 6];
+        const cell = (v) =>
+          Array.isArray(v)
+            ? `<td class="fill" style="color:var(--foreground) !important">${v[0]}${confPill(v[1])}</td>`
+            : `<td>${v}</td>`;
+        return `<table class="table"><tr>${cols.map((c) => `<th>${c}</th>`).join('')}</tr>${rows.map((r) => `<tr>${pick.map((i) => cell(r[i])).join('')}</tr>`).join('')}</table>`;
+      };
+      const resultCard = (
+        ph
+      ) => `<div class="card glow" style="text-align:left">
+  <div style="display:grid;grid-template-columns:repeat(${ph ? 2 : 4},1fr);gap:${ph ? 14 : 0}px">${[
+    ['Filled', '12,423', 'of 12,823 missing · 400 stay empty'],
+    ['Fill rate', '96.9%', 'of missing values'],
+    ['Confidence', '72%', 'average · 60% to 90%'],
+    ['Dataset', '10,000 rows', '11 columns'],
+  ]
+    .map(
+      ([l, v, d], i) =>
+        `<div style="${!ph && i ? 'border-left:1px solid var(--border);padding-left:20px' : ''}"><div style="font-size:13px;color:var(--muted-foreground)">${l}</div>
+      <div style="font-size:22px;font-weight:700;margin:2px 0">${v}</div><div style="font-size:12px;color:var(--muted-foreground)">${d}</div></div>`
+    )
+    .join('')}</div>
+  <div class="exp" data-exp style="margin-top:20px"><div class="exp-h">${chev}Summary<span class="hint" style="margin-left:auto">what was filled, from where, and what stayed empty</span></div><div class="exp-b"><div><div style="padding-bottom:12px">${bars(4)}</div></div></div></div>
+  <div class="exp" data-exp style="margin-top:0"><div class="exp-h">${chev}Fill sources<span class="hint" style="margin-left:auto">3 sources</span></div><div class="exp-b"><div><div style="padding-bottom:12px">${bars(3)}</div></div></div></div>
+  <div style="border-top:1px solid var(--border);padding-top:16px;display:flex;flex-wrap:wrap;gap:${ph ? 12 : 24}px;align-items:center">
+    <div style="flex:1;min-width:${ph ? 260 : 320}px">
+      <div style="display:flex;justify-content:space-between;font-size:13px"><span style="font-weight:600">Keep values with at least</span><span style="font-family:'Geist Mono';color:var(--accent-text)">70% confidence</span></div>
+      <div style="position:relative;height:18px;margin-top:6px"><div style="position:absolute;top:7px;left:0;right:0;height:4px;border-radius:2px;background:var(--track)"></div>
+        <div style="position:absolute;top:7px;left:0;width:70%;height:4px;border-radius:2px;background:var(--primary-solid)"></div>
+        <div style="position:absolute;top:1px;left:calc(70% - 8px);width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px var(--primary-solid)"></div></div>
+      <div style="font-size:12px;color:var(--muted-foreground);margin-top:4px">9,812 of 12,423 filled values kept · the rest stay empty in your download</div>
+    </div>
+    <div style="display:flex;border:1px solid var(--border);border-radius:9px;padding:3px;font-size:13px">
+      <span style="padding:5px 12px;border-radius:7px;background:var(--primary-solid);color:var(--on-primary);font-weight:600">All rows</span><span style="padding:5px 12px">Filled rows</span></div>
+  </div>
+  <div style="margin-top:14px;overflow:hidden">${resultTable(ph)}</div>
+  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--muted-foreground);margin-top:12px">
+    <span>200 preview rows · page 1 of 4</span><span style="display:flex;gap:6px"><span class="btn2 ghost sm">Previous</span><span class="btn2 ghost sm">Next</span></span></div>
+</div>`;
+      // the 404 illustration: our own T-rex, its tiny arm reaching for a cell just out of reach
+      const notFoundArt =
+        () => `<svg width="230" height="170" viewBox="0 0 230 170" style="display:block;margin:0 auto 18px;overflow:visible">
+  <defs><linearGradient id="rex" gradientUnits="userSpaceOnUse" x1="10" y1="40" x2="190" y2="160"><stop offset="0" stop-color="#c2b2f4"/><stop offset=".5" stop-color="#9fb9f8"/><stop offset="1" stop-color="#92dbe9"/></linearGradient>
+    <radialGradient id="rexGlow"><stop offset="0" stop-color="#9fb9f8" stop-opacity=".45"/><stop offset="1" stop-color="#9fb9f8" stop-opacity="0"/></radialGradient></defs>
+  <ellipse cx="115" cy="100" rx="105" ry="70" fill="url(#rexGlow)"/>
+  <rect x="8" y="152" width="214" height="3" rx="1.5" fill="var(--primary-solid)" opacity=".7"/>
+  <g fill="url(#rex)">
+    <path d="M14 112 Q50 92 88 98 L90 120 Q52 124 14 112 Z"/>
+    <ellipse cx="104" cy="112" rx="32" ry="25"/>
+    <rect x="116" y="70" width="26" height="36" rx="10"/>
+    <rect x="114" y="46" width="62" height="36" rx="15"/>
+    <rect x="92" y="126" width="14" height="26" rx="6"/><rect x="112" y="126" width="14" height="26" rx="6"/>
+    <rect x="86" y="146" width="22" height="8" rx="4"/><rect x="108" y="146" width="22" height="8" rx="4"/>
+    <path d="M70 92 l6 -9 l5 8 z M84 88 l6 -9 l5 8 z M98 88 l6 -9 l5 8 z" opacity=".8"/>
+  </g>
+  <path d="M148 73 H174" stroke="oklch(0.2 0.04 280)" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="160" cy="60" r="4.2" fill="oklch(0.2 0.04 280)"/><circle cx="161.4" cy="58.6" r="1.3" fill="#fff"/>
+  <g style="transform-origin:134px 102px">
+    <animateTransform attributeName="transform" type="rotate" values="0 134 102;-14 134 102;0 134 102" dur="1.6s" repeatCount="indefinite"/>
+    <path d="M134 102 L146 93" stroke="url(#rex)" stroke-width="6" stroke-linecap="round"/>
+    <path d="M146 93 l4 -3 M146 93 l5 0" stroke="url(#rex)" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+  <rect x="166" y="86" width="40" height="20" rx="6" fill="none" stroke="var(--accent-text)" stroke-width="1.8" stroke-dasharray="4 3">
+    <animate attributeName="stroke-opacity" values="1;.35;1" dur="2.4s" repeatCount="indefinite"/></rect>
+  <text x="186" y="100.5" text-anchor="middle" font-family="Geist Mono" font-size="12" fill="var(--accent-text)">404</text>
+</svg>`;
+      const howItWorks = (
+        open
+      ) => `<div class="exp link ${open ? 'open' : ''}" data-exp>
+  <div class="exp-h">${chev}How it works</div>
+  <div class="exp-b"><div><div class="how" style="text-align:left">
+    <div class="s"><span class="n" style="color:var(--brand-1-strong);background:color-mix(in srgb, var(--brand-1-strong) 22%, transparent);box-shadow:0 0 0 1.5px color-mix(in srgb, var(--brand-1-strong) 55%, transparent)">1</span><div><b>Solantis checks your data</b>and works out how to fill each column. 2 to 4 minutes.</div></div>
+    <div class="s"><span class="n" style="color:var(--brand-2-strong);background:color-mix(in srgb, var(--brand-2-strong) 22%, transparent);box-shadow:0 0 0 1.5px color-mix(in srgb, var(--brand-2-strong) 55%, transparent)">2</span><div><b>You review the plan</b>Nothing changes until you approve it.</div></div>
+    <div class="s"><span class="n" style="color:var(--brand-3-strong);background:color-mix(in srgb, var(--brand-3-strong) 22%, transparent);box-shadow:0 0 0 1.5px color-mix(in srgb, var(--brand-3-strong) 55%, transparent)">3</span><div><b>Solantis fills your dataset</b>Watch the gaps fill in, live.</div></div>
+    <div class="s"><span class="n" style="color:var(--brand-4-strong);background:color-mix(in srgb, var(--brand-4-strong) 22%, transparent);box-shadow:0 0 0 1.5px color-mix(in srgb, var(--brand-4-strong) 55%, transparent)">4</span><div><b>You review the result</b>See each value's confidence and source, keep only what you trust, or tell us what to improve.</div></div>
+  </div></div></div></div>`;
+
+      // each screen: what it shows today and in the proposed system
+      const SCREENS = [
+        {
+          group: 'Main flow',
+          id: 'upload',
+          name: 'Upload, no file yet',
+          stage: 'Upload',
+          proposed: (ph) => ({
+            title: 'Fill the missing values in your dataset',
+            sub: 'Upload a table with blank cells. Solantis finds the values in your files, other rows or on the web.',
+            intro: howItWorks(false),
+            body: uploadCard(false, ph),
+            action: `<span class="reason">Choose a target dataset to continue</span><span class="btn2 off">${LABEL}</span>`,
+          }),
+          why: 'One title and one card with two sections and drop zones. "How it works" sits collapsed under the title, in the brand color, for first-time visitors. The disabled Start says why.',
+        },
+
+        {
+          group: 'Main flow',
+          id: 'upload2',
+          name: 'Upload, files chosen, how it works open',
+          stage: 'Upload',
+          onlyProposed: true,
+          proposed: (ph) => ({
+            title: 'Fill the missing values in your dataset',
+            sub: 'Upload a table with blank cells. Solantis finds the values in your files, other rows or on the web.',
+            intro: howItWorks(true),
+            body: uploadCard(true, ph),
+            action: `<span class="btn2">${LABEL}</span>`,
+          }),
+          why: 'A chosen file shows its name, size, rows, columns and missing cells. "How it works" open: four steps numbered in the fill view\'s step colors.',
+        },
+
+        {
+          group: 'Main flow',
+          id: 'planning',
+          name: 'Planning',
+          stage: 'Planning',
+          proposed: () => ({
+            title: 'Getting to know your data',
+            sub: 'Solantis works out how to fill each column. You review it before anything changes. Usually 2 to 4 minutes.',
+            body: `<div class="card glow" style="max-width:576px">${lines(['Reading your file', 'Querying <span class="chip">account_id</span> and 2 more', 'Querying <span class="chip">unit_price</span> and 2 more'], 2)}
+        <div class="exp" data-exp style="margin-top:12px"><div class="exp-h">${chev}9 earlier checks</div><div class="exp-b"><div><div>${lines(['Reading the columns of your dataset', 'Reading <span class="chip">transactions.csv</span>', 'Querying <span class="chip">quantity</span>'], -1)}</div></div></div></div></div>`,
+            action: `<span style="font-family:'Geist Mono';font-size:12px;color:var(--muted-foreground)">48s elapsed</span>`,
+            narrow: 576,
+          }),
+          why: "The title sits on the shared line. Newest activity lines in the card; earlier checks open with the shared expand. Time counts from the run's start.",
+        },
+
+        {
+          group: 'Main flow',
+          id: 'review',
+          name: 'Plan review',
+          stage: 'Plan review',
+          proposed: () => ({
+            title: 'Does this plan look right?',
+            sub: 'Nothing is filled until you approve.',
+            body: `<div class="card glow"><p style="margin:0 0 8px;font-size:15px">I'll fill <b>12,423</b> of the <b>12,823</b> missing values.</p>${bars(2)}
+        ${['Fill strategy', 'Data understanding', 'Left empty'].map((t, i) => `<div class="exp" data-exp style="margin-top:${i ? 0 : 16}px"><div class="exp-h">${chev}${t}<span class="hint" style="margin-left:auto">${['5 steps', '', '400 values'][i]}</span></div><div class="exp-b"><div><div style="padding-bottom:12px">${bars(3)}</div></div></div></div>`).join('')}</div>`,
+            action: `<span class="btn2 ghost">Request changes</span><span class="btn2">Approve</span>`,
+            phoneSticky: true,
+          }),
+          why: "The summary, then the plan's sections as rows of the one card, split by dividers. Request changes and Approve bottom right; on a phone they float over a fade.",
+        },
+
+        {
+          group: 'Main flow',
+          id: 'fill',
+          name: 'Fill view',
+          stage: 'Processing',
+          proposed: (ph) => ({
+            title: 'Filling your dataset',
+            sub: '3 of 5 steps finished',
+            body: `<div class="card glow">${table(5, ph ? 3 : 6)}<div style="margin-top:12px">${lines(['Calculate <span class="chip">market_value</span>'], 0)}</div></div>`,
+            action: `<span style="font-family:'Geist Mono';font-size:12px;color:var(--muted-foreground)">3m 12s elapsed</span>`,
+          }),
+          why: "The user's rows filling in, the running steps under the table, the step count under the title.",
+        },
+
+        {
+          group: 'Main flow',
+          id: 'result',
+          name: 'Result review',
+          stage: 'Result review',
+          proposed: (ph) => ({
+            title: 'Your filled dataset',
+            sub: 'Check the values, keep the ones you trust, then download.',
+            body: resultCard(ph),
+            action: `<span class="btn2 ghost">Reject</span><span class="btn2">Accept and download</span>`,
+            phoneSticky: true,
+            deskSticky: '9,812 of 12,423 filled values kept',
+          }),
+          why: "One card in reading order: the result in numbers, Summary and Fill sources, a toolbar with the confidence slider and the row filter, the table with each value's confidence, pages. The actions stay visible in a frosted bar, with how many values the slider keeps.",
+        },
+
+        {
+          group: 'Main flow',
+          id: 'download',
+          name: 'Download',
+          stage: 'Download',
+          proposed: () => ({
+            title: 'Your filled dataset',
+            sub: 'Downloaded as CSV.',
+            body: `<div class="card"><div class="file" style="border:0;background:none;padding:0"><div style="font-size:26px;color:var(--success)">✓</div><div><div class="fn">positions_filled.csv</div><div class="meta">12,423 values filled · 1.1 MB</div></div></div></div>`,
+            action: `<span class="btn2">Fill another dataset</span>`,
+          }),
+          why: 'No modal and no redirect: the page confirms the download and offers the next step.',
+        },
+
+        {
+          group: 'Dialogs and overlays',
+          id: 'format',
+          name: 'Download format',
+          stage: 'Result review',
+          proposed: () => ({
+            base: 'result',
+            overlay: `<div class="dim"></div><div class="dialog"><p class="dt">Download your filled dataset</p><p class="dd">Choose a format.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 4px">${fmtTile('Parquet', zapIcon, true)}${fmtTile('CSV', sheetIcon, false)}</div>
+        <div class="actions"><span class="btn2 ghost sm">Cancel</span><span class="btn2 sm">Download</span></div></div>`,
+          }),
+          why: 'The dialog pattern: dimmed page, title, one line, content, actions bottom right with the primary last. Format tiles with their icons, Parquet first.',
+        },
+
+        {
+          group: 'Dialogs and overlays',
+          id: 'reject',
+          name: 'Reject feedback',
+          stage: 'Result review',
+          proposed: () => ({
+            base: 'result',
+            overlay: `<div class="dim"></div><div class="dialog"><p class="dt">What went wrong?</p><p class="dd">Tell us what to improve.</p>
+        <div style="border:1px solid var(--input);border-radius:10px;height:90px;margin:16px 0 4px"></div><div class="actions"><span class="btn2 ghost sm">Cancel</span><span class="btn2 sm">Send feedback</span></div></div>`,
+          }),
+          why: 'The same dialog pattern.',
+        },
+
+        {
+          group: 'Dialogs and overlays',
+          id: 'menu',
+          name: 'Menu',
+          stage: 'Upload',
+          proposed: () => ({
+            base: 'upload',
+            overlay: `<div style="position:absolute;right:16px;top:60px;width:220px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:6px;font-size:14px;z-index:30">${[
+              [
+                'Dark theme',
+                '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+              ],
+              [
+                'LinkedIn',
+                '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/>',
+              ],
+              ['X', '<path d="M4 4l16 16M20 4L4 20"/>'],
+            ]
+              .map(
+                ([t, d]) =>
+                  `<div style="display:flex;gap:10px;align-items:center;padding:8px 12px;border-radius:8px;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${d}</svg>${t}</div>`
+              )
+              .join('')}
+      <div style="height:1px;background:var(--border);margin:6px 4px"></div>${['Privacy policy', 'Cookie policy'].map((t) => `<div style="padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--muted-foreground)">${t}</div>`).join('')}</div>`,
+          }),
+          why: 'Menus and popovers: card radius, body text size, an icon per item, a divider before the policies.',
+        },
+
+        {
+          group: 'Dialogs and overlays',
+          id: 'cookie',
+          name: 'Cookie banner',
+          stage: 'Upload',
+          proposed: () => ({
+            base: 'upload',
+            overlay: `<div style="position:absolute;left:0;right:0;bottom:0;background:color-mix(in srgb, var(--card) 70%, transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid color-mix(in srgb, var(--border) 50%, transparent);padding:16px 24px;font-size:14px;display:flex;gap:12px;align-items:center;z-index:30"><span style="flex:1">We use analytics cookies to understand how Solantis is used and improve it.</span><span class="btn2 ghost sm">Decline</span><span class="btn2 ghost sm">Accept</span></div>`,
+          }),
+          why: 'A slim, frosted full-width bar; Decline and Accept with equal weight, so declining is as easy as accepting.',
+        },
+
+        {
+          group: 'Other states and pages',
+          id: 'waiting',
+          name: 'Waiting for a worker',
+          stage: 'Planning',
+          proposed: () => ({
+            title: 'Getting to know your data',
+            sub: 'Starting up. This can take up to a minute when Solantis has been idle.',
+            body: `<div class="card glow" style="max-width:576px">${lines(['Starting Solantis'], 0)}</div>`,
+          }),
+          why: 'While a worker starts: the planning page at once, with an honest line.',
+        },
+
+        {
+          group: 'Other states and pages',
+          id: 'error',
+          name: 'Run failed',
+          stage: 'Processing',
+          proposed: () => ({
+            title: 'This run stopped',
+            sub: 'Something went wrong while filling your dataset. Your file was not changed.',
+            body: `<div class="card" style="border-color:color-mix(in srgb, var(--destructive) 50%, transparent);display:flex;gap:14px;align-items:flex-start;text-align:left">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--destructive)" stroke-width="2" style="flex:none;margin-top:1px"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 16.5v.01"/></svg>
+        <div style="font-size:14px"><div style="font-weight:600;color:var(--destructive);margin-bottom:4px">The run cannot continue</div>A step could not read <span class="chip">transactions.csv</span>. Start a new run to try again.</div></div>`,
+            action: `<span class="btn2">Fill another dataset</span>`,
+          }),
+          why: "A run that cannot recover: the error color on the card's border, icon and heading, no tinted background. A recoverable problem uses the warning color. The way forward stays the primary button.",
+        },
+
+        {
+          group: 'Other states and pages',
+          id: 'policy',
+          name: 'Privacy and cookie policy',
+          stage: '',
+          proposed: () => ({
+            title: 'Privacy policy',
+            sub: 'Last updated 2026-11-28.',
+            body: `<div style="max-width:680px">${bars(10)}</div>`,
+          }),
+          why: 'Documents: the same title line, text in a readable 680 px measure, no card around them.',
+        },
+
+        {
+          group: 'Other states and pages',
+          id: 'notfound',
+          name: 'Page not found',
+          stage: '',
+          proposed: () => ({
+            title: 'This page is just out of reach',
+            sub: 'Our T-rex tried, but its arms are too short. The link may be old, or a run may have expired after 24 hours.',
+            pre: notFoundArt(),
+            action: `<span class="btn2">Fill a dataset</span>`,
+            actionCenter: true,
+          }),
+          why: 'Our own T-rex in the brand gradient, its tiny arm reaching for the empty 404 cell. Its animations stop when the user turns off motion.',
+        },
+      ];
+
+      function frameHtml(p, ph, withActions) {
+        const top = ph ? FRAME.topPhone : FRAME.top;
+        const colW = NARROW && p.single ? 680 : FRAME.col;
+        const sticky = ph && p.phoneSticky;
+        return `<div class="col" style="max-width:${colW}px;top:${56 + top}px;padding:0 ${ph ? 16 : 0}px">
+      ${p.pre || ''}${p.title ? `<h1 class="pt">${p.title}</h1>` : ''}
+      ${p.sub ? `<p class="sub">${p.sub}</p>` : ''}${p.intro || ''}
+      <div style="margin-top:${p.body ? 24 : 0}px">${p.body || ''}</div>
+      ${withActions && p.action && !sticky && !(p.deskSticky && !ph) ? `<div class="actions" style="${ph ? 'flex-wrap:wrap;' : ''}${p.narrow ? `max-width:${p.narrow}px;` : ''}${p.actionCenter ? 'justify-content:center' : ''}">${p.action}</div>` : ''}
+    </div>${withActions && sticky ? `<div class="sticky-new">${p.action}</div>` : ''}${withActions && p.deskSticky && !ph ? `<div class="sticky-desk"><div style="max-width:${FRAME.col}px;margin:0 auto;display:flex;align-items:center;gap:12px"><span style="margin-right:auto;font-size:13.5px;color:var(--muted-foreground)">${p.deskSticky}</span>${p.action}</div></div>` : ''}`;
+      }
+      function proposedScreen(s, ph) {
+        const p = s.proposed(ph);
+        p.single = SINGLE_TASK.includes(s.id);
+        if (p.overlay)
+          return (
+            frameHtml(
+              SCREENS.find((x) => x.id === p.base).proposed(ph),
+              ph,
+              true
+            ) + p.overlay
+          );
+        return frameHtml(p, ph, true);
+      }
+
+      // every color the app uses, as in frontend/src/app/globals.css
+      const PALETTE = {
+        dark: {
+          page: 'oklch(0.16 0.025 280)',
+          card: 'oklch(0.21 0.03 280)',
+          muted: 'oklch(0.25 0.02 280)',
+          border: 'oklch(0.3 0.02 280)',
+          text: 'oklch(0.93 0.01 270)',
+          'muted text': 'oklch(0.65 0.025 280)',
+          fill: '#5172cd',
+          hover: '#6582d2',
+          accent: '#9fb9f8',
+          step1: '#a08ef0',
+          step2: '#7a9ef4',
+          step3: '#5fb3ef',
+          step4: '#5ccbdf',
+          success: '#4fd1a5',
+          warning: '#f2bb55',
+          error: '#f27d85',
+        },
+        light: {
+          page: 'oklch(0.945 0.025 288)',
+          card: 'oklch(0.985 0.008 290)',
+          muted: 'oklch(0.93 0.018 290)',
+          border: 'oklch(0.88 0.022 290)',
+          text: 'oklch(0.2 0.035 280)',
+          'muted text': 'oklch(0.5 0.035 288)',
+          fill: '#5172cd',
+          hover: '#6582d2',
+          accent: '#4165c8',
+          step1: '#8b74e8',
+          step2: '#5f86ef',
+          step3: '#3d9fe6',
+          step4: '#3dbcd3',
+          success: '#157958',
+          warning: '#92610c',
+          error: '#cc3e47',
+        },
+      };
+      const LOGO_COLORS = {
+        lavender: '#c2b2f4',
+        periwinkle: '#9fb9f8',
+        sky: '#7fc3f4',
+        aqua: '#92dbe9',
+      };
+      const swatch = (
+        name,
+        color,
+        bg
+      ) => `<div style="display:flex;flex-direction:column;align-items:center;gap:5px;width:58px">
+        <div style="width:44px;height:44px;border-radius:10px;background:${color};box-shadow:0 0 0 1px rgba(128,128,160,.25)"></div>
+        <div style="font-size:10.5px;color:${bg === 'light' ? '#4a4a60' : '#9a9ab0'};text-align:center;line-height:1.2">${name}</div></div>`;
+      const paletteRow = (
+        theme
+      ) => `<div style="background:${PALETTE[theme].page};border-radius:12px;padding:14px 12px;display:flex;flex-wrap:wrap;gap:8px 4px;align-items:flex-start">
+        <div style="width:52px;font-size:11px;font-weight:600;padding-top:14px;color:${theme === 'light' ? '#1b1b2e' : '#eef0f8'}">${theme}</div>
+        ${Object.entries(PALETTE[theme])
+          .map(([n, c]) => swatch(n, c, theme))
+          .join('')}
+        ${Object.entries(LOGO_COLORS)
+          .map(([n, c]) => swatch(n, c, theme))
+          .join('')}
+        ${swatch('glow', 'linear-gradient(135deg,#c2b2f4,#9fb9f8,#7fc3f4,#92dbe9)', theme)}</div>`;
+
+      const COMPONENTS = () => `
+  <div class="comp" style="width:100%"><h4>Palette: every color in the app</h4><p class="r">Surfaces, text and lines, the brand fill, hover and accent, the four step colors of the fill view, the four logo colors and their glow, and the status colors.</p>
+    <div style="display:flex;flex-direction:column;gap:10px">${paletteRow('dark')}${paletteRow('light')}</div></div>
+  <div class="comp"><h4>Type: one family for all text</h4><p class="r">Geist for titles, labels, body and the wordmark; Geist Mono, its twin, only for the user's data. One family, built for precise, technical interfaces.</p>
+    <div style="font-weight:700;font-size:28px;letter-spacing:-.015em">Page title 28 / 22</div>
+    <div style="font-size:15px;color:var(--muted-foreground);margin:6px 0 10px">Line under the title 15 / 14, muted</div>
+    <div style="font-weight:600;font-size:18px;margin-bottom:4px">Section heading 18 / 16</div>
+    <div style="font-weight:600;font-size:15px">Label 15, brightest</div>
+    <div style="font-size:14px;margin:4px 0">Body 14</div>
+    <div style="font-size:13px;color:var(--muted-foreground)">Helper 13, muted</div>
+    <div style="margin-top:6px"><span class="chip">column_name</span> data 12 mono</div></div>
+  <div class="comp"><h4>Spacing: 4, 8, 12, 16, 24, 32, 48, 64, 104</h4><p class="r">Navbar to title 40 desktop, 20 phone. Title to its line 8. Line to card 24. Card padding 24 (16 on a phone). Card to actions 24. Sections inside a card 20 apart, split by a divider.</p>
+    ${[4, 8, 12, 16, 24, 32, 48, 64].map((n) => `<div class="swatch"><span style="display:inline-block;height:10px;width:${n * 2}px;background:var(--brand-1-strong);border-radius:2px"></span>${n}</div>`).join('')}</div>
+  <div class="comp"><h4>Brand color: periwinkle, one hue in a few shades</h4><p class="r">Fill #5172cd with white text (4.5:1) for buttons and selected states, the same in both themes. Accent #9fb9f8 for links and outlines on dark; the deeper #4165c8 on light, since the fill is too pale as text on the tinted page. The blue-to-aqua glow stays as the brand's signature around cards and the logo.</p>
+    <div style="display:flex;gap:8px">${['#5172cd', '#6582d2', '#9fb9f8', '#4165c8'].map((c) => `<div style="flex:1;height:44px;border-radius:8px;background:${c}"></div>`).join('')}</div>
+    <div style="display:flex;gap:8px;font-size:11px;color:#8d8da3;margin-top:4px"><span style="flex:1">fill</span><span style="flex:1">hover</span><span style="flex:1">accent, dark</span><span style="flex:1">accent, light</span></div></div>
+  <div class="comp"><h4>Status colors, tuned to the periwinkle</h4><p class="r">Success mint, warning amber, error cool red, tuned to sit with the blue periwinkle. Each has a darker version for the light theme. Errors and warnings never use the brand color.</p>
+    ${[
+      ['Success', 'var(--success)', 'Value filled, high confidence'],
+      [
+        'Warning',
+        'var(--warning)',
+        'Low confidence, or a problem the run can recover from',
+      ],
+      ['Error', 'var(--destructive)', 'The run cannot continue'],
+    ]
+      .map(
+        ([n, c, d]) =>
+          `<div style="display:flex;gap:10px;align-items:center;margin:8px 0"><span style="width:28px;height:28px;border-radius:8px;background:color-mix(in srgb, ${c} 20%, transparent);box-shadow:0 0 0 1.5px ${c} inset"></span><div><div style="font-size:13px;font-weight:600;color:${c}">${n}</div><div style="font-size:12px;color:var(--muted-foreground)">${d}</div></div></div>`
+      )
+      .join('')}</div>
+  <div class="comp"><h4>Buttons</h4><p class="r">Solid primary, white text. Secondary is an outline. Disabled is grey and says why next to it. Primary always last, on the right edge of the card.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span class="btn2">${LABEL}</span><span class="btn2 ghost">Request changes</span><span class="btn2 off">${LABEL}</span></div>
+    <div class="reason" style="margin-top:8px">Choose a target dataset to continue</div></div>
+  <div class="comp"><h4>Containers</h4><p class="r">One container per surface: the branded card. Inside it, sections split by dividers, never boxes inside boxes. Everything starts on the card's content edge.</p>
+    <div class="card" style="padding:16px"><div class="sec"><div class="lab2">Section</div><div class="help">Helper text.</div></div><div class="sec"><div class="lab2">Section</div><div class="help">Helper text.</div></div></div></div>
+  <div class="comp"><h4>Motion: cohesive, not identical</h4><p class="r">Each movement has the timing that fits it. Page entrances: slide up 20 px, 500 ms, ease-out. Expanding: glides open in a quarter of a second, speeding up and slowing down softly, content fading in, the same for every collapsible (250 ms, 0.25, 0.1, 0.25, 1). Hovers: 150 ms color change. The navbar's progress moves with a spring. Judged as a whole: nothing jumps or clashes. Every movement is in the motion reference.</p>
+    <div class="exp open" data-exp style="margin-top:0"><div class="exp-h">${chev}Click to try the expand</div><div class="exp-b"><div><div style="padding-bottom:10px">${bars(3)}</div></div></div></div></div>
+  <div class="comp" style="width:auto"><h4>Logo: a sun rising over filled rows</h4><p class="r">Sol-antis: the sun in the brand glow, the rows in periwinkle. Wordmark in Geist bold, the mark at the wordmark's height. On dark and light, from 16 px up.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${[
+      ['#0b0c18', '#eef0f8'],
+      ['#f3f1fb', '#1b1b2e'],
+    ]
+      .map(
+        ([
+          bg,
+          fg,
+        ]) => `<div style="background:${bg};border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:10px;font-family:Geist;font-weight:700;font-size:22px;color:${fg};letter-spacing:-.01em">${orb('sun', 30, LOGO_N++)}Solantis</div>
+      <div style="display:flex;align-items:flex-end;gap:14px">${[16, 24, 48, 96].map((sz) => `<div style="text-align:center">${orb('sun', sz, LOGO_N++)}<div style="font-size:10px;color:#8d8da3">${sz}</div></div>`).join('')}</div></div>`
+      )
+      .join('')}</div></div>`;
+
+      // logo concepts: the orb with a horizon, the filled part below it
+      var LOGO_N = 0;
+      function orb(kind, size, uid) {
+        const id = `o${uid}`;
+        const c = getComputedStyle(document.documentElement);
+        const fill = c.getPropertyValue('--primary-solid').trim() || '#5172cd';
+        const light = '#9fb9f8',
+          pale = '#dfe7ff',
+          aqua = '#92dbe9';
+        const sky = `<radialGradient id="${id}s" cx="38%" cy="28%" r="80%"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="${pale}"/><stop offset="1" stop-color="${light}"/></radialGradient>`;
+        const sea = `<linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${light}"/><stop offset="1" stop-color="${fill}"/></linearGradient>`;
+        const clip = `<clipPath id="${id}c"><circle cx="50" cy="50" r="48"/></clipPath>`;
+        const rim = `<circle cx="50" cy="50" r="48" fill="none" stroke="${fill}" stroke-opacity=".55" stroke-width="2"/>`;
+        let body = '';
+        if (kind === 'today')
+          return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><defs><radialGradient id="${id}t" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="${light}"/><stop offset="1" stop-color="#a08ef0"/></radialGradient></defs><circle cx="50" cy="50" r="48" fill="url(#${id}t)"/></svg>`;
+        if (kind === 'level')
+          body = `<rect width="100" height="100" fill="url(#${id}s)"/><rect y="56" width="100" height="44" fill="url(#${id}f)"/><rect y="55" width="100" height="2.2" fill="#fff" opacity=".9"/>`;
+        if (kind === 'sunrise')
+          body = `<rect width="100" height="100" fill="url(#${id}s)"/><circle cx="50" cy="60" r="22" fill="#fff" opacity=".75"/><rect y="60" width="100" height="40" fill="url(#${id}f)"/><rect y="59" width="100" height="1.8" fill="#fff"/>`;
+        if (kind === 'wave')
+          body = `<rect width="100" height="100" fill="url(#${id}s)"/><path d="M0 58 C 20 50, 35 66, 55 58 S 85 50, 100 56 V100 H0Z" fill="url(#${id}f)"/>`;
+        if (kind === 'rows')
+          body = `<rect width="100" height="100" fill="url(#${id}s)"/><rect y="56" width="100" height="44" fill="url(#${id}f)"/><rect y="55" width="100" height="2.2" fill="#fff"/>${[68, 80, 92].map((y) => `<rect y="${y}" width="100" height="1.2" fill="#fff" opacity=".28"/>`).join('')}`;
+        // bolder concepts: one strong shape that reads at 16 px
+        const glowGrad = `<linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c2b2f4"/><stop offset=".5" stop-color="#9fb9f8"/><stop offset="1" stop-color="#92dbe9"/></linearGradient>`;
+        if (kind.startsWith('cross')) {
+          // a sine and a cosine wave crossing at the horizon
+          const pts = (fn, amp, periods, base) =>
+            Array.from({ length: 51 }, (_, i) => {
+              const x = i * 2;
+              return [x, base + amp * fn((2 * Math.PI * periods * x) / 100)];
+            });
+          const line = (p) =>
+            'M' + p.map(([x, y]) => `${x} ${y.toFixed(2)}`).join(' L');
+          const below = (p) => line(p) + ' V100 H0 Z';
+          const sn = pts(Math.sin, 7, 1, 52),
+            cs = pts(Math.cos, 7, 1, 52);
+          let inner = `<rect width="100" height="100" fill="url(#${id}g)"/>`;
+          if (kind === 'cross1')
+            inner += `<path d="${below(sn)}" fill="${fill}"/><path d="${line(cs)}" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>`;
+          if (kind === 'cross2')
+            inner += `<path d="${below(cs)}" fill="${light}" opacity=".85"/><path d="${below(sn)}" fill="${fill}" opacity=".85"/>`;
+          if (kind === 'cross3')
+            inner += `<path d="${below(sn)}" fill="${fill}"/><path d="${line(sn)}" fill="none" stroke="#fff" stroke-width="3"/><path d="${line(cs)}" fill="none" stroke="#fff" stroke-width="3"/>`;
+          if (kind === 'cross4')
+            inner += `<path d="${below(sn)}" fill="${fill}"/><path d="${below(cs)}" fill="${fill}" opacity=".55"/>`;
+          return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><defs>${glowGrad}${clip}</defs><g clip-path="url(#${id}c)">${inner}</g></svg>`;
+        }
+        if (kind.startsWith('sine') || kind.startsWith('cos')) {
+          // the horizon as a sine-wave gap: glow above, the filled part below
+          const n = kind.slice(-1);
+          const [periods, amp, gap] =
+            n === '1' ? [1, 6, 7] : n === '2' ? [1.5, 5, 7] : [2, 4, 6];
+          const fn = kind.startsWith('cos') ? Math.cos : Math.sin;
+          const wave = (off) =>
+            Array.from({ length: 51 }, (_, i) => {
+              const x = i * 2;
+              return [
+                x,
+                51 + off + amp * fn((2 * Math.PI * periods * x) / 100),
+              ];
+            });
+          const top = wave(-gap / 2),
+            bot = wave(gap / 2);
+          const topPath =
+            `M0 0 H100 V${top[50][1].toFixed(2)} ` +
+            top
+              .slice()
+              .reverse()
+              .map(([x, y]) => `L${x} ${y.toFixed(2)}`)
+              .join(' ') +
+            ' Z';
+          const botPath =
+            `M0 ${bot[0][1].toFixed(2)} ` +
+            bot.map(([x, y]) => `L${x} ${y.toFixed(2)}`).join(' ') +
+            ' V100 H0 Z';
+          return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><defs>${glowGrad}${clip}</defs><g clip-path="url(#${id}c)">
+      <path d="${topPath}" fill="url(#${id}g)"/><path d="${botPath}" fill="${fill}"/></g></svg>`;
+        }
+        if (kind === 'split')
+          return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><defs>${glowGrad}${clip}</defs><g clip-path="url(#${id}c)">
+      <rect width="100" height="47" fill="url(#${id}g)"/><rect y="55" width="100" height="45" fill="${fill}"/></g></svg>`;
+        if (kind === 'eclipse')
+          return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><defs>${glowGrad}${clip}
+      <radialGradient id="${id}h" cx="50%" cy="52%" r="60%"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+      <g clip-path="url(#${id}c)"><rect width="100" height="100" fill="url(#${id}g)"/><rect width="100" height="100" fill="url(#${id}h)"/><rect y="52" width="100" height="48" fill="${fill}"/></g></svg>`;
+        if (kind === 'sun')
+          return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><defs>${glowGrad}</defs>
+      <path d="M8 62 A42 42 0 0 1 92 62 Z" fill="url(#${id}g)"/><rect x="0" y="70" width="100" height="10" rx="5" fill="${fill}"/><rect x="16" y="86" width="68" height="8" rx="4" fill="${fill}" opacity=".6"/></svg>`;
+        return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><defs>${sky}${sea}${clip}</defs><g clip-path="url(#${id}c)">${body}</g>${rim}</svg>`;
+      }
+      const LOGO_KINDS = [
+        ['today', 'Today: the glossy orb'],
+        [
+          'cross1',
+          'Sine and cosine: the filled part below the sine, the cosine as a bright line across it',
+        ],
+        [
+          'cross2',
+          'Sine and cosine: two filled layers, light below the cosine, deep below the sine',
+        ],
+        [
+          'cross3',
+          'Sine and cosine: two bright lines crossing over the filled part',
+        ],
+        [
+          'cross4',
+          'Sine and cosine: two overlapping fills in one color, the overlap darker',
+        ],
+        ['sine1', 'Sine horizon: one gentle wave'],
+        ['sine2', 'Sine horizon: one and a half waves'],
+        ['sine3', 'Sine horizon: two small waves'],
+        ['cos1', 'Cosine horizon: one gentle wave'],
+        ['cos2', 'Cosine horizon: one and a half waves'],
+        ['cos3', 'Cosine horizon: two small waves'],
+        [
+          'split',
+          'Bold: the glow above, the filled half below, a gap as the horizon',
+        ],
+        ['eclipse', 'Bold: a bright horizon glow, the filled half below'],
+        ['sun', 'Bold: a sun rising over filled rows (Sol-antis)'],
+        ['level', 'Horizon: filled up to a bright line'],
+        ['sunrise', 'Sunrise: a light rising behind the horizon'],
+        ['wave', 'Wave: a soft, filling surface'],
+        ['rows', 'Horizon with faint rows: a table filling up'],
+      ];
+      function logoRow() {
+        return LOGO_KINDS.map(([k, label]) => {
+          const tile = (
+            bg,
+            fg
+          ) => `<div style="background:${bg};border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:center;gap:10px;font-family:'${WORDMARK}';font-weight:700;font-size:22px;color:${fg};letter-spacing:-.01em">${orb(k, 30, LOGO_N++)}Solantis</div>
+      <div style="display:flex;align-items:flex-end;gap:14px">${[16, 24, 48, 96].map((sz) => `<div style="text-align:center">${orb(k, sz, LOGO_N++)}<div style="font-size:10px;color:#8d8da3">${sz}</div></div>`).join('')}</div></div>`;
+          return `<div class="comp" style="width:auto;padding:14px"><h4 style="color:#eee"><span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#2a2540;margin-right:8px;font-size:12px">${LOGO_KINDS.findIndex((x) => x[0] === k) + 1}</span>${label}</h4>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${tile('#0b0c18', '#eef0f8')}${tile('#f8f6fc', '#1b1b2e')}</div></div>`;
+        }).join('');
+      }
+
+      function render() {
+        const mode = document.body.classList.contains('proposed')
+          ? 'proposed'
+          : 'today';
+        const ph = document.body.classList.contains('phone');
+        const scale = ph ? 0.62 : 0.42;
+        const W = ph ? P.w : D.w,
+          H = ph ? P.h : D.h;
+        const groups = [...new Set(SCREENS.map((s) => s.group))];
+        let html = groups
+          .map(
+            (g) =>
+              `<h3 class="group">${g}</h3><div class="row">${SCREENS.filter(
+                (s) => s.group === g && (mode === 'proposed' || !s.onlyProposed)
+              )
+                .map((s) => {
+                  const inner = proposedScreen(s, ph);
+                  const nav = navNew(s.stage, ph);
+                  const gx = ph
+                    ? 16
+                    : (W -
+                        (NARROW &&
+                        mode === 'proposed' &&
+                        SINGLE_TASK.includes(s.id)
+                          ? 680
+                          : FRAME.col)) /
+                      2;
+                  const gy = 56 + (ph ? FRAME.topPhone : FRAME.top);
+                  return `<div class="tile ${ph ? 'phone' : 'desk'}"><div class="name">${s.name}</div>
+        <div class="viewport" data-id="${s.id}" style="width:${W * scale}px;height:${H * scale}px">
+          <div class="screen" style="transform:scale(${scale})">${nav}${inner}
+            <div class="guide-h" style="top:${gy}px"></div><div class="guide-v" style="left:${gx}px"></div></div></div>
+        <div class="why">${s.why}</div></div>`;
+                })
+                .join('')}</div>`
+          )
+          .join('');
+        html =
+          `<h3 class="group">The system's parts</h3><div class="row" style="flex-wrap:wrap;overflow:visible">${COMPONENTS()}</div>` +
+          html;
+        document.getElementById('board').innerHTML = html;
+      }
+
+      // every collapsible opens and closes with the one expand animation
+      document.addEventListener('click', (e) => {
+        const head = e.target.closest('.exp-h');
+        if (head) head.parentElement.classList.toggle('open');
+      });
+      const radio = (attr, fn) =>
+        document.querySelectorAll(`[${attr}]`).forEach((b) =>
+          b.addEventListener('click', () => {
+            document
+              .querySelectorAll(`[${attr}]`)
+              .forEach((x) => x.classList.toggle('on', x === b));
+            fn(b);
+            render();
+          })
+        );
+      radio('data-mode', (b) => {
+        document.body.classList.toggle(
+          'proposed',
+          b.dataset.mode === 'proposed'
+        );
+        document.body.classList.toggle('today', b.dataset.mode === 'today');
+      });
+      radio('data-size', (b) =>
+        document.body.classList.toggle('phone', b.dataset.size === 'phone')
+      );
+      radio('data-label', (b) => {
+        LABEL = b.dataset.label;
+      });
+      radio('data-font', (b) => {
+        WORDMARK = b.dataset.font;
+        document.documentElement.style.setProperty(
+          '--head',
+          `'${b.dataset.font}'`
+        );
+      });
+      radio('data-brand', (b) => {
+        const [c, h, t, a] = b.dataset.brand.split('|');
+        const r = document.documentElement.style;
+        r.setProperty('--primary-solid', c);
+        r.setProperty('--primary-solid-hover', h);
+        r.setProperty('--on-primary', t);
+        r.setProperty('--accent-dark', a);
+        r.setProperty('--accent-light', c);
+        applyAccent();
+      });
+      // links and outlines: the light periwinkle on dark, the fill color itself on light
+      // the error color: a lighter shade on dark, a deeper one on light
+      let ERR = ['#f27d85', '#cc3e47'];
+      function applyStatus() {
+        const r = document.documentElement;
+        r.style.setProperty(
+          '--destructive',
+          r.classList.contains('light') ? ERR[1] : ERR[0]
+        );
+      }
+      radio('data-colw', (b) => {
+        NARROW = b.dataset.colw === 'two';
+      });
+      radio('data-err', (b) => {
+        ERR = b.dataset.err.split('|');
+        applyStatus();
+      });
+      function applyAccent() {
+        const r = document.documentElement;
+        const dark =
+          getComputedStyle(r).getPropertyValue('--accent-dark').trim() ||
+          '#9fb9f8';
+        const light =
+          getComputedStyle(r).getPropertyValue('--accent-light').trim() ||
+          '#5172cd';
+        r.style.setProperty(
+          '--accent-text',
+          r.classList.contains('light') ? light : dark
+        );
+      }
+      radio('data-theme', (b) => {
+        document.documentElement.classList.toggle(
+          'light',
+          b.dataset.theme === 'light'
+        );
+        applyAccent();
+        applyStatus();
+      });
+      radio('data-ui', (b) =>
+        document.documentElement.style.setProperty('--ui', `'${b.dataset.ui}'`)
+      );
+      radio('data-align', (b) =>
+        document.body.classList.toggle('centered', b.dataset.align === 'center')
+      );
+      radio('data-top', (b) => {
+        FRAME.top = +b.dataset.top;
+        FRAME.topPhone = Math.round(+b.dataset.top * 0.5);
+      });
+      document.getElementById('guides').onclick = (e) => {
+        document.body.classList.toggle('guides');
+        e.target.classList.toggle('on');
+      };
+      // click a screen to see it at full size, step through all screens with the arrows
+      let zoomIds = [],
+        zoomAt = 0;
+      function showZoom() {
+        const tile = document.querySelector(
+          `.viewport[data-id="${zoomIds[zoomAt]}"]`
+        );
+        const screen = tile.querySelector('.screen').cloneNode(true);
+        screen.style.transform = 'none';
+        const big = document.getElementById('zbig');
+        big.innerHTML = '';
+        big.appendChild(screen);
+        big.className =
+          'big ' +
+          (document.body.classList.contains('phone') ? 'phone' : 'desk');
+        document.getElementById('zoom').classList.add('on');
+      }
+      document.addEventListener('click', (e) => {
+        const v = e.target.closest('.viewport');
+        if (v && !e.target.closest('.exp-h') && !e.target.closest('#zoom')) {
+          zoomIds = [...document.querySelectorAll('#board .viewport')].map(
+            (x) => x.dataset.id
+          );
+          zoomAt = zoomIds.indexOf(v.dataset.id);
+          showZoom();
+        }
+      });
+      const closeZoom = () =>
+        document.getElementById('zoom').classList.remove('on');
+      document.getElementById('zclose').onclick = closeZoom;
+      document.getElementById('prev').onclick = () => {
+        zoomAt = (zoomAt - 1 + zoomIds.length) % zoomIds.length;
+        showZoom();
+      };
+      document.getElementById('next').onclick = () => {
+        zoomAt = (zoomAt + 1) % zoomIds.length;
+        showZoom();
+      };
+      document.addEventListener('keydown', (e) => {
+        if (!document.getElementById('zoom').classList.contains('on')) return;
+        if (e.key === 'Escape') closeZoom();
+        if (e.key === 'ArrowRight') document.getElementById('next').click();
+        if (e.key === 'ArrowLeft') document.getElementById('prev').click();
+      });
+      applyStatus();
+      render();
+    </script>
+  </body>
+</html>

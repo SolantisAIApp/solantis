@@ -181,7 +181,7 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
                         key={colIdx}
                         className={`relative ${
                           isAboveThreshold
-                            ? 'cursor-pointer border-l-2 border-l-primary/25 bg-primary/10 text-primary'
+                            ? 'cursor-pointer border-l-2 border-l-primary/25 bg-primary/10 text-brand-accent'
                             : isFilled && !isAboveThreshold
                               ? 'border-l-2 border-l-transparent text-muted-foreground'
                               : 'border-l-2 border-l-transparent'

@@ -76,7 +76,7 @@ export function ResultsContent({
       {/* Avg confidence */}
       <div className='flex items-center justify-end'>
         {avgConfidence != null && (
-          <span className='rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary'>
+          <span className='rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-brand-accent'>
             Avg. Confidence {Math.round(avgConfidence * 100)}%
           </span>
         )}
@@ -136,7 +136,6 @@ export function ResultsContent({
           {/* TODO(#546): send the gate reply (decision, threshold, format)
               via respondToGate() and download the one URL it returns */}
           <Button
-            variant='success'
             onClick={() => {
               setStep(STEPS.download);
               setDownloadOpen(true);

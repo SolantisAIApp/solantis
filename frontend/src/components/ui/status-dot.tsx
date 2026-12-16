@@ -23,7 +23,8 @@ const statusDotVariants = cva(
         failed: 'bg-destructive/18 text-destructive',
         partial:
           'bg-warning/20 text-[10.5px] leading-none font-extrabold text-warning',
-        number: 'bg-accent text-[10.5px] leading-none font-bold text-primary',
+        number:
+          'bg-accent text-[10.5px] leading-none font-bold text-brand-accent',
       },
     },
     defaultVariants: {

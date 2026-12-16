@@ -52,18 +52,20 @@ debug-*.log
 .vercel
 .env*.local
 
-# Local Claude config, agents, and mockups (kept out of the repo)
-.claude/
+# Personal Claude settings, private project notes and local mockups (the rest of .claude/ is
+# committed so CI and cloud sessions share the same rules)
+.claude/settings.local.json
+.claude/mockups/
+CLAUDE.local.md
 
-# Local planning / notetaking (kept out of the repo)
+# Local planning / notetaking (kept out of the repo); only docs/specs/ is committed
 .notes/
-docs/
+notes/
+docs/*
+!docs/specs/
 
 # Local exploration notebooks (kept out of the repo)
 backend/notebooks/
 
 # Claude's scratch work per story: fixtures, scripts, mockups, logs
 claude_scratchpad/
-
-# Local editor settings (kept out of the repo)
-.vscode/settings.json

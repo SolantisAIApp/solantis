@@ -6,9 +6,7 @@
   understanding and Left empty sections, each opening on a click.
 */
 
-import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronRight, Info } from 'lucide-react';
 import {
   Collapsible,
@@ -88,7 +86,7 @@ const inlineMarkdown = {
     <strong className='font-semibold'>{children}</strong>
   ),
   code: ({ children }: { children?: React.ReactNode }) => (
-    <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-primary'>
+    <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-brand-accent'>
       {children}
     </code>
   ),
@@ -99,7 +97,8 @@ export function PlanText({ text }: { text: string }) {
   return <ReactMarkdown components={inlineMarkdown}>{text}</ReactMarkdown>;
 }
 
-// a part of the plan that opens and closes with a smooth height animation
+// a part of the plan that opens and closes with the shared expand of
+// CollapsibleContent; it starts closed
 function Expandable({
   header,
   children,
@@ -109,38 +108,18 @@ function Expandable({
   children: React.ReactNode;
   headerClassName?: string;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
   return (
-    <Collapsible open={isOpen} onOpenChange={setIsOpen}>
+    <Collapsible>
       <CollapsibleTrigger
         className={cn(
-          'flex w-full cursor-pointer items-center gap-3 text-left',
+          'group flex w-full cursor-pointer items-center gap-3 text-left',
           headerClassName
         )}
       >
-        <ChevronRight
-          className={cn(
-            'size-4 shrink-0 text-primary transition-transform duration-200',
-            isOpen && 'rotate-90'
-          )}
-        />
+        <ChevronRight className='size-4 shrink-0 text-brand-accent transition-transform duration-(--duration-expand) ease-(--ease-smooth) group-data-[state=open]:rotate-90' />
         {header}
       </CollapsibleTrigger>
-      <AnimatePresence initial={false}>
-        {isOpen && (
-          <CollapsibleContent forceMount>
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
-              className='overflow-hidden'
-            >
-              {children}
-            </motion.div>
-          </CollapsibleContent>
-        )}
-      </AnimatePresence>
+      <CollapsibleContent>{children}</CollapsibleContent>
     </Collapsible>
   );
 }
@@ -206,7 +185,7 @@ function StepRow({ step }: { step: UserPlanStep }) {
       headerClassName='rounded-md py-2 hover:bg-muted'
       header={
         <>
-          <span className='grid size-[22px] shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-primary'>
+          <span className='grid size-[22px] shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-brand-accent'>
             {step.step_number}
           </span>
           <span className='flex-1 font-semibold'>
@@ -234,7 +213,7 @@ function StepRow({ step }: { step: UserPlanStep }) {
               }
               return (
                 <li key={column.column}>
-                  <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-primary'>
+                  <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-brand-accent'>
                     {column.column}
                   </code>{' '}
                   {countText}
@@ -369,7 +348,7 @@ export function PlanView({ plan }: { plan: UserPlan }) {
           >
             <span className='absolute top-1 left-1 size-3.5 rounded-full border-2 border-primary bg-background' />
             {(stage.label || stage.steps.length > 1) && (
-              <div className='text-[11.5px] font-bold tracking-wider text-primary uppercase'>
+              <div className='text-[11.5px] font-bold tracking-wider text-brand-accent uppercase'>
                 {stage.label}
                 {stage.steps.length > 1 && (
                   <span className='font-medium tracking-normal text-muted-foreground normal-case'>
@@ -423,7 +402,7 @@ export function PlanView({ plan }: { plan: UserPlan }) {
                   {group.columns.map((column) => (
                     <code
                       key={column}
-                      className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-primary'
+                      className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-brand-accent'
                     >
                       {column}
                     </code>

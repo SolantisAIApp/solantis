@@ -31,7 +31,7 @@ interface DatasetPreviewProps {
 const COMPACT_ON_PHONE = 'max-sm:px-2';
 const EMPTY = 'bg-muted';
 // the same look as a filled cell in the result table
-const FILLED = 'border-l-2 border-l-primary/25 bg-primary/10 text-primary';
+const FILLED = 'border-l-2 border-l-primary/25 bg-primary/10 text-brand-accent';
 const STAYS_EMPTY =
   'bg-[repeating-linear-gradient(135deg,var(--muted)_0_4px,transparent_4px_8px)]';
 

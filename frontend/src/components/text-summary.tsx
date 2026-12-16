@@ -19,7 +19,7 @@ const markdownComponents = {
     <strong className='font-semibold text-foreground'>{children}</strong>
   ),
   code: ({ children }: { children?: React.ReactNode }) => (
-    <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-primary'>
+    <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-brand-accent'>
       {children}
     </code>
   ),

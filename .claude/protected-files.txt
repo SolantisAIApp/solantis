@@ -1,0 +1,4 @@
+# Files Claude may only change with the owner's yes (the protect-files hook asks first).
+# New files are always allowed, so a new prompt version is a new file.
+backend/src/solantis_mvp/worker/prompts/**/*.md
+# Approved test files from each spec are added below when the spec is approved.
