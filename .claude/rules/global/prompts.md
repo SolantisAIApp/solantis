@@ -4,6 +4,7 @@ paths:
   - "**/*.prompt.md"
   - "**/*prompt*.md"
 ---
+<!-- Copied from global/rules/prompts.md in solantis-engineering-playbook. Change it there, not here. -->
 
 # LLM prompts and agent-facing text
 

@@ -1,3 +1,4 @@
+<!-- Copied from global/shared/data.md in solantis-engineering-playbook. Change it there, not here. -->
 # Data projects
 
 For projects that process datasets. The project copies this file into `.claude/shared/` and

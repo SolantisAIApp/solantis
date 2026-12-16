@@ -1,6 +1,7 @@
 # {id} {title}
 
 - Status: draft | approved on {date} | built in PR #{number}
+- Plan: `docs/plans/{work-item}.md`, step "{step name}"
 - Source: {link to the GitHub issue, Notion page or note}
 - Branch: `{type}/{issue}-{slug}`
 
@@ -71,11 +72,11 @@ Approved test files (protected once this spec is approved): {paths}
 
 ## Out of scope
 
-- {What this story doesn't do. Ideas found while planning go here or into a new story.}
+- {What this step doesn't do. Ideas found while planning go here or into a new work item.}
 
 ## What to show after tests
 
-The default test report (`~/.claude/templates/test-report.md`). Plus, for this story:
+The default test report (`~/.claude/templates/test-report.md`). Plus, for this step:
 
 - {Each extra piece of evidence, what it proves, and where it comes from. For example: "the
   stored record for T1, copied raw from the feedback file in S3, to prove what was saved".}

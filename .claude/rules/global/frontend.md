@@ -7,6 +7,7 @@ paths:
   - "**/*.vue"
   - "**/*.svelte"
 ---
+<!-- Copied from global/rules/frontend.md in solantis-engineering-playbook. Change it there, not here. -->
 
 # Frontend
 

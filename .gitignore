@@ -67,5 +67,5 @@ docs/*
 # Local exploration notebooks (kept out of the repo)
 backend/notebooks/
 
-# Claude's scratch work per story: fixtures, scripts, mockups, logs
+# Claude's scratch work per branch: fixtures, scripts, mockups, logs
 claude_scratchpad/
