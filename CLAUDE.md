@@ -4,14 +4,13 @@ Solantis fills missing values in a user's dataset with real values recovered fro
 own source files, from calculations and from the web, with a confidence for every fill. It
 never guesses a value, and never changes one that was already there.
 
-Git mode: read-only
-<!-- Switches to "PR workflow" once main has branch protection with force pushes blocked,
-required checks, and Claude's own GitHub identity needing the owner's approval. -->
+Git mode: PR workflow
 
 @.claude/shared/llm-apps.md
 @.claude/shared/data.md
 <!-- The global rules are copied into .claude/rules/global/ and .claude/shared/, so CI, cloud
-sessions and the reviewer see them too. Refresh the copies when ~/.claude changes. -->
+sessions and the reviewer see them too. Refresh the copies with `update-project` from
+solantis-engineering-playbook. -->
 
 
 ## Commands
@@ -24,7 +23,7 @@ Backend (run from `backend/`, Python with Poetry, never uv):
   command before any run.
 - Lint and format: `poetry run ruff check .` and `poetry run ruff format src`
 - Type check: `poetry run mypy src`
-- One scratch test: `poetry run pytest ../claude_scratchpad/<story>/test_<name>.py::test_<case>`
+- One scratch test: `poetry run pytest ../claude_scratchpad/<branch>/test_<name>.py::test_<case>`
 
 Frontend (run from `frontend/`, Next.js with pnpm; the owner runs installs):
 - Dev server: `pnpm dev`
@@ -65,7 +64,7 @@ money, so ask first with the reason and the estimated cost.
   default. Never use them as examples in prompts.
 - Repo tests: about 5 high-level tests per release in `backend/tests/` and frontend tests, built
   on the release's acceptance criteria. CI runs them. Scratch tests go in `claude_scratchpad/`,
-  one folder per story named like its branch. Delete a story's folder when its PR merges.
+  one folder per branch, with the branch's name. Delete a branch's folder when its PR merges.
 - Scratch tests run with `LANGSMITH_TRACING=false`.
 - Add these to the default test report: for runs, the eval metrics per test case against the
   thresholds in `backend/evals/config.yaml`, plus the run cost and time from the `RUN USAGE`

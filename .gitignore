@@ -58,14 +58,16 @@ debug-*.log
 .claude/mockups/
 CLAUDE.local.md
 
-# Local planning / notetaking (kept out of the repo); only docs/specs/ is committed
+# Local planning / notetaking (kept out of the repo); only docs/plans/ and docs/specs/ are
+# committed
 .notes/
 notes/
 docs/*
+!docs/plans/
 !docs/specs/
 
 # Local exploration notebooks (kept out of the repo)
 backend/notebooks/
 
-# Claude's scratch work per story: fixtures, scripts, mockups, logs
+# Claude's scratch work per branch: fixtures, scripts, mockups, logs
 claude_scratchpad/
