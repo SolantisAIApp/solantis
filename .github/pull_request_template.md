@@ -1,10 +1,16 @@
 ### Problem
 
-<!-- One or two sentences: what was wrong or missing, for whom. Link the plan and the spec, or say
-that the owner skipped them and when. -->
+<!-- One or two sentences: what was wrong or missing, for whom. Then say when the owner approved the
+plan and the spec, or that the owner skipped them and when. Don't link them, they aren't on
+GitHub. -->
 
-Plan: docs/plans/
-Spec: docs/specs/
+Plan and spec: approved on
+
+### Acceptance criteria
+
+<!-- Copied from the spec, one checkable fact each. Leave out if the owner skipped the spec. -->
+
+-
 
 ### Changes
 

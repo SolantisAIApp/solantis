@@ -50,6 +50,9 @@ Rules for approvals:
 - A change inside an approved step, such as a fix for a PR comment, needs no new spec.
 - Claude asks for a review with a link to the exact file, never with a summary instead of it.
 - An approval covers that one file. Approving the plan doesn't approve a spec.
+- Plans and specs stay on the owner's computer, in the repo's main folder and not in a worktree.
+  Git ignores them, and no PR links them. The PR description explains the work without them and
+  lists the spec's acceptance criteria.
 - Claude builds only the next step in the approved plan. When the order or the scope changes,
   Claude changes the plan first and asks for approval again.
 - After a spec is approved, Claude doesn't stop for small choices. It stops when something can't
@@ -181,9 +184,9 @@ want and Claude runs the right one. Some only start when you type them.
   says git mode is "PR workflow". Elsewhere git stays read-only for Claude.
 - Claude never merges, never pushes to `main`, never force-pushes and never rewrites published
   history.
-- The PR description follows the repo's PR template: the problem, what was built, how it was
-  tested, the raw test results, and what happens after the merge. Write it so the owner can decide
-  without opening every file.
+- The PR description follows the repo's PR template: the problem, the acceptance criteria, what was
+  built, how it was tested, the raw test results, and what happens after the merge. Write it so the
+  owner can decide without opening every file.
   - Keep the changes high level and grouped by outcome, with at most 6 bullets under each heading.
     If the app has a version, use a heading for the backend, the frontend or both, with the
     version.
