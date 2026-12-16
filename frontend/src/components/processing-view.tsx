@@ -6,10 +6,15 @@
   is approved it shows every step ticking off.
 */
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import { PlanText } from '@/components/gate/plan-view';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { GlowCard } from '@/components/ui/glow-card';
 import { ShimmerText } from '@/components/ui/shimmer-text';
 import { StatusDot } from '@/components/ui/status-dot';
@@ -105,47 +110,40 @@ function ActivityCard({
   const reasoningIndex = reasoning
     ? lines.lastIndexOf(reasoning.afterLine ?? '')
     : -1;
-  const [isFoldOpen, setIsFoldOpen] = useState(false);
   // the lines older than the newest SHOWN_ACTIVITY_LINES fold into one row
   const foldedCount = Math.max(0, lines.length - SHOWN_ACTIVITY_LINES);
+  const rows = lines.map((line, index) => (
+    <Fragment key={`${index}-${line}`}>
+      {index === lines.length - 1 ? (
+        <RunningRow text={line} />
+      ) : (
+        <FinishedRow text={line} />
+      )}
+      {reasoning && index === reasoningIndex && (
+        <ReasoningRow text={reasoning.text} />
+      )}
+    </Fragment>
+  ));
 
   return (
     <ProgressCard>
       {lines.length === 0 && <RunningRow text='Looking at your file' />}
       {foldedCount > 0 && (
         <li>
-          <button
-            type='button'
-            aria-expanded={isFoldOpen}
-            onClick={() => setIsFoldOpen(!isFoldOpen)}
-            className='flex w-full items-center gap-2.5 py-1.5 text-left text-[13.5px] leading-[22px] text-muted-foreground'
-          >
-            <StatusDot status='done' />
-            {foldedCount}{' '}
-            {foldedCount === 1 ? 'earlier check' : 'earlier checks'}
-            <ChevronDown
-              className={`ml-auto size-3.5 transition-transform ${isFoldOpen ? 'rotate-180' : ''}`}
-            />
-          </button>
+          <Collapsible>
+            <CollapsibleTrigger className='group flex w-full cursor-pointer items-center gap-2.5 py-1.5 text-left text-[13.5px] leading-[22px] text-muted-foreground'>
+              <StatusDot status='done' />
+              {foldedCount}{' '}
+              {foldedCount === 1 ? 'earlier check' : 'earlier checks'}
+              <ChevronDown className='ml-auto size-4 shrink-0 text-brand-accent transition-transform duration-(--duration-expand) ease-(--ease-smooth) group-data-[state=open]:rotate-180' />
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ul>{rows.slice(0, foldedCount)}</ul>
+            </CollapsibleContent>
+          </Collapsible>
         </li>
       )}
-      {lines.map((line, index) => {
-        if (index < foldedCount && !isFoldOpen) {
-          return null;
-        }
-        return (
-          <div key={`${index}-${line}`}>
-            {index === lines.length - 1 ? (
-              <RunningRow text={line} />
-            ) : (
-              <FinishedRow text={line} />
-            )}
-            {reasoning && index === reasoningIndex && (
-              <ReasoningRow text={reasoning.text} />
-            )}
-          </div>
-        );
-      })}
+      {rows.slice(foldedCount)}
     </ProgressCard>
   );
 }
