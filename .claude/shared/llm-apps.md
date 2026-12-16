@@ -1,3 +1,4 @@
+<!-- Copied from global/shared/llm-apps.md in solantis-engineering-playbook. Change it there, not here. -->
 # LLM applications
 
 For projects that build on LLMs. The project copies this file into `.claude/shared/` and imports

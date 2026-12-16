@@ -2,6 +2,7 @@
 paths:
   - "**/*.py"
 ---
+<!-- Copied from global/rules/python.md in solantis-engineering-playbook. Change it there, not here. -->
 
 # Python
 

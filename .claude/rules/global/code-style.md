@@ -13,6 +13,7 @@ paths:
   - "**/*.sql"
   - "**/*.sh"
 ---
+<!-- Copied from global/rules/code-style.md in solantis-engineering-playbook. Change it there, not here. -->
 
 # Code style, any language
 
