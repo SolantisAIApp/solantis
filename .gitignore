@@ -58,11 +58,15 @@ debug-*.log
 .claude/mockups/
 CLAUDE.local.md
 
-# Local planning / notetaking (kept out of the repo); only docs/specs/ is committed
+# Local planning / notetaking (kept out of the repo); only the spec template and examples are
+# committed
 .notes/
 notes/
 docs/*
 !docs/specs/
+docs/specs/*
+!docs/specs/TEMPLATE.md
+!docs/specs/EXAMPLE-*.md
 
 # Local exploration notebooks (kept out of the repo)
 backend/notebooks/
