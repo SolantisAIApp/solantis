@@ -154,6 +154,8 @@ def save_run_record(run_id: str, file_name: str, content: Any) -> None:
     if not settings.eval_records_uri:
         return
     try:
+        # saved in S3 as {EVAL_RECORDS_URI}/{run_id}/{file_name}, since
+        # LangSmith doesn't natively trace all the data we need for evals
         folder = urlparse(f'{settings.eval_records_uri.rstrip("/")}/{run_id}')
         s3.put_object(
             Bucket=folder.netloc,
@@ -187,6 +189,9 @@ def save_run_usage(
     if not settings.eval_records_uri:
         return
     nodes = costs.nodes.values()
+    # {EVAL_RECORDS_URI}/{run_id}/run_usage.json in S3: the evals read the
+    # run's cost, time and tokens from it, and which app and prompt versions
+    # produced them
     save_run_record(
         run_id,
         'run_usage.json',

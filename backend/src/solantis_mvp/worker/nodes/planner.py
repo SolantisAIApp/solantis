@@ -934,6 +934,8 @@ def _plan(
         )
         # the full plan as JSON, so a run's log keeps what the planner wrote
         log.info('🧠 [planner] plan: %s', enriched_plan.model_dump_json())
+        # {EVAL_RECORDS_URI}/{run_id}/plan.json in S3: the evals compare this
+        # plan with the test case's ground truth
         save_run_record(state.run_id, 'plan.json', enriched_plan)
         planner_output: PlannerOutput = {'pending_plan': enriched_plan}
         # for the progress page's preview: the columns with gaps and the 8
@@ -963,6 +965,9 @@ def _plan(
             )
         }
     finally:
+        # {EVAL_RECORDS_URI}/{run_id}/tool_calls.json in S3: the evals check the
+        # planner agent's tool calls, their order and repeats. Saved also when
+        # planning fails, to show what led to the failure
         save_run_record(state.run_id, 'tool_calls.json', tool_calls)
 
 

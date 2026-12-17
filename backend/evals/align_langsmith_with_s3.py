@@ -560,6 +560,8 @@ def main() -> None:
             not_checked_reason=f'LangSmith did not answer: {error}',
         )
     print_check(check)
+    # {EVAL_RECORDS_URI}/{run_id}/langsmith_check.json in S3: shows whether
+    # LangSmith and S3 hold the same data for this run
     save_run_record(run_id, 'langsmith_check.json', check)
     if check.not_checked_reason:
         sys.exit(2)
