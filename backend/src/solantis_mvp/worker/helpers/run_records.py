@@ -35,7 +35,7 @@ ToolCallStatus = Literal[
     # the tool ran and raised an error, which ended the planning
     'failed',
     # the call was over its tool's limit, came in the last turns, or came in
-    # the same reply as the accepted plan
+    # the same reply as the accepted plan or after a failed call
     'blocked',
     # a submitted plan that broke a rule, and the one that was accepted
     'rejected_plan',
@@ -184,6 +184,8 @@ def save_run_usage(
     Returns:
         None.
     """
+    if not settings.eval_records_uri:
+        return
     nodes = costs.nodes.values()
     save_run_record(
         run_id,

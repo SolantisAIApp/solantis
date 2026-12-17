@@ -244,7 +244,11 @@ def stream_run(
     # set once the run pauses at a gate, so the run keeps its files
     paused = False
     # this invocation's LangSmith trace; None without tracing
-    trace_id = str(cfg['run_id']) if tracing_is_enabled() else None
+    trace_id = (
+        str(cfg['run_id'])
+        if tracing_is_enabled() and cfg.get('run_id')
+        else None
+    )
     # everything until plan review is planning
     is_planning = costs is not None and costs.planning_usage is None
     # record the run's LLM and web costs for the cost table logged at the end

@@ -628,6 +628,14 @@ def _run_planner_agent_loop(
                         if tool_call is plan_tool_call
                         else 'blocked',
                     )
+                for invalid_call in response.invalid_tool_calls:
+                    record_tool_call(
+                        tool_calls,
+                        iteration + 1,
+                        invalid_call['name'] or '',
+                        invalid_call['args'] or '',
+                        'unreadable',
+                    )
                 return plan
 
         # LangChain lists a tool call in invalid_tool_calls when it cannot
@@ -665,7 +673,7 @@ def _run_planner_agent_loop(
             return None
 
         # execute each exploration tool call and feed results back
-        for tool_call in response.tool_calls:
+        for call_index, tool_call in enumerate(response.tool_calls):
             tool_fn = tool_map.get(tool_call['name'])
             # the message replacing the result of a call over its tool's
             # limit, or of any call but a spot check in the last turns;
@@ -728,6 +736,16 @@ def _run_planner_agent_loop(
                         str(tool_error),
                         seconds=time.monotonic() - tool_started,
                     )
+                    # the error ends the planning, so the reply's later calls
+                    # do not run
+                    for later_call in response.tool_calls[call_index + 1 :]:
+                        record_tool_call(
+                            tool_calls,
+                            iteration + 1,
+                            later_call['name'],
+                            later_call['args'],
+                            'blocked',
+                        )
                     raise
                 notice = last_call_notice or ''
                 if tool_call['name'] in STEP_CHECK_TOOLS.values():
@@ -784,13 +802,15 @@ def _run_planner_agent_loop(
                 messages + [HumanMessage(content='Submit your plan now.')]
             ),
         )
-    record_tool_call(
-        tool_calls,
-        iteration + 1,
-        plan_tool_name,
-        forced_plan.model_dump(),
-        'forced_plan',
-    )
+    # None when the LLM replied without a plan
+    if forced_plan is not None:
+        record_tool_call(
+            tool_calls,
+            iteration + 1,
+            plan_tool_name,
+            forced_plan.model_dump(),
+            'forced_plan',
+        )
     return forced_plan
 
 
