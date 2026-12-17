@@ -61,6 +61,10 @@ class WorkerSettings(BaseSettings):
         alias='PRESIGNED_URL_EXPIRY_SECONDS',
     )
 
+    # S3 folder where each run saves its plan, tool calls and usage for the
+    # evals, e.g. s3://{evals bucket}/offline/runs; empty saves nothing
+    eval_records_uri: str = Field(default='', alias='EVAL_RECORDS_URI')
+
     # LLM API keys - all optional, validated at usage time
     anthropic_api_key: str | None = Field(
         default=None, alias='ANTHROPIC_API_KEY'
@@ -69,6 +73,23 @@ class WorkerSettings(BaseSettings):
     openrouter_api_key: str | None = Field(
         default=None, alias='OPENROUTER_API_KEY'
     )
+
+    @property
+    def prompt_versions(self) -> dict[str, str]:
+        """Read which version of each prompt is in use.
+
+        Returns:
+            The version per prompt, e.g. {'planner_system_prompt_version':
+            '13'}.
+        """
+        versions = self.model_dump(
+            include={
+                name
+                for name in type(self).model_fields
+                if name.endswith('_prompt_version')
+            }
+        )
+        return versions
 
 
 settings = WorkerSettings()  # type: ignore[call-arg]

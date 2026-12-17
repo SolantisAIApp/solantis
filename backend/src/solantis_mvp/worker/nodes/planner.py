@@ -21,7 +21,7 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     format_cost,
     measure_node_runtime,
     record_llm_call,
-    record_unmeasured_call,
+    record_llm_calls_inside,
 )
 from solantis_mvp.worker.helpers.execution_progress import (
     MAX_PREVIEW_ROWS,
@@ -41,6 +41,12 @@ from solantis_mvp.worker.helpers.planner_progress import (
     read_reply_text,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
+from solantis_mvp.worker.helpers.run_records import (
+    ToolCallRecord,
+    ToolCallStatus,
+    record_tool_call,
+    save_run_record,
+)
 from solantis_mvp.worker.schemas.plan import (
     STEP_CHECK_TOOLS,
     EnrichedPlan,
@@ -483,6 +489,7 @@ def _run_planner_agent_loop(
     injected_args: dict,
     plan_class: type[Plan],
     *,
+    tool_calls: list[ToolCallRecord],
     plan_context: dict | None = None,
     max_iterations: int = MAX_ITERATIONS,
     progress: PlannerProgress | None = None,
@@ -503,6 +510,8 @@ def _run_planner_agent_loop(
             they don't declare via InjectedToolArg.
         plan_class: The plan schema bound as a terminal tool. Its
             class name is detected to end the loop.
+        tool_calls: The list every tool call of the LLM is added to, with
+            what it got back, also the calls that ran no tool.
         plan_context: The dataset's columns and its columns with missing
             values, which the submitted plan's steps are checked against,
             e.g. {"dataset_columns": ["name", "city"],
@@ -598,7 +607,7 @@ def _run_planner_agent_loop(
             # and return — loop is done. A plan that breaks a rule of the
             # plan model gets its errors as the tool call's reply instead
             try:
-                return plan_class.model_validate(
+                plan = plan_class.model_validate(
                     plan_tool_call['args'], context=plan_context
                 )
             except ValidationError as validation_error:
@@ -606,6 +615,28 @@ def _run_planner_agent_loop(
                     validation_error, plan_tool_call['args']
                 )
                 log.warning('[planner] plan rejected: %s', plan_errors)
+            else:
+                # the accepted plan ends the loop, so any other call in the
+                # same reply does not run
+                for tool_call in response.tool_calls:
+                    record_tool_call(
+                        tool_calls,
+                        iteration + 1,
+                        tool_call['name'],
+                        tool_call['args'],
+                        'accepted_plan'
+                        if tool_call is plan_tool_call
+                        else 'blocked',
+                    )
+                for invalid_call in response.invalid_tool_calls:
+                    record_tool_call(
+                        tool_calls,
+                        iteration + 1,
+                        invalid_call['name'] or '',
+                        invalid_call['args'] or '',
+                        'unreadable',
+                    )
+                return plan
 
         # LangChain lists a tool call in invalid_tool_calls when it cannot
         # read its streamed arguments as JSON, even after closing brackets a
@@ -624,6 +655,14 @@ def _run_planner_agent_loop(
                     tool_call_id=invalid_call['id'],
                 )
             )
+            record_tool_call(
+                tool_calls,
+                iteration + 1,
+                invalid_call['name'] or '',
+                invalid_call['args'] or '',
+                'unreadable',
+                INVALID_TOOL_CALL_MESSAGE,
+            )
 
         # LLM stopped without calling any tools — cannot continue
         if not response.tool_calls and not response.invalid_tool_calls:
@@ -634,7 +673,7 @@ def _run_planner_agent_loop(
             return None
 
         # execute each exploration tool call and feed results back
-        for tool_call in response.tool_calls:
+        for call_index, tool_call in enumerate(response.tool_calls):
             tool_fn = tool_map.get(tool_call['name'])
             # the message replacing the result of a call over its tool's
             # limit, or of any call but a spot check in the last turns;
@@ -661,17 +700,23 @@ def _run_planner_agent_loop(
             # a call blocked by its limit does not run, so it gets no line
             if progress is not None and limit_message is None:
                 progress.save_tool_call_activity(tool_call)
+            notice = ''
+            tool_started = time.monotonic()
             if tool_call['name'] == plan_tool_name:
                 # the rejected plan submission gets its validation errors
+                status: ToolCallStatus = 'rejected_plan'
                 result = plan_errors
             elif tool_fn is None:
+                status = 'unknown_tool'
                 result = json.dumps(
                     {'error': f'Unknown tool: {tool_call["name"]}'}
                 )
             elif limit_message is not None:
                 # the call is over its tool's limit: the tool does not run
+                status = 'blocked'
                 result = limit_message
             else:
+                status = 'ran'
                 # merge LLM-supplied args with node-injected args. Tools
                 # ignore args they don't declare, so one dict serves them all
                 merged_args = {
@@ -679,10 +724,30 @@ def _run_planner_agent_loop(
                     **injected_args,
                     'plan_context': plan_context,
                 }
-                result = tool_fn.invoke(merged_args)
-                # append the tool's last call notice to the tool call result
-                if last_call_notice:
-                    result = f'{result}\n\n{last_call_notice}'
+                try:
+                    result = tool_fn.invoke(merged_args)
+                except Exception as tool_error:
+                    record_tool_call(
+                        tool_calls,
+                        iteration + 1,
+                        tool_call['name'],
+                        tool_call['args'],
+                        'failed',
+                        str(tool_error),
+                        seconds=time.monotonic() - tool_started,
+                    )
+                    # the error ends the planning, so the reply's later calls
+                    # do not run
+                    for later_call in response.tool_calls[call_index + 1 :]:
+                        record_tool_call(
+                            tool_calls,
+                            iteration + 1,
+                            later_call['name'],
+                            later_call['args'],
+                            'blocked',
+                        )
+                    raise
+                notice = last_call_notice or ''
                 if tool_call['name'] in STEP_CHECK_TOOLS.values():
                     # every step check with what the planner saw, so a run's
                     # evidence for each step can be read back from the logs
@@ -692,8 +757,20 @@ def _run_planner_agent_loop(
                         json.dumps(tool_call['args'], default=str),
                         result,
                     )
+            record_tool_call(
+                tool_calls,
+                iteration + 1,
+                tool_call['name'],
+                tool_call['args'],
+                status,
+                result,
+                notice,
+                time.monotonic() - tool_started,
+            )
+            # the tool's last call notice follows the tool call result
+            content = f'{result}\n\n{notice}' if notice else result
             messages.append(
-                ToolMessage(content=result, tool_call_id=tool_call['id'])
+                ToolMessage(content=content, tool_call_id=tool_call['id'])
             )
 
         # tell the planner when only a few turns are left; the message joins
@@ -711,9 +788,6 @@ def _run_planner_agent_loop(
         '[planner] hit max_iterations=%d, forcing plan emission',
         max_iterations,
     )
-    # TODO: measure structured output calls too; their cost is not in the
-    # run's cost table yet, only counted as unmeasured
-    record_unmeasured_call('planner')
     # TODO: validate the forced plan too; it skips every plan validator (web
     # lookup rules, step columns, passing checks, dependencies), so a broken
     # plan can reach the gate
@@ -721,12 +795,22 @@ def _run_planner_agent_loop(
     # plan's last token is written, so a longer write times out, is sent 5
     # more times, then raises APITimeoutError and planning fails
     forced_llm = llm.with_structured_output(plan_class)
-    forced_plan = cast(
-        Plan,
-        forced_llm.invoke(
-            messages + [HumanMessage(content='Submit your plan now.')]
-        ),
-    )
+    with record_llm_calls_inside('planner'):
+        forced_plan = cast(
+            Plan,
+            forced_llm.invoke(
+                messages + [HumanMessage(content='Submit your plan now.')]
+            ),
+        )
+    # None when the LLM replied without a plan
+    if forced_plan is not None:
+        record_tool_call(
+            tool_calls,
+            iteration + 1,
+            plan_tool_name,
+            forced_plan.model_dump(),
+            'forced_plan',
+        )
     return forced_plan
 
 
@@ -802,6 +886,7 @@ def _plan(
         else None
     )
 
+    tool_calls: list[ToolCallRecord] = []
     try:
         # run the tool-calling loop until the LLM emits the plan
         plan = _run_planner_agent_loop(
@@ -812,6 +897,7 @@ def _plan(
             messages=messages,
             injected_args=injected_args,
             plan_class=Plan,
+            tool_calls=tool_calls,
             plan_context=plan_context,
             progress=PlannerProgress(
                 state.run_id,
@@ -848,6 +934,9 @@ def _plan(
         )
         # the full plan as JSON, so a run's log keeps what the planner wrote
         log.info('🧠 [planner] plan: %s', enriched_plan.model_dump_json())
+        # {EVAL_RECORDS_URI}/{run_id}/plan.json in S3: the evals compare this
+        # plan with the test case's ground truth
+        save_run_record(state.run_id, 'plan.json', enriched_plan)
         planner_output: PlannerOutput = {'pending_plan': enriched_plan}
         # for the progress page's preview: the columns with gaps and the 8
         # rows the plan fills most. No rows if no step check recorded any;
@@ -875,6 +964,11 @@ def _plan(
                 reason=str(exc),
             )
         }
+    finally:
+        # {EVAL_RECORDS_URI}/{run_id}/tool_calls.json in S3: the evals check the
+        # planner agent's tool calls, their order and repeats. Saved also when
+        # planning fails, to show what led to the failure
+        save_run_record(state.run_id, 'tool_calls.json', tool_calls)
 
 
 @measure_node_runtime('planner')

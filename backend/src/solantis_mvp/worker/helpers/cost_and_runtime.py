@@ -4,10 +4,13 @@ import functools
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Optional, TypeVar, cast
 
+from langchain_core.callbacks import get_usage_metadata_callback
+from langsmith.run_helpers import get_current_run_tree
 from pydantic import BaseModel
 
 from solantis_mvp.constants import TTL_SECONDS
@@ -94,6 +97,10 @@ class RunCosts(BaseModel):
     # the run's end can split its totals into planning and execution; None
     # until then
     planning_usage: Optional[RunUsage] = None
+    # the ids of the run's two LangSmith traces; None without tracing, and
+    # the execution one also until execution starts
+    planning_trace_id: Optional[str] = None
+    execution_trace_id: Optional[str] = None
 
 
 # the current run's costs, one value per run; LangGraph copies the context
@@ -338,6 +345,63 @@ def record_unmeasured_call(node: str) -> None:
         node_costs.unmeasured_calls += 1
 
 
+@contextmanager
+def record_llm_calls_inside(node: str) -> Iterator[None]:
+    """Add the LLM calls made inside a with block to the run's costs.
+
+    For calls that return only the parsed reply, without its token usage.
+
+    Args:
+        node: The node that makes the calls, e.g. "profiler".
+
+    Returns:
+        A context manager; a block whose calls reported no tokens counts
+        as one unmeasured call.
+    """
+    with get_usage_metadata_callback() as callback:
+        try:
+            yield
+        finally:
+            if not callback.usage_metadata:
+                record_unmeasured_call(node)
+            for model, usage in callback.usage_metadata.items():
+                record_llm_call(node, model, usage)
+
+
+def add_web_search_cost_to_trace(credits: float) -> None:
+    """Add what web searches cost to the current LangSmith trace entry.
+
+    LangSmith prices LLM calls by itself, but not web searches.
+
+    Args:
+        credits: The search provider credits used, e.g. 13.0.
+
+    Returns:
+        None; nothing is added without tracing or for no credits.
+    """
+    trace_entry = get_current_run_tree()
+    if trace_entry is not None and credits:
+        trace_entry.set(
+            usage_metadata={'total_cost': credits * TAVILY_USD_PER_CREDIT}
+        )
+
+
+def count_tavily_credits(notebook_costs: Mapping[str, Any]) -> float:
+    """Turn a notebook's web requests into Tavily credits.
+
+    Args:
+        notebook_costs: What find_notebook_costs found in the output.
+
+    Returns:
+        The credits, e.g. 13.2 for 13 searches and 1 opened page.
+    """
+    credits = sum(
+        count * TAVILY_CREDITS_PER_REQUEST.get(source_type, 0.0)
+        for source_type, count in notebook_costs.get('requests', {}).items()
+    )
+    return credits
+
+
 def find_notebook_costs(output_text: str) -> dict[str, Any]:
     """Find a notebook's LLM calls and web requests in its printed output.
 
@@ -387,12 +451,7 @@ def record_notebook_costs(
         return
     for call in notebook_costs.get('llm_calls', []):
         record_llm_call(node, call['model'], call)
-    # web requests turned into Tavily credits, e.g. 13 searches -> 13.0
-    credits = sum(
-        count * TAVILY_CREDITS_PER_REQUEST.get(source_type, 0.0)
-        for source_type, count in notebook_costs.get('requests', {}).items()
-    )
-    record_tavily_credits(node, credits)
+    record_tavily_credits(node, count_tavily_credits(notebook_costs))
 
 
 def format_cost(cost: Optional[float]) -> str:
