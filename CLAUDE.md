@@ -80,6 +80,9 @@ money, so ask first with the reason and the estimated cost.
   updates.
 - Prompt and code names stay task-neutral (fill, step, operator), not tied to one dataset.
 - Logs: one emoji per node, with a tick or cross for the outcome. Never log dataset rows.
+- The review checks every new or renamed env var: it is in `.env.example` and in each CI job that
+  needs it, and the PR lists it under what the owner must set on ECS. A missing one blocks the PR.
+  An optional variable whose default works in CI doesn't need to be in the CI jobs.
 - Paths use `{user_id}/{run_id}` placeholders. Everything stored has a retention.
 - The frontend follows `frontend/design/design-system-reference.html`. See `.claude/rules/`.
 - Product copy: Solantis speaks as "I". Future tense for actions, present tense for facts.
