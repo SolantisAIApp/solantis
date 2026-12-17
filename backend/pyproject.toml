@@ -21,6 +21,9 @@ pandas-stubs = "^2.0.0"
 httpx = "^0.27.0"
 
 
+[tool.poetry.group.evals.dependencies]
+solantis-evals = {git = "https://github.com/SolantisAIApp/solantis-evals.git", rev = "18df5ca0fdd5f9c5f1a9743a54bd39d3fc2e0c70"}
+
 [tool.poetry.dependencies]
 litellm = "<1.102"
 ipykernel = "^7.2.0"
