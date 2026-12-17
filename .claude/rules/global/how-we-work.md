@@ -125,7 +125,7 @@ want and Claude runs the right one. Some only start when you type them.
   something can't be built as planned.
 - Fix the cause, not the symptom. If a value arrives wrong, fix the code that produces it, not
   the place that shows it.
-- Don't break what already works. Running all tests after every change proves it.
+- Don't break what already works. The full test suite proves it.
 - Decisions stick. The owner's newest instruction overrides older plans and notes.
 - Keep the plan in `docs/plans/` current, matching every decision so far. It's the only place that
   holds the build order. On "continue", read it first.
@@ -146,7 +146,11 @@ want and Claude runs the right one. Some only start when you type them.
 - Expected and actual results are raw outputs, never summaries.
 - Never change app code to make old tests pass. Update the tests. Approved tests change only
   with the owner's yes.
-- Rerun all tests every round. Comment-only edits need no rerun.
+- Run the full test suite once the code is written. If a test fails, fix it and rerun only that test.
+  After the review, right before opening the PR, run the full suite again only if the code changed
+  since the last full run. Comment-only edits need no rerun.
+- Before a test run, say in one sentence what it checks. Keep waits and timeouts in tests as short as
+  the check allows.
 - Name tests by what they check. Cover the success paths and realistic cases, not only failures.
 - The repo keeps about 5 tests per work item. Each is high level and tests the system as a whole
   or several parts together, such as an end-to-end test, so it catches many problems at once.
@@ -256,6 +260,18 @@ Claude runs commands itself instead of handing them over.
 ## Models
 
 - Opus is the default. Fable runs where it's strongest: planning and design before a build
-  (`/plan-work`, `/plan-questions`), new-project setup (`/new-project`), and the local reviewer
-  agent. The `fallbackModel` setting switches to Opus when Fable is overloaded or unavailable. If
-  Fable hits a rate limit instead, tell the owner and continue on Opus.
+  (`/plan-work`, `/plan-questions`) and new-project setup (`/new-project`). The `fallbackModel`
+  setting switches to Opus when Fable is overloaded or unavailable. If Fable hits a rate limit
+  instead, tell the owner and continue on Opus.
+
+## Claude budget
+
+Rules for Claude. It reads the whole chat again at every step, so long chats and long outputs cost the
+most.
+
+- Each step of a plan gets a new chat. When a spec is approved and when a PR is ready, save the state
+  in the plan and in memory, then remind the owner to type `/clear`.
+- Print only the lines that matter from a command, and read only the part of a file you need.
+- Make independent tool calls at the same time, not one after the other.
+- Start the reviewer only through `/review` or `/check-plan`, with their fixed text. `/review` runs once
+  per PR, and a second time only for the fixes after it blocked.
