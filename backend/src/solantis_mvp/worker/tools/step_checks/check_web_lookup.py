@@ -1,5 +1,7 @@
 """The check a web lookup step runs before the planner plans it."""
 
+import contextlib
+import io
 import json
 import string
 from typing import Annotated, Any, Optional
@@ -7,6 +9,12 @@ from typing import Annotated, Any, Optional
 import polars as pl
 from langchain_core.tools import InjectedToolArg, tool
 
+from solantis_mvp.worker.helpers.cost_and_runtime import (
+    add_web_search_cost_to_trace,
+    count_tavily_credits,
+    find_notebook_costs,
+    record_notebook_costs,
+)
 from solantis_mvp.worker.tools.step_checks.shared import (
     CHECK_EXAMPLE_ROW_COUNT,
     MAX_DISAGREEING_EXAMPLE_ROWS,
@@ -1967,15 +1975,26 @@ def check_web_lookup_step(
     # fetches the test keys' pages and extracts their values, giving one
     # frame per kind of test key with each key's found value and URL per
     # column
-    missing_found_lf, known_found_lf = _look_up_web_test_keys(
-        missing_keys_df,
-        known_keys_df,
-        key_columns,
-        target_columns,
-        source_type,
-        request_template,
-        extract_instructions,
-    )
+    printed_costs = io.StringIO()
+    try:
+        # the lookup prints its LLM calls and web requests, as it does in a
+        # notebook; read here, also when it fails, they go to the planner's
+        # row of the run's cost table
+        with contextlib.redirect_stdout(printed_costs):
+            missing_found_lf, known_found_lf = _look_up_web_test_keys(
+                missing_keys_df,
+                known_keys_df,
+                key_columns,
+                target_columns,
+                source_type,
+                request_template,
+                extract_instructions,
+            )
+    finally:
+        print(printed_costs.getvalue(), end='')
+        lookup_costs = find_notebook_costs(printed_costs.getvalue())
+        record_notebook_costs('planner', lookup_costs)
+        add_web_search_cost_to_trace(count_tavily_credits(lookup_costs))
     # the web requests already ran; collecting runs the joins behind these
     # frames once, since the counts and the example picks count and pick
     # their rows column by column

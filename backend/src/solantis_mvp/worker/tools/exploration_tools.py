@@ -26,6 +26,7 @@ from langchain_core.tools import InjectedToolArg, tool
 
 from solantis_mvp.worker.constants import NUMERIC_TYPES, TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.helpers.cost_and_runtime import (
+    add_web_search_cost_to_trace,
     format_cost,
     record_tavily_credits,
 )
@@ -703,6 +704,7 @@ def find_web_sources(query: str) -> str:
     result = json.dumps(results, default=str, indent=2)
     # a Tavily search is 1 credit; it goes to the planner's cost row
     cost = record_tavily_credits('planner', 1)
+    add_web_search_cost_to_trace(1)
     # chars is what this call adds to the planner's context
     log.info(
         '🔎 [find_web_sources] query=%r results=%d chars=%d seconds=%.1f '
@@ -750,6 +752,7 @@ def open_url(
     # HTTP request and costs nothing
     credits = 0.2 if source_type == 'page' else 0.0
     cost = record_tavily_credits('planner', credits)
+    add_web_search_cost_to_trace(credits)
     # chars is what this call adds to the planner's context
     log.info(
         '📄 [open_url] url=%s chars=%d total_chars=%d seconds=%.1f '

@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -7,6 +8,8 @@ import redis
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
+from langsmith import uuid7
+from langsmith.utils import tracing_is_enabled
 
 from solantis_mvp.config import Settings
 from solantis_mvp.constants import TTL_SECONDS
@@ -33,6 +36,11 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     start_cost_recording,
     stop_cost_recording,
     summarize_run_usage,
+)
+from solantis_mvp.worker.helpers.run_records import (
+    choose_trace_scores,
+    save_run_usage,
+    send_trace_scores,
 )
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import (
@@ -168,17 +176,13 @@ def build_graph_and_config(
     # the worker settings hold one field per prompt, read from its
     # *_PROMPT_VERSION env var, e.g. planner_system_prompt_version='13';
     # these are the versions the nodes load their prompts by
-    prompt_versions = worker_settings.model_dump(
-        include={
-            name
-            for name in type(worker_settings).model_fields
-            if name.endswith('_prompt_version')
-        }
-    )
+    prompt_versions = worker_settings.prompt_versions
 
     cfg: RunnableConfig = {
         # the checkpointer keys the run's state by thread_id
         'configurable': {'thread_id': run_id},
+        # the LangSmith trace's id, set here so scores can be sent to it
+        'run_id': uuid7(),
         # bumped to 200 to accommodate the pipeline builder subgraph's
         # internal loops
         'recursion_limit': 200,
@@ -239,9 +243,21 @@ def stream_run(
     outputs = None
     # set once the run pauses at a gate, so the run keeps its files
     paused = False
+    # this invocation's LangSmith trace; None without tracing
+    trace_id = (
+        str(cfg['run_id'])
+        if tracing_is_enabled() and cfg.get('run_id')
+        else None
+    )
+    # everything until plan review is planning
+    is_planning = costs is not None and costs.planning_usage is None
     # record the run's LLM and web costs for the cost table logged at the end
     if costs is not None:
         start_cost_recording(costs)
+        if is_planning:
+            costs.planning_trace_id = trace_id
+        else:
+            costs.execution_trace_id = trace_id
     started = time.monotonic()
     try:
         # TODO: #550 adds a stream mode here that publishes progress events
@@ -295,28 +311,35 @@ def stream_run(
     finally:
         # how long this invocation ran, in seconds
         runtime_seconds = time.monotonic() - started
-        # a paused run goes on after the user's reply, so its cost totals
-        # are saved for the resume and its files kept
-        if paused:
-            # the run's usage up to the pause, its planning, saved with the
-            # totals so the run's end can split planning from execution
-            try:
-                planning_usage = summarize_run_usage(
-                    runtime_seconds, at_pause=True
-                )
-                if planning_usage is not None:
-                    save_run_costs(run_id, planning_usage)
-            except Exception as cost_err:
-                logging.exception(f'Failed to save run costs: {cost_err}')
-        # the run has ended, so its usage is logged and its files deleted
-        else:
-            # log the run's usage, also for a failed run
-            try:
-                usage = summarize_run_usage(runtime_seconds, at_pause=False)
-                if usage is not None:
+        # the run's usage so far, also for a failed run. A paused run's is its
+        # planning, saved with the totals so the run's end can split planning
+        # from execution
+        try:
+            usage = summarize_run_usage(runtime_seconds, at_pause=paused)
+            if usage is not None and costs is not None:
+                if paused:
+                    save_run_costs(run_id, usage)
+                else:
                     log_run_usage(run_id, usage)
-            except Exception as cost_err:
-                logging.exception(f'Failed to log run usage: {cost_err}')
+                # saves run_usage.json at plan review and again at the end, so
+                # a run that was abandoned at plan review gets the planning
+                # cost and time metrics as well
+                save_run_usage(run_id, usage, costs, run_ended=not paused)
+                if trace_id is not None:
+                    scores = choose_trace_scores(
+                        usage, is_planning, run_ended=not paused
+                    )
+                    # in its own thread, so the user never waits for LangSmith
+                    threading.Thread(
+                        target=send_trace_scores,
+                        args=(trace_id, scores),
+                        daemon=True,
+                    ).start()
+        except Exception as cost_err:
+            logging.exception(f'Failed to save the run usage: {cost_err}')
+        # a paused run goes on after the user's reply, so its files are kept;
+        # an ended run's files and cost totals are deleted
+        if not paused:
             delete_run_costs(run_id)
             # delete the run's local files, also for a failed run; the run
             # has ended and the user got its response, so nothing reads

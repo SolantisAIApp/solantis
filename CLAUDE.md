@@ -80,6 +80,14 @@ money, so ask first with the reason and the estimated cost.
   updates.
 - Prompt and code names stay task-neutral (fill, step, operator), not tied to one dataset.
 - Logs: one emoji per node, with a tick or cross for the outcome. Never log dataset rows.
+- The review checks every new or renamed env var: it is in `.env.example` and in each CI job that
+  needs it, and the PR lists it with what the owner must set on ECS in staging and in prod. A
+  missing one blocks the PR. An optional variable whose default works needs no value in CI or ECS,
+  and the PR says so.
+- Before a PR with new or renamed env vars is marked ready, Claude asks the owner for permission to
+  check the ECS task definitions in staging and prod. With a yes, it reads only the variable names,
+  never the values, and writes in the PR which ones are missing. Only the owner sets them: staging
+  before the merge, prod before the prod deploy.
 - Paths use `{user_id}/{run_id}` placeholders. Everything stored has a retention.
 - The frontend follows `frontend/design/design-system-reference.html`. See `.claude/rules/`.
 - Product copy: Solantis speaks as "I". Future tense for actions, present tense for facts.

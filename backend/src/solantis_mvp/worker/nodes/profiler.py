@@ -6,7 +6,7 @@ import polars as pl
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.helpers.cost_and_runtime import (
     measure_node_runtime,
-    record_unmeasured_call,
+    record_llm_calls_inside,
 )
 from solantis_mvp.worker.helpers.dataset_profile import (
     create_dataset_profile,
@@ -68,15 +68,13 @@ def profiler(state: FillGraphState) -> dict:
             },
         )
         llm = get_profiler_llm()
-        # TODO: measure structured output calls too; their cost is not in
-        # the run's cost table yet, only counted as unmeasured
-        record_unmeasured_call('profiler')
-        semantic_handles = cast(
-            SourceSemanticHandles,
-            llm.with_structured_output(SourceSemanticHandles).invoke(
-                source_handle_prompt
-            ),
-        )
+        with record_llm_calls_inside('profiler'):
+            semantic_handles = cast(
+                SourceSemanticHandles,
+                llm.with_structured_output(SourceSemanticHandles).invoke(
+                    source_handle_prompt
+                ),
+            )
         # create a map of original handles to semantic handles and descriptions
         # from structured LLM output
         semantic_map = {

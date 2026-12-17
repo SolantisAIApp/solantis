@@ -26,6 +26,10 @@ from solantis_mvp.helpers.file_storage import (
     generate_run_tmp_path,
     upload_file_to_s3,
 )
+from solantis_mvp.worker.helpers.cost_and_runtime import (
+    add_web_search_cost_to_trace,
+    count_tavily_credits,
+)
 from solantis_mvp.worker.schemas.plan import EnrichedStep
 from solantis_mvp.worker.tasks.execute_notebook import execute_notebook
 
@@ -174,6 +178,10 @@ def run_notebook(
     # dict.pop takes the cell run metadata out of the result, so the
     # engineer's validate tool never returns it
     cell_run_metadata = result.pop('cell_runs', [])
+    # the notebook's web searches; its LLM calls are in the trace already
+    add_web_search_cost_to_trace(
+        count_tavily_credits(result.get('notebook_costs') or {})
+    )
     if notebook_run is not None:
         # RunTree.create_child per cell, under this run, sent with post()
         _trace_cell_runs(notebook_run, cell_run_metadata, result.get('error'))

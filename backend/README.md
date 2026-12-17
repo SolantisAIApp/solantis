@@ -54,7 +54,7 @@ REDIS_CHECKPOINT_URL=redis://localhost:6380/0
 AWS_REGION=us-east-1
 AWS_DATA_BUCKET=your-bucket-name
 ANTHROPIC_API_KEY=sk-ant-...
-APP_VERSION=0.4.1
+APP_VERSION=0.4.2
 ```
 
 The above Redis values are aligned with the instances created by `docker compose up`.
@@ -121,6 +121,34 @@ curl http://127.0.0.1:8000/ping
 ```
 
 There is no route at `/`, so a bare host request returns 404.
+
+### Recording runs for the evals
+
+Set `EVAL_RECORDS_URI` to an S3 folder, such as
+`s3://your-evals-bucket/offline/runs`, and the graph worker saves three files
+per run in `{EVAL_RECORDS_URI}/{run_id}/`:
+
+- `plan.json`: the plan the planner returned
+- `tool_calls.json`: every tool call of the planner in order, including the
+  calls that were blocked, rejected or unreadable
+- `run_usage.json`: the run's cost, time and tokens, in total and per graph
+  node, with the app version, the prompt versions and the LangSmith trace ids
+
+If the setting is empty, nothing is saved. A failed save is logged and never
+fails the run.
+
+With `LANGSMITH_TRACING=true`, the worker also sends the cost and time to the
+run's LangSmith traces as scores. The files in S3 are the truth. This script
+compares both and prints a warning with the two values for everything that
+differs. A trace that differs also gets the score `matches_s3` = 0 in LangSmith,
+with the differences as its comment. If everything matches, it prints nothing:
+
+```bash
+PYTHONPATH=src poetry run python evals/compare_langsmith_with_s3.py <run_id>
+```
+
+It saves the comparison as `langsmith_check.json` next to the three files,
+which it never changes.
 
 ## Development
 
