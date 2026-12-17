@@ -139,11 +139,12 @@ fails the run.
 
 With `LANGSMITH_TRACING=true`, the worker also sends the cost and time to the
 run's LangSmith traces as scores. The files in S3 are the truth. This script
-compares the traces with them, replaces scores that differ, and sets the score
-`matches_s3` to 1, or to 0 with a comment that names what differs:
+compares both and prints a warning with the two values for everything that
+differs. A trace that differs also gets the score `matches_s3` = 0 in LangSmith,
+with the differences as its comment. If everything matches, it prints nothing:
 
 ```bash
-PYTHONPATH=src poetry run python evals/align_langsmith_with_s3.py <run_id>
+PYTHONPATH=src poetry run python evals/compare_langsmith_with_s3.py <run_id>
 ```
 
 It saves the comparison as `langsmith_check.json` next to the three files,

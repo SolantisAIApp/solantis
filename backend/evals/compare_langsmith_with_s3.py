@@ -1,4 +1,4 @@
-"""Check that a run's LangSmith traces match its files in S3 and fix them."""
+"""Warn when a run's LangSmith traces and its files in S3 differ."""
 
 import argparse
 import asyncio
@@ -6,7 +6,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from itertools import zip_longest
-from typing import Any, Optional
+from typing import Any
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
@@ -28,15 +28,18 @@ from solantis_mvp.worker.helpers.run_records import (
 # how long to wait for the traces to arrive in LangSmith, and between tries
 MAX_WAIT_SECONDS = 120
 SECONDS_BETWEEN_TRIES = 5
+# how far apart two values may be and still match:
 # LangSmith stores a score with 4 decimals
 SCORE_TOLERANCE = 0.0001
+# the worker and LangSmith start and stop their clocks at different moments
 MAX_SECONDS_APART = 1.0
 # LangSmith prices LLM calls from its own list, which differs slightly
 MAX_COST_SHARE_APART = 0.01
+# the LangSmith score that marks a trace that differs from S3
 MATCHES_SCORE = 'matches_s3'
 # what the LangSmith client raises when LangSmith is slow or unreachable
 LANGSMITH_ERRORS = (APIError, LangSmithError)
-# the longest value shown in the printed table and in a score's comment
+# the longest value shown in a warning
 MAX_SHOWN_CHARS = 60
 
 
@@ -50,8 +53,6 @@ class CheckRow(BaseModel):
     in_s3: Any
     in_langsmith: Any
     matches: bool
-    # True when the LangSmith value was replaced with the S3 value
-    corrected: bool = False
 
 
 class LangSmithCheck(BaseModel):
@@ -65,12 +66,16 @@ class LangSmithCheck(BaseModel):
 
 
 class RunTraces(BaseModel):
-    """The entries of a run's traces; none until LangSmith has the trace."""
+    """What LangSmith has about a run, by trace name."""
 
     model_config = {'arbitrary_types_allowed': True}
 
-    # each trace's entries and scores by trace name, e.g. {'planning': [...]}
+    # every LLM call, tool call and graph node of a trace, e.g.
+    # {'planning': [...], 'execution': [...]}
     entries: dict[str, list[Run]] = {}
+    # the top entry of each trace that has ended, with the trace's totals
+    roots: dict[str, Run] = {}
+    # each trace's scores by name, e.g. {'planning': {'cost_usd': [...]}}
     scores: dict[str, dict[str, list[Any]]] = {}
 
 
@@ -92,21 +97,6 @@ def read_run_file(run_id: str, file_name: str) -> bytes:
     return content
 
 
-def find_root(entries: list[Run]) -> Optional[Run]:
-    """Find the top entry of a trace.
-
-    Args:
-        entries: The trace's entries.
-
-    Returns:
-        The top entry, or None while it has not arrived or not ended.
-    """
-    root = next(
-        (entry for entry in entries if entry.is_root and entry.end_time), None
-    )
-    return root
-
-
 async def read_traces(
     client: Client, project_id: str, trace_ids: dict[str, str]
 ) -> RunTraces:
@@ -118,7 +108,8 @@ async def read_traces(
         trace_ids: The trace ids by name, e.g. {'planning': '0193...'}.
 
     Returns:
-        The entries and scores LangSmith has so far.
+        What LangSmith has so far. A trace without a top entry has not fully
+        arrived yet.
     """
     traces = RunTraces()
     for trace_name, trace_id in trace_ids.items():
@@ -126,6 +117,7 @@ async def read_traces(
             project_ids=[project_id],
             trace_id=trace_id,
             min_start_time=datetime.now(timezone.utc) - timedelta(days=30),
+            # the top entry's tokens and cost include everything below it
             include_subtree_usage=True,
             selects=[
                 'ID',
@@ -144,7 +136,11 @@ async def read_traces(
                 'TOTAL_COST',
             ],
         )
-        traces.entries[trace_name] = [entry async for entry in pages]
+        entries = [entry async for entry in pages]
+        traces.entries[trace_name] = entries
+        for entry in entries:
+            if entry.is_root and entry.end_time:
+                traces.roots[trace_name] = entry
         scores: dict[str, list[Any]] = {}
         for score in client.list_feedback(run_ids=[trace_id]):
             scores.setdefault(score.key, []).append(score)
@@ -167,7 +163,8 @@ def read_traced_tool_calls(entries: list[Run]) -> list[dict[str, Any]]:
         entry.dotted_order for entry in entries if entry.name == 'planner'
     }
     # an entry's dotted order is its parent's, a dot, and its own start time
-    # and id, so it names the parent and sorts by time
+    # and id. So it shows which tools the planner node called itself, and
+    # sorting by it puts the calls in the order they were made
     tool_entries = sorted(
         (
             entry
@@ -181,6 +178,8 @@ def read_traced_tool_calls(entries: list[Run]) -> list[dict[str, Any]]:
         {
             'name': entry.name,
             'arguments': entry.inputs or {},
+            # the worker sets the status only on calls that ran no tool, e.g.
+            # 'blocked'. LangSmith traced the others itself
             'status': (entry.metadata or {}).get(
                 'status', 'failed' if entry.error else 'ran'
             ),
@@ -194,16 +193,22 @@ def read_traced_tool_calls(entries: list[Run]) -> list[dict[str, Any]]:
 def compare_tool_calls(
     saved_calls: list[ToolCallRecord], entries: list[Run]
 ) -> list[CheckRow]:
-    """Compare the planner agent's tool calls one by one.
+    """Compare the planner agent's tool calls one by one, in their order.
+
+    S3: the calls in tool_calls.json. LangSmith: the tool entries directly
+    under the planner node in the planning trace. A difference means that a
+    call is missing on one side, or that our code saved something else than
+    the planner agent got back.
 
     Args:
-        saved_calls: The calls in S3.
+        saved_calls: The calls in tool_calls.json.
         entries: The planning trace's entries.
 
     Returns:
         One row per call. A call only one side has is compared with None.
     """
     rows = []
+    # the first call in S3 with the first in LangSmith, and so on
     for position, (saved, traced) in enumerate(
         zip_longest(saved_calls, read_traced_tool_calls(entries)), start=1
     ):
@@ -212,13 +217,16 @@ def compare_tool_calls(
             in_s3 = saved.model_dump(
                 include={'name', 'arguments', 'status', 'result'}
             )
+            # arguments that are not valid JSON are a text. The trace holds
+            # them in a dict, because LangSmith only takes dicts
             if isinstance(saved.arguments, str):
                 in_s3['arguments'] = {'arguments': saved.arguments}
             # a failed call has no result in LangSmith, only an error
             if saved.status == 'failed':
                 in_s3['result'] = ''
         if in_s3 is not None and traced is not None:
-            # LangSmith also shows the arguments our code adds to a call
+            # LangSmith also shows the arguments our code adds to a call, such
+            # as the dataset. Compare only those the LLM wrote
             traced['arguments'] = {
                 name: traced['arguments'][name]
                 for name in in_s3['arguments']
@@ -237,33 +245,62 @@ def compare_tool_calls(
     return rows
 
 
-def compare_numbers(
+def compare_tokens(
     usage: RunUsageRecord, roots: dict[str, Run]
 ) -> list[CheckRow]:
-    """Compare the tokens, time and cost LangSmith measured by itself.
+    """Compare the tokens of all LLM calls in the run.
+
+    S3: the totals in run_usage.json, which our code adds up call by call.
+    LangSmith: the totals it counted itself, for both traces together. More
+    tokens in LangSmith mean that our code forgot to count an LLM call, so
+    the cost in S3 is too low.
 
     Args:
-        usage: The run's cost and time in S3.
+        usage: The content of run_usage.json.
         roots: Each trace's top entry by trace name.
 
     Returns:
-        One row per number.
+        One row for the input tokens and one for the output tokens.
+    """
+    traced_input = sum(root.prompt_tokens or 0 for root in roots.values())
+    traced_output = sum(root.completion_tokens or 0 for root in roots.values())
+    rows = [
+        CheckRow(
+            trace='run',
+            name='input tokens',
+            in_s3=usage.input_tokens,
+            in_langsmith=traced_input,
+            matches=usage.input_tokens == traced_input,
+        ),
+        CheckRow(
+            trace='run',
+            name='output tokens',
+            in_s3=usage.output_tokens,
+            in_langsmith=traced_output,
+            matches=usage.output_tokens == traced_output,
+        ),
+    ]
+    return rows
+
+
+def compare_time_and_cost(
+    usage: RunUsageRecord, roots: dict[str, Run]
+) -> list[CheckRow]:
+    """Compare the time and cost of each trace.
+
+    S3: the planning and execution time and cost in run_usage.json. LangSmith:
+    the time it measured itself, and the LLM cost from its own price list plus
+    the web search cost the worker adds to the trace. A different cost mostly
+    means that one of the two price lists is wrong.
+
+    Args:
+        usage: The content of run_usage.json.
+        roots: Each trace's top entry by trace name.
+
+    Returns:
+        Two rows per trace.
     """
     rows = []
-    for name, in_s3, field in (
-        ('input tokens', usage.input_tokens, 'prompt_tokens'),
-        ('output tokens', usage.output_tokens, 'completion_tokens'),
-    ):
-        in_langsmith = sum(getattr(root, field) or 0 for root in roots.values())
-        rows.append(
-            CheckRow(
-                trace='run',
-                name=name,
-                in_s3=in_s3,
-                in_langsmith=in_langsmith,
-                matches=in_s3 == in_langsmith,
-            )
-        )
     for trace_name, root in roots.items():
         seconds = getattr(usage, f'{trace_name}_runtime_seconds')
         traced_seconds = root.latency_seconds or 0.0
@@ -291,21 +328,27 @@ def compare_numbers(
     return rows
 
 
-def compare_scores(usage: RunUsageRecord, traces: RunTraces) -> list[CheckRow]:
-    """Compare the scores we sent to LangSmith with S3.
+def compare_scores(
+    usage: RunUsageRecord, scores: dict[str, dict[str, list[Any]]]
+) -> list[CheckRow]:
+    """Compare the cost and time scores that the worker sent to LangSmith.
+
+    S3: the cost and time in run_usage.json. LangSmith: the scores on each
+    trace, e.g. planning_cost_usd, which the worker sent from the same
+    numbers. A missing score means that the worker stopped or LangSmith was
+    down before it arrived.
 
     Args:
-        usage: The run's cost and time in S3.
-        traces: The run's traces.
+        usage: The content of run_usage.json.
+        scores: Each trace's scores by trace name and score name.
 
     Returns:
         One row per score; a missing score is None.
     """
     rows = []
-    for trace_name, trace_scores in traces.scores.items():
-        is_last_trace = trace_name == 'execution' or 'execution' not in (
-            traces.scores
-        )
+    for trace_name, trace_scores in scores.items():
+        # the trace in which the run ended also has the totals of the run
+        is_last_trace = trace_name == 'execution' or 'execution' not in scores
         expected_scores = choose_trace_scores(
             usage,
             is_planning_trace=trace_name == 'planning',
@@ -320,7 +363,7 @@ def compare_scores(usage: RunUsageRecord, traces: RunTraces) -> list[CheckRow]:
             rows.append(
                 CheckRow(
                     trace=trace_name,
-                    name=name,
+                    name=f'score {name}',
                     in_s3=value,
                     in_langsmith=sent_values[0] if sent_values else None,
                     matches=bool(sent_values)
@@ -333,43 +376,8 @@ def compare_scores(usage: RunUsageRecord, traces: RunTraces) -> list[CheckRow]:
     return rows
 
 
-def set_score(
-    client: Client,
-    trace_id: str,
-    existing_scores: list[Any],
-    name: str,
-    value: float,
-    comment: Optional[str] = None,
-) -> None:
-    """Set a score of a trace, replacing the one it has.
-
-    Args:
-        client: The LangSmith client.
-        trace_id: The trace's id.
-        existing_scores: The trace's scores with this name.
-        name: The score's name.
-        value: The new value.
-        comment: Why the score has this value.
-
-    Returns:
-        None.
-    """
-    for score in existing_scores:
-        client.update_feedback(score.id, score=value, comment=comment)
-    if not existing_scores:
-        client.create_feedback(
-            trace_id=trace_id,
-            key=name,
-            score=value,
-            comment=comment,
-            address=address_from_env(),
-            # S3 keeps the numbers, so the trace needs no longer retention
-            extend_trace_retention=False,
-        )
-
-
 def shorten(value: Any) -> str:
-    """Shorten a value for the table and for comments.
+    """Shorten a value for a warning.
 
     Args:
         value: Any value, e.g. a tool call.
@@ -385,53 +393,75 @@ def shorten(value: Any) -> str:
 
 
 def describe_difference(row: CheckRow) -> str:
-    """Say what differs in a row.
+    """Say what differs in a row, with both values.
 
     Args:
         row: A row that does not match.
 
     Returns:
-        E.g. 'tool call 5 (check_target_lookup_step): different result'.
+        E.g. 'input tokens: S3 has 8000, LangSmith has 9000'.
     """
-    if isinstance(row.in_s3, dict) and isinstance(row.in_langsmith, dict):
+    name, in_s3, in_langsmith = row.name, row.in_s3, row.in_langsmith
+    # of a tool call, show only the parts that differ, e.g. its result
+    if isinstance(in_s3, dict) and isinstance(in_langsmith, dict):
         fields = [
-            field
-            for field in row.in_s3
-            if row.in_s3[field] != row.in_langsmith[field]
+            field for field in in_s3 if in_s3[field] != in_langsmith[field]
         ]
-        difference = f'{row.name}: different {", ".join(fields)}'
-    else:
-        difference = (
-            f'{row.name}: S3 has {shorten(row.in_s3)}, LangSmith has '
-            f'{shorten(row.in_langsmith)}'
-        )
+        name = f'{name} {", ".join(fields)}'
+        in_s3 = ', '.join(str(in_s3[field]) for field in fields)
+        in_langsmith = ', '.join(str(in_langsmith[field]) for field in fields)
+    difference = (
+        f'{name}: S3 has {shorten(in_s3)}, LangSmith has '
+        f'{shorten(in_langsmith)}'
+    )
     return difference
 
 
-def print_check(check: LangSmithCheck) -> None:
-    """Print the result as a table.
+def mark_different_traces(
+    client: Client,
+    trace_ids: dict[str, str],
+    traces: RunTraces,
+    rows: list[CheckRow],
+) -> None:
+    """Add a score to each trace in LangSmith that differs from S3.
+
+    Whoever opens or filters traces in LangSmith then sees which ones not to
+    trust, and why. A trace that matches gets no score.
 
     Args:
-        check: The result.
+        client: The LangSmith client.
+        trace_ids: The trace ids by name.
+        traces: What LangSmith has about the run.
+        rows: The compared values.
 
     Returns:
         None.
     """
-    if check.not_checked_reason:
-        print(f'⚠️ Not checked: {check.not_checked_reason}')
-        return
-    for row in check.rows:
-        mark = (
-            '🔧 corrected' if row.corrected else '✅' if row.matches else '❌'
-        )
-        print(
-            f'{mark} {row.trace} | {row.name} | S3: {shorten(row.in_s3)} | '
-            f'LangSmith: {shorten(row.in_langsmith)}'
-        )
+    for trace_name, trace_id in trace_ids.items():
+        # a score from an earlier check of this run may be outdated
+        for score in traces.scores[trace_name].get(MATCHES_SCORE, []):
+            client.delete_feedback(score.id)
+        # the tokens are compared for both traces together, so a difference
+        # there marks both
+        differences = [
+            describe_difference(row)
+            for row in rows
+            if row.trace in (trace_name, 'run') and not row.matches
+        ]
+        if differences:
+            client.create_feedback(
+                trace_id=trace_id,
+                key=MATCHES_SCORE,
+                score=0,
+                comment='; '.join(differences),
+                address=address_from_env(),
+                # S3 keeps the numbers, so the trace needs no longer retention
+                extend_trace_retention=False,
+            )
 
 
 async def check_run(run_id: str) -> LangSmithCheck:
-    """Compare a run's traces with S3 and correct our scores in LangSmith.
+    """Compare everything S3 and LangSmith both have about a run.
 
     Args:
         run_id: The run's id.
@@ -440,12 +470,17 @@ async def check_run(run_id: str) -> LangSmithCheck:
         The result, with each compared value.
     """
     check = LangSmithCheck(run_id=run_id, checked_at=datetime.now(timezone.utc))
+
+    # S3: what the worker saved during the run
     usage = RunUsageRecord.model_validate_json(
         read_run_file(run_id, 'run_usage.json')
     )
     saved_calls = TypeAdapter(list[ToolCallRecord]).validate_json(
         read_run_file(run_id, 'tool_calls.json')
     )
+
+    # LangSmith: a run has one trace until plan review and one after it.
+    # run_usage.json holds their ids
     trace_ids = {
         name: trace_id
         for name, trace_id in (
@@ -457,19 +492,18 @@ async def check_run(run_id: str) -> LangSmithCheck:
     if 'planning' not in trace_ids:
         check.not_checked_reason = 'the run was not traced'
         return check
-
-    client = Client()
-    # LangSmith names an agent environment's project after both
     address = address_from_env()
     if address is None:
         check.not_checked_reason = 'LANGSMITH_AGENT_ID is not set'
         return check
+    client = Client()
+    # LangSmith names the project after the agent and its environment
     project = client.read_project(
         project_name=f'{address["id"]}-{address["environment"].lower()}'
     )
 
-    # LangSmith receives a trace in parts, so read it again until it matches
-    # or the time is up
+    # a trace arrives in parts, so a difference can just mean that a part is
+    # still missing. Compare again until everything matches or time is up
     deadline = time.monotonic() + MAX_WAIT_SECONDS
     while True:
         read_error = ''
@@ -478,62 +512,29 @@ async def check_run(run_id: str) -> LangSmithCheck:
         except LANGSMITH_ERRORS as error:
             traces = RunTraces()
             read_error = f': {error}'
-        roots = {
-            name: root
-            for name, entries in traces.entries.items()
-            if (root := find_root(entries)) is not None
-        }
-        is_complete = len(roots) == len(trace_ids)
-        if is_complete:
-            measured_rows = [
+        has_all_traces = len(traces.roots) == len(trace_ids)
+        if has_all_traces:
+            check.rows = [
                 *compare_tool_calls(saved_calls, traces.entries['planning']),
-                *compare_numbers(usage, roots),
+                *compare_tokens(usage, traces.roots),
+                *compare_time_and_cost(usage, traces.roots),
+                *compare_scores(usage, traces.scores),
             ]
-            score_rows = compare_scores(usage, traces)
-            has_all_scores = all(
-                row.in_langsmith is not None for row in score_rows
-            )
-            if has_all_scores and all(row.matches for row in measured_rows):
-                break
-        if time.monotonic() > deadline:
+        everything_matches = has_all_traces and all(
+            row.matches for row in check.rows
+        )
+        if everything_matches or time.monotonic() > deadline:
             break
         await asyncio.sleep(SECONDS_BETWEEN_TRIES)
 
-    if not is_complete:
+    if not has_all_traces:
+        check.rows = []
         check.not_checked_reason = (
             f'the traces did not arrive within {MAX_WAIT_SECONDS} seconds'
             f'{read_error}'
         )
         return check
-
-    for row in score_rows:
-        if not row.matches:
-            set_score(
-                client,
-                trace_ids[row.trace],
-                traces.scores[row.trace].get(row.name, []),
-                row.name,
-                row.in_s3,
-            )
-            row.corrected = True
-
-    check.rows = [*measured_rows, *score_rows]
-    for trace_name, trace_id in trace_ids.items():
-        differences = [
-            describe_difference(row)
-            for row in check.rows
-            if row.trace in (trace_name, 'run')
-            and not row.matches
-            and not row.corrected
-        ]
-        set_score(
-            client,
-            trace_id,
-            traces.scores[trace_name].get(MATCHES_SCORE, []),
-            MATCHES_SCORE,
-            0 if differences else 1,
-            '; '.join(differences) or 'Everything matches S3.',
-        )
+    mark_different_traces(client, trace_ids, traces, check.rows)
     return check
 
 
@@ -559,13 +560,17 @@ def main() -> None:
             checked_at=datetime.now(timezone.utc),
             not_checked_reason=f'LangSmith did not answer: {error}',
         )
-    print_check(check)
-    # {EVAL_RECORDS_URI}/{run_id}/langsmith_check.json in S3: shows whether
-    # LangSmith and S3 hold the same data for this run
+    # {EVAL_RECORDS_URI}/{run_id}/langsmith_check.json in S3: both values of
+    # everything that was compared, also of what matches
     save_run_record(run_id, 'langsmith_check.json', check)
+
     if check.not_checked_reason:
+        print(f'⚠️ Run {run_id} not checked: {check.not_checked_reason}')
         sys.exit(2)
-    if any(not row.matches and not row.corrected for row in check.rows):
+    different_rows = [row for row in check.rows if not row.matches]
+    for row in different_rows:
+        print(f'⚠️ Run {run_id}, {row.trace}, {describe_difference(row)}')
+    if different_rows:
         sys.exit(1)
 
 
