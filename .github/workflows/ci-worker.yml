@@ -76,15 +76,23 @@ jobs:
           TRANSLATOR_PLAN_REVIEW_SYSTEM_PROMPT_VERSION: "1"
           TRANSLATOR_PLAN_REVIEW_USER_PROMPT_VERSION: "0"
         run: |
-          poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis,tests.integration.test_notebook_worker_redis &
+          poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q celery --loglevel=info --concurrency=1 --include=tests.integration.test_celery_redis,tests.integration.test_notebook_worker_redis > graph_worker.log 2>&1 &
           WORKER_PID=$!
           echo "WORKER_PID=$WORKER_PID" >> $GITHUB_ENV
 
-          poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q notebook --loglevel=info --concurrency=1 --include=tests.integration.test_notebook_worker_redis &
+          poetry run celery -A solantis_mvp.worker.celery_app:app worker -Q notebook --loglevel=info --concurrency=1 --include=tests.integration.test_notebook_worker_redis > notebook_worker.log 2>&1 &
           NOTEBOOK_WORKER_PID=$!
           echo "NOTEBOOK_WORKER_PID=$NOTEBOOK_WORKER_PID" >> $GITHUB_ENV
 
-          sleep 5
+          for attempt in $(seq 60); do
+            if grep -q ' ready\.' graph_worker.log && grep -q ' ready\.' notebook_worker.log; then
+              echo "✅ Both workers are ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "❌ The workers were not ready after 60 seconds"
+          exit 1
 
       - name: Run integration tests
         env:
@@ -110,6 +118,10 @@ jobs:
           poetry run python tests/integration/test_celery_redis.py
           poetry run python tests/integration/test_notebook_worker_redis.py
           poetry run python tests/integration/test_run_records.py
+
+      - name: Show the worker logs
+        if: always()
+        run: tail -n 100 graph_worker.log notebook_worker.log || true
 
       - name: Stop workers
         if: always()
