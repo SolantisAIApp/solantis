@@ -150,6 +150,49 @@ PYTHONPATH=src poetry run python evals/compare_langsmith_with_s3.py <run_id>
 It saves the comparison as `langsmith_check.json` next to the three files,
 which it never changes.
 
+### Running the evals
+
+`evals/run_evaluation.py` runs Solantis on the test datasets in
+`evals/config.yaml` and scores the filled tables with
+[solantis-evals](https://github.com/SolantisAIApp/solantis-evals). Every run
+makes paid LLM calls.
+
+1. Set `EVAL_RECORDS_URI`, `EVAL_API_URL`, `EVAL_USER_ID` and the `LANGSMITH_*`
+   variables in `.env`, with `LANGSMITH_TRACING=true`.
+2. Commit all changes in `backend/`, then restart the API and both workers. The
+   script doesn't start with uncommitted changes, because the results are
+   labeled with the commit. It can't see which code the workers run.
+3. Start the evaluation with AWS credentials for the evals bucket:
+
+```bash
+poetry run python evals/run_evaluation.py --dataset rental_listings --runs 1
+```
+
+| Option | What it does |
+| --- | --- |
+| `--dataset` | Runs only this dataset. Without it, all datasets in `evals/config.yaml` run. |
+| `--runs` | The number of runs per dataset. Without it, `runs_per_test_case` in `evals/config.yaml` counts. |
+| `--resume` | Continues an interrupted evaluation. Takes its results folder, with the same `--dataset`, `--runs` and commit it was started with. |
+
+For each run, `evals/solantis_adapter.py` uploads the dataset to the API,
+approves the plan and downloads the filled table. A run fails if Solantis
+reports an error, asks anything but the plan approval, or isn't done after 30
+minutes. The next run still starts. Solantis itself goes on with a run that
+took too long, and the next one waits for it.
+
+The script prints where LangSmith and S3 differ, the scores, the cost and time
+per run, and the total cost as the last line. It saves in
+`{results_dir}/{evaluation_id}/`:
+
+- `evaluation.yaml`: the settings and the result
+- `test_cases.parquet`: the average scores per dataset
+- `runs/`: per run, its scores, the cells that failed and the filled table
+- `spending.json`: the cost per run and in total, failed runs included
+
+The same scores go to LangSmith as one experiment in the dataset
+`solantis-evals`, rounded to 4 decimals. Its metadata holds the app version,
+the planner prompt version and the commit.
+
 ## Development
 
 ### Type Checking
