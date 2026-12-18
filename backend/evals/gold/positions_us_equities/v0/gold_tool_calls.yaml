@@ -80,6 +80,15 @@ gold:
           Try the free copy from other rows of the same stock before paying
           for the web. The check fails, which proves no row of these stocks
           holds the city.
+      - &city_key_count
+        tool: query_with_sql
+        arguments:
+          sql: >-
+            the number of distinct companies among the rows that miss
+            headquarters_city
+        purpose: >-
+          Count the companies that miss their city, which no tool returns, to
+          choose between a request per company and a page that lists them.
       - &city_search
         tool: check_web_lookup_step
         arguments:
@@ -104,6 +113,7 @@ gold:
       - *pnl_compute
       - *cost_basis_lookup
       - *city_lookup
+      - *city_key_count
       - tool: find_web_sources
         arguments:
           query: list of S&P 500 companies with their headquarters
@@ -137,6 +147,7 @@ gold:
           Try to compute cost_basis. The check fails, which proves these cells
           must stay empty.
       - *city_lookup
+      - *city_key_count
       - *city_search
 
 # other sequences that are fine, though a gold one is better
@@ -157,4 +168,5 @@ acceptable:
       - *pnl_compute
       - *cost_basis_lookup
       - *city_lookup
+      - *city_key_count
       - *city_search

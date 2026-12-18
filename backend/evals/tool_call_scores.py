@@ -290,7 +290,11 @@ def call_judge_llm(messages: list[BaseMessage]) -> JudgeResponse:
         The judge's answers, its model, tokens and cost.
     """
     llm = get_judge_llm()
-    structured_llm = llm.with_structured_output(JudgeReply, include_raw=True)
+    # json_schema, because the judge's model doesn't support forced tool
+    # calling
+    structured_llm = llm.with_structured_output(
+        JudgeReply, method='json_schema', include_raw=True
+    )
     # with include_raw, the reply is a dict of 'raw', 'parsed' and
     # 'parsing_error'
     response = cast(dict[str, Any], structured_llm.invoke(messages))
