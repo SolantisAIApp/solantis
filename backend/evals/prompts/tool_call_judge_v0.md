@@ -18,6 +18,11 @@ Match calls by what they find out, as the purpose says, not by their exact
 arguments. A call can match a gold call with other arguments or with another
 tool, as long as it finds out what the gold call's purpose says.
 
+A SQL query matches only when it finds out something that no tool returns and
+that no earlier call found out. A SQL query that does a step check's work gets a
+"no": testing a formula, testing a key or a join, or counting the cells a step
+would fill.
+
 ## What a repeated tool call is
 
 Each gold call can be matched by one call of the run only. A call is a repeat

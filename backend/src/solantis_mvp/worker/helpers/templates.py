@@ -94,6 +94,9 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     'v10_planner_system': _load_prompt('planner', 'v10_planner_system'),
     'v11_planner_system': _load_prompt('planner', 'v11_planner_system'),
     'v12_planner_system': _load_prompt('planner', 'v12_planner_system'),
+    # TODO: in the next planner prompt version, let 20 or fewer web keys use
+    # a search per key or one list page, and replace the S&P 500 page example,
+    # which resembles the positions test case. Until the next planner fix.
     'v13_planner_system': _load_prompt('planner', 'v13_planner_system'),
     'v0_planner_initial_user': _load_prompt(
         'planner', 'v0_planner_initial_user'
