@@ -14,7 +14,10 @@ from langsmith.utils import tracing_is_enabled
 from pydantic import BaseModel, TypeAdapter
 
 from solantis_mvp.worker.config import settings
-from solantis_mvp.worker.constants import SAMPLING_CELL_THRESHOLD
+from solantis_mvp.worker.constants import (
+    SAMPLING_CELL_THRESHOLD,
+    SOURCELESS_HANDLES,
+)
 from solantis_mvp.worker.helpers.cost_and_runtime import (
     NodeCosts,
     RunCosts,
@@ -133,7 +136,12 @@ def measure_run_complexity(
         dataset=DatasetComplexity(
             columns_to_fill=len(report.columns),
             missing_cells=report.null_count,
-            sources=len(sources_metadata),
+            # the list also holds the target itself, which no user uploaded
+            sources=sum(
+                1
+                for source in sources_metadata
+                if source.source_handle not in SOURCELESS_HANDLES
+            ),
             above_sampling_threshold=(
                 report.n_rows * report.n_cols > SAMPLING_CELL_THRESHOLD
             ),
