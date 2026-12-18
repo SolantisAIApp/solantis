@@ -11,3 +11,6 @@ backend/tests/integration/test_run_records.py
 
 # feat/connect-solantis-evals
 backend/tests/evals/test_solantis_adapter.py
+
+# feat/solantis-custom-scores
+backend/tests/evals/test_tool_call_scores.py
