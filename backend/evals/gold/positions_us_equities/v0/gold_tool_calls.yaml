@@ -152,6 +152,40 @@ gold:
 
 # other sequences that are fine, though a gold one is better
 acceptable:
+  - name: explores the source's and the target's columns first
+    why_acceptable: >-
+      The planner's instructions ask it to explore the target and each source
+      before it checks a step. One call per source for its key and fill
+      columns, and one call for the target's columns, each made once, is fine
+      when it shows something the earlier calls didn't. A run may make one or
+      both of them.
+    calls:
+      - *explore_missing
+      - *list_sources
+      - tool: explore_source_columns
+        arguments:
+          source_handle: transactions.csv
+          columns: [account_id, instrument_id, quantity]
+        purpose: >-
+          See that the trades hold the quantity, and how the account and stock
+          columns look next to the target's.
+      - tool: explore_target_columns
+        arguments:
+          columns: [instrument_id, company_name, snapshot_date, unit_price,
+                    quantity, cost_basis, market_value, unrealized_pnl,
+                    headquarters_city]
+        purpose: >-
+          See the values of the key and missing columns in one call, such as
+          how many stocks and dates there are and how the prices look.
+      - *unit_price_lookup
+      - *quantity_join
+      - *market_value_compute
+      - *pnl_compute
+      - *cost_basis_lookup
+      - *city_lookup
+      - *city_key_count
+      - *city_search
+
   - name: reads the target's schema first
     why_acceptable: >-
       One more call at the start. It shows the columns and their types, which
