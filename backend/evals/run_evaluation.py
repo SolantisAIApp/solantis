@@ -42,6 +42,8 @@ from solantis_evals.config import EvalConfig, load_config
 from solantis_evals.errors import ConfigError
 from solantis_evals.harness import EvalResult, evaluate
 from tool_call_scores import (
+    QUESTION_ACCEPTABLE,
+    QUESTION_GOLD,
     GoldFileMismatchError,
     GoldToolCalls,
     JudgeRecord,
@@ -316,9 +318,18 @@ def list_judge_reasons(judge: JudgeRecord) -> list[str]:
     Returns:
         One line per answer, e.g. 'call 3: no, repeats call 1'.
     """
+    covers_gold = any(
+        question.question == QUESTION_GOLD and question.answer == 'yes'
+        for question in judge.questions
+    )
     lines = []
     for question in judge.questions:
-        if question.answer == 'yes':
+        # question 3 is answered "no" on purpose when a gold sequence is
+        # covered, so its "no" says nothing then
+        skipped = question.answer in ('yes', 'gold', 'acceptable') or (
+            question.question == QUESTION_ACCEPTABLE and covers_gold
+        )
+        if skipped:
             continue
         subject = (
             'sequence'

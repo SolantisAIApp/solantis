@@ -43,19 +43,25 @@ These are not repeats:
 
 ## The questions
 
-Answer each question with "yes", "no" or "cant_tell", and give a short reason.
-Answer "cant_tell" only when the calls you got don't show enough to decide.
+Give a short reason for every answer. Answer "cant_tell" only when the calls you
+got don't show enough to decide.
 
-1. For every call of the agent, in order: does this call find out something
-   that a call in a gold sequence finds out, and that no earlier call of this
-   run already found out? Give one answer per call, with its position. For a
-   "no", the reason says whether the call is a repeat, and of which position,
-   or finds out nothing a gold sequence needs.
-2. Does the sequence find out everything one of the gold sequences finds out,
+1. For every call of the agent, in order, give one answer with its position:
+   - "gold" when the call does the work of a call in a gold sequence, and finds
+     out something no earlier call of this run found out.
+   - "acceptable" when the call does the work of a call that is only in an
+     acceptable sequence, and finds out something no earlier call of this run
+     found out. The reason names the acceptable sequence.
+   - "no" when the call finds out nothing a gold or an acceptable sequence
+     needs, or is a repeat. The reason says which, and for a repeat, of which
+     position.
+   - "cant_tell" when the calls you got don't show enough to decide.
+2. Answer "yes", "no" or "cant_tell": does the sequence find out everything one of the gold sequences finds out,
    in an order that works? An order works when no call needs something that
    only a later call finds out. The reason names the gold sequence closest to
    the agent's calls, each of its calls that is missing and each call that is
    out of order.
-3. If not, does it do so for one of the acceptable sequences? The reason names
+3. Answer "yes", "no" or "cant_tell": if not, does it do so for one of the
+   acceptable sequences? The reason names
    the acceptable sequence, or why none fits. Answer "no" when the file lists
    no acceptable sequence, and when the answer to question 2 is "yes".

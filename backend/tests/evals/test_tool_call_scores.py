@@ -121,14 +121,14 @@ def build_tool_calls(skipped_positions: set[int]) -> list[ToolCallRecord]:
 
 
 def build_judge_reply(no_positions: set[int], call_count: int) -> JudgeReply:
-    """Build the judge's fixed reply: no for the given calls, yes for the
+    """Build the judge's fixed reply: no for the given calls, gold for the
     rest, and yes for the gold sequence."""
     reply = JudgeReply.model_validate(
         {
             'tool_calls': [
                 {
                     'position': position,
-                    'answer': 'no' if position in no_positions else 'yes',
+                    'answer': 'no' if position in no_positions else 'gold',
                     'reason': f'reason for call {position}',
                 }
                 for position in range(1, call_count + 1)
@@ -172,7 +172,7 @@ def test_a_repeated_and_an_extra_call_count_as_no_match() -> None:
     assert scores.rejected_plans == 1
     assert scores.warning is None
     assert scores.judge.scores.model_dump() == {
-        'tool_call_sequence_match': 'acceptable',
+        'tool_call_sequence_match': 'no_match',
         'no_match_tool_calls': 2,
         'judge_cant_tell_answers': 0,
     }

@@ -27,8 +27,9 @@ MAX_RESULT_CHARS = 500
 # tool are left out
 JUDGED_STATUSES = ('ran', 'failed')
 QUESTION_PER_CALL = (
-    'Does this call find out something that a call in a gold sequence '
-    'finds out, and that no earlier call of this run already found out?'
+    'Does this call do the work of a call in a gold sequence ("gold") or '
+    'in an acceptable sequence ("acceptable"), finding out something no '
+    'earlier call of this run found out? Otherwise "no".'
 )
 QUESTION_GOLD = (
     'Does the sequence find out everything one of the gold sequences finds '
@@ -39,6 +40,9 @@ QUESTION_ACCEPTABLE = (
 )
 
 JudgeAnswer = Literal['yes', 'no', 'cant_tell']
+# the answer for one call: the kind of sequence whose work it does, or "no"
+# for a call that adds nothing or repeats an earlier one
+CallAnswer = Literal['gold', 'acceptable', 'no', 'cant_tell']
 
 
 class GoldToolCall(BaseModel):
@@ -87,12 +91,16 @@ class JudgeVerdict(BaseModel):
     reason: str = Field(description='One or two sentences on why.')
 
 
-class JudgedCall(JudgeVerdict):
+class JudgedCall(BaseModel):
     """The judge's answer for one call of the agent."""
 
     position: int = Field(
         description="The call's position, as given in the agent's calls."
     )
+    answer: CallAnswer = Field(
+        description='"gold", "acceptable", "no" or "cant_tell".'
+    )
+    reason: str = Field(description='One or two sentences on why.')
 
 
 class JudgeReply(BaseModel):
@@ -123,7 +131,7 @@ class JudgeQuestion(BaseModel):
     question: str
     # the call the question is about; None for the questions on the sequence
     tool_call_position: Optional[int]
-    answer: JudgeAnswer
+    answer: JudgeAnswer | CallAnswer
     reason: str
 
 
@@ -355,15 +363,17 @@ def score_judge_reply(
     ]
     # a "cant_tell" counts as no match
     no_match_tool_calls = sum(
-        1 for call in reply.tool_calls if call.answer != 'yes'
+        1 for call in reply.tool_calls if call.answer in ('no', 'cant_tell')
     )
+    only_gold_calls = all(call.answer == 'gold' for call in reply.tool_calls)
     covers_gold = reply.matches_gold.answer == 'yes'
-    # gold needs zero calls that match nothing; a run that covers a gold
-    # sequence with extra or repeated calls is still acceptable
+    covers_acceptable = reply.matches_acceptable.answer == 'yes'
+    # gold: only gold calls; acceptable: no call that adds nothing, with a
+    # gold or an acceptable sequence covered; any wasted call is no_match
     sequence_match: Literal['gold', 'acceptable', 'no_match'] = 'no_match'
-    if covers_gold and no_match_tool_calls == 0:
+    if covers_gold and only_gold_calls:
         sequence_match = 'gold'
-    elif covers_gold or reply.matches_acceptable.answer == 'yes':
+    elif (covers_gold or covers_acceptable) and no_match_tool_calls == 0:
         sequence_match = 'acceptable'
     scores = ToolCallScores(
         tool_call_sequence_match=sequence_match,

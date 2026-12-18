@@ -478,6 +478,9 @@ def explore_missing_cells(
     return json.dumps(result, default=str)
 
 
+# TODO: tell the planner agent clearer what the step check tools do (test lookup
+# keys, joins and formulas, count the cells a step fills), so it uses them
+# instead of SQL for that; planner agent prompt or tool description fix.
 @tool
 def query_with_sql(
     sql: str,
