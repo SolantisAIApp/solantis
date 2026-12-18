@@ -4854,8 +4854,8 @@ s3 = ["s3fs (>=2025.1)"]
 [package.source]
 type = "git"
 url = "https://github.com/SolantisAIApp/solantis-evals.git"
-reference = "18df5ca0fdd5f9c5f1a9743a54bd39d3fc2e0c70"
-resolved_reference = "18df5ca0fdd5f9c5f1a9743a54bd39d3fc2e0c70"
+reference = "50b61e4b8b1f472280d90a11b3ccc80918eb99a5"
+resolved_reference = "50b61e4b8b1f472280d90a11b3ccc80918eb99a5"
 
 [[package]]
 name = "stack-data"
@@ -6119,4 +6119,4 @@ cffi = ["cffi (>=1.17) ; python_version >= \"3.13\" and platform_python_implemen
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.14"
-content-hash = "33723b241207e13391c66320a74ce60cd0bfcb525662bcfb17734a3025b82017"
+content-hash = "de7206709c6c7343da0b1c795e779d1ef8c75794f198b39a3d736398338e5f56"
