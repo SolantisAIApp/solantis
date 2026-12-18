@@ -306,6 +306,7 @@ def _record_check_result(
     check_output: dict[str, Any],
     rows_lf: pl.LazyFrame,
     is_filled_exprs: dict[str, pl.Expr],
+    web_requests: Optional[int] = None,
 ) -> None:
     """Record a check call in the plan context, for the plan validators
     and for checks of steps that depend on this one.
@@ -327,12 +328,15 @@ def _record_check_result(
         is_filled_exprs: Per target column the expression that is True in a
             row the step fills, e.g. {"city": pl.col("city").is_null() &
             pl.col("__fill_city").is_not_null()}.
+        web_requests: The web requests a web lookup step sends; None for
+            the other strategies, which send none.
 
     Returns:
         None. Appends to plan_context["tool_call_results"][tool_name] one
         dict with call_number, step_id, depends_on, parent_call_numbers,
-        strategy, args, result, estimated_confidence, columns and
-        filled_row_ids, the ids per column as a UInt32 Series.
+        strategy, args, result, estimated_confidence, columns,
+        filled_row_ids, the ids per column as a UInt32 Series, and
+        web_requests.
     """
     if plan_context is None:
         return
@@ -382,6 +386,7 @@ def _record_check_result(
             'estimated_confidence': check_output.get('estimated_confidence'),
             'columns': check_output['columns'],
             'filled_row_ids': filled_row_ids,
+            'web_requests': web_requests,
         }
     )
 

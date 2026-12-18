@@ -1,6 +1,7 @@
 """Save what a run did, for the evals, and send its scores to LangSmith."""
 
 import logging
+from collections.abc import Sequence
 from typing import Any, Literal, Optional
 from urllib.parse import urlparse
 
@@ -13,11 +14,23 @@ from langsmith.utils import tracing_is_enabled
 from pydantic import BaseModel, TypeAdapter
 
 from solantis_mvp.worker.config import settings
+from solantis_mvp.worker.constants import (
+    SAMPLING_CELL_THRESHOLD,
+    SOURCELESS_HANDLES,
+)
 from solantis_mvp.worker.helpers.cost_and_runtime import (
     NodeCosts,
     RunCosts,
     RunUsage,
 )
+from solantis_mvp.worker.schemas.null_reports import MissingValueReport
+from solantis_mvp.worker.schemas.plan import Step, find_step_check
+from solantis_mvp.worker.schemas.run_complexity import (
+    DatasetComplexity,
+    PlanComplexity,
+    RunComplexity,
+)
+from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 log = logging.getLogger('solantis.graph')
 
@@ -85,6 +98,63 @@ class RunUsageRecord(RunUsage):
     # LLM calls whose tokens could not be read
     unmeasured_calls: int
     nodes: dict[str, NodeCosts]
+    # TODO: make it required once the planner evals plan's tests are done;
+    # optional until then, so files saved before it existed still load
+    complexity: Optional[RunComplexity] = None
+
+
+def measure_run_complexity(
+    missing_value_report: MissingValueReport,
+    sources_metadata: list[SourceMetadata],
+    steps: Sequence[Step],
+    plan_context: Optional[dict],
+) -> RunComplexity:
+    """Measure how complex a run's dataset and its plan are.
+
+    Args:
+        missing_value_report: The dataset's missing cells per column.
+        sources_metadata: The source files the user provided.
+        steps: The plan's steps.
+        plan_context: The planner's context, with the records of the step
+            checks; None when planning had no missing values to check.
+
+    Returns:
+        The dataset's columns to fill, missing cells, sources and whether
+        the planner sees sample rows, and the plan's strategies, dependent
+        steps and web requests.
+    """
+    report = missing_value_report
+    strategies: list[str] = sorted({step.strategy for step in steps})
+    # each web lookup step sends the requests its current check counted; a
+    # step of a forced plan without a passing check, or a check saved before
+    # the count existed (a run paused across a deploy), counts none
+    web_requests = 0
+    for step in steps:
+        check = find_step_check(step, plan_context)
+        if step.strategy == 'web_lookup' and check is not None:
+            web_requests += check.get('web_requests', 0)
+    complexity = RunComplexity(
+        dataset=DatasetComplexity(
+            columns_to_fill=len(report.columns),
+            missing_cells=report.null_count,
+            # the list also holds the target itself, which no user uploaded
+            sources=sum(
+                1
+                for source in sources_metadata
+                if source.source_handle not in SOURCELESS_HANDLES
+            ),
+            above_sampling_threshold=(
+                report.n_rows * report.n_cols > SAMPLING_CELL_THRESHOLD
+            ),
+        ),
+        plan=PlanComplexity(
+            fill_strategies=strategies,
+            needs_web='web_lookup' in strategies,
+            dependent_steps=sum(1 for step in steps if step.depends_on),
+            web_requests=web_requests,
+        ),
+    )
+    return complexity
 
 
 def record_tool_call(
@@ -207,6 +277,7 @@ def save_run_usage(
             output_tokens=sum(node.output_tokens for node in nodes),
             unmeasured_calls=sum(node.unmeasured_calls for node in nodes),
             nodes=costs.nodes,
+            complexity=costs.complexity,
         ),
     )
 

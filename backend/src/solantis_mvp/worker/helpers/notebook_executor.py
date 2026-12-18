@@ -178,15 +178,16 @@ def run_notebook(
     # dict.pop takes the cell run metadata out of the result, so the
     # engineer's validate tool never returns it
     cell_run_metadata = result.pop('cell_runs', [])
-    # the notebook's web searches; its LLM calls are in the trace already
-    add_web_search_cost_to_trace(
-        count_tavily_credits(result.get('notebook_costs') or {})
-    )
     if notebook_run is not None:
         # RunTree.create_child per cell, under this run, sent with post()
         _trace_cell_runs(notebook_run, cell_run_metadata, result.get('error'))
         if not result.get('passed'):
             notebook_run.error = result.get('error')
+    # the notebook's web searches, added after the cell entries exist,
+    # because a new cell entry copies this entry's metadata and its cost
+    add_web_search_cost_to_trace(
+        count_tavily_credits(result.get('notebook_costs') or {})
+    )
 
     log.info(
         '📥 [run_notebook] sandbox worker finished notebook=%s passed=%s',

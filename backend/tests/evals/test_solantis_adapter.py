@@ -42,6 +42,7 @@ from fastapi import (  # noqa: E402
     Response,
     UploadFile,
 )
+from pydantic import TypeAdapter  # noqa: E402
 from solantis_evals.config import EvalConfig, load_config  # noqa: E402
 
 from solantis_mvp.schemas.gate_reply import GateReply  # noqa: E402
@@ -53,6 +54,7 @@ from solantis_mvp.schemas.graph_response import (  # noqa: E402
 from solantis_mvp.worker.config import settings  # noqa: E402
 from solantis_mvp.worker.helpers.run_records import (  # noqa: E402
     RunUsageRecord,
+    ToolCallRecord,
 )
 
 DATA_DIR = BACKEND_DIR / 'tests' / 'data'
@@ -194,6 +196,19 @@ class FakeSolantis:
         )
         address = f'{RECORDS_URI}/{run_id}/run_usage.json'
         self.store.files[address] = usage.model_dump_json().encode()
+        tool_calls = [
+            ToolCallRecord(
+                position=1,
+                turn=1,
+                name='submit_plan',
+                arguments={},
+                status='accepted_plan',
+            )
+        ]
+        address = f'{RECORDS_URI}/{run_id}/tool_calls.json'
+        self.store.files[address] = TypeAdapter(list[ToolCallRecord]).dump_json(
+            tool_calls
+        )
 
 
 @contextmanager
@@ -294,6 +309,7 @@ def test_one_run_goes_from_upload_to_scores() -> None:
         'planning_seconds': 90.5,
         'execution_cost_usd': 0.12,
         'execution_seconds': 39.5,
+        'rejected_plans': 0,
     }
 
 

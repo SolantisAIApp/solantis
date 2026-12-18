@@ -156,6 +156,31 @@ def get_summary_llm() -> ChatAnthropic:
     )
 
 
+def get_judge_llm() -> ChatAnthropic:
+    """Get the LLM that judges a run's tool calls in the evals.
+
+    Returns:
+        The judge's model, at the default temperature.
+
+    Raises:
+        ValueError: If ANTHROPIC_API_KEY is not configured.
+    """
+    if not settings.anthropic_api_key:
+        raise ValueError(
+            'ANTHROPIC_API_KEY is required for the judge LLM but not set'
+        )
+    # Sonnet, since Opus costs too much for one call per evaluated run;
+    # Sonnet 5.5 rejects a set temperature, so it is left at the default
+    judge_llm = ChatAnthropic(
+        model='claude-sonnet-5-5',  # type: ignore[call-arg]
+        max_tokens=16000,  # type: ignore[call-arg]
+        max_retries=3,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+        api_key=SecretStr(settings.anthropic_api_key),
+    )
+    return judge_llm
+
+
 def get_translator_llm() -> ChatAnthropic:
     """Get LLM configured for the translator node.
 

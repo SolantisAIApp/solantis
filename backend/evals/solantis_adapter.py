@@ -9,12 +9,17 @@ import fsspec  # type: ignore[import-untyped]
 import httpx
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 from compare_langsmith_with_s3 import read_run_file
+from pydantic import TypeAdapter
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from solantis_evals import SystemOutput
+from tool_call_scores import count_rejected_plans
 
 from solantis_mvp.schemas.gate_reply import GateReply
 from solantis_mvp.schemas.graph_response import GraphResponse, RunResult
-from solantis_mvp.worker.helpers.run_records import RunUsageRecord
+from solantis_mvp.worker.helpers.run_records import (
+    RunUsageRecord,
+    ToolCallRecord,
+)
 
 SECONDS_BETWEEN_POLLS = 2.0
 # a run that takes longer than this counts as failed
@@ -34,6 +39,9 @@ class EvalSettings(BaseSettings):
     eval_api_url: str
     # the user all eval runs belong to; the API only accepts a UUID
     eval_user_id: UUID
+    # the version of the tool call judge's prompt, the file
+    # prompts/tool_call_judge_v{version}.md
+    eval_judge_prompt_version: str = '0'
 
 
 settings = EvalSettings()  # type: ignore[call-arg]
@@ -227,6 +235,25 @@ def read_run_usage(run_id: str) -> RunUsageRecord | None:
     return usage
 
 
+def read_tool_calls(run_id: str) -> list[ToolCallRecord] | None:
+    """Read the planner agent's tool calls of a run.
+
+    Args:
+        run_id: The run's id.
+
+    Returns:
+        The calls in order, or None when the worker saved none.
+    """
+    try:
+        content = read_run_file(run_id, 'tool_calls.json')
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'NoSuchKey':
+            raise
+        return None
+    tool_calls = TypeAdapter(list[ToolCallRecord]).validate_json(content)
+    return tool_calls
+
+
 def fill_table(
     input_path: str, source_paths: list[str], output_dir: str
 ) -> SystemOutput:
@@ -266,7 +293,13 @@ def fill_table(
             raise SolantisRunError(run_id, repr(error)) from error
 
     usage = read_run_usage(run_id)
-    values: dict[str, str | float | None] = {'run_id': run_id}
+    tool_calls = read_tool_calls(run_id)
+    values: dict[str, str | float | None] = {
+        'run_id': run_id,
+        'rejected_plans': (
+            None if tool_calls is None else count_rejected_plans(tool_calls)
+        ),
+    }
     if usage is not None:
         values |= {
             'planning_cost_usd': usage.planning_cost_usd,

@@ -132,7 +132,11 @@ per run in `{EVAL_RECORDS_URI}/{run_id}/`:
 - `tool_calls.json`: every tool call of the planner in order, including the
   calls that were blocked, rejected or unreadable
 - `run_usage.json`: the run's cost, time and tokens, in total and per graph
-  node, with the app version, the prompt versions and the LangSmith trace ids
+  node, with the app version, the prompt versions and the LangSmith trace ids.
+  Its `complexity` holds what the dataset needs (columns to fill, missing
+  cells, uploaded sources, whether it is above the sampling threshold) and
+  what the accepted plan uses (fill strategies, web lookup, steps that depend
+  on another step, web requests)
 
 If the setting is empty, nothing is saved. A failed save is logged and never
 fails the run.
@@ -172,7 +176,7 @@ poetry run python evals/run_evaluation.py --dataset rental_listings --runs 1
 | --- | --- |
 | `--dataset` | Runs only this dataset. Without it, all datasets in `evals/config.yaml` run. |
 | `--runs` | The number of runs per dataset. Without it, `runs_per_test_case` in `evals/config.yaml` counts. |
-| `--resume` | Continues an interrupted evaluation. Takes its results folder, with the same `--dataset`, `--runs` and commit it was started with. |
+| `--resume` | Continues an interrupted evaluation. Takes its results folder, with the same `--dataset`, `--runs` and commit it was started with. The judge scores every run of the evaluation again, and `spending.json` holds only the cost of that last judging. |
 
 For each run, `evals/solantis_adapter.py` uploads the dataset to the API,
 approves the plan and downloads the filled table. A run fails if Solantis
@@ -180,18 +184,52 @@ reports an error, asks anything but the plan approval, or isn't done after 30
 minutes. The next run still starts. Solantis itself goes on with a run that
 took too long, and the next one waits for it.
 
+After all runs, the script scores the planner's tool calls of each run:
+
+- `rejected_plans`: the plans the planner submitted that broke a rule, counted
+  by code from `tool_calls.json`.
+- The tool call judge, one LLM call per run, compares the run's tool calls
+  with the dataset's `gold_tool_calls.yaml`. It answers per call whether it
+  finds out something a gold sequence needs and no earlier call found out, and
+  whether the run covers a gold or an acceptable sequence. Code turns its
+  answers into `tool_call_sequence_match` (`gold`, `acceptable` or
+  `no_match`), `no_match_tool_calls` and `judge_cant_tell_answers`.
+
+A gold file lists the best known sequences of tool calls for one dataset, and
+the acceptable ones, each call with its arguments and what it has to find out.
+It lives in the dataset's folder in S3, with a copy in
+`evals/gold/{dataset}/v{n}/`. The script doesn't start when the two differ. A
+dataset without a gold file gets `rejected_plans` only, with a warning. A
+failed judge call leaves the run's other scores as they are. The judge's
+prompt is `evals/prompts/tool_call_judge_v{n}.md`, chosen with
+`EVAL_JUDGE_PROMPT_VERSION`.
+
 The script prints where LangSmith and S3 differ, the scores, the cost and time
-per run, and the total cost as the last line. It saves in
+per run, the tool call scores with every "no" and "cant_tell" of the judge and
+its reason, and the total cost, judge included, as the last line. It saves in
 `{results_dir}/{evaluation_id}/`:
 
 - `evaluation.yaml`: the settings and the result
 - `test_cases.parquet`: the average scores per dataset
-- `runs/`: per run, its scores, the cells that failed and the filled table
-- `spending.json`: the cost per run and in total, failed runs included
+- `runs/`: per run, its scores, the cells that failed, the filled table and
+  `judge_v{prompt version}.json` with the judge's answers, reasons, scores,
+  tokens and cost
+- `spending.json`: the cost per run, its judge's cost and the total, failed
+  runs included
 
 The same scores go to LangSmith as one experiment in the dataset
-`solantis-evals`, rounded to 4 decimals. Its metadata holds the app version,
-the planner prompt version and the commit.
+`solantis-evals`, rounded to 4 decimals, with the judge's reasons as comments
+and each run's planning and execution trace links in its outputs. Its metadata
+holds the app version, the planner prompt version, the commit, and the judge's
+model and prompt version.
+
+To score the tool calls of an evaluation that already ran, for example after a
+change to the judge's prompt, run the judge alone. It costs only the judge's
+LLM calls, writes a new judge file per run and uploads a new experiment:
+
+```bash
+PYTHONPATH=src poetry run python evals/score_saved_runs.py <evaluation_id>
+```
 
 ## Development
 

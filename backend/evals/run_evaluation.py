@@ -19,11 +19,17 @@ from compare_langsmith_with_s3 import (
     MAX_WAIT_SECONDS,
     check_and_save,
     list_warnings,
+    read_tracing_project,
 )
 from dotenv import load_dotenv
 from langsmith import Client
 from pydantic import BaseModel
-from solantis_adapter import SolantisRunError, read_run_usage
+from solantis_adapter import (
+    SolantisRunError,
+    read_run_usage,
+    read_tool_calls,
+)
+from solantis_adapter import settings as eval_settings
 from solantis_evals.cli import (
     RunProgress,
     print_failed_checks,
@@ -35,8 +41,20 @@ from solantis_evals.cli import (
 from solantis_evals.config import EvalConfig, load_config
 from solantis_evals.errors import ConfigError
 from solantis_evals.harness import EvalResult, evaluate
+from tool_call_scores import (
+    QUESTION_ACCEPTABLE,
+    QUESTION_GOLD,
+    GoldFileMismatchError,
+    GoldToolCalls,
+    JudgeRecord,
+    RunToolCallScores,
+    load_gold_files,
+    save_judge_record,
+    score_tool_calls,
+)
 
 from solantis_mvp.worker.config import settings
+from solantis_mvp.worker.helpers.llm_config import get_judge_llm
 
 BACKEND_DIR = Path(__file__).parents[1]
 CONFIG_PATH = Path(__file__).with_name('config.yaml')
@@ -56,10 +74,14 @@ SCORE_COLUMNS = [
     'adapter_metadata_planning_seconds',
     'adapter_metadata_execution_cost_usd',
     'adapter_metadata_execution_seconds',
+    'adapter_metadata_rejected_plans',
 ]
+# the tool call sequence match as a score, so runs can be sorted by it
+SEQUENCE_MATCH_SCORES = {'gold': 1.0, 'acceptable': 0.5, 'no_match': 0.0}
 # the scores of an experiment where a lower value is better, so LangSmith
 # doesn't color a cheap or fast run as bad
 LOWER_IS_BETTER_SCORES = [
+    'fabrication',
     'cost_usd',
     'total_cost_usd',
     'planning_cost_usd',
@@ -67,6 +89,10 @@ LOWER_IS_BETTER_SCORES = [
     'adapter_seconds',
     'planning_seconds',
     'execution_seconds',
+    'judge_cost_usd',
+    'rejected_plans',
+    'no_match_tool_calls',
+    'judge_cant_tell_answers',
 ]
 # the run id at the start of a failed run's error, e.g.
 # 'SolantisRunError: run 0b9c1f3e-...: The plan could not be carried out.'
@@ -87,15 +113,33 @@ class RunSpending(BaseModel):
     cost_usd: float | None
     # False when the run cost more than cost_usd says
     cost_is_complete: bool
+    # what the tool call judge cost for this run; None when it wasn't asked
+    # or its model has no known price
+    judge_cost_usd: float | None = None
 
 
 class Spending(BaseModel):
     """What an evaluation cost, failed runs included."""
 
     evaluation_id: str
-    # the known costs of all runs, with the decimals LangSmith can store
+    # the known costs of all runs and of their judge calls, with the
+    # decimals LangSmith can store
     total_cost_usd: float
     runs: list[RunSpending]
+
+
+def save_spending(evaluation_dir: str, spending: Spending) -> None:
+    """Save what an evaluation cost in its results folder.
+
+    Args:
+        evaluation_dir: The evaluation's results folder.
+        spending: What the evaluation cost.
+
+    Returns:
+        None.
+    """
+    with fsspec.open(f'{evaluation_dir}/spending.json', 'w') as file:
+        file.write(spending.model_dump_json(indent=2))
 
 
 def find_run_id(run: dict[str, Any]) -> str | None:
@@ -171,13 +215,194 @@ def evaluate_and_save_spending(
         total_cost_usd=round(total_cost_usd, SCORE_DECIMALS),
         runs=runs,
     )
-    with fsspec.open(f'{result.evaluation_dir}/spending.json', 'w') as file:
-        file.write(spending.model_dump_json(indent=2))
+    save_spending(result.evaluation_dir, spending)
     return result, spending
 
 
+def score_runs_tool_calls(
+    result: EvalResult,
+    spending: Spending,
+    gold_files: dict[str, GoldToolCalls | None],
+    prompt_version: str,
+) -> list[RunToolCallScores | None]:
+    """Score the tool calls of every run, save the judge's file in each run's
+    folder, and add the judge's cost to the spending record.
+
+    Args:
+        result: The evaluation's result.
+        spending: What the evaluation cost; the judge's costs are added.
+        gold_files: Per test case folder its gold file, or None.
+        prompt_version: The version of the judge's prompt, e.g. '0'.
+
+    Returns:
+        Per run its tool call scores, in the order of the runs; None for a
+        run the API never started or whose tool calls were not saved.
+    """
+    all_scores: list[RunToolCallScores | None] = []
+    for run, run_spending in zip(
+        result.run_results_df.to_dicts(), spending.runs, strict=True
+    ):
+        tool_calls = None
+        # the runs are paid for, so an S3 error costs only this run's scores
+        try:
+            if run_spending.run_id is not None:
+                tool_calls = read_tool_calls(run_spending.run_id)
+        except ClientError as error:
+            print(
+                f'⚠️  The tool calls of run {run_spending.run_id} could '
+                f'not be read: {error}'
+            )
+        if run_spending.run_id is None or tool_calls is None:
+            all_scores.append(None)
+            continue
+        scores = score_tool_calls(
+            run_spending.run_id,
+            tool_calls,
+            gold_files[run['test_case']],
+            prompt_version,
+        )
+        if scores.judge is not None:
+            # the folder solantis-evals saved the run's results in, e.g.
+            # <evaluation_dir>/runs/rental_listings/v0/run_1; a saved
+            # evaluation read from S3 brings the folder it found
+            run_dir = run.get('run_dir') or (
+                f'{result.evaluation_dir}/runs/'
+                f'{shorten_test_case(run["test_case"])}/'
+                f'run_{run["run_number"]}'
+            )
+            save_judge_record(run_dir, scores.judge)
+            # a run scored again, e.g. by a new prompt version, adds the new
+            # judge call's cost to what was already paid
+            if scores.judge.cost_usd is not None:
+                run_spending.judge_cost_usd = round(
+                    (run_spending.judge_cost_usd or 0.0)
+                    + scores.judge.cost_usd,
+                    SCORE_DECIMALS,
+                )
+        all_scores.append(scores)
+    total_cost_usd = sum(
+        (run.cost_usd or 0.0) + (run.judge_cost_usd or 0.0)
+        for run in spending.runs
+    )
+    spending.total_cost_usd = round(total_cost_usd, SCORE_DECIMALS)
+    return all_scores
+
+
+def find_trace_urls(spending: Spending) -> list[dict[str, str]]:
+    """Find the LangSmith links to each run's planning and execution traces.
+
+    Args:
+        spending: What the evaluation cost, with each run's id.
+
+    Returns:
+        Per run, in the order of the runs, its links by trace name, e.g.
+        {'planning_trace': 'https://...'}; empty without tracing.
+    """
+    project = read_tracing_project(Client())
+    all_urls = []
+    for run in spending.runs:
+        usage = None if run.run_id is None else read_run_usage(run.run_id)
+        urls = {}
+        if project is not None and usage is not None:
+            for name, trace_id in (
+                ('planning_trace', usage.planning_trace_id),
+                ('execution_trace', usage.execution_trace_id),
+            ):
+                if trace_id is not None:
+                    urls[name] = (
+                        f'{project.url}/r/{trace_id}?trace_id={trace_id}'
+                    )
+        all_urls.append(urls)
+    return all_urls
+
+
+def list_judge_reasons(judge: JudgeRecord) -> list[str]:
+    """List each "no" and "cant_tell" of the judge with its reason.
+
+    Args:
+        judge: The judge's record of one run.
+
+    Returns:
+        One line per answer, e.g. 'call 3: no, repeats call 1'.
+    """
+    covers_gold = any(
+        question.question == QUESTION_GOLD and question.answer == 'yes'
+        for question in judge.questions
+    )
+    lines = []
+    for question in judge.questions:
+        # question 3 is answered "no" on purpose when a gold sequence is
+        # covered, so its "no" says nothing then
+        skipped = question.answer in ('yes', 'gold', 'acceptable') or (
+            question.question == QUESTION_ACCEPTABLE and covers_gold
+        )
+        if skipped:
+            continue
+        subject = (
+            'sequence'
+            if question.tool_call_position is None
+            else f'call {question.tool_call_position}'
+        )
+        lines.append(f'{subject}: {question.answer}, {question.reason}')
+    return lines
+
+
+def build_tool_call_score_rows(
+    scores: RunToolCallScores | None,
+) -> list[dict[str, Any]]:
+    """Build a run's tool call scores as LangSmith scores.
+
+    Args:
+        scores: The run's tool call scores, or None.
+
+    Returns:
+        The scores in the form of an experiment row, the judge's reasons
+        for a "no" or "cant_tell" as the comments; empty for None.
+    """
+    rows: list[dict[str, Any]] = []
+    if scores is None:
+        return rows
+    rows.append({'key': 'rejected_plans', 'score': scores.rejected_plans})
+    judge = scores.judge
+    if judge is None:
+        return rows
+    # each "no" and "cant_tell" with its reason, e.g. 'call 3: no, repeats
+    # call 1'
+    reasons = '\n'.join(list_judge_reasons(judge))
+    match = judge.scores.tool_call_sequence_match
+    rows += [
+        {
+            'key': 'tool_call_sequence_match',
+            'score': SEQUENCE_MATCH_SCORES[match],
+            'value': match,
+            'comment': reasons or None,
+        },
+        {
+            'key': 'no_match_tool_calls',
+            'score': judge.scores.no_match_tool_calls,
+            'comment': reasons or None,
+        },
+        {
+            'key': 'judge_cant_tell_answers',
+            'score': judge.scores.judge_cant_tell_answers,
+        },
+    ]
+    if judge.cost_usd is not None:
+        rows.append(
+            {
+                'key': 'judge_cost_usd',
+                'score': round(judge.cost_usd, SCORE_DECIMALS),
+            }
+        )
+    return rows
+
+
 def build_experiment(
-    result: EvalResult, spending: Spending, label: dict[str, str]
+    result: EvalResult,
+    spending: Spending,
+    label: dict[str, str],
+    all_tool_call_scores: list[RunToolCallScores | None],
+    trace_urls: list[dict[str, str]],
 ) -> dict[str, Any]:
     """Build what LangSmith stores as one experiment.
 
@@ -185,13 +410,20 @@ def build_experiment(
         result: The evaluation's result.
         spending: What the evaluation cost.
         label: The versions that were evaluated, e.g. {'commit': '18df5ca'}.
+        all_tool_call_scores: Per run its tool call scores, or None.
+        trace_urls: Per run the links to its traces, e.g.
+            {'planning_trace': 'https://...'}.
 
     Returns:
         The body of LangSmith's request to upload an experiment.
     """
     rows = []
-    for run, run_spending in zip(
-        result.run_results_df.to_dicts(), spending.runs, strict=True
+    for run, run_spending, run_scores, run_trace_urls in zip(
+        result.run_results_df.to_dicts(),
+        spending.runs,
+        all_tool_call_scores,
+        trace_urls,
+        strict=True,
     ):
         values = {
             name.removeprefix('adapter_metadata_'): run.get(name)
@@ -199,18 +431,29 @@ def build_experiment(
         }
         values['cost_usd'] = run_spending.cost_usd
         test_case = shorten_test_case(run['test_case'])
+        scores = [
+            {'key': name, 'score': round(float(value), SCORE_DECIMALS)}
+            for name, value in values.items()
+            if value is not None
+        ]
+        # the judge's scores, and the rejected plans counted again from the
+        # saved tool calls, which replace the adapter's count
+        tool_call_rows = build_tool_call_score_rows(run_scores)
+        tool_call_keys = {row['key'] for row in tool_call_rows}
+        scores = [
+            score for score in scores if score['key'] not in tool_call_keys
+        ] + tool_call_rows
         rows.append(
             {
                 # all runs of a test case share a row, in every experiment
                 'row_id': str(uuid5(NAMESPACE_URL, run['test_case'])),
                 'run_name': f'{test_case} run {run["run_number"]}',
                 'inputs': {'test_case': test_case},
-                'actual_outputs': {'run_id': run_spending.run_id},
-                'evaluation_scores': [
-                    {'key': name, 'score': round(float(value), SCORE_DECIMALS)}
-                    for name, value in values.items()
-                    if value is not None
-                ],
+                'actual_outputs': {
+                    'run_id': run_spending.run_id,
+                    **run_trace_urls,
+                },
+                'evaluation_scores': scores,
                 'start_time': run['harness_started_at'].isoformat(),
                 'end_time': run['harness_finished_at'].isoformat(),
                 'error': '; '.join(run['errors']) or None,
@@ -306,6 +549,54 @@ def print_runs(result: EvalResult, spending: Spending) -> None:
         print(reason)
 
 
+def print_tool_call_scores(
+    result: EvalResult,
+    all_tool_call_scores: list[RunToolCallScores | None],
+) -> None:
+    """Print each run's tool call scores, every "no" and "cant_tell" of the
+    judge with its reason, and why a run has no judge scores.
+
+    Args:
+        result: The evaluation's result.
+        all_tool_call_scores: Per run its tool call scores, or None.
+
+    Returns:
+        None.
+    """
+    rows = []
+    lines = []
+    for run, scores in zip(
+        result.run_results_df.to_dicts(), all_tool_call_scores, strict=True
+    ):
+        name = f'{shorten_test_case(run["test_case"])} run {run["run_number"]}'
+        if scores is None:
+            lines.append(f'⚠️  {name}: its tool calls were not saved')
+            continue
+        judge = scores.judge
+        cells: dict[str, str] = {
+            'Run': name,
+            'Sequence match': '?',
+            'No match calls': '?',
+            "Can't tell": '?',
+            'Rejected plans': str(scores.rejected_plans),
+            'Judge cost': '?',
+        }
+        if judge is not None:
+            cells['Sequence match'] = judge.scores.tool_call_sequence_match
+            cells['No match calls'] = str(judge.scores.no_match_tool_calls)
+            cells["Can't tell"] = str(judge.scores.judge_cant_tell_answers)
+            if judge.cost_usd is not None:
+                cells['Judge cost'] = f'${judge.cost_usd:.4f}'
+            lines += [f'{name}, {line}' for line in list_judge_reasons(judge)]
+        if scores.warning is not None:
+            lines.append(f'⚠️  {name}: {scores.warning}')
+        rows.append(cells)
+    if rows:
+        print_table(pl.DataFrame(rows))
+    for line in lines:
+        print(line)
+
+
 def parse_arguments() -> argparse.Namespace:
     """Read the command line.
 
@@ -376,10 +667,14 @@ def main() -> None:
         print(f'Set in backend/.env first: {", ".join(missing_settings)}')
         sys.exit(2)
 
+    prompt_version = eval_settings.eval_judge_prompt_version
     label = {
         'app_version': settings.app_version,
         'planner_prompt_version': settings.planner_system_prompt_version,
         'commit': run_git('rev-parse', '--short', 'HEAD'),
+        # only evaluations scored by the same judge can be compared
+        'judge_model': get_judge_llm().model,
+        'judge_prompt_version': prompt_version,
     }
     try:
         config = load_config(CONFIG_PATH)
@@ -408,12 +703,19 @@ def main() -> None:
         config = EvalConfig.model_validate(
             config.model_dump() | changed_settings
         )
+        # checked before the first paid run
+        gold_files = load_gold_files(config.test_cases)
         result, spending = evaluate_and_save_spending(
             config, resume_dir=arguments.resume
         )
-    except ConfigError as error:
+    except (ConfigError, GoldFileMismatchError) as error:
         print(f'The evaluation could not start: {error}')
         sys.exit(2)
+
+    all_tool_call_scores = score_runs_tool_calls(
+        result, spending, gold_files, prompt_version
+    )
+    save_spending(result.evaluation_dir, spending)
 
     # all runs share the time to wait for their traces
     deadline = time.monotonic() + MAX_WAIT_SECONDS
@@ -423,7 +725,13 @@ def main() -> None:
                 print(warning)
     try:
         experiment_url = upload_experiment(
-            build_experiment(result, spending, label)
+            build_experiment(
+                result,
+                spending,
+                label,
+                all_tool_call_scores,
+                find_trace_urls(spending),
+            )
         )
         print(f'\nLangSmith: {experiment_url}')
     except (httpx.HTTPError, *LANGSMITH_ERRORS) as error:
@@ -432,6 +740,7 @@ def main() -> None:
     print_test_cases(result)
     print_failed_checks(result, config.thresholds)
     print_runs(result, spending)
+    print_tool_call_scores(result, all_tool_call_scores)
     print_verdict(result, config.min_generalization_rate)
     incomplete_runs = [run for run in spending.runs if not run.cost_is_complete]
     if incomplete_runs:

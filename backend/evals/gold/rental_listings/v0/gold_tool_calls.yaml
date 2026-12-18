@@ -1,0 +1,88 @@
+dataset: rental_listings
+version: v0
+# the day the owner approved the file
+approved_on: 2026-12-18
+# the run the draft started from
+drafted_from_run: c3d3466d-0684-46ab-9da0-db5784a23855
+
+# the best sequence we know: the fewest calls that give a correct plan
+gold:
+  - name: copies the state and joins the monthly rent
+    why_gold: >-
+      Four calls prove both steps. The source's columns and keys come with the
+      list of sources, so no call explores the source first.
+    calls:
+      - &explore_missing
+        tool: explore_missing_cells
+        arguments:
+          columns: [state, listed_rent_usd]
+          missing: any
+        purpose: See why values are missing, both columns in one call.
+      - &list_sources
+        tool: list_sources
+        arguments: {}
+        purpose: >-
+          See the sources' sizes and likely key columns, as the planner's
+          instructions ask before it explores a source.
+      - &state_lookup
+        tool: check_target_lookup_step
+        arguments:
+          target_columns: [state]
+          key_columns: [zip]
+        purpose: Prove that state can be copied from rows with the same zip.
+      - &rent_join
+        tool: check_source_join_step
+        arguments:
+          target_columns: [listed_rent_usd]
+          target_key_columns: [listing_id]
+          source_handle: surveyor_rent_log.parquet
+          source_key_columns: [listing_id]
+          source_columns: [monthly_rent_usd_exact]
+        purpose: >-
+          Prove that the rent can be joined from the survey's monthly rent.
+
+# other sequences that are fine, though a gold one is better
+acceptable:
+  - name: explores the source's and the target's columns first
+    why_acceptable: >-
+      The planner's instructions ask it to explore the target and each source
+      before it checks a step. One call per source for its key and fill
+      columns, and one call for the target's columns, each made once, is fine
+      when it shows something the earlier calls didn't. A run may make one or
+      both of them.
+    calls:
+      - *explore_missing
+      - *list_sources
+      - tool: explore_source_columns
+        arguments:
+          source_handle: surveyor_rent_log.parquet
+          columns: [listing_id, monthly_rent_usd_exact, annual_rent_usd_exact]
+        purpose: >-
+          See that listing_id is unique, and which rent column looks like the
+          target's rents: the monthly rent is unique per listing, the yearly
+          rent is not.
+      - tool: explore_target_columns
+        arguments:
+          columns: [state, zip, listed_rent_usd]
+        purpose: >-
+          See that the few zips map to few states, which suggests state
+          follows from zip, and how the target writes its rents.
+      - *state_lookup
+      - *rent_join
+
+  - name: joins the yearly rent divided by 12
+    why_acceptable: >-
+      The yearly rent divided by 12 gives the same two values. It is not ideal,
+      because the survey has the monthly rent itself.
+    calls:
+      - *explore_missing
+      - *list_sources
+      - *state_lookup
+      - tool: check_source_join_step
+        arguments:
+          target_columns: [listed_rent_usd]
+          target_key_columns: [listing_id]
+          source_handle: surveyor_rent_log.parquet
+          source_key_columns: [listing_id]
+          source_columns: [annual_rent_usd_exact]
+        purpose: Prove that the rent can be joined from the yearly rent.
