@@ -126,12 +126,13 @@ def measure_run_complexity(
     report = missing_value_report
     strategies: list[str] = sorted({step.strategy for step in steps})
     # each web lookup step sends the requests its current check counted; a
-    # step of a forced plan without a passing check counts none
+    # step of a forced plan without a passing check, or a check saved before
+    # the count existed (a run paused across a deploy), counts none
     web_requests = 0
     for step in steps:
         check = find_step_check(step, plan_context)
         if step.strategy == 'web_lookup' and check is not None:
-            web_requests += check['web_requests']
+            web_requests += check.get('web_requests', 0)
     complexity = RunComplexity(
         dataset=DatasetComplexity(
             columns_to_fill=len(report.columns),

@@ -81,6 +81,7 @@ SEQUENCE_MATCH_SCORES = {'gold': 1.0, 'acceptable': 0.5, 'no_match': 0.0}
 # the scores of an experiment where a lower value is better, so LangSmith
 # doesn't color a cheap or fast run as bad
 LOWER_IS_BETTER_SCORES = [
+    'fabrication',
     'cost_usd',
     'total_cost_usd',
     'planning_cost_usd',
@@ -241,11 +242,16 @@ def score_runs_tool_calls(
     for run, run_spending in zip(
         result.run_results_df.to_dicts(), spending.runs, strict=True
     ):
-        tool_calls = (
-            None
-            if run_spending.run_id is None
-            else read_tool_calls(run_spending.run_id)
-        )
+        tool_calls = None
+        # the runs are paid for, so an S3 error costs only this run's scores
+        try:
+            if run_spending.run_id is not None:
+                tool_calls = read_tool_calls(run_spending.run_id)
+        except ClientError as error:
+            print(
+                f'⚠️  The tool calls of run {run_spending.run_id} could '
+                f'not be read: {error}'
+            )
         if run_spending.run_id is None or tool_calls is None:
             all_scores.append(None)
             continue

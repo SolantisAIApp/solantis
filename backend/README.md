@@ -176,7 +176,7 @@ poetry run python evals/run_evaluation.py --dataset rental_listings --runs 1
 | --- | --- |
 | `--dataset` | Runs only this dataset. Without it, all datasets in `evals/config.yaml` run. |
 | `--runs` | The number of runs per dataset. Without it, `runs_per_test_case` in `evals/config.yaml` counts. |
-| `--resume` | Continues an interrupted evaluation. Takes its results folder, with the same `--dataset`, `--runs` and commit it was started with. |
+| `--resume` | Continues an interrupted evaluation. Takes its results folder, with the same `--dataset`, `--runs` and commit it was started with. The judge scores every run of the evaluation again, and `spending.json` holds only the cost of that last judging. |
 
 For each run, `evals/solantis_adapter.py` uploads the dataset to the API,
 approves the plan and downloads the filled table. A run fails if Solantis
