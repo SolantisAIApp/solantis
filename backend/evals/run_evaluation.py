@@ -13,6 +13,7 @@ from uuid import NAMESPACE_URL, uuid5
 import fsspec  # type: ignore[import-untyped]
 import httpx
 import polars as pl
+from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 from compare_langsmith_with_s3 import (
     LANGSMITH_ERRORS,
     MAX_WAIT_SECONDS,
@@ -139,7 +140,13 @@ def evaluate_and_save_spending(
     runs = []
     for run in result.run_results_df.to_dicts():
         run_id = find_run_id(run)
-        usage = None if run_id is None else read_run_usage(run_id)
+        usage = None
+        # the runs are paid for, so an S3 error costs only this run's cost,
+        # not the whole spending record
+        try:
+            usage = None if run_id is None else read_run_usage(run_id)
+        except ClientError as error:
+            print(f'❗ The cost of run {run_id} could not be read: {error}')
         cost_usd = (
             None
             if usage is None or usage.cost_usd is None
@@ -391,6 +398,13 @@ def main() -> None:
                 for path in config.test_cases
                 if path.split('/')[-2] == arguments.dataset
             ]
+            if not changed_settings['test_cases']:
+                names = [path.split('/')[-2] for path in config.test_cases]
+                print(
+                    f'No dataset {arguments.dataset} in evals/config.yaml. '
+                    f'Its datasets: {", ".join(names)}'
+                )
+                sys.exit(2)
         config = EvalConfig.model_validate(
             config.model_dump() | changed_settings
         )

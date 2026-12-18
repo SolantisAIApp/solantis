@@ -194,19 +194,17 @@ def download_table(run_id: str, result: RunResult, output_dir: str) -> str:
     if result.result_parquet_url is None:
         raise SolantisRunError(run_id, 'ended without a filled table')
     output_path = Path(output_dir) / 'filled.parquet'
-    with (
-        httpx.stream(
-            'GET', result.result_parquet_url, timeout=REQUEST_TIMEOUT_SECONDS
-        ) as response,
-        output_path.open('wb') as file,
-    ):
+    with httpx.stream(
+        'GET', result.result_parquet_url, timeout=REQUEST_TIMEOUT_SECONDS
+    ) as response:
         # the error of raise_for_status() would hold the signed download link
         if response.is_error:
             raise SolantisRunError(
                 run_id, f'download failed with HTTP {response.status_code}'
             )
-        for chunk in response.iter_bytes():
-            file.write(chunk)
+        with output_path.open('wb') as file:
+            for chunk in response.iter_bytes():
+                file.write(chunk)
     return str(output_path)
 
 
