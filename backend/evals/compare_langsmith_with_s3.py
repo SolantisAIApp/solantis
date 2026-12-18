@@ -506,7 +506,9 @@ async def check_run(run_id: str, deadline: float) -> LangSmithCheck:
     )
 
     # a trace arrives in parts, so a difference can just mean that a part is
-    # still missing. Compare again until everything matches or time is up
+    # still missing. Compare again until everything matches, two reads in a
+    # row find the same values, or time is up
+    previous_rows: list[CheckRow] | None = None
     while True:
         read_error = ''
         try:
@@ -525,8 +527,11 @@ async def check_run(run_id: str, deadline: float) -> LangSmithCheck:
         everything_matches = has_all_traces and all(
             row.matches for row in check.rows
         )
-        if everything_matches or time.monotonic() > deadline:
+        nothing_changed = has_all_traces and check.rows == previous_rows
+        if everything_matches or nothing_changed or time.monotonic() > deadline:
             break
+        if has_all_traces:
+            previous_rows = check.rows
         await asyncio.sleep(SECONDS_BETWEEN_TRIES)
 
     if not has_all_traces:
@@ -578,13 +583,15 @@ def list_warnings(check: LangSmithCheck) -> list[str]:
         check: The result of comparing a run.
 
     Returns:
-        The warnings, e.g. ['⚠️ Run {run_id}, run, input tokens: S3 has 8000,
+        The warnings, e.g. ['❗ Run {run_id}, run, input tokens: S3 has 8000,
         LangSmith has 9000']; empty when everything matches.
     """
     if check.not_checked_reason:
-        return [f'⚠️ Run {check.run_id} not checked: {check.not_checked_reason}']
+        return [
+            f'❗ Run {check.run_id} not checked: {check.not_checked_reason}'
+        ]
     warnings = [
-        f'⚠️ Run {check.run_id}, {row.trace}, {describe_difference(row)}'
+        f'❗ Run {check.run_id}, {row.trace}, {describe_difference(row)}'
         for row in check.rows
         if not row.matches
     ]
