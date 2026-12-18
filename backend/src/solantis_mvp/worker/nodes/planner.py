@@ -22,6 +22,7 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     measure_node_runtime,
     record_llm_call,
     record_llm_calls_inside,
+    record_run_complexity,
 )
 from solantis_mvp.worker.helpers.execution_progress import (
     MAX_PREVIEW_ROWS,
@@ -44,6 +45,7 @@ from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.helpers.run_records import (
     ToolCallRecord,
     ToolCallStatus,
+    measure_run_complexity,
     record_tool_call,
     save_run_record,
 )
@@ -937,6 +939,17 @@ def _plan(
         # {EVAL_RECORDS_URI}/{run_id}/plan.json in S3: the evals compare this
         # plan with the test case's ground truth
         save_run_record(state.run_id, 'plan.json', enriched_plan)
+        # kept with the run's costs and saved in run_usage.json, so planning
+        # time and cost can be judged against how complex the work was
+        if state.missing_value_report is not None:
+            record_run_complexity(
+                measure_run_complexity(
+                    state.missing_value_report,
+                    sources_metadata,
+                    enriched_plan.steps,
+                    plan_context,
+                )
+            )
         planner_output: PlannerOutput = {'pending_plan': enriched_plan}
         # for the progress page's preview: the columns with gaps and the 8
         # rows the plan fills most. No rows if no step check recorded any;

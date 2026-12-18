@@ -2129,6 +2129,7 @@ def check_web_lookup_step(
             column: pl.col('solantis_idx').is_in(row_ids.implode())
             for column, row_ids in filled_row_ids.items()
         },
+        web_requests=request_count,
     )
     # the steps that passed so far, this one if it passed, and the values
     # they leave missing

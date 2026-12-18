@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from solantis_mvp.constants import TTL_SECONDS
 from solantis_mvp.redis.client import get_client
 from solantis_mvp.worker.config import checkpoint_redis_settings, settings
+from solantis_mvp.worker.schemas.run_complexity import RunComplexity
 
 log = logging.getLogger('solantis.graph')
 
@@ -101,6 +102,9 @@ class RunCosts(BaseModel):
     # the execution one also until execution starts
     planning_trace_id: Optional[str] = None
     execution_trace_id: Optional[str] = None
+    # how complex the dataset and the newest plan are; None until the
+    # planner node has made a plan
+    complexity: Optional[RunComplexity] = None
 
 
 # the current run's costs, one value per run; LangGraph copies the context
@@ -138,6 +142,23 @@ def stop_cost_recording() -> None:
     # store None for this context; _run_costs.get() then returns None, and
     # the recording functions skip recording
     _run_costs.set(None)
+
+
+def record_run_complexity(complexity: RunComplexity) -> None:
+    """Keep how complex the run's dataset and plan are with its costs.
+
+    The costs are saved at plan review and loaded when the run goes on, so
+    the values reach the run's end.
+
+    Args:
+        complexity: The values of the newest plan.
+
+    Returns:
+        None; nothing is kept when no run is being recorded.
+    """
+    run_costs = _run_costs.get()
+    if run_costs is not None:
+        run_costs.complexity = complexity
 
 
 def get_run_costs_key(run_id: str) -> str:
