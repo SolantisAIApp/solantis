@@ -56,6 +56,17 @@ SCORE_COLUMNS = [
     'adapter_metadata_execution_cost_usd',
     'adapter_metadata_execution_seconds',
 ]
+# the scores of an experiment where a lower value is better, so LangSmith
+# doesn't color a cheap or fast run as bad
+LOWER_IS_BETTER_SCORES = [
+    'cost_usd',
+    'total_cost_usd',
+    'planning_cost_usd',
+    'execution_cost_usd',
+    'adapter_seconds',
+    'planning_seconds',
+    'execution_seconds',
+]
 # the run id at the start of a failed run's error, e.g.
 # 'SolantisRunError: run 0b9c1f3e-...: The plan could not be carried out.'
 FAILED_RUN_PATTERN = re.compile(
@@ -215,6 +226,9 @@ def build_experiment(
 def upload_experiment(experiment: dict[str, Any]) -> str:
     """Upload an evaluation to LangSmith as one experiment.
 
+    LangSmith creates a setting for each new score on upload. Afterwards,
+    the cost and time scores are set to lower is better.
+
     Args:
         experiment: The request's body.
 
@@ -236,7 +250,15 @@ def upload_experiment(experiment: dict[str, Any]) -> str:
             request=response.request,
             response=response,
         )
-    project = Client().read_project(
+    client = Client()
+    for setting in client.list_feedback_configs(
+        feedback_key=LOWER_IS_BETTER_SCORES
+    ):
+        if not setting.is_lower_score_better:
+            client.update_feedback_config(
+                setting.feedback_key, is_lower_score_better=True
+            )
+    project = client.read_project(
         project_id=response.json()['experiment']['id']
     )
     return str(project.url)
