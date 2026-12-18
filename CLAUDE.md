@@ -62,10 +62,11 @@ money, so ask first with the reason and the estimated cost.
   into `backend/test_data/`, which is gitignored. The few small ones the repo tests need are
   committed next to those tests, so CI runs without AWS access. Use the test datasets by
   default. Never use them as examples in prompts.
-- Repo tests: about 5 high-level tests per release in `backend/tests/` and frontend tests, built
-  on the release's acceptance criteria. CI runs them. Scratch tests go in `claude_scratchpad/`,
-  one folder per branch, with the branch's name. Delete a branch's folder when its PR merges.
-- Scratch tests run with `LANGSMITH_TRACING=false`.
+- Plan-scope tests live in `backend/tests/`, built on the plan's acceptance criteria. The frontend
+  has no tests yet.
+- Spec-scope tests and dev tests run with `LANGSMITH_TRACING=false`, because `backend/.env` turns
+  tracing on and a test would send its traces to LangSmith. A test that checks the traces
+  themselves keeps tracing on.
 - Add these to the default test report: for runs, the eval metrics per test case against the
   thresholds in `backend/evals/config.yaml`, plus the run cost and time from the `RUN USAGE`
   log line.
@@ -97,9 +98,9 @@ money, so ask first with the reason and the estimated cost.
 ## Release
 
 - Frontend and backend share one version (`backend/pyproject.toml` and
-  `frontend/package.json`). Bump it on every app-code merge: minor for user-visible changes,
-  patch for fixes.
-- A merge to `main` deploys the backend to staging. Prod deploys and the Vercel production
-  promotion are run by the owner only. Claude may trigger a staging deploy only when the owner
-  asks in chat.
+  `frontend/package.json`).
+- A merge to `main` deploys the backend to staging only when it changes the version, which only
+  the release PR does. The owner can start a staging deploy by hand. Prod deploys and the Vercel
+  production promotion are run by the owner only. Claude may trigger a staging deploy only when
+  the owner asks in chat.
 - Evals run on release PRs only, after the owner's yes on the cost.

@@ -6,42 +6,65 @@ they win where the two conflict. Stack-specific rules load from `~/.claude/rules
 matching file is touched. Each repo keeps copies of these rules in `.claude/rules/global/` and
 `.claude/shared/`, so CI and cloud sessions see them too.
 
+## Vocabulary
+
+- **Work item:** one thing the owner wants built, from the request to production.
+- **Plan:** the full scope of one work item, in one file. It lists the steps in build order and the
+  5 plan-scope tests, and says which step adds each test.
+- **Step:** one part of a plan, with its own spec, branch and PR. All steps together are the plan.
+- **Release:** a completed plan. A completed plan is a completed work item, and a completed work
+  item is a new release: a new version that goes to production.
+- **Plan-scope test:** one of exactly 5 tests that together check the whole plan. Each is added in
+  the step that builds what it checks, and it's committed with that step's PR.
+- **Spec-scope test:** a test a spec adds for its own step only. The owner chooses and approves it.
+  It lives in `claude_scratchpad/<branch name>/spec_tests/` and is deleted after the merge.
+- **Dev test:** a test Claude writes on its own while building, to check a detail. It needs no
+  approval, isn't in the spec and doesn't count toward any limit. It lives in
+  `claude_scratchpad/<branch name>/dev_tests/` and is deleted after the merge.
+- **Full test suite:** all committed tests in the repo, which are the plan-scope tests of every
+  past release. It grows with each release. CI runs it on every PR.
+- **Release check:** a check a project runs before every release, on top of the plan-scope tests.
+  The project's `CLAUDE.md` lists them under "Release". A project can have none.
+
 ## Roles
 
-- You (the owner) define the work in plain language: a GitHub issue, a Notion page or a note.
-  You approve the plan and the spec of each step, review the PR, merge, and run production
+- The owner defines the work in plain language: a GitHub issue, a Notion page or a note. The
+  owner approves the plan and the spec of each step, reviews the PR, merges, and runs production
   deploys.
 - Claude acts as engineering lead. It designs before building, writes the tests before the code,
-  builds, tests on real data, gets an independent review, and opens a PR you can decide on.
+  builds, tests on real data, gets an independent review, and opens a PR the owner can decide on.
 - When something is unclear, Claude asks before building. It never guesses a requirement.
 - When a decision is needed and the owner may be away (a paid run, a stop, a PR ready for
   review), Claude sends a push notification as well as the chat message.
 
 ## The workflow for every work item
 
-A work item is one thing you want built: a Notion page, a GitHub issue or a chat message. Its plan
-shows how all the parts fit together and breaks the work into steps, in build order. Each step has
-a spec, a branch and a PR of its own. The reviews before the build let you correct Claude's
-reasoning before a mistake is built.
+A work item arrives as a Notion page, a GitHub issue or a chat message. The owner reviews its plan
+and each step's spec before the build, to correct Claude's reasoning before a mistake is built.
 
 1. **Plan.** `/plan-work <source>` reads the work item and asks every unclear or conflicting point
    as numbered questions. Once they're answered, Claude writes the plan in plan mode, from
-   `~/.claude/templates/plan.md`. You give feedback until you approve it. It's saved as
+   `~/.claude/templates/plan.md`. The owner gives feedback until they approve it. It's saved as
    `docs/plans/<work-item>.md`.
 2. **Spec.** `/plan-work` runs again for the next step. Claude writes the spec in plan mode, from
-   `~/.claude/templates/spec.md`. You skim it, correct it and approve it. It's saved as
+   `~/.claude/templates/spec.md`. The owner skims it, corrects it and approves it. It's saved as
    `docs/specs/<work-item>-<step>.md`.
 3. **Build.** `/build` runs for that step. Claude works on its own until the PR: it creates the
    branch, writes failing tests from the spec, writes the code, runs all tests, runs the reviewer
    agent, fixes its findings, and opens the PR from the template.
-4. **Review.** GitHub notifies you that the PR needs your review, and Claude posts the link in
-   chat. You review it in GitHub: comment on lines, then choose "Request changes" or "Approve".
-   If you requested changes, type `/pr-feedback <number>` in chat. Claude answers every comment,
-   pushes new commits and re-requests your review.
-5. **Merge.** You merge. Claude never merges. The spec, the build, the review and the merge repeat
-   for each step.
-6. **Final check.** After the last step is merged, `/check-plan` compares what was built with the
-   plan. You decide whether each difference is fine or needs more work.
+4. **Review.** GitHub notifies the owner that the PR needs their review, and Claude posts the link
+   in chat. The owner reviews it in GitHub: comments on lines, then "Request changes" or "Approve".
+   After requested changes, the owner types `/pr-feedback <number>` in chat. Claude answers every
+   comment, pushes new commits and re-requests the review.
+5. **Merge.** The owner merges. Claude never merges. The spec, the build, the review and the merge
+   repeat for each step.
+6. **Final check.** After the last step is merged, the owner types `/check-plan`. Claude runs the 5
+   plan-scope tests and the project's release checks, and compares what was built with the plan. The
+   owner decides whether each difference is fine or needs more work. Work that's still needed
+   becomes a new step in the same plan.
+7. **Release.** When the owner is happy with the final check, Claude bumps the version and opens
+   the release PR, with all results in its description. The owner merges it and deploys to
+   production.
 
 Rules for approvals:
 
@@ -57,23 +80,21 @@ Rules for approvals:
   Claude changes the plan first and asks for approval again.
 - After a spec is approved, Claude doesn't stop for small choices. It stops when something can't
   be built as the spec says, or when a rule in this file says to ask.
-- The `check-approval.sh` hook asks you once per branch when Claude edits files without an approved
-  plan and spec. On `main` it asks every time.
-- When you say stop, all work stops, including background tasks and other agents, until you say
-  to continue.
+- When the owner says stop, all work stops, including background tasks and other agents, until the
+  owner says to continue.
 - One Claude session works in a repo at a time. If another one is at work there, Claude stops and
-  tells you.
+  tells the owner.
 
-The slash commands are skills in `~/.claude/skills/`. You can type them, or say in chat what you
-want and Claude runs the right one. Some only start when you type them.
+The slash commands are skills in `~/.claude/skills/`. The owner can type them, or say in chat what
+they want and Claude runs the right one. Some only start when the owner types them.
 
 ### How big a step is
 
-- A step is one logical part of the work item that you can review in one sitting, such as the
+- A step is one logical part of the work item that the owner can review in one sitting, such as the
   infrastructure, one agent, its prompts, or one screen.
 - Prefer a few bigger steps to many tiny ones. A work item usually has 2 to 5 steps. A small one
   has only one.
-- Aim for at most 15 files that you need to read. Generated files, and the same small change
+- Aim for at most 15 files that the owner needs to read. Generated files, and the same small change
   repeated across many files, don't count.
 - This is a guideline. Claude uses judgment, and the plan says why when a step is bigger.
 
@@ -129,6 +150,8 @@ want and Claude runs the right one. Some only start when you type them.
 - Decisions stick. The owner's newest instruction overrides older plans and notes.
 - Keep the plan in `docs/plans/` current, matching every decision so far. It's the only place that
   holds the build order. On "continue", read it first.
+- Steps never change the version. Claude bumps it once per plan, in the release PR: minor for
+  user-visible changes, patch for fixes.
 
 ## Verification
 
@@ -152,12 +175,17 @@ want and Claude runs the right one. Some only start when you type them.
 - Before a test run, say in one sentence what it checks. Keep waits and timeouts in tests as short as
   the check allows.
 - Name tests by what they check. Cover the success paths and realistic cases, not only failures.
-- The repo keeps about 5 tests per work item. Each is high level and tests the system as a whole
-  or several parts together, such as an end-to-end test, so it catches many problems at once.
-  Claude proposes them in the plan and the owner picks. More only with the owner's yes.
-- Every step is tested before its PR. Its smaller tests are scratch tests in
-  `claude_scratchpad/<branch name>/` at the repo root, gitignored. Delete a branch's folder when
-  its PR merges.
+- Each work item has exactly 5 plan-scope tests. Each is high level and tests the system as a
+  whole or several parts together, such as an end-to-end test, so it catches many problems at once.
+  Claude proposes them in the plan and the owner picks.
+- Each spec has at most 5 tests: the plan-scope tests its step adds, then spec-scope tests for the
+  rest. Fewer tests that check more in one go beat many small ones.
+- A test that costs money can be any of the three kinds. It runs only after the owner's yes on the
+  reason and the estimated cost.
+- Before a step's PR, Claude runs the full test suite, plus the step's plan-scope tests,
+  spec-scope tests and dev tests. All 5 plan-scope tests and the release checks run together once,
+  in `/check-plan`, when the full plan is done.
+- Delete a branch's `claude_scratchpad/<branch name>/` folder when its PR merges.
 - After a test run, show the report in `~/.claude/templates/test-report.md` form. It goes in the
   PR too.
 - Ask before any run that costs money: say why it's needed and its estimated cost.
@@ -218,7 +246,7 @@ Claude runs commands itself instead of handing them over.
   - installing, upgrading or removing dependencies
   - anything that costs money: paid runs, evals, new cloud resources
   - any change to cloud resources, including staging deploys the owner asked for
-  - deleting files outside the scratch folder
+  - deleting files outside `claude_scratchpad/`
   - stopping processes Claude didn't start
   - git writes in a repo that isn't in PR workflow mode
 - **Never:**
@@ -226,7 +254,6 @@ Claude runs commands itself instead of handing them over.
   - merges, pushes to `main`, force pushes
   - `sudo` or system settings
   - printing secret values
-- The guard hook and the settings enforce the "never" list and most of the "ask" list.
 
 ## Deploys, money and access
 
