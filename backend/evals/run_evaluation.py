@@ -146,7 +146,7 @@ def evaluate_and_save_spending(
         try:
             usage = None if run_id is None else read_run_usage(run_id)
         except ClientError as error:
-            print(f'❗ The cost of run {run_id} could not be read: {error}')
+            print(f'⚠️  The cost of run {run_id} could not be read: {error}')
         cost_usd = (
             None
             if usage is None or usage.cost_usd is None
@@ -427,7 +427,7 @@ def main() -> None:
         )
         print(f'\nLangSmith: {experiment_url}')
     except (httpx.HTTPError, *LANGSMITH_ERRORS) as error:
-        print(f'❗ The scores were not uploaded to LangSmith: {error}')
+        print(f'⚠️  The scores were not uploaded to LangSmith: {error}')
 
     print_test_cases(result)
     print_failed_checks(result, config.thresholds)
@@ -436,7 +436,7 @@ def main() -> None:
     incomplete_runs = [run for run in spending.runs if not run.cost_is_complete]
     if incomplete_runs:
         print(
-            f'❗ The full cost of {len(incomplete_runs)} runs is not known, '
+            f'⚠️  The full cost of {len(incomplete_runs)} runs is not known, '
             'so the total is higher'
         )
     print(f'Total cost: ${spending.total_cost_usd:.4f}')

@@ -583,15 +583,15 @@ def list_warnings(check: LangSmithCheck) -> list[str]:
         check: The result of comparing a run.
 
     Returns:
-        The warnings, e.g. ['❗ Run {run_id}, run, input tokens: S3 has 8000,
+        The warnings, e.g. ['⚠️  Run {run_id}, run, input tokens: S3 has 8000,
         LangSmith has 9000']; empty when everything matches.
     """
     if check.not_checked_reason:
         return [
-            f'❗ Run {check.run_id} not checked: {check.not_checked_reason}'
+            f'⚠️  Run {check.run_id} not checked: {check.not_checked_reason}'
         ]
     warnings = [
-        f'❗ Run {check.run_id}, {row.trace}, {describe_difference(row)}'
+        f'⚠️  Run {check.run_id}, {row.trace}, {describe_difference(row)}'
         for row in check.rows
         if not row.matches
     ]
