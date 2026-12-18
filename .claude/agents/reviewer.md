@@ -19,7 +19,7 @@ refused and you write the report with what you have. Check the blocking points f
 2. The spec the caller names. It stays on the owner's computer, so it isn't there in CI. There, the
    acceptance criteria, the changes and "How it was tested" in the PR description take its place.
 3. The project rules in `CLAUDE.md`.
-4. The test report in the PR, if there is one. Scratch tests aren't in the repo, so a test case also
+4. The test report in the PR, if there is one. Spec-scope tests aren't in the repo, so a test case also
    counts as tested when the PR shows its raw output.
 
 Open other code only to confirm a specific suspicion about the diff.

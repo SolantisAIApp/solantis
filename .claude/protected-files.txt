@@ -1,7 +1,10 @@
 # Files Claude may only change with the owner's yes (the protect-files hook asks first).
 # New files are always allowed, so a new prompt version is a new file.
 backend/src/solantis_mvp/worker/prompts/**/*.md
-# Approved test files from each spec are added below when the spec is approved.
+# This list is committed, so every clone and session gets the same protection.
+# The next line covers every approved spec-scope test.
+claude_scratchpad/*/spec_tests/**
+# Plan-scope tests are added below by name when the step that adds them starts. They stay for good.
 
 # feat/record-runs-for-evals
 backend/tests/integration/test_run_records.py
