@@ -33,3 +33,8 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
         run: poetry run python tests/evals/test_solantis_adapter.py
+
+      - name: Test the tool call scores with a fixed judge reply
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend/src
+        run: poetry run python tests/evals/test_tool_call_scores.py
