@@ -31,7 +31,26 @@ env:
   SCALE_DOWN_DELAY_MINUTES: ${{ vars.STAGING_WORKER_SHUTDOWN_DELAY_MINUTES || 20 }}
 
 jobs:
+  # A release changes the app version, and only a release deploys. A run
+  # started by hand has no commit before it, so it always deploys.
+  check-version:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Compare the app version with the one before this push
+        id: compare
+        run: |
+          bash .github/scripts/check-version-changed.sh \
+            "${{ github.event.before }}" "${{ github.sha }}" >> $GITHUB_OUTPUT
+
   build-and-push:
+    needs: check-version
+    if: needs.check-version.outputs.changed == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:

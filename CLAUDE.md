@@ -99,7 +99,8 @@ money, so ask first with the reason and the estimated cost.
 
 - Frontend and backend share one version (`backend/pyproject.toml` and
   `frontend/package.json`).
-- A merge to `main` deploys the backend to staging. Prod deploys and the Vercel production
-  promotion are run by the owner only. Claude may trigger a staging deploy only when the owner
-  asks in chat.
+- A merge to `main` deploys the backend to staging only when it changes the version, which only
+  the release PR does. The owner can start a staging deploy by hand. Prod deploys and the Vercel
+  production promotion are run by the owner only. Claude may trigger a staging deploy only when
+  the owner asks in chat.
 - Evals run on release PRs only, after the owner's yes on the cost.
