@@ -70,7 +70,8 @@ class RunSpending(BaseModel):
     run_number: int
     # None when the API started no run
     run_id: str | None
-    # None when the worker saved no cost, or an LLM call had no known price
+    # with the decimals LangSmith can store; None when the worker saved no
+    # cost, or an LLM call had no known price
     cost_usd: float | None
     # False when the run cost more than cost_usd says
     cost_is_complete: bool
@@ -128,7 +129,11 @@ def evaluate_and_save_spending(
     for run in result.run_results_df.to_dicts():
         run_id = find_run_id(run)
         usage = None if run_id is None else read_run_usage(run_id)
-        cost_usd = None if usage is None else usage.cost_usd
+        cost_usd = (
+            None
+            if usage is None or usage.cost_usd is None
+            else round(usage.cost_usd, SCORE_DECIMALS)
+        )
         runs.append(
             RunSpending(
                 test_case=run['test_case'],
@@ -386,7 +391,7 @@ def main() -> None:
         )
         print(f'\nLangSmith: {experiment_url}')
     except (httpx.HTTPError, *LANGSMITH_ERRORS) as error:
-        print(f'⚠️ The scores were not uploaded to LangSmith: {error}')
+        print(f'❗ The scores were not uploaded to LangSmith: {error}')
 
     print_test_cases(result)
     print_failed_checks(result, config.thresholds)
@@ -395,7 +400,7 @@ def main() -> None:
     incomplete_runs = [run for run in spending.runs if not run.cost_is_complete]
     if incomplete_runs:
         print(
-            f'⚠️ The full cost of {len(incomplete_runs)} runs is not known, '
+            f'❗ The full cost of {len(incomplete_runs)} runs is not known, '
             'so the total is higher'
         )
     print(f'Total cost: ${spending.total_cost_usd:.4f}')
