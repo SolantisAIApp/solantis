@@ -5,3 +5,6 @@ backend/src/solantis_mvp/worker/prompts/**/*.md
 
 # feat/record-runs-for-evals
 backend/tests/integration/test_run_records.py
+
+# feat/connect-solantis-evals
+backend/tests/evals/test_solantis_adapter.py

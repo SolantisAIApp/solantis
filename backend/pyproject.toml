@@ -1,6 +1,6 @@
 [project]
 name = 'solantis-mvp'
-version = '0.4.2'
+version = '0.4.3'
 description = ''
 authors = [{name = 'alexahepburn', email = 'alexhosp.dev@gmail.com'}]
 readme = 'README.md'
@@ -20,6 +20,9 @@ flower = "^2.0.1"
 pandas-stubs = "^2.0.0"
 httpx = "^0.27.0"
 
+
+[tool.poetry.group.evals.dependencies]
+solantis-evals = {git = "https://github.com/SolantisAIApp/solantis-evals.git", rev = "50b61e4b8b1f472280d90a11b3ccc80918eb99a5"}
 
 [tool.poetry.dependencies]
 litellm = "<1.102"

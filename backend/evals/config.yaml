@@ -1,3 +1,19 @@
+# The settings of solantis-evals that differ from its defaults, which its
+# default_config.yaml explains.
 test_cases:
-  - s3://solantis-dev-evals-879753557329/offline/test_cases/crm_accounts/v0
   - s3://solantis-dev-evals-879753557329/offline/test_cases/positions_us_equities/v0
+  - s3://solantis-dev-evals-879753557329/offline/test_cases/rental_listings/v0
+adapter: solantis_adapter:fill_table
+results_dir: s3://solantis-dev-evals-879753557329/offline/results
+save_outputs: true
+# The results vary from run to run.
+runs_per_test_case: 3
+# Parallel runs slow each other down, so their times could not be compared.
+max_parallel_runs: 1
+thresholds:
+  min_accuracy: 0.85
+  min_recall: 0.70
+  max_fabrication: 0.0
+  min_non_destructiveness: 1.0
+  # The time is measured but has no limit.
+  max_time_seconds: null

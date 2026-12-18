@@ -9,6 +9,7 @@ from itertools import zip_longest
 from typing import Any
 from urllib.parse import urlparse
 
+from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 from dotenv import load_dotenv
 from langsmith import APIError, Client
 from langsmith.address import address_from_env
@@ -460,11 +461,13 @@ def mark_different_traces(
             )
 
 
-async def check_run(run_id: str) -> LangSmithCheck:
+async def check_run(run_id: str, deadline: float) -> LangSmithCheck:
     """Compare everything S3 and LangSmith both have about a run.
 
     Args:
         run_id: The run's id.
+        deadline: The time.monotonic() until which to wait for traces that
+            are missing or differ. They are read at least once.
 
     Returns:
         The result, with each compared value.
@@ -503,8 +506,9 @@ async def check_run(run_id: str) -> LangSmithCheck:
     )
 
     # a trace arrives in parts, so a difference can just mean that a part is
-    # still missing. Compare again until everything matches or time is up
-    deadline = time.monotonic() + MAX_WAIT_SECONDS
+    # still missing. Compare again until everything matches, two reads in a
+    # row find the same values, or time is up
+    previous_rows: list[CheckRow] | None = None
     while True:
         read_error = ''
         try:
@@ -523,19 +527,75 @@ async def check_run(run_id: str) -> LangSmithCheck:
         everything_matches = has_all_traces and all(
             row.matches for row in check.rows
         )
-        if everything_matches or time.monotonic() > deadline:
+        nothing_changed = has_all_traces and check.rows == previous_rows
+        if everything_matches or nothing_changed or time.monotonic() > deadline:
             break
+        if has_all_traces:
+            previous_rows = check.rows
         await asyncio.sleep(SECONDS_BETWEEN_TRIES)
 
     if not has_all_traces:
         check.rows = []
         check.not_checked_reason = (
-            f'the traces did not arrive within {MAX_WAIT_SECONDS} seconds'
-            f'{read_error}'
+            f'the traces did not arrive in LangSmith in time{read_error}'
         )
         return check
     mark_different_traces(client, trace_ids, traces, check.rows)
     return check
+
+
+def check_and_save(run_id: str, deadline: float) -> LangSmithCheck:
+    """Compare a run's LangSmith traces with S3 and save the result in S3.
+
+    Args:
+        run_id: The run's id.
+        deadline: The time.monotonic() until which to wait for the traces.
+
+    Returns:
+        The result. It says why when the run could not be checked.
+    """
+    not_checked_reason = ''
+    try:
+        check = asyncio.run(check_run(run_id, deadline))
+    except LANGSMITH_ERRORS as error:
+        not_checked_reason = f'LangSmith did not answer: {error}'
+    # a run that failed early has not saved all its files
+    except ClientError as error:
+        if error.response['Error']['Code'] != 'NoSuchKey':
+            raise
+        not_checked_reason = 'the run has no run_usage.json or tool_calls.json'
+    if not_checked_reason:
+        check = LangSmithCheck(
+            run_id=run_id,
+            checked_at=datetime.now(timezone.utc),
+            not_checked_reason=not_checked_reason,
+        )
+    # {EVAL_RECORDS_URI}/{run_id}/langsmith_check.json in S3: both values of
+    # everything that was compared, also of what matches
+    save_run_record(run_id, 'langsmith_check.json', check)
+    return check
+
+
+def list_warnings(check: LangSmithCheck) -> list[str]:
+    """List what differs between LangSmith and S3, one warning per value.
+
+    Args:
+        check: The result of comparing a run.
+
+    Returns:
+        The warnings, e.g. ['⚠️  Run {run_id}, run, input tokens: S3 has 8000,
+        LangSmith has 9000']; empty when everything matches.
+    """
+    if check.not_checked_reason:
+        return [
+            f'⚠️  Run {check.run_id} not checked: {check.not_checked_reason}'
+        ]
+    warnings = [
+        f'⚠️  Run {check.run_id}, {row.trace}, {describe_difference(row)}'
+        for row in check.rows
+        if not row.matches
+    ]
+    return warnings
 
 
 def main() -> None:
@@ -552,25 +612,13 @@ def main() -> None:
     if not settings.eval_records_uri:
         sys.exit('EVAL_RECORDS_URI is not set, so there are no files to read')
 
-    try:
-        check = asyncio.run(check_run(run_id))
-    except LANGSMITH_ERRORS as error:
-        check = LangSmithCheck(
-            run_id=run_id,
-            checked_at=datetime.now(timezone.utc),
-            not_checked_reason=f'LangSmith did not answer: {error}',
-        )
-    # {EVAL_RECORDS_URI}/{run_id}/langsmith_check.json in S3: both values of
-    # everything that was compared, also of what matches
-    save_run_record(run_id, 'langsmith_check.json', check)
-
+    check = check_and_save(run_id, time.monotonic() + MAX_WAIT_SECONDS)
+    warnings = list_warnings(check)
+    for warning in warnings:
+        print(warning)
     if check.not_checked_reason:
-        print(f'⚠️ Run {run_id} not checked: {check.not_checked_reason}')
         sys.exit(2)
-    different_rows = [row for row in check.rows if not row.matches]
-    for row in different_rows:
-        print(f'⚠️ Run {run_id}, {row.trace}, {describe_difference(row)}')
-    if different_rows:
+    if warnings:
         sys.exit(1)
 
 
