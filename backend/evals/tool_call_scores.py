@@ -10,12 +10,16 @@ import yaml
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langsmith import traceable
 from pydantic import BaseModel, Field
+from solantis_evals.harness import shorten_test_case
 
 from solantis_mvp.worker.helpers.cost_and_runtime import record_llm_call
 from solantis_mvp.worker.helpers.llm_config import get_judge_llm
 from solantis_mvp.worker.helpers.run_records import ToolCallRecord
 
 PROMPTS_DIR = Path(__file__).with_name('prompts')
+# the repo's copies of the gold files, as gold/{dataset}/v{n}/
+GOLD_DIR = Path(__file__).with_name('gold')
+GOLD_FILE_NAME = 'gold_tool_calls.yaml'
 # the judge sees the start of each result; enough to see what a call found,
 # and a run of 45 calls stays at a few cents
 MAX_RESULT_CHARS = 500
@@ -159,18 +163,64 @@ def count_rejected_plans(tool_calls: list[ToolCallRecord]) -> int:
     return rejected_plans
 
 
-def load_gold_tool_calls(path: str) -> GoldToolCalls:
-    """Read a dataset's gold tool call file.
+class GoldFileMismatchError(Exception):
+    """The repo's copy of a gold file differs from the one in S3."""
+
+
+def read_file_if_present(path: str) -> bytes | None:
+    """Read a local or S3 file that may not exist.
 
     Args:
         path: The file's local path or S3 address.
 
     Returns:
-        The gold sequence and the acceptable ones.
+        The file's content, or None when it doesn't exist.
     """
-    with fsspec.open(path, 'r') as file:
-        gold = GoldToolCalls.model_validate(yaml.safe_load(file))
-    return gold
+    file_system, file_path = fsspec.core.url_to_fs(path)
+    content = (
+        file_system.cat_file(file_path)
+        if file_system.exists(file_path)
+        else None
+    )
+    return content
+
+
+def load_gold_files(
+    test_case_paths: list[str],
+) -> dict[str, Optional[GoldToolCalls]]:
+    """Read the gold file of each test case, after checking that the
+    repo's copy is the same as the one in S3.
+
+    Args:
+        test_case_paths: The test cases' S3 folders, e.g.
+            's3://bucket/offline/test_cases/rental_listings/v0'.
+
+    Returns:
+        Per test case folder its gold file, or None when neither the repo
+        nor S3 has one.
+
+    Raises:
+        GoldFileMismatchError: One of the two copies is missing or they
+            differ, so the evaluation must not start.
+    """
+    gold_files: dict[str, Optional[GoldToolCalls]] = {}
+    for test_case_path in test_case_paths:
+        name = shorten_test_case(test_case_path)
+        repo_path = GOLD_DIR / name / GOLD_FILE_NAME
+        s3_path = f'{test_case_path.rstrip("/")}/{GOLD_FILE_NAME}'
+        repo_content = read_file_if_present(str(repo_path))
+        s3_content = read_file_if_present(s3_path)
+        if repo_content != s3_content:
+            raise GoldFileMismatchError(
+                f'{repo_path} and {s3_path} differ; upload the approved '
+                'file to S3 or copy it into the repo'
+            )
+        gold_files[test_case_path] = (
+            None
+            if repo_content is None
+            else GoldToolCalls.model_validate(yaml.safe_load(repo_content))
+        )
+    return gold_files
 
 
 def write_judge_input(

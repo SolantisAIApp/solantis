@@ -13,6 +13,7 @@ from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 from dotenv import load_dotenv
 from langsmith import APIError, Client
 from langsmith.address import address_from_env
+from langsmith.schemas import TracerSession
 from langsmith.types.run import Run
 from langsmith.utils import LangSmithError
 from pydantic import BaseModel, TypeAdapter
@@ -96,6 +97,25 @@ def read_run_file(run_id: str, file_name: str) -> bytes:
     )
     content = response['Body'].read()
     return content
+
+
+def read_tracing_project(client: Client) -> TracerSession | None:
+    """Read the LangSmith project the worker's traces go to.
+
+    Args:
+        client: The LangSmith client.
+
+    Returns:
+        The project, or None when no LangSmith agent is set.
+    """
+    address = address_from_env()
+    if address is None:
+        return None
+    # LangSmith names the project after the agent and its environment
+    project = client.read_project(
+        project_name=f'{address["id"]}-{address["environment"].lower()}'
+    )
+    return project
 
 
 async def read_traces(
@@ -495,15 +515,11 @@ async def check_run(run_id: str, deadline: float) -> LangSmithCheck:
     if 'planning' not in trace_ids:
         check.not_checked_reason = 'the run was not traced'
         return check
-    address = address_from_env()
-    if address is None:
+    client = Client()
+    project = read_tracing_project(client)
+    if project is None:
         check.not_checked_reason = 'LANGSMITH_AGENT_ID is not set'
         return check
-    client = Client()
-    # LangSmith names the project after the agent and its environment
-    project = client.read_project(
-        project_name=f'{address["id"]}-{address["environment"].lower()}'
-    )
 
     # a trace arrives in parts, so a difference can just mean that a part is
     # still missing. Compare again until everything matches, two reads in a
