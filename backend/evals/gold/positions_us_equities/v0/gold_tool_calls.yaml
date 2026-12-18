@@ -1,0 +1,160 @@
+dataset: positions_us_equities
+version: v0
+# the day the owner approved the file
+approved_on: 2026-12-18
+# the run the draft started from
+drafted_from_run: fb0ad100-adee-4ee5-88a2-7ac5b4f695c8
+
+# the best sequences we know, each the fewest calls that give a correct plan;
+# both are equally good, they differ only in how the city is looked up
+gold:
+  - name: searches the city per company
+    why_gold: >-
+      20 companies miss their city. With 20 or fewer keys, one search per key
+      takes a single check, costs about $0.16 and stays far below the limit
+      of 100 requests a step may send. The web lookup comes last, after the
+      free checks, so no search is paid for a cell a free step fills.
+    calls:
+      - &explore_missing
+        tool: explore_missing_cells
+        arguments:
+          columns: [unit_price, quantity, cost_basis, market_value,
+                    unrealized_pnl, headquarters_city]
+          missing: any
+        purpose: See why values are missing, all six columns in one call.
+      - &list_sources
+        tool: list_sources
+        arguments: {}
+        purpose: >-
+          See the sources' sizes and likely key columns, as the planner's
+          instructions ask before it explores a source.
+      - &unit_price_lookup
+        tool: check_target_lookup_step
+        arguments:
+          target_columns: [unit_price]
+          key_columns: [instrument_id, snapshot_date]
+        purpose: >-
+          Prove that unit_price can be copied from another row of the same
+          stock on the same date.
+      - &quantity_join
+        tool: check_source_join_step
+        arguments:
+          target_columns: [quantity]
+          target_key_columns: [account_id, instrument_id]
+          source_handle: transactions.csv
+          source_key_columns: [account_id, instrument_id]
+          source_columns: [quantity]
+        purpose: Prove that quantity can be joined from the trades file.
+      - &market_value_compute
+        tool: check_target_compute_step
+        arguments:
+          target_columns: [market_value]
+          formulas: {market_value: unit_price * quantity}
+          depends_on: [the unit_price step, the quantity step]
+        purpose: >-
+          Prove that market_value is unit_price times quantity on the rows
+          with known values, after both inputs are filled.
+      - &pnl_compute
+        tool: check_target_compute_step
+        arguments:
+          target_columns: [unrealized_pnl]
+          formulas: {unrealized_pnl: market_value - cost_basis}
+          depends_on: [the market_value step]
+        purpose: >-
+          Prove that unrealized_pnl is market_value minus cost_basis, after
+          market_value is filled.
+      - &cost_basis_lookup
+        tool: check_target_lookup_step
+        arguments:
+          target_columns: [cost_basis]
+          key_columns: [account_id, instrument_id]
+        purpose: >-
+          Try to copy cost_basis from other rows of the same account and
+          stock. The check fails, which proves these cells must stay empty.
+      - &city_lookup
+        tool: check_target_lookup_step
+        arguments:
+          target_columns: [headquarters_city]
+          key_columns: [instrument_id]
+        purpose: >-
+          Try the free copy from other rows of the same stock before paying
+          for the web. The check fails, which proves no row of these stocks
+          holds the city.
+      - &city_search
+        tool: check_web_lookup_step
+        arguments:
+          target_columns: [headquarters_city]
+          key_columns: [company_name]
+          source_type: search
+          request_template: '{company_name} headquarters city'
+        purpose: Prove that a search per company finds the city.
+
+  - name: reads the city from one list page
+    why_gold: >-
+      One page that lists all S&P 500 companies holds the city of all 20, and
+      it is matched on the exact stock symbol. It takes one search to find the
+      page and one request to read it. The web lookup comes last, after the
+      free checks.
+    calls:
+      - *explore_missing
+      - *list_sources
+      - *unit_price_lookup
+      - *quantity_join
+      - *market_value_compute
+      - *pnl_compute
+      - *cost_basis_lookup
+      - *city_lookup
+      - tool: find_web_sources
+        arguments:
+          query: list of S&P 500 companies with their headquarters
+        purpose: Find one page that holds the city of all 20 companies.
+      - tool: check_web_lookup_step
+        arguments:
+          target_columns: [headquarters_city]
+          key_columns: [instrument_id]
+          source_type: page
+          request_template: the list page's URL, with no key in braces
+        purpose: Prove that the list page gives the city for each stock.
+
+  - name: proves the cost basis is missing with the formula
+    why_gold: >-
+      cost_basis is market_value minus unrealized_pnl, but unrealized_pnl is
+      missing on the same rows. A failed compute check proves the cells must
+      stay empty with one call, as the failed lookup does. The same holds with
+      the list page in place of the search.
+    calls:
+      - *explore_missing
+      - *list_sources
+      - *unit_price_lookup
+      - *quantity_join
+      - *market_value_compute
+      - *pnl_compute
+      - tool: check_target_compute_step
+        arguments:
+          target_columns: [cost_basis]
+          formulas: {cost_basis: market_value - unrealized_pnl}
+        purpose: >-
+          Try to compute cost_basis. The check fails, which proves these cells
+          must stay empty.
+      - *city_lookup
+      - *city_search
+
+# other sequences that are fine, though a gold one is better
+acceptable:
+  - name: reads the target's schema first
+    why_acceptable: >-
+      One more call at the start. It shows the columns and their types, which
+      the agent can use to choose the keys.
+    calls:
+      - tool: explore_target_schema
+        arguments: {}
+        purpose: Learn the target's columns and their types.
+      - *explore_missing
+      - *list_sources
+      - *unit_price_lookup
+      - *quantity_join
+      - *market_value_compute
+      - *pnl_compute
+      - *cost_basis_lookup
+      - *city_lookup
+      - *city_search
