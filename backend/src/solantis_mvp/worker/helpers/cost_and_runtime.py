@@ -280,7 +280,9 @@ def record_llm_call(
         usage: The response's `usage_metadata`, e.g. {"input_tokens":
             12000, "output_tokens": 350, "input_token_details":
             {"cache_read": 9000, "cache_creation": 2500}}. Input tokens
-            include the cached ones.
+            include the cached ones. Cache writes come as "cache_creation"
+            or as "ephemeral_5m_input_tokens" and
+            "ephemeral_1h_input_tokens".
 
     Returns:
         The call's cost in dollars, e.g. 0.0127, or None when LiteLLM is
@@ -289,13 +291,20 @@ def record_llm_call(
     cost: Optional[float] = None
     if cost_per_token is not None:
         details = usage.get('input_token_details') or {}
+        # some responses count cache writes only per cache lifetime; the
+        # prompts ask for 5-minute caching, priced at the cache write price
+        cache_creation_tokens = max(
+            details.get('cache_creation', 0),
+            details.get('ephemeral_5m_input_tokens', 0)
+            + details.get('ephemeral_1h_input_tokens', 0),
+        )
         try:
             input_cost, output_cost = cost_per_token(
                 model=model,
                 prompt_tokens=usage.get('input_tokens', 0),
                 completion_tokens=usage.get('output_tokens', 0),
                 cache_read_input_tokens=details.get('cache_read', 0),
-                cache_creation_input_tokens=details.get('cache_creation', 0),
+                cache_creation_input_tokens=cache_creation_tokens,
             )
             cost = input_cost + output_cost
         except Exception as exc:
