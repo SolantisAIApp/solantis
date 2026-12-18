@@ -1,4 +1,4 @@
-"""Score a run's planner tool calls against the dataset's gold sequence."""
+"""Score a run's planner tool calls against the dataset's gold sequences."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -27,12 +27,12 @@ MAX_RESULT_CHARS = 500
 # tool are left out
 JUDGED_STATUSES = ('ran', 'failed')
 QUESTION_PER_CALL = (
-    'Does this call find out something that a call in the gold sequence '
+    'Does this call find out something that a call in a gold sequence '
     'finds out, and that no earlier call of this run already found out?'
 )
 QUESTION_GOLD = (
-    'Does the sequence find out everything the gold sequence finds out, in '
-    'an order that works?'
+    'Does the sequence find out everything one of the gold sequences finds '
+    'out, in an order that works?'
 )
 QUESTION_ACCEPTABLE = (
     'If not, does it do so for one of the acceptable sequences?'
@@ -51,8 +51,17 @@ class GoldToolCall(BaseModel):
     purpose: str
 
 
+class GoldSequence(BaseModel):
+    """One of the best known sequences of calls."""
+
+    name: str
+    # why no other sequence is clearly better, e.g. its cost or its calls
+    why_gold: str
+    calls: list[GoldToolCall]
+
+
 class AcceptableSequence(BaseModel):
-    """A sequence of calls that is fine besides the gold one."""
+    """A sequence of calls that is fine, though a gold one is better."""
 
     name: str
     why_acceptable: str
@@ -60,13 +69,14 @@ class AcceptableSequence(BaseModel):
 
 
 class GoldToolCalls(BaseModel):
-    """A dataset's gold tool call sequence and the acceptable ones."""
+    """A dataset's gold tool call sequences and the acceptable ones."""
 
     dataset: str
     version: str
     approved_on: date
     drafted_from_run: str
-    gold: list[GoldToolCall]
+    # several sequences when none is clearly better than the others
+    gold: list[GoldSequence] = Field(min_length=1)
     acceptable: list[AcceptableSequence] = []
 
 
@@ -226,7 +236,7 @@ def load_gold_files(
 def write_judge_input(
     gold: GoldToolCalls, judged_calls: list[ToolCallRecord]
 ) -> str:
-    """Write the judge's input: the gold sequence, the acceptable ones and
+    """Write the judge's input: the gold sequences, the acceptable ones and
     the agent's calls.
 
     Args:
@@ -238,7 +248,7 @@ def write_judge_input(
         The text of the judge's message.
     """
     gold_text = yaml.safe_dump(
-        [call.model_dump() for call in gold.gold], sort_keys=False
+        [sequence.model_dump() for sequence in gold.gold], sort_keys=False
     )
     acceptable_text = (
         yaml.safe_dump(
@@ -262,7 +272,7 @@ def write_judge_input(
         allow_unicode=True,
     )
     judge_input = (
-        f'## The gold sequence\n\n{gold_text}\n'
+        f'## The gold sequences\n\n{gold_text}\n'
         f'## The acceptable sequences\n\n{acceptable_text}\n'
         f"## The agent's calls\n\n{calls_text}"
     )
@@ -344,7 +354,7 @@ def score_judge_reply(
         1 for call in reply.tool_calls if call.answer != 'yes'
     )
     covers_gold = reply.matches_gold.answer == 'yes'
-    # gold needs zero calls that match nothing; a run that covers the gold
+    # gold needs zero calls that match nothing; a run that covers a gold
     # sequence with extra or repeated calls is still acceptable
     sequence_match: Literal['gold', 'acceptable', 'no_match'] = 'no_match'
     if covers_gold and no_match_tool_calls == 0:
@@ -368,7 +378,7 @@ def score_tool_calls(
     prompt_version: str,
 ) -> RunToolCallScores:
     """Score a run's tool calls: count its rejected plans, and ask the judge
-    how they compare with the gold sequence.
+    how they compare with the gold sequences.
 
     Args:
         run_id: The run's id.

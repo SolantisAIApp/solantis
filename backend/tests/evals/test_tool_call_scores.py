@@ -48,25 +48,35 @@ GOLD = GoldToolCalls.model_validate(
         'drafted_from_run': RUN_ID,
         'gold': [
             {
-                'tool': 'explore_missing_cells',
-                'arguments': {'columns': ['city', 'price']},
-                'purpose': 'See which rows miss a value.',
-            },
-            {
-                'tool': 'list_sources',
-                'arguments': {},
-                'purpose': 'Learn which source files exist.',
-            },
-            {
-                'tool': 'check_target_lookup_step',
-                'arguments': {'target_columns': ['city']},
-                'purpose': 'Prove that city can be copied from the same zip.',
-            },
-            {
-                'tool': 'check_source_join_step',
-                'arguments': {'target_columns': ['price']},
-                'purpose': 'Prove that the price can be joined from a source.',
-            },
+                'name': 'joins the price from the source',
+                'why_gold': 'The fewest calls that prove both steps.',
+                'calls': [
+                    {
+                        'tool': 'explore_missing_cells',
+                        'arguments': {'columns': ['city', 'price']},
+                        'purpose': 'See which rows miss a value.',
+                    },
+                    {
+                        'tool': 'list_sources',
+                        'arguments': {},
+                        'purpose': 'Learn which source files exist.',
+                    },
+                    {
+                        'tool': 'check_target_lookup_step',
+                        'arguments': {'target_columns': ['city']},
+                        'purpose': (
+                            'Prove that city can be copied from the same zip.'
+                        ),
+                    },
+                    {
+                        'tool': 'check_source_join_step',
+                        'arguments': {'target_columns': ['price']},
+                        'purpose': (
+                            'Prove that the price can be joined from a source.'
+                        ),
+                    },
+                ],
+            }
         ],
         'acceptable': [],
     }

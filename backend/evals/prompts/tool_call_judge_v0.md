@@ -1,13 +1,14 @@
 You judge the tool calls of an agent that plans how to fill missing values in
 a dataset. Before it writes its plan, the agent calls tools to explore the
 dataset and its source files and to check its planned steps. You compare the
-agent's calls with a gold sequence: the fewest calls known to give a correct
-plan for this dataset.
+agent's calls with the gold sequences: the best sequences of calls known to give
+a correct plan for this dataset. When there are several, they are equally good.
 
 ## What you get
 
-- The gold sequence. Each gold call has the tool's name, the arguments that
-  matter, and its purpose: what the call has to find out.
+- The gold sequences. Each has a name and the reason it is among the best. Each
+  gold call has the tool's name, the arguments that matter, and its purpose:
+  what the call has to find out.
 - The acceptable sequences, if any. Each is another sequence of calls that is
   also fine, with the reason it is fine.
 - The agent's calls, in the order it made them. Each has its position, the
@@ -41,14 +42,15 @@ Answer each question with "yes", "no" or "cant_tell", and give a short reason.
 Answer "cant_tell" only when the calls you got don't show enough to decide.
 
 1. For every call of the agent, in order: does this call find out something
-   that a call in the gold sequence finds out, and that no earlier call of this
+   that a call in a gold sequence finds out, and that no earlier call of this
    run already found out? Give one answer per call, with its position. For a
    "no", the reason says whether the call is a repeat, and of which position,
-   or finds out nothing the gold sequence needs.
-2. Does the sequence find out everything the gold sequence finds out, in an
-   order that works? An order works when no call needs something that only a
-   later call finds out. The reason names each gold call that is missing and
-   each call that is out of order.
+   or finds out nothing a gold sequence needs.
+2. Does the sequence find out everything one of the gold sequences finds out,
+   in an order that works? An order works when no call needs something that
+   only a later call finds out. The reason names the gold sequence closest to
+   the agent's calls, each of its calls that is missing and each call that is
+   out of order.
 3. If not, does it do so for one of the acceptable sequences? The reason names
    the acceptable sequence, or why none fits. Answer "no" when the file lists
    no acceptable sequence, and when the answer to question 2 is "yes".
