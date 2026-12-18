@@ -262,9 +262,10 @@ def score_runs_tool_calls(
             prompt_version,
         )
         if scores.judge is not None:
-            # e.g. <evaluation_dir>/runs/rental_listings/v0/run_1, the folder
-            # solantis-evals saved the run's results in
-            run_dir = (
+            # the folder solantis-evals saved the run's results in, e.g.
+            # <evaluation_dir>/runs/rental_listings/v0/run_1; a saved
+            # evaluation read from S3 brings the folder it found
+            run_dir = run.get('run_dir') or (
                 f'{result.evaluation_dir}/runs/'
                 f'{shorten_test_case(run["test_case"])}/'
                 f'run_{run["run_number"]}'

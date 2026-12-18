@@ -41,9 +41,15 @@ def load_saved_evaluation(evaluation_dir: str) -> tuple[EvalResult, Spending]:
         spending = Spending.model_validate_json(file.read())
     file_system, folder = fsspec.core.url_to_fs(evaluation_dir)
     run_paths = sorted(file_system.glob(f'{folder}/runs/**/run.parquet'))
+    # each run keeps the folder its results are in, so the judge's file goes
+    # next to them, also in an evaluation saved under longer folder names
     runs_df = pl.concat(
         [
-            pl.read_parquet(file_system.unstrip_protocol(path))
+            pl.read_parquet(file_system.unstrip_protocol(path)).with_columns(
+                run_dir=pl.lit(
+                    file_system.unstrip_protocol(path.rsplit('/', 1)[0])
+                )
+            )
             for path in run_paths
         ],
         how='diagonal_relaxed',
