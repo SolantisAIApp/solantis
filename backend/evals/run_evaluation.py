@@ -696,7 +696,13 @@ def main() -> None:
             config.model_dump() | changed_settings
         )
         # checked before the first paid run, as the thresholds file is
-        release_thresholds = load_release_thresholds(RELEASE_THRESHOLDS_PATH)
+        try:
+            release_thresholds = load_release_thresholds(
+                RELEASE_THRESHOLDS_PATH
+            )
+        except ValidationError as error:
+            print(f'The evaluation could not start: {error}')
+            sys.exit(2)
         if arguments.release and config.runs_per_test_case < MIN_RELEASE_RUNS:
             print(
                 f'--release needs runs_per_test_case of at least '
@@ -707,7 +713,7 @@ def main() -> None:
         result, spending = evaluate_and_save_spending(
             config, resume_dir=arguments.resume
         )
-    except (ConfigError, GoldFileMismatchError, ValidationError) as error:
+    except (ConfigError, GoldFileMismatchError) as error:
         print(f'The evaluation could not start: {error}')
         sys.exit(2)
 

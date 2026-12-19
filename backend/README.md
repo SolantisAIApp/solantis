@@ -218,7 +218,8 @@ its reason, and the total cost, judge included, as the last line. It saves in
 - `spending.json`: the cost per run, its judge's cost and the total, failed
   runs included
 
-For every dataset that ran 3 times or more, the script also prints how far
+For every dataset that ran 3 times or more, with or without `--release`, the
+script also prints how far
 its runs are apart: the lowest, the middle and the highest run for planning
 cost, filling cost, planning time, filling time, and each run's lowest
 accuracy and recall among its columns.

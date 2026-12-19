@@ -292,6 +292,16 @@ def read_evaluation_results(evaluation_dir: str) -> EvaluationResults:
     run_rows = {
         (row['test_case'], row['run_number']): row for row in runs_df.to_dicts()
     }
+    missing_runs = [
+        f'{run.test_case} run {run.run_number}'
+        for run in spending.runs
+        if (run.test_case, run.run_number) not in run_rows
+    ]
+    if missing_runs:
+        raise FileNotFoundError(
+            f'No {RUN_RESULTS_FILENAME} in {evaluation_dir} for: '
+            f'{", ".join(missing_runs)}'
+        )
     runs = []
     for run_spending in spending.runs:
         row = run_rows[(run_spending.test_case, run_spending.run_number)]
