@@ -66,7 +66,7 @@ function HowItWorks() {
             >
               {index + 1}
             </span>
-            <span>
+            <span className='text-pretty'>
               <b className='block text-[13.5px] text-foreground sm:mb-1 sm:text-base'>
                 {title}
               </b>
