@@ -1,30 +1,31 @@
 /*
-  GlowCard — the area around a page's main card, with a soft blurred glow
-  behind it that fades into the page. It reaches 40px past the page
-  column on each side from tablet width up.
+  GlowCard — the one card of the app, the shell around a page's main
+  content. The brand tone glows in the logo's colors, the error tone has a
+  cool red border, and the plain tone has neither.
 */
 
-interface GlowCardProps {
-  // 'brand' glows in the logo's colors, 'error' in error rose to amber
-  tone?: 'brand' | 'error';
-  children: React.ReactNode;
+import { cn } from '@/lib/utils';
+
+interface GlowCardProps extends React.ComponentProps<'div'> {
+  tone?: 'brand' | 'error' | 'plain';
 }
 
-export function GlowCard({ tone = 'brand', children }: GlowCardProps) {
+export function GlowCard({
+  tone = 'brand',
+  className,
+  ...props
+}: GlowCardProps) {
   return (
-    <div className='relative isolate p-3 sm:-mx-10 sm:px-6 sm:py-5'>
-      {/* the gradients are stored in globals.css */}
-      <div
-        aria-hidden
-        className='absolute inset-0 -z-10 rounded-3xl blur-2xl'
-        style={{
-          backgroundImage:
-            tone === 'error'
-              ? 'var(--error-glow-gradient)'
-              : 'var(--brand-glow-gradient)',
-        }}
-      />
-      {children}
-    </div>
+    <div
+      data-slot='glow-card'
+      data-tone={tone}
+      className={cn(
+        'rounded-2xl border border-border bg-card p-4 text-left sm:p-6',
+        tone === 'brand' && 'shadow-card-glow',
+        tone === 'error' && 'border-destructive/50',
+        className
+      )}
+      {...props}
+    />
   );
 }
