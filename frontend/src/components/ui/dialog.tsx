@@ -35,7 +35,7 @@ function DialogContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
-          'fixed top-[50%] left-[50%] z-50 w-[calc(100%-2rem)] max-w-[440px] translate-x-[-50%] translate-y-[-50%] rounded-2xl border border-border bg-card p-6 text-left shadow-lg duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 motion-reduce:animate-none',
+          'fixed top-[50%] left-[50%] z-50 w-[calc(100%-2rem)] max-w-[440px] translate-x-[-50%] translate-y-[-50%] rounded-2xl border border-border bg-card p-6 text-left shadow-lg duration-300 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:zoom-out-95 motion-safe:data-[state=open]:zoom-in-95',
           className
         )}
         {...props}
