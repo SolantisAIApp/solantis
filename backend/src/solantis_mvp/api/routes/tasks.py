@@ -263,7 +263,7 @@ def enqueue_task(
             raise HTTPException(status_code=500, detail='Internal server error')
         part_ms['queue'], clock = _measure_ms(clock)
     # the run is not queued, so the user may send the files again at once
-    except HTTPException:
+    except Exception:
         release_enqueue_lock_quietly(user_id)
         raise
 

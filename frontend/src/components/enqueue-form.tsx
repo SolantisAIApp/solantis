@@ -118,10 +118,14 @@ const EnqueueForm = () => {
         // the API's own errors are JSON with a detail to show; a page in
         // front of it, e.g. the load balancer's 502, answers with HTML
         const errorBody = await response.json().catch(() => null);
-        throw new Error(
-          errorBody?.detail ||
-            `The upload did not work (error ${response.status}). Please try again.`
-        );
+        // a 409 already explains itself: the run is on its way
+        let errorText = `The upload did not work (error ${response.status}). Please try again.`;
+        if (response.status === 409 && errorBody?.detail) {
+          errorText = errorBody.detail;
+        } else if (errorBody?.detail) {
+          errorText = `The upload did not work. ${errorBody.detail}`;
+        }
+        throw new Error(errorText);
       }
 
       return response.json();
