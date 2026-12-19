@@ -34,7 +34,7 @@ const ROOT_CLASS: Record<ExpandableVariant, string> = {
   section:
     // the open glow runs to the bottom right and fades out before the
     // section's right and bottom edges, so no hard edge or corner shows
-    'relative isolate border-t border-border before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-[linear-gradient(to_bottom_right,transparent_40%,color-mix(in_srgb,var(--primary)_18%,transparent))] before:opacity-0 before:transition-opacity before:duration-(--duration-expand) before:ease-(--ease-smooth) before:[mask-image:linear-gradient(to_right,black_70%,transparent),linear-gradient(to_bottom,black_60%,transparent)] before:[mask-composite:intersect] data-[state=open]:before:opacity-100',
+    'relative isolate border-t border-border before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-[linear-gradient(to_bottom_right,transparent_40%,color-mix(in_srgb,var(--primary)_24%,transparent))] before:opacity-0 before:transition-opacity before:duration-(--duration-expand) before:ease-(--ease-smooth) before:[mask-image:linear-gradient(to_right,black_85%,transparent),linear-gradient(to_bottom,black_80%,transparent)] before:[mask-composite:intersect] data-[state=open]:before:opacity-100',
   step: '',
   link: '',
 };
