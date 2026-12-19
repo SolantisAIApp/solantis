@@ -33,7 +33,9 @@ Install the browsers once, from `frontend/`:
 pnpm exec playwright install chromium webkit
 ```
 
-Run the tests of a folder with `PLAYWRIGHT_TEST_DIR`. Without it, Playwright runs `e2e/`.
+Run the tests of a folder with `PLAYWRIGHT_TEST_DIR`. Without it, Playwright runs `e2e/`, which
+holds no tests yet. A test run rebuilds `.next` against the fake API address, so run `pnpm build`
+again before a local `pnpm start`.
 
 ```bash
 PLAYWRIGHT_TEST_DIR=../claude_scratchpad/<branch>/spec_tests pnpm exec playwright test --project=phone-dark
