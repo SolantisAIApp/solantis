@@ -651,7 +651,8 @@ def main() -> None:
     load_dotenv()
     arguments = parse_arguments()
 
-    # the commit in the label has to be the code behind the numbers
+    # check that all is committed in backend/; should be empty to make sure
+    # evals get indexed with a commit that matches the current code in the repo
     changes = run_git('status', '--porcelain', '--', '.')
     if changes:
         print(f'Commit the changes in backend/ first:\n{changes}')
