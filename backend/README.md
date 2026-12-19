@@ -388,3 +388,7 @@ Pipeline builder subgraph:
 
 - **S3**: File storage for raw uploads, intermediary files, and outputs
 - **Redis**: Message broker (Celery) and graph checkpointing (LangGraph)
+- **User feedback**: one file per user, `{user_id}.jsonl` in the feedback
+  bucket, with one JSON line per plan approval (`gate_reply`), download
+  (`download`) and rejection (`reject`). Every line holds `type`, `run_id`,
+  `task_id`, `user_id` and `persisted_at`.
