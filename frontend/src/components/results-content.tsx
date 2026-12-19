@@ -166,6 +166,9 @@ export function ResultsContent({
           }}
           csvUrl={result.result_csv_url}
           parquetUrl={result.result_parquet_url}
+          runId={taskResult.run_id}
+          taskId={taskId}
+          confidenceThreshold={threshold}
         />
       )}
     </div>
