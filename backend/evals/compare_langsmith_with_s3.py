@@ -7,7 +7,6 @@ import time
 from datetime import datetime, timedelta, timezone
 from itertools import zip_longest
 from typing import Any
-from urllib.parse import urlparse
 
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 from dotenv import load_dotenv
@@ -23,6 +22,7 @@ from solantis_mvp.worker.helpers.run_records import (
     RunUsageRecord,
     ToolCallRecord,
     choose_trace_scores,
+    locate_run_file,
     s3,
     save_run_record,
 )
@@ -81,20 +81,19 @@ class RunTraces(BaseModel):
     scores: dict[str, dict[str, list[Any]]] = {}
 
 
-def read_run_file(run_id: str, file_name: str) -> bytes:
+def read_run_file(user_id: str, run_id: str, file_name: str) -> bytes:
     """Read one of a run's files from S3.
 
     Args:
+        user_id: The user the run belongs to.
         run_id: The run's id.
         file_name: The file's name, e.g. 'run_usage.json'.
 
     Returns:
         The file's content.
     """
-    folder = urlparse(f'{settings.eval_records_uri.rstrip("/")}/{run_id}')
-    response = s3.get_object(
-        Bucket=folder.netloc, Key=f'{folder.path.lstrip("/")}/{file_name}'
-    )
+    bucket, key = locate_run_file(user_id, run_id, file_name)
+    response = s3.get_object(Bucket=bucket, Key=key)
     content = response['Body'].read()
     return content
 
@@ -481,10 +480,13 @@ def mark_different_traces(
             )
 
 
-async def check_run(run_id: str, deadline: float) -> LangSmithCheck:
+async def check_run(
+    user_id: str, run_id: str, deadline: float
+) -> LangSmithCheck:
     """Compare everything S3 and LangSmith both have about a run.
 
     Args:
+        user_id: The user the run belongs to.
         run_id: The run's id.
         deadline: The time.monotonic() until which to wait for traces that
             are missing or differ. They are read at least once.
@@ -496,10 +498,10 @@ async def check_run(run_id: str, deadline: float) -> LangSmithCheck:
 
     # S3: what the worker saved during the run
     usage = RunUsageRecord.model_validate_json(
-        read_run_file(run_id, 'run_usage.json')
+        read_run_file(user_id, run_id, 'run_usage.json')
     )
     saved_calls = TypeAdapter(list[ToolCallRecord]).validate_json(
-        read_run_file(run_id, 'tool_calls.json')
+        read_run_file(user_id, run_id, 'tool_calls.json')
     )
 
     # LangSmith: a run has one trace until plan review and one after it.
@@ -560,10 +562,13 @@ async def check_run(run_id: str, deadline: float) -> LangSmithCheck:
     return check
 
 
-def check_and_save(run_id: str, deadline: float) -> LangSmithCheck:
+def check_and_save(
+    user_id: str, run_id: str, deadline: float
+) -> LangSmithCheck:
     """Compare a run's LangSmith traces with S3 and save the result in S3.
 
     Args:
+        user_id: The user the run belongs to.
         run_id: The run's id.
         deadline: The time.monotonic() until which to wait for the traces.
 
@@ -572,7 +577,7 @@ def check_and_save(run_id: str, deadline: float) -> LangSmithCheck:
     """
     not_checked_reason = ''
     try:
-        check = asyncio.run(check_run(run_id, deadline))
+        check = asyncio.run(check_run(user_id, run_id, deadline))
     except LANGSMITH_ERRORS as error:
         not_checked_reason = f'LangSmith did not answer: {error}'
     # a run that failed early has not saved all its files
@@ -586,9 +591,9 @@ def check_and_save(run_id: str, deadline: float) -> LangSmithCheck:
             checked_at=datetime.now(timezone.utc),
             not_checked_reason=not_checked_reason,
         )
-    # {EVAL_RECORDS_URI}/{run_id}/langsmith_check.json in S3: both values of
-    # everything that was compared, also of what matches
-    save_run_record(run_id, 'langsmith_check.json', check)
+    # {EVAL_STORAGE_URI}/{user_id}/{run_id}/langsmith_check.json in S3: both
+    # values of everything that was compared, also of what matches
+    save_run_record(user_id, run_id, 'langsmith_check.json', check)
     return check
 
 
@@ -623,12 +628,17 @@ def main() -> None:
     """
     load_dotenv()
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('user_id', help='The id of the user the run is of')
     parser.add_argument('run_id', help='The id of a run saved in S3')
-    run_id = parser.parse_args().run_id
-    if not settings.eval_records_uri:
-        sys.exit('EVAL_RECORDS_URI is not set, so there are no files to read')
+    arguments = parser.parse_args()
+    if not settings.eval_storage_uri:
+        sys.exit('EVAL_STORAGE_URI is not set, so there are no files to read')
 
-    check = check_and_save(run_id, time.monotonic() + MAX_WAIT_SECONDS)
+    check = check_and_save(
+        arguments.user_id,
+        arguments.run_id,
+        time.monotonic() + MAX_WAIT_SECONDS,
+    )
     warnings = list_warnings(check)
     for warning in warnings:
         print(warning)

@@ -936,9 +936,9 @@ def _plan(
         )
         # the full plan as JSON, so a run's log keeps what the planner wrote
         log.info('🧠 [planner] plan: %s', enriched_plan.model_dump_json())
-        # {EVAL_RECORDS_URI}/{run_id}/plan.json in S3: the evals compare this
-        # plan with the test case's ground truth
-        save_run_record(state.run_id, 'plan.json', enriched_plan)
+        # {EVAL_STORAGE_URI}/{user_id}/{run_id}/plan.json in S3: the evals
+        # compare this plan with the test case's ground truth
+        save_run_record(state.user_id, state.run_id, 'plan.json', enriched_plan)
         # kept with the run's costs and saved in run_usage.json, so planning
         # time and cost can be judged against how complex the work was
         if state.missing_value_report is not None:
@@ -978,10 +978,12 @@ def _plan(
             )
         }
     finally:
-        # {EVAL_RECORDS_URI}/{run_id}/tool_calls.json in S3: the evals check the
-        # planner agent's tool calls, their order and repeats. Saved also when
-        # planning fails, to show what led to the failure
-        save_run_record(state.run_id, 'tool_calls.json', tool_calls)
+        # {EVAL_STORAGE_URI}/{user_id}/{run_id}/tool_calls.json in S3: the
+        # evals check the planner agent's tool calls, their order and repeats.
+        # Saved also when planning fails, to show what led to the failure
+        save_run_record(
+            state.user_id, state.run_id, 'tool_calls.json', tool_calls
+        )
 
 
 @measure_node_runtime('planner')

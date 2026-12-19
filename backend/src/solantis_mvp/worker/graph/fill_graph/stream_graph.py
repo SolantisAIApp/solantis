@@ -324,7 +324,9 @@ def stream_run(
                 # saves run_usage.json at plan review and again at the end, so
                 # a run that was abandoned at plan review gets the planning
                 # cost and time metrics as well
-                save_run_usage(run_id, usage, costs, run_ended=not paused)
+                save_run_usage(
+                    user_id, run_id, usage, costs, run_ended=not paused
+                )
                 if trace_id is not None:
                     scores = choose_trace_scores(
                         usage, is_planning, run_ended=not paused

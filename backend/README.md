@@ -124,9 +124,10 @@ There is no route at `/`, so a bare host request returns 404.
 
 ### Recording runs for the evals
 
-Set `EVAL_RECORDS_URI` to an S3 folder, such as
+Set `EVAL_STORAGE_URI` to an S3 folder, such as
 `s3://your-evals-bucket/offline/runs`, and the graph worker saves three files
-per run in `{EVAL_RECORDS_URI}/{run_id}/`:
+per run in `{EVAL_STORAGE_URI}/{user_id}/{run_id}/`. All runs of one user sit
+in one folder, so a user's data can be deleted in one go.
 
 - `plan.json`: the plan the planner returned
 - `tool_calls.json`: every tool call of the planner in order, including the
@@ -148,7 +149,7 @@ differs. A trace that differs also gets the score `matches_s3` = 0 in LangSmith,
 with the differences as its comment. If everything matches, it prints nothing:
 
 ```bash
-PYTHONPATH=src poetry run python evals/compare_langsmith_with_s3.py <run_id>
+PYTHONPATH=src poetry run python evals/compare_langsmith_with_s3.py <user_id> <run_id>
 ```
 
 It saves the comparison as `langsmith_check.json` next to the three files,
@@ -161,7 +162,7 @@ which it never changes.
 [solantis-evals](https://github.com/SolantisAIApp/solantis-evals). Every run
 makes paid LLM calls.
 
-1. Set `EVAL_RECORDS_URI`, `EVAL_API_URL`, `EVAL_USER_ID` and the `LANGSMITH_*`
+1. Set `EVAL_STORAGE_URI`, `EVAL_API_URL`, `EVAL_USER_ID` and the `LANGSMITH_*`
    variables in `.env`, with `LANGSMITH_TRACING=true`.
 2. Commit all changes in `backend/`, then restart the API and both workers. The
    script doesn't start with uncommitted changes, because the results are

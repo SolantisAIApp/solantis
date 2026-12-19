@@ -62,8 +62,9 @@ class WorkerSettings(BaseSettings):
     )
 
     # S3 folder where each run saves its plan, tool calls and usage for the
-    # evals, e.g. s3://{evals bucket}/offline/runs; empty saves nothing
-    eval_records_uri: str = Field(default='', alias='EVAL_RECORDS_URI')
+    # evals, under {user_id}/{run_id}/, e.g. s3://{evals bucket}/offline/runs;
+    # empty saves nothing
+    eval_storage_uri: str = Field(default='', alias='EVAL_STORAGE_URI')
 
     # LLM API keys - all optional, validated at usage time
     anthropic_api_key: str | None = Field(

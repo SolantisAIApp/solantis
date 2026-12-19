@@ -194,7 +194,7 @@ class FakeSolantis:
             planning_runtime_seconds=90.5,
             execution_runtime_seconds=39.5,
         )
-        address = f'{RECORDS_URI}/{run_id}/run_usage.json'
+        address = f'{RECORDS_URI}/{USER_ID}/{run_id}/run_usage.json'
         self.store.files[address] = usage.model_dump_json().encode()
         tool_calls = [
             ToolCallRecord(
@@ -205,7 +205,7 @@ class FakeSolantis:
                 status='accepted_plan',
             )
         ]
-        address = f'{RECORDS_URI}/{run_id}/tool_calls.json'
+        address = f'{RECORDS_URI}/{USER_ID}/{run_id}/tool_calls.json'
         self.store.files[address] = TypeAdapter(list[ToolCallRecord]).dump_json(
             tool_calls
         )
@@ -231,7 +231,7 @@ def serve(solantis: FakeSolantis) -> Iterator[None]:
                 solantis_adapter.settings, 'eval_api_url', solantis.url
             ),
             patch.object(solantis_adapter, 'SECONDS_BETWEEN_POLLS', 0.01),
-            patch.object(settings, 'eval_records_uri', RECORDS_URI),
+            patch.object(settings, 'eval_storage_uri', RECORDS_URI),
             patch.object(compare_langsmith_with_s3, 's3', solantis.store),
         ):
             yield

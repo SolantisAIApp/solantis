@@ -209,10 +209,36 @@ def record_tool_call(
         trace_entry.end(outputs={'output': result})
 
 
-def save_run_record(run_id: str, file_name: str, content: Any) -> None:
+def locate_run_file(
+    user_id: str, run_id: str, file_name: str
+) -> tuple[str, str]:
+    """Find where one of a run's files for the evals is kept in S3.
+
+    Args:
+        user_id: The user the run belongs to.
+        run_id: The run's id.
+        file_name: The file's name, e.g. 'plan.json'.
+
+    Returns:
+        The bucket and the key, e.g. ('solantis-dev-evals-...',
+        'offline/runs/{user_id}/{run_id}/plan.json').
+    """
+    # all runs of one user sit in one folder, so a user's data can be
+    # deleted in one go
+    folder = urlparse(
+        f'{settings.eval_storage_uri.rstrip("/")}/{user_id}/{run_id}'
+    )
+    location = (folder.netloc, f'{folder.path.lstrip("/")}/{file_name}')
+    return location
+
+
+def save_run_record(
+    user_id: str, run_id: str, file_name: str, content: Any
+) -> None:
     """Save one JSON file about a run for the evals.
 
     Args:
+        user_id: The user the run belongs to.
         run_id: The run's id.
         file_name: The file's name, e.g. 'plan.json'.
         content: A typed model, or a list of them.
@@ -221,15 +247,15 @@ def save_run_record(run_id: str, file_name: str, content: Any) -> None:
         None; nothing is saved without the setting, and a failure is only
         logged, since a missing file must never fail a run.
     """
-    if not settings.eval_records_uri:
+    if not settings.eval_storage_uri:
         return
     try:
-        # saved in S3 as {EVAL_RECORDS_URI}/{run_id}/{file_name}, since
-        # LangSmith doesn't natively trace all the data we need for evals
-        folder = urlparse(f'{settings.eval_records_uri.rstrip("/")}/{run_id}')
+        # saved in S3 as {EVAL_STORAGE_URI}/{user_id}/{run_id}/{file_name},
+        # since LangSmith doesn't natively trace all the data the evals need
+        bucket, key = locate_run_file(user_id, run_id, file_name)
         s3.put_object(
-            Bucket=folder.netloc,
-            Key=f'{folder.path.lstrip("/")}/{file_name}',
+            Bucket=bucket,
+            Key=key,
             Body=TypeAdapter(type(content)).dump_json(content, indent=2),
             ContentType='application/json',
         )
@@ -243,11 +269,16 @@ def save_run_record(run_id: str, file_name: str, content: Any) -> None:
 
 
 def save_run_usage(
-    run_id: str, usage: RunUsage, costs: RunCosts, run_ended: bool
+    user_id: str,
+    run_id: str,
+    usage: RunUsage,
+    costs: RunCosts,
+    run_ended: bool,
 ) -> None:
     """Save a run's cost and time for the evals.
 
     Args:
+        user_id: The user the run belongs to.
         run_id: The run's id.
         usage: The run's cost and time so far.
         costs: The run's cost totals per node and its trace ids.
@@ -256,13 +287,14 @@ def save_run_usage(
     Returns:
         None.
     """
-    if not settings.eval_records_uri:
+    if not settings.eval_storage_uri:
         return
     nodes = costs.nodes.values()
-    # {EVAL_RECORDS_URI}/{run_id}/run_usage.json in S3: the evals read the
-    # run's cost, time and tokens from it, and which app and prompt versions
-    # produced them
+    # {EVAL_STORAGE_URI}/{user_id}/{run_id}/run_usage.json in S3: the evals
+    # read the run's cost, time and tokens from it, and which app and prompt
+    # versions produced them
     save_run_record(
+        user_id,
         run_id,
         'run_usage.json',
         RunUsageRecord(
