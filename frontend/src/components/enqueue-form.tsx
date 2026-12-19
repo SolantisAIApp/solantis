@@ -57,7 +57,7 @@ function HowItWorks() {
           >
             <span
               aria-hidden
-              className='grid size-[22px] shrink-0 place-items-center rounded-full text-[11px] font-bold'
+              className='grid size-[22px] shrink-0 place-items-center rounded-full text-[11px] font-bold sm:text-[13px]'
               style={{
                 color,
                 background: `color-mix(in srgb, ${color} 22%, transparent)`,

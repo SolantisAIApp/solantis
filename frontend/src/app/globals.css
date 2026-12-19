@@ -165,7 +165,7 @@
      progress bar */
   --line-strong: oklch(0.8 0.02 290);
   --track: oklch(0.88 0.01 290);
-  /* the frosted bars: the result's actions and the cookie bar */
+  /* the frosted cookie bar */
   --frost: color-mix(in srgb, var(--card) 70%, transparent);
   /* the glow around a page's main card, in the logo's colors */
   --card-glow:
@@ -361,7 +361,7 @@
   }
 }
 
-/* the frosted bars, over the page content behind them */
+/* the frosted cookie bar, over the page content behind it */
 @utility frosted {
   background: var(--frost);
   backdrop-filter: blur(16px);
