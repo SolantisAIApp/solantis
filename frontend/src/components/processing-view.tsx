@@ -457,8 +457,8 @@ export function ProcessingView({ stage, events = [] }: ProcessingViewProps) {
   }, []);
 
   const elapsed = (
-    <PageActions>
-      <span className='font-mono text-xs text-muted-foreground'>
+    <PageActions align='center'>
+      <span className='font-mono text-xs text-muted-foreground sm:text-[13px]'>
         {elapsedMinutes}m elapsed
       </span>
     </PageActions>
