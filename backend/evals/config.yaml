@@ -3,6 +3,7 @@
 test_cases:
   - s3://solantis-dev-evals-879753557329/offline/test_cases/positions_us_equities/v0
   - s3://solantis-dev-evals-879753557329/offline/test_cases/rental_listings/v0
+  - s3://solantis-dev-evals-879753557329/offline/test_cases/crm_accounts/v0
 adapter: solantis_adapter:fill_table
 results_dir: s3://solantis-dev-evals-879753557329/offline/results
 save_outputs: true
