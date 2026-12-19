@@ -175,6 +175,8 @@
     0 0 60px -10px color-mix(in srgb, var(--brand-2) 70%, transparent);
   /* the soft glow above the line under the navbar's current step */
   --nav-glow: 0 -3px 10px 0 color-mix(in srgb, var(--brand-2) 45%, transparent);
+  /* how much of the logo colors the result's stat boxes take on */
+  --stat-tint: 24%;
   --ring: #5172cd;
   --chart-1: oklch(0.7 0.15 300);
   --chart-2: oklch(0.78 0.12 184);
@@ -258,6 +260,7 @@
   --card-glow: 0 0 60px -12px
     color-mix(in srgb, var(--brand-2) 35%, transparent);
   --nav-glow: 0 -3px 10px 0 color-mix(in srgb, var(--primary) 40%, transparent);
+  --stat-tint: 22%;
   --ring: #5172cd;
   --chart-1: oklch(0.65 0.18 300);
   --chart-2: oklch(0.7 0.15 184);

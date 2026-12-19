@@ -15,8 +15,14 @@ interface RunSummaryProps {
   cellMeta: Record<string, Record<string, CellMeta>>;
 }
 
-// on desktop every stat after the first gets a line on its left
-const DIVIDED = 'sm:border-l sm:border-border sm:pl-5';
+// the four boxes run through the logo colors as one band: each fades from
+// one logo color to the next, mixed into the card color
+const STAT_BAND = [
+  'bg-[linear-gradient(to_right,color-mix(in_srgb,var(--brand-1)_var(--stat-tint),var(--card)),color-mix(in_srgb,var(--brand-2)_var(--stat-tint),var(--card)))]',
+  'bg-[linear-gradient(to_right,color-mix(in_srgb,var(--brand-2)_var(--stat-tint),var(--card)),color-mix(in_srgb,var(--brand-3)_var(--stat-tint),var(--card)))]',
+  'bg-[linear-gradient(to_right,color-mix(in_srgb,var(--brand-3)_var(--stat-tint),var(--card)),color-mix(in_srgb,var(--brand-4)_var(--stat-tint),var(--card)))]',
+  'bg-[linear-gradient(to_right,color-mix(in_srgb,var(--brand-4)_var(--stat-tint),var(--card)),color-mix(in_srgb,var(--brand-1)_var(--stat-tint),var(--card)))]',
+];
 
 const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
   const { recovery_stats, target_stats } = runStats;
@@ -44,8 +50,9 @@ const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
   const confidenceValue = `${Math.round(recovery_stats.average_confidence * 100)}%`;
 
   return (
-    <div className='grid grid-cols-2 gap-3.5 sm:grid-cols-4 sm:gap-0'>
+    <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
       <StatCard
+        className={STAT_BAND[0]}
         label='Filled'
         value={formatCount(recovery_stats.recovered_cells_count)}
         sub={filledSub}
@@ -54,19 +61,19 @@ const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
         label='Fill rate'
         value={`${recovery_stats.recovered_cells_pct}%`}
         sub='of missing values'
-        className={DIVIDED}
+        className={STAT_BAND[1]}
       />
       <StatCard
         label='Confidence'
         value={confidenceValue}
         sub={`average${rangeText}`}
-        className={DIVIDED}
+        className={STAT_BAND[2]}
       />
       <StatCard
         label='Dataset'
         value={`${formatCount(target_stats.total_rows)} rows`}
         sub={`${target_stats.total_columns} columns`}
-        className={DIVIDED}
+        className={STAT_BAND[3]}
       />
     </div>
   );
