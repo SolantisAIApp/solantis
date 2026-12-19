@@ -956,8 +956,12 @@
       >.
       <ul>
         <li>
-          <b>Layout:</b> one 896 px column on every page, centered. 40 px from
-          the navbar to the title (20 on a phone). Title, the line under it and
+          <b>Layout:</b> one 896 px column on every page, centered. On desktop a
+          page that fits the window sits centered under the navbar, a little
+          above the middle (upload, planning, processing, download, run failed,
+          the 404). A long page starts with its title at the upload title's
+          height (plan review, the result, the policy pages). On a phone every
+          title starts 20 px under the navbar. Title, the line under it and
           cards are centered; everything inside a card is left-aligned on the
           card's content edge. The main action ends on the card's right edge; on
           a phone, actions float over a fade at the bottom.
@@ -965,8 +969,10 @@
         <li>
           <b>Type:</b> Geist for everything, Geist Mono for the user's data
           (column names, file names, values). Logo and headings in the same
-          font. Sizes: title 28 / 22 bold, section 16 semibold, label 15
-          semibold and brightest, body 14, helper 13 muted, data 12 mono.
+          font. Desktop sizes: the upload title 40 semibold, other titles 24
+          bold, the line under a title, body, labels and section rows 16, help
+          text and "How it works" 15, nav labels 13.5, nothing under 13. Phone
+          sizes: title 22 bold, body 14, helper 13, data 12 mono.
         </li>
         <li>
           <b>Spacing:</b> 4, 8, 12, 16, 24, 32, 40, 48, 64. Title to its line 8,
@@ -983,13 +989,17 @@
         <li>
           <b>Components:</b> one container per surface (the glowing card),
           sections inside split by dividers, never boxes in boxes. Solid primary
-          button, outline secondary, disabled grey with the reason next to it.
-          Primary always last. One dialog pattern: dimmed page, title, one line,
-          content, actions bottom right. No spinners: a wait of unknown length
-          changes the button's label with quiet dots ("Uploading..."); a
-          download fills its button from left to right and counts ("Downloading
-          54%", then "Downloaded ✓"), gliding to each new value; waits under
-          half a second show nothing.
+          button, outline secondary, disabled in the card color with a thin
+          border and a brand-blue label, with no text next to it. The navbar has
+          the page's background and a thin line under it; each step shows its
+          marker, and a glowing brand-gradient line under the current step
+          slides to the next one. The result's stats are rounded boxes that run
+          through the logo colors as one band. Primary always last. One dialog
+          pattern: dimmed page, title, one line, content, actions bottom right.
+          No spinners: a wait of unknown length changes the button's label with
+          quiet dots ("Uploading..."); a download fills its button from left to
+          right and counts ("Downloading 54%", then "Downloaded ✓"), gliding to
+          each new value; waits under half a second show nothing.
         </li>
         <li>
           <b>Motion:</b> cohesive, not identical: every kind of movement has the
@@ -1267,7 +1277,7 @@
             sub: 'Upload a table with blank cells. Solantis finds the values in your files, other rows or on the web.',
             intro: howItWorks(false),
             body: uploadCard(false, ph),
-            action: `<span class="reason">Choose a target dataset to continue</span><span class="btn2 off">${LABEL}</span>`,
+            action: `<span class="btn2 off">${LABEL}</span>`,
           }),
           why: 'One title and one card with two sections and drop zones. "How it works" sits collapsed under the title, in the brand color, for first-time visitors. The disabled Start says why.',
         },
@@ -1346,7 +1356,7 @@
             phoneSticky: true,
             deskSticky: '9,812 of 12,423 filled values kept',
           }),
-          why: "One card in reading order: the result in numbers, Summary and Fill sources, a toolbar with the confidence slider and the row filter, the table with each value's confidence, pages. The actions stay visible in a frosted bar, with how many values the slider keeps.",
+          why: "One card in reading order: the result in numbers, Summary and Fill sources, a toolbar with the confidence slider and the row filter, the table with each value's confidence, pages. The actions stay visible in a solid bar in the card color with a line on top, with how many values the slider keeps.",
         },
 
         {

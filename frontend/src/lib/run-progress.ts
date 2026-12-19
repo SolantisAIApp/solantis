@@ -57,7 +57,8 @@ export function readPlanningProgress(events: RunEvent[]): PlanningProgress {
   if (planDraft === null) {
     return {
       title: 'Getting to know your data',
-      subtitle: null,
+      subtitle:
+        'Solantis checks your files and works out how to fill each column.',
       activityLines: readActivityLines(events),
       planDraft: null,
       isPreparingReview: false,

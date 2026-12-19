@@ -78,8 +78,9 @@ const ThemeMenuItem = () => {
         setTheme(nextTheme === systemTheme ? 'system' : nextTheme);
       }}
     >
-      {isDark ? <Moon className='h-4 w-4' /> : <Sun className='h-4 w-4' />}
-      <span>{isDark ? 'Dark theme' : 'Light theme'}</span>
+      {/* the item names the theme a click switches to */}
+      {isDark ? <Sun className='h-4 w-4' /> : <Moon className='h-4 w-4' />}
+      <span>{isDark ? 'Light theme' : 'Dark theme'}</span>
     </DropdownMenuItem>
   );
 };

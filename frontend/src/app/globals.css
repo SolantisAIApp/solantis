@@ -165,7 +165,7 @@
      progress bar */
   --line-strong: oklch(0.8 0.02 290);
   --track: oklch(0.88 0.01 290);
-  /* the frosted bars: the result's actions and the cookie bar */
+  /* the frosted cookie bar */
   --frost: color-mix(in srgb, var(--card) 70%, transparent);
   /* the glow around a page's main card, in the logo's colors */
   --card-glow:
@@ -173,6 +173,10 @@
     -30px 10px 90px -20px color-mix(in srgb, var(--brand-1) 85%, transparent),
     30px 20px 90px -20px color-mix(in srgb, var(--brand-4) 80%, transparent),
     0 0 60px -10px color-mix(in srgb, var(--brand-2) 70%, transparent);
+  /* the soft glow above the line under the navbar's current step */
+  --nav-glow: 0 -3px 10px 0 color-mix(in srgb, var(--brand-2) 45%, transparent);
+  /* how much of the logo colors the result's stat boxes take on */
+  --stat-tint: 24%;
   --ring: #5172cd;
   --chart-1: oklch(0.7 0.15 300);
   --chart-2: oklch(0.78 0.12 184);
@@ -255,6 +259,8 @@
   --track: oklch(0.32 0.03 280);
   --card-glow: 0 0 60px -12px
     color-mix(in srgb, var(--brand-2) 35%, transparent);
+  --nav-glow: 0 -3px 10px 0 color-mix(in srgb, var(--primary) 40%, transparent);
+  --stat-tint: 22%;
   --ring: #5172cd;
   --chart-1: oklch(0.65 0.18 300);
   --chart-2: oklch(0.7 0.15 184);
@@ -293,9 +299,14 @@
 }
 
 @layer components {
-  /* the page title, 28 px on desktop and 22 px on a phone */
+  /* the page title, 24 px on desktop and 22 px on a phone */
   .heading-xl {
-    @apply font-heading text-[22px] leading-[1.2] font-bold tracking-[-0.015em] sm:text-[28px];
+    @apply font-heading text-[22px] leading-[1.2] font-bold tracking-[-0.015em] sm:text-2xl;
+  }
+  /* the upload page's title, 40 px semibold on desktop and 22 px bold on a
+     phone */
+  .heading-hero {
+    @apply font-heading text-[22px] leading-[1.2] font-bold tracking-[-0.015em] sm:text-[40px] sm:font-semibold sm:tracking-[-0.01em];
   }
   /* a section heading inside a page or card, 18 px and 16 px on a phone */
   .heading-md {
@@ -350,7 +361,7 @@
   }
 }
 
-/* the frosted bars, over the page content behind them */
+/* the frosted cookie bar, over the page content behind it */
 @utility frosted {
   background: var(--frost);
   backdrop-filter: blur(16px);

@@ -66,15 +66,15 @@ const FileInputField = ({
 
   return (
     <div data-invalid={isInvalid} className='flex flex-col'>
-      <div className='flex items-center gap-2 text-[15px] font-semibold'>
+      <div className='flex items-center gap-2 text-[15px] font-semibold sm:gap-2.5 sm:text-base'>
         {label}
         {optional && (
-          <span className='rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground'>
+          <span className='rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground sm:px-2 sm:text-[13px]'>
             Optional
           </span>
         )}
       </div>
-      <p className='mt-1 mb-3 text-[13px] leading-[1.45] text-muted-foreground'>
+      <p className='mt-1 mb-3 text-[13px] leading-[1.45] text-muted-foreground sm:mb-3.5 sm:text-[15px]'>
         {description}
       </p>
 
@@ -106,8 +106,10 @@ const FileInputField = ({
                 className='size-6 shrink-0 text-brand-2'
               />
               <div className='min-w-0'>
-                <p className='truncate text-sm font-semibold'>{file.name}</p>
-                <p className='text-[12.5px] text-muted-foreground'>
+                <p className='truncate text-sm font-semibold sm:text-base'>
+                  {file.name}
+                </p>
+                <p className='text-[12.5px] text-muted-foreground sm:text-sm'>
                   {formatFileSize(file.size)}
                 </p>
               </div>
@@ -135,7 +137,7 @@ const FileInputField = ({
           onDragLeave={() => setIsDragging(false)}
           onDrop={dropFiles}
           className={cn(
-            'flex items-center gap-3.5 rounded-xl border-[1.5px] border-dashed border-line-strong p-4 text-[13px] text-muted-foreground transition-colors duration-(--duration-fast) peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 hover:border-primary sm:p-5 sm:text-sm',
+            'flex items-center gap-3.5 rounded-xl border-[1.5px] border-dashed border-line-strong p-4 text-[13px] text-muted-foreground transition-colors duration-(--duration-fast) peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 hover:border-primary sm:gap-4 sm:px-6 sm:py-5 sm:text-base',
             isDragging && 'border-primary bg-primary/5',
             isInvalid && 'border-destructive'
           )}
@@ -145,7 +147,9 @@ const FileInputField = ({
             {dropText}, or{' '}
             <b className='font-semibold text-brand-accent'>browse</b>
             {dropHint && (
-              <span className='mt-0.5 block text-xs'>{dropHint}</span>
+              <span className='mt-0.5 block text-xs sm:text-sm'>
+                {dropHint}
+              </span>
             )}
           </span>
         </label>

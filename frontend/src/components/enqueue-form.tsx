@@ -22,7 +22,7 @@ import {
 const HOW_IT_WORKS = [
   {
     title: 'Solantis checks your data',
-    text: 'and works out how to fill each column. 2 to 4 minutes.',
+    text: 'It works out how to fill each column, in 2 to 4 minutes.',
     color: 'var(--brand-1-strong)',
   },
   {
@@ -32,28 +32,32 @@ const HOW_IT_WORKS = [
   },
   {
     title: 'Solantis fills your dataset',
-    text: 'Watch the gaps fill in, live.',
+    text: 'Watch the gaps fill in.',
     color: 'var(--brand-3-strong)',
   },
   {
     title: 'You review the result',
-    text: "See each value's confidence and source, keep only what you trust, or tell us what to improve.",
+    text: "See each value's confidence and source, and keep only what you trust.",
     color: 'var(--brand-4-strong)',
   },
 ];
 
 function HowItWorks() {
   return (
-    <ExpandableSection variant='link' title='How it works' className='mt-3'>
-      <ol className='grid gap-3 text-left sm:grid-cols-4 sm:gap-4'>
+    <ExpandableSection
+      variant='link'
+      title='How it works'
+      className='mt-3 sm:mt-8'
+    >
+      <ol className='mx-auto grid max-w-[820px] gap-3 text-left sm:mt-2.5 sm:mb-2 sm:grid-cols-2 sm:gap-x-12 sm:gap-y-6 sm:px-6'>
         {HOW_IT_WORKS.map(({ title, text, color }, index) => (
           <li
             key={title}
-            className='flex items-start gap-2.5 text-[13px] leading-[1.45] text-muted-foreground'
+            className='flex items-start gap-2.5 text-[13px] leading-[1.45] text-muted-foreground sm:gap-3 sm:text-[15px] sm:leading-[1.55]'
           >
             <span
               aria-hidden
-              className='grid size-[22px] shrink-0 place-items-center rounded-full text-[11px] font-bold'
+              className='grid size-[22px] shrink-0 place-items-center rounded-full text-[11px] font-bold sm:text-[13px]'
               style={{
                 color,
                 background: `color-mix(in srgb, ${color} 22%, transparent)`,
@@ -62,8 +66,10 @@ function HowItWorks() {
             >
               {index + 1}
             </span>
-            <span>
-              <b className='block text-[13.5px] text-foreground'>{title}</b>
+            <span className='text-pretty'>
+              <b className='block text-[13.5px] text-foreground sm:mb-1 sm:text-base'>
+                {title}
+              </b>
               {text}
             </span>
           </li>
@@ -150,8 +156,9 @@ const EnqueueForm = () => {
 
   return (
     <PageFrame
+      hero
       title='Fill the missing values in your dataset'
-      description='Upload a table with blank cells. Solantis finds the values in your files, other rows or on the web.'
+      description='Upload a table with missing values. Solantis finds the actual values in your files, other rows or on the web. It never guesses, and shows how sure it is of every value.'
     >
       <HowItWorks />
       <form
@@ -159,7 +166,7 @@ const EnqueueForm = () => {
           event.preventDefault();
           form.handleSubmit();
         }}
-        className='mt-6 flex flex-col'
+        className='mt-6 flex flex-col sm:mt-10'
       >
         <GlowCard className='flex flex-col divide-y divide-border *:py-5 *:first:pt-0 *:last:pb-0'>
           <form.Field name='target_file'>
@@ -167,7 +174,7 @@ const EnqueueForm = () => {
               <FileInputField
                 field={field}
                 label='Target dataset'
-                description='The table with blank cells to fill. Only blank cells count as missing.'
+                description='The table with missing values to fill.'
                 dropText='Drop a CSV or Parquet file'
                 dropHint='Up to 200 MB'
                 accept='.csv,.parquet'
@@ -190,9 +197,7 @@ const EnqueueForm = () => {
           </form.Field>
         </GlowCard>
 
-        <PageActions
-          note={hasTarget ? undefined : 'Choose a target dataset to continue'}
-        >
+        <PageActions>
           {/* the label changes at once while the files upload, and its
               dots count, so the button never changes size */}
           <Button

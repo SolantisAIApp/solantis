@@ -32,7 +32,9 @@ interface ExpandableSectionProps {
 
 const ROOT_CLASS: Record<ExpandableVariant, string> = {
   section:
-    'border-t border-border transition-[background-image] data-[state=open]:bg-[linear-gradient(to_bottom_right,transparent_40%,color-mix(in_srgb,var(--primary)_18%,transparent))]',
+    // the open glow runs to the bottom right and fades out before the
+    // section's right and bottom edges, so no hard edge or corner shows
+    'relative isolate border-t border-border before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-[linear-gradient(to_bottom_right,transparent_40%,color-mix(in_srgb,var(--primary)_24%,transparent))] before:opacity-0 before:transition-opacity before:duration-(--duration-expand) before:ease-(--ease-smooth) before:[mask-image:linear-gradient(to_right,black_85%,transparent),linear-gradient(to_bottom,black_80%,transparent)] before:[mask-composite:intersect] data-[state=open]:before:opacity-100',
   step: '',
   link: '',
 };
@@ -40,7 +42,7 @@ const ROOT_CLASS: Record<ExpandableVariant, string> = {
 const TRIGGER_CLASS: Record<ExpandableVariant, string> = {
   section: 'gap-2 py-3.5 font-heading text-base font-semibold',
   step: 'gap-2.5 rounded-lg px-2 py-2 text-sm font-semibold transition-colors duration-(--duration-fast) hover:bg-muted',
-  link: 'mx-auto w-fit gap-1.5 text-sm font-medium text-brand-accent',
+  link: 'mx-auto w-fit gap-1.5 text-sm font-medium text-brand-accent sm:text-[15px]',
 };
 
 const CONTENT_CLASS: Record<ExpandableVariant, string> = {
@@ -87,7 +89,7 @@ export function ExpandableSection({
         {count !== undefined && (
           <span
             data-slot='expandable-count'
-            className='shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground'
+            className='shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground sm:text-sm'
           >
             {count}
           </span>

@@ -62,6 +62,7 @@ const cookieGroups = [
 const CookiePolicyPage = () => {
   return (
     <PageFrame
+      position='top'
       title='Cookie policy'
       description='These are the cookies Solantis uses, grouped by category. You can change or withdraw your consent at any time.'
       width='text'
@@ -79,7 +80,7 @@ const CookiePolicyPage = () => {
           <div key={category} className='space-y-2'>
             <h2 className='heading-md'>{category}</h2>
             <div className='overflow-x-auto rounded-md border border-border'>
-              <table className='w-full text-left text-xs'>
+              <table className='w-full text-left text-xs sm:text-[13px]'>
                 <thead className='bg-muted/50 text-muted-foreground'>
                   <tr>
                     <th className='px-3 py-2 font-medium'>Name</th>

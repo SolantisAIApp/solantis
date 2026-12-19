@@ -18,6 +18,7 @@ import { useVisiblePlannerReasoning } from '@/hooks/use-visible-planner-reasonin
 import { slideOpen } from '@/lib/animations/motion-variants';
 import { formatCount } from '@/lib/utils';
 import { DatasetPreview } from '@/components/dataset-preview';
+import { cn } from '@/lib/utils';
 import {
   readExecutionProgress,
   readPlanningProgress,
@@ -163,7 +164,7 @@ function PlanDraftCard({
               <StatusDot
                 status='number'
                 stepNumber={index + 1}
-                className={DOT_ON_FIRST_LINE}
+                className={cn(DOT_ON_FIRST_LINE, 'sm:text-[13px]')}
               />
             )}
             <span className='min-w-0 font-semibold'>
@@ -457,8 +458,8 @@ export function ProcessingView({ stage, events = [] }: ProcessingViewProps) {
   }, []);
 
   const elapsed = (
-    <PageActions>
-      <span className='font-mono text-xs text-muted-foreground'>
+    <PageActions align='center'>
+      <span className='font-mono text-xs text-muted-foreground sm:text-[13px]'>
         {elapsedMinutes}m elapsed
       </span>
     </PageActions>
