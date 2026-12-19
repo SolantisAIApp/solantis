@@ -2,6 +2,7 @@
 
 import logging
 import re
+from typing import Optional
 
 from solantis_mvp.worker.constants import (
     NO_LEFT_EMPTY_REASON,
@@ -9,10 +10,15 @@ from solantis_mvp.worker.constants import (
     TARGET_INTERNAL_HANDLE,
 )
 from solantis_mvp.worker.schemas.null_reports import MissingValueReport
-from solantis_mvp.worker.schemas.plan import EnrichedPlan
+from solantis_mvp.worker.schemas.plan import (
+    WEB_LIMIT_CAUSES,
+    EnrichedPlan,
+    WebLimit,
+)
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.user_plan import (
     ColumnFacts,
+    ColumnFill,
     LeftEmptyFacts,
     NotFilledCause,
     PlanFacts,
@@ -310,3 +316,53 @@ def build_plan_facts(
         left_empty=left_empty,
         sources=sources,
     )
+
+
+def build_column_fills(
+    step_facts: StepFacts, missing_by_column: dict[str, int]
+) -> list[ColumnFill]:
+    """Build the Columns filled lines of one step for the plan review page.
+
+    Args:
+        step_facts: The step's facts, with what it fills per column and
+            the causes of what it leaves empty.
+        missing_by_column: Values missing per column before any step, e.g.
+            {"price": 5}.
+
+    Returns:
+        One line per column the step fills, with its filled and missing
+        counts and the values a web limit leaves empty, e.g.
+        [ColumnFill(column="ceo_name", filled=100, missing=150,
+        estimated=True, over_limit=50, limit="web_requests")].
+    """
+    column_fills = []
+    for column in step_facts.columns_filled:
+        # cause -> count of what the step leaves empty in this column
+        cause_counts = {
+            not_filled.cause: not_filled.count
+            for not_filled in column.not_filled_causes
+        }
+        # the limit the column's cells reached, the page read limit first,
+        # since a page step reaches it before its web request limit
+        limit: Optional[WebLimit] = None
+        web_limits: tuple[WebLimit, ...] = ('page_reads', 'web_requests')
+        for web_limit in web_limits:
+            if cause_counts.get(WEB_LIMIT_CAUSES[web_limit]):
+                limit = web_limit
+                break
+        column_fills.append(
+            ColumnFill(
+                column=column.column,
+                filled=column.filled,
+                missing=missing_by_column.get(
+                    column.column, column.missing_before
+                ),
+                estimated=column.estimated,
+                over_limit=sum(
+                    cause_counts.get(cause, 0)
+                    for cause in WEB_LIMIT_CAUSES.values()
+                ),
+                limit=limit,
+            )
+        )
+    return column_fills

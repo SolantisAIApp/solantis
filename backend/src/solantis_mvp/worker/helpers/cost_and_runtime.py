@@ -49,6 +49,12 @@ EXTRACT_CALL_PATTERN = re.compile(
 FETCH_REQUESTS_PATTERN = re.compile(
     r'💰 \[fetch\] source_type=(\w+) requests=(\d+)'
 )
+# the line a web lookup prints when a limit leaves cells empty, e.g. "📏
+# [web lookup] limit=web_requests cells_over_limit=340" -> ("web_requests",
+# "340")
+WEB_LIMIT_PATTERN = re.compile(
+    r'📏 \[web lookup\] limit=(\w+) cells_over_limit=(\d+)'
+)
 
 
 class NodeCosts(BaseModel):
@@ -441,11 +447,15 @@ def find_notebook_costs(output_text: str) -> dict[str, Any]:
             key_values=6 input_tokens=5187 output_tokens=810".
 
     Returns:
-        The notebook's extract LLM calls and its web requests per source
-        type. Example:
+        The notebook's extract LLM calls, its web requests per source
+        type, and the cells a web limit left empty with that limit, or 0
+        and None when no limit was reached. A step that reached both
+        limits counts the cells of both under the page read limit, which
+        a page step reaches first. Example:
             {"llm_calls": [{"model": "claude-haiku-4-5-20251001",
               "input_tokens": 5187, "output_tokens": 810}],
-             "requests": {"search": 13, "page": 1}}
+             "requests": {"search": 13, "page": 1},
+             "cells_over_limit": 340, "limit": "web_requests"}
     """
     llm_calls = [
         {
@@ -460,7 +470,23 @@ def find_notebook_costs(output_text: str) -> dict[str, Any]:
     requests: dict[str, int] = {}
     for source_type, count in FETCH_REQUESTS_PATTERN.findall(output_text):
         requests[source_type] = requests.get(source_type, 0) + int(count)
-    return {'llm_calls': llm_calls, 'requests': requests}
+    cells_over_limit = 0
+    limits_reached = set()
+    for limit, cell_count in WEB_LIMIT_PATTERN.findall(output_text):
+        cells_over_limit += int(cell_count)
+        limits_reached.add(limit)
+    limit_reached = None
+    if 'page_reads' in limits_reached:
+        limit_reached = 'page_reads'
+    elif 'web_requests' in limits_reached:
+        limit_reached = 'web_requests'
+    notebook_costs = {
+        'llm_calls': llm_calls,
+        'requests': requests,
+        'cells_over_limit': cells_over_limit,
+        'limit': limit_reached,
+    }
+    return notebook_costs
 
 
 def record_notebook_costs(

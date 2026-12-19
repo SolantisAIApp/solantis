@@ -28,6 +28,9 @@ from solantis_mvp.worker.schemas.plan import EnrichedPlan, EnrichedStep
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 from solantis_mvp.worker.schemas.state import UncommittedFills
 from solantis_mvp.worker.schemas.step_execution import StepStatus
+from solantis_mvp.worker.tools.step_checks.check_web_lookup import (
+    WEB_LIMIT_TEXTS,
+)
 
 log = logging.getLogger('solantis.graph')
 
@@ -844,6 +847,7 @@ def build_text_summary_md(
         )
     sections.append(f'## Results\n\n{results}')
 
+    left_empty_paragraphs = []
     if left_empty:
         columns = ', '.join(
             sorted(
@@ -854,12 +858,30 @@ def build_text_summary_md(
                 }
             )
         )
-        sections.append(
-            f'## Left empty\n\n'
+        left_empty_paragraphs.append(
             f'{round(left_empty / missing_before * 100)}% of your missing '
             f'cells were left empty, as we had no confidence in the values '
             f'found. These cells are still empty in your output dataset. '
             f'Columns affected: {columns}.'
+        )
+    # one sentence per step that reached a web limit, with the cells its
+    # own code counted as skipped while it ran
+    step_numbers = {
+        step.step_id: number
+        for number, step in enumerate(plan.steps if plan else [], start=1)
+    }
+    for status in step_statuses:
+        if not status.cells_over_limit or status.limit is None:
+            continue
+        left_empty_paragraphs.append(
+            f'Step {step_numbers.get(status.step_id, status.step_id)} left '
+            f'{status.cells_over_limit:,} values empty because it reached '
+            f'the limit of {WEB_LIMIT_TEXTS[status.limit]}, which keeps '
+            'Solantis free.'
+        )
+    if left_empty_paragraphs:
+        sections.append(
+            '## Left empty\n\n' + '\n\n'.join(left_empty_paragraphs)
         )
 
     return '\n\n'.join(sections)

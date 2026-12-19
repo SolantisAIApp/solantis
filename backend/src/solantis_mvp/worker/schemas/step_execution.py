@@ -5,7 +5,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from solantis_mvp.worker.schemas.dataset_profile import DatasetProfile
-from solantis_mvp.worker.schemas.plan import EnrichedStep
+from solantis_mvp.worker.schemas.plan import EnrichedStep, WebLimit
 from solantis_mvp.worker.schemas.source_metadata import SourceMetadata
 
 
@@ -19,6 +19,11 @@ class StepStatus(BaseModel):
     notebook_uri: Optional[str] = None
     # how many cells the merge put into the dataset; None until merged
     cells_filled: Optional[int] = None
+    # the empty cells a web lookup step skipped at a web limit, as its own
+    # code counted them while it ran, and which limit; 0 and None for a
+    # step that reached none
+    cells_over_limit: int = 0
+    limit: Optional[WebLimit] = None
 
 
 def merge_step_statuses(

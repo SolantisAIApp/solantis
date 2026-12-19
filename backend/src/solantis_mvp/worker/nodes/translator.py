@@ -19,13 +19,13 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
 )
 from solantis_mvp.worker.helpers.llm_config import get_translator_llm
 from solantis_mvp.worker.helpers.plan_review import (
+    build_column_fills,
     build_plan_facts,
     replace_source_handles,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
 from solantis_mvp.worker.schemas.user_plan import (
-    ColumnFill,
     UserPlan,
     UserPlanDraft,
     UserPlanLeftEmpty,
@@ -268,17 +268,9 @@ def translator(state: PipelineBuilderState) -> dict:
                 step_title=(
                     step_draft.step_title if step_draft else fallback_title
                 ),
-                columns_filled=[
-                    ColumnFill(
-                        column=column.column,
-                        filled=column.filled,
-                        missing=missing_by_column.get(
-                            column.column, column.missing_before
-                        ),
-                        estimated=column.estimated,
-                    )
-                    for column in step_facts.columns_filled
-                ],
+                columns_filled=build_column_fills(
+                    step_facts, missing_by_column
+                ),
                 rows_filled=step_draft.rows_filled if step_draft else None,
                 step_rule=step_draft.step_rule if step_draft else '',
                 step_strategy=step_draft.step_strategy if step_draft else '',

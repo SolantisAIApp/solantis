@@ -14,6 +14,7 @@ from langsmith.utils import ContextThreadPoolExecutor
 from pydantic import BaseModel, Field
 
 from solantis_operators.web_lookup.fetch import (
+    MISSING_CELLS_COLUMN,
     SEARCH_RESULTS,
     Page,
     open_page,
@@ -628,11 +629,12 @@ def extract(
             Dune       | 1984         | None          | None
     """
     fetched_df = fetched.collect()
-    # the key columns are every column fetch added besides request and pages
+    # the key columns are every column fetch added besides request, pages
+    # and the key value's empty cell count
     key_columns = [
         column
         for column in fetched_df.columns
-        if column not in ('request', 'pages')
+        if column not in ('request', 'pages', MISSING_CELLS_COLUMN)
     ]
     value_names = list(extract_instructions)
     # null values and URLs, for key values nothing is found for, e.g.
@@ -647,6 +649,7 @@ def extract(
     # [{url, text, has_page_text}]; a list page request holds many key values
     request_groups = fetched_df.group_by('request', maintain_order=True).agg(
         pl.struct(key_columns).alias('key_values'),
+        pl.col(MISSING_CELLS_COLUMN).alias('missing_cells'),
         pl.col('pages').first(),
     )
 
@@ -663,6 +666,8 @@ def extract(
     # on search snippets do not count
     page_reads = 0
     skipped_page_reads = 0
+    # the empty target cells of the key values the skipped page reads leave
+    cells_over_limit = 0
     for group in request_groups.iter_rows(named=True):
         if not group['pages']:
             # the request returned no pages: add a null row per key value
@@ -684,6 +689,11 @@ def extract(
             # rows, as when a request returned no pages
             if reads_page_text and page_reads == MAX_PAGE_READS:
                 skipped_page_reads += 1
+                cells_over_limit += sum(
+                    group['missing_cells'][
+                        start : start + KEY_VALUES_EXTRACTED_PER_CALL
+                    ]
+                )
                 rows_without_pages.extend(
                     {**key_value, **null_values} for key_value in batch
                 )
@@ -697,6 +707,12 @@ def extract(
             'web lookup skips %d page reads over the cap of %d',
             skipped_page_reads,
             MAX_PAGE_READS,
+        )
+        # printed for the run's record of what the limit left empty, e.g.
+        # "📏 [web lookup] limit=page_reads cells_over_limit=8"
+        print(
+            '📏 [web lookup] limit=page_reads '
+            f'cells_over_limit={cells_over_limit}'
         )
 
     trace_parent = os.environ.get('NOTEBOOK_TRACE_PARENT')

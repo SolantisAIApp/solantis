@@ -95,10 +95,10 @@ def execute_operator_step(worker_state: StepWorkerState) -> Command:
         run_id=worker_state.run_id,
         parameters=parameters,
     )
-    # the notebook's LLM calls and web requests go to the run's cost table
-    record_notebook_costs(
-        'operator_executor', result.pop('notebook_costs', None)
-    )
+    # the notebook's LLM calls and web requests go to the run's cost table,
+    # and the cells a web limit left empty to the step's status
+    notebook_costs = result.pop('notebook_costs', None) or {}
+    record_notebook_costs('operator_executor', notebook_costs)
     execution_passed = result.get('passed', False)
     execution_error = result.get('error', 'Unknown execution error')
     cell_index = result.get('cell_index', -1)
@@ -129,6 +129,10 @@ def execute_operator_step(worker_state: StepWorkerState) -> Command:
                         status='completed',
                         output_dataset_uri=step.output_dataset_uri,
                         notebook_uri=notebook_s3_uri,
+                        cells_over_limit=notebook_costs.get(
+                            'cells_over_limit', 0
+                        ),
+                        limit=notebook_costs.get('limit'),
                     )
                 ],
             },
