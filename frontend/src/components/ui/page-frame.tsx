@@ -69,7 +69,7 @@ export function PageFrame({
           <p
             className={cn(
               'text-sm leading-normal text-balance text-muted-foreground sm:text-base',
-              hero ? 'mt-2 sm:mt-3' : 'mt-2'
+              hero ? 'mt-2 sm:mt-4' : 'mt-2'
             )}
           >
             {description}

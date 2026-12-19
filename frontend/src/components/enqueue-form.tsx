@@ -47,7 +47,7 @@ function HowItWorks() {
     <ExpandableSection
       variant='link'
       title='How it works'
-      className='mt-3 sm:mt-[22px]'
+      className='mt-3 sm:mt-8'
     >
       <ol className='mx-auto grid max-w-[820px] gap-3 text-left sm:mt-2.5 sm:mb-2 sm:grid-cols-2 sm:gap-x-12 sm:gap-y-6 sm:px-6'>
         {HOW_IT_WORKS.map(({ title, text, color }, index) => (
@@ -166,7 +166,7 @@ const EnqueueForm = () => {
           event.preventDefault();
           form.handleSubmit();
         }}
-        className='mt-6 flex flex-col sm:mt-7'
+        className='mt-6 flex flex-col sm:mt-10'
       >
         <GlowCard className='flex flex-col divide-y divide-border *:py-5 *:first:pt-0 *:last:pb-0'>
           <form.Field name='target_file'>
