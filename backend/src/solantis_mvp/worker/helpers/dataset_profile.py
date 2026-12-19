@@ -1,6 +1,7 @@
 from typing import Any, cast
 
 import polars as pl
+from celery.exceptions import SoftTimeLimitExceeded
 
 from solantis_mvp.worker.constants import (
     CATEGORY_TYPES,
@@ -77,6 +78,9 @@ def _looks_like_zip_code(
                     validator(val_str)
                     valid_count += 1
                     break  # Valid in at least one format
+                # the graph task's time limit ends the run
+                except SoftTimeLimitExceeded:
+                    raise
                 except Exception:
                     continue
 

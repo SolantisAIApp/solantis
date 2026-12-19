@@ -557,8 +557,11 @@ def query_with_sql(
         return f'Query failed: exceeded {SQL_TOOL_TIMEOUT_S}s time limit'
     except WorkerLostError as error:
         return f'Query failed: execution worker crashed ({error})'
-    except SoftTimeLimitExceeded as error:
-        return f'Query failed: worker soft-time-limit exceeded ({error})'
+    # the sandbox task answers its own time limit with a text, so here it is
+    # the graph task's limit, which ends the run
+    except SoftTimeLimitExceeded:
+        async_result.revoke(terminate=True, signal='SIGKILL')
+        raise
     except Exception as error:
         return f'Query failed: {error}'
 
@@ -614,6 +617,9 @@ def list_sources(
                     if uniqueness_ratio > NEAR_UNIQUE_RATIO
                 ]
                 info['candidate_key_columns'] = candidate_keys
+            # the graph task's time limit ends the run
+            except SoftTimeLimitExceeded:
+                raise
             except Exception:
                 info['candidate_key_columns'] = []
         sources.append(info)

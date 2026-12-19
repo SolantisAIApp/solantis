@@ -29,6 +29,7 @@ from solantis_mvp.worker.graph.fill_graph.build_graph import (
 )
 from solantis_mvp.worker.helpers.cost_and_runtime import (
     RunCosts,
+    RunUsage,
     delete_run_costs,
     load_run_costs,
     log_run_usage,
@@ -36,6 +37,10 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     start_cost_recording,
     stop_cost_recording,
     summarize_run_usage,
+)
+from solantis_mvp.worker.helpers.run_alerts import (
+    find_alert_reasons,
+    send_run_alert,
 )
 from solantis_mvp.worker.helpers.run_records import (
     choose_trace_scores,
@@ -258,6 +263,10 @@ def stream_run(
             costs.planning_trace_id = trace_id
         else:
             costs.execution_trace_id = trace_id
+    # the run's usage and the exception this invocation ended with, if any,
+    # for the alert at the end
+    usage: Optional[RunUsage] = None
+    run_error: Optional[BaseException] = None
     started = time.monotonic()
     try:
         # TODO: #550 adds a stream mode here that publishes progress events
@@ -306,7 +315,9 @@ def stream_run(
         # frontend could show
         raise RuntimeError(f'run {run_id} ended without a final_response')
     except Exception as e:
-        # outcome 5: exception during streaming — re-raise
+        # outcome 5: exception during streaming, also when Celery stops the
+        # task at its soft time limit — re-raise
+        run_error = e
         raise RuntimeError(str(e)) from e
     finally:
         # how long this invocation ran, in seconds
@@ -324,7 +335,9 @@ def stream_run(
                 # saves run_usage.json at plan review and again at the end, so
                 # a run that was abandoned at plan review gets the planning
                 # cost and time metrics as well
-                save_run_usage(run_id, usage, costs, run_ended=not paused)
+                save_run_usage(
+                    user_id, run_id, usage, costs, run_ended=not paused
+                )
                 if trace_id is not None:
                     scores = choose_trace_scores(
                         usage, is_planning, run_ended=not paused
@@ -337,6 +350,29 @@ def stream_run(
                     ).start()
         except Exception as cost_err:
             logging.exception(f'Failed to save the run usage: {cost_err}')
+        # an alert when this part of the run failed, was stopped, cost or
+        # took too much; also without usage, so a failed run always alerts
+        try:
+            reasons = find_alert_reasons(
+                is_planning=is_planning,
+                part_seconds=runtime_seconds,
+                cost_usd=None if usage is None else usage.cost_usd,
+                end_state=outputs,
+                error=run_error,
+            )
+            if reasons:
+                trace_ids = {
+                    'planning': costs.planning_trace_id if costs else None,
+                    'filling': costs.execution_trace_id if costs else None,
+                }
+                # in its own thread, so the user never waits for Slack
+                threading.Thread(
+                    target=send_run_alert,
+                    args=(run_id, reasons, usage, trace_ids),
+                    daemon=True,
+                ).start()
+        except Exception as alert_err:
+            logging.exception(f'Failed to send the run alert: {alert_err}')
         # a paused run goes on after the user's reply, so its files are kept;
         # an ended run's files and cost totals are deleted
         if not paused:

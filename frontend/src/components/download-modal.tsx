@@ -20,6 +20,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ProcessingSpinner } from '@/components/ui/processing-spinner';
 import { downloadFile } from '@/lib/api/download-file';
+import { postFeedback } from '@/lib/api/post-feedback';
 import { track } from '@/lib/analytics/track';
 import { cn } from '@/lib/utils';
 
@@ -28,6 +29,9 @@ interface DownloadModalProps {
   onOpenChange: (open: boolean) => void;
   csvUrl: string | null;
   parquetUrl: string | null;
+  runId: string;
+  taskId: string;
+  confidenceThreshold: number;
 }
 
 type ModalState = 'format' | 'downloading' | 'complete' | 'error';
@@ -88,6 +92,9 @@ export default function DownloadModal({
   onOpenChange,
   csvUrl,
   parquetUrl,
+  runId,
+  taskId,
+  confidenceThreshold,
 }: DownloadModalProps) {
   const router = useRouter();
   const [state, setState] = useState<ModalState>('format');
@@ -116,13 +123,23 @@ export default function DownloadModal({
       try {
         await downloadFile(url, `filled_dataset.${format}`);
         track('Dataset Downloaded', { format });
+        // the download is the only sign the user accepted the result; not
+        // awaited and its failure ignored, so the user never waits or sees it
+        postFeedback({
+          type: 'download',
+          run_id: runId,
+          task_id: taskId,
+          format,
+          confidence_threshold: confidenceThreshold,
+          timestamp: new Date().toISOString(),
+        }).catch(() => {});
         setState('complete');
       } catch (err) {
         setErrorMessage((err as Error).message);
         setState('error');
       }
     },
-    [csvUrl, parquetUrl]
+    [csvUrl, parquetUrl, runId, taskId, confidenceThreshold]
   );
 
   const goHome = useCallback(() => {

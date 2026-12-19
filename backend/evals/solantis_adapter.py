@@ -226,7 +226,9 @@ def read_run_usage(run_id: str) -> RunUsageRecord | None:
         The run's usage, or None when the worker saved none.
     """
     try:
-        content = read_run_file(run_id, 'run_usage.json')
+        content = read_run_file(
+            str(settings.eval_user_id), run_id, 'run_usage.json'
+        )
     except ClientError as error:
         if error.response['Error']['Code'] != 'NoSuchKey':
             raise
@@ -245,7 +247,9 @@ def read_tool_calls(run_id: str) -> list[ToolCallRecord] | None:
         The calls in order, or None when the worker saved none.
     """
     try:
-        content = read_run_file(run_id, 'tool_calls.json')
+        content = read_run_file(
+            str(settings.eval_user_id), run_id, 'tool_calls.json'
+        )
     except ClientError as error:
         if error.response['Error']['Code'] != 'NoSuchKey':
             raise

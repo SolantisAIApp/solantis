@@ -1,9 +1,10 @@
 import logging
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from solantis_mvp.api.config import settings
+from solantis_mvp.api.guards import require_browser_origin, resolve_known_user
 from solantis_mvp.api.routes.persist_feedback import (
     router as persist_feedback_router,
 )
@@ -48,6 +49,26 @@ def root() -> dict[str, str]:
 @app.get('/ping')
 def ping() -> dict[str, bool]:
     return {'ok': True}
+
+
+@app.get('/me', dependencies=[Depends(require_browser_origin)])
+def read_me(
+    # the caller's user id from the cookie or device header, never a new one
+    user_id: str = Depends(resolve_known_user),
+) -> dict[str, str]:
+    """
+    Tell a visitor their own Solantis id, so a deletion request can name it.
+
+    The id is in a cookie the page can't read, so the page asks here.
+
+    Args:
+        user_id: The caller's user id.
+
+    Returns:
+        dict[str, str]: The id, e.g. {'user_id': '{user_id}'}; a caller
+        without an id gets 403 and never a new one.
+    """
+    return {'user_id': user_id}
 
 
 app.include_router(tasks_router)  # include tasks routes post and get

@@ -7,6 +7,7 @@ import redis
 from celery.result import AsyncResult
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     File,
     HTTPException,
@@ -35,6 +36,10 @@ from solantis_mvp.api.helpers.ecs_scaler import (
     ensure_workers_running,
     scale_down_if_idle,
     write_input_page_opened_note,
+)
+from solantis_mvp.api.helpers.user_feedback import (
+    GateReplyFeedback,
+    append_user_feedback_quietly,
 )
 from solantis_mvp.api.helpers.validation import (
     reject_duplicate_sources,
@@ -236,6 +241,7 @@ def enqueue_task(
 )
 def respond_to_gate(
     reply: GateReply,
+    background_tasks: BackgroundTasks,
     # the caller's user id from the cookie or device header, never a new one
     user_id: str = Depends(resolve_known_user),
 ) -> EnqueueResponse:
@@ -244,11 +250,13 @@ def respond_to_gate(
 
     Checks the reply against the run's paused-run marker, claims the
     marker so only one reply resumes the run, then enqueues the resume.
+    After the response, it saves the reply in the user's feedback file.
 
     Args:
         reply: The user's answer, e.g. GateReply(run_id='{run_id}',
             interrupt_id='{run_id}:plan_approval:1',
             values={'decision': 'approve'}).
+        background_tasks: The work FastAPI runs after the response.
         user_id: The caller's user id.
 
     Returns:
@@ -343,6 +351,19 @@ def respond_to_gate(
     # the page polls this new task from now on, so link it to the run
     # whose events it needs
     task_runs.write_task_run(async_result.id, reply.run_id)
+    # the user's decision is feedback on the run; written after the
+    # response, so the click never waits for S3 and a failure never reaches
+    # the user
+    background_tasks.add_task(
+        append_user_feedback_quietly,
+        user_id,
+        GateReplyFeedback(
+            run_id=reply.run_id,
+            task_id=async_result.id,
+            interrupt_id=reply.interrupt_id,
+            values=reply.values,
+        ),
+    )
     return EnqueueResponse(task_id=async_result.id)
 
 

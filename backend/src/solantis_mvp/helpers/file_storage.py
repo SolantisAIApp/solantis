@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 import boto3  # type: ignore[import-untyped]
 import polars as pl
+from botocore.exceptions import BotoCoreError  # type: ignore[import-untyped]
 from fastapi import UploadFile
 
 from solantis_mvp.worker.exceptions import DataWriteError
@@ -553,7 +554,8 @@ def append_jsonl_to_s3(
             existing_body = b''
             etag = None
             is_first_write = True
-        except s3.exceptions.ClientError as exc:
+        # ClientError: S3 refused; BotoCoreError: S3 can't be reached
+        except (s3.exceptions.ClientError, BotoCoreError) as exc:
             raise StorageError(
                 f'Failed to read s3://{bucket}/{key}: {exc}'
             ) from exc
@@ -600,6 +602,10 @@ def append_jsonl_to_s3(
                     f'Concurrent writes still conflicting after '
                     f'{max_retries} attempts on s3://{bucket}/{key}'
                 ) from exc
+            raise StorageError(
+                f'Failed to write s3://{bucket}/{key}: {exc}'
+            ) from exc
+        except BotoCoreError as exc:
             raise StorageError(
                 f'Failed to write s3://{bucket}/{key}: {exc}'
             ) from exc

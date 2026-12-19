@@ -28,7 +28,6 @@ from compare_langsmith_with_s3 import (
     MAX_WAIT_SECONDS,
     check_and_save,
     list_warnings,
-    read_tracing_project,
 )
 from dotenv import load_dotenv
 from langsmith import Client
@@ -64,6 +63,7 @@ from tool_call_scores import (
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_judge_llm
+from solantis_mvp.worker.helpers.run_records import read_tracing_project
 
 BACKEND_DIR = Path(__file__).parents[1]
 CONFIG_PATH = Path(__file__).with_name('config.yaml')
@@ -653,8 +653,8 @@ def main() -> None:
         for name in ('LANGSMITH_ENDPOINT', 'LANGSMITH_API_KEY')
         if not os.environ.get(name)
     ]
-    if not settings.eval_records_uri:
-        missing_settings.append('EVAL_RECORDS_URI')
+    if not settings.eval_storage_uri:
+        missing_settings.append('EVAL_STORAGE_URI')
     if missing_settings:
         print(f'Set in backend/.env first: {", ".join(missing_settings)}')
         sys.exit(2)
@@ -726,7 +726,10 @@ def main() -> None:
     deadline = time.monotonic() + MAX_WAIT_SECONDS
     for run in spending.runs:
         if run.run_id is not None:
-            for warning in list_warnings(check_and_save(run.run_id, deadline)):
+            check = check_and_save(
+                str(eval_settings.eval_user_id), run.run_id, deadline
+            )
+            for warning in list_warnings(check):
                 print(warning)
     try:
         experiment_url = upload_experiment(

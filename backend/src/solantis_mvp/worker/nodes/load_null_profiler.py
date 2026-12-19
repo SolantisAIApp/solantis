@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 
 import boto3  # type: ignore[import-untyped]
 import polars as pl
+from celery.exceptions import SoftTimeLimitExceeded
 from pydantic import ValidationError
 
 from solantis_mvp.helpers.file_storage import (
@@ -93,6 +94,9 @@ def load_null_profiler(state: FillGraphState) -> dict:
                     file_type=src_ext.lstrip('.'),
                 )
             )
+        # the graph task's time limit ends the run as stopped, not as a failure
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as e:
             raise DataWriteError(
                 f'Error loading source {idx} from S3: {e}'

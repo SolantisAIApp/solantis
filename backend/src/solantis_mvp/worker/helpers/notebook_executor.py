@@ -13,6 +13,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+from celery.exceptions import SoftTimeLimitExceeded
 from celery.result import allow_join_result
 from langsmith import trace, traceable
 from langsmith.run_helpers import get_current_run_tree
@@ -236,6 +237,9 @@ def load_executed_notebook(
         )
         # overwrite the local step notebook with the executed copy
         shutil.copyfile(executed_path, notebook_uri)
+    # the graph task's time limit ends the run
+    except SoftTimeLimitExceeded:
+        raise
     except Exception:
         log.warning(
             '🛠️  [engineer] could not load the executed notebook %s',

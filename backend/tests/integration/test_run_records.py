@@ -53,6 +53,7 @@ DATASET = (
     Path(__file__).parents[1] / 'data' / 'rental_listings_typed_nulls.parquet'
 )
 RECORDS_URI = 's3://test-evals-bucket/offline/runs'
+USER_ID = 'test-user'
 MODEL = 'claude-sonnet-4-6'
 USAGE = {'input_tokens': 1000, 'output_tokens': 100, 'total_tokens': 1100}
 
@@ -207,14 +208,14 @@ def run_planning_and_filling(
 
     Args:
         store: Where the run's files are saved instead of S3.
-        records_uri: The value of the EVAL_RECORDS_URI setting.
+        records_uri: The value of the EVAL_STORAGE_URI setting.
 
     Returns:
         The run's id, its final response, the scripted LLM and the log
         records of the run.
     """
     run_id = str(uuid.uuid4())
-    user_id = 'test-user'
+    user_id = USER_ID
     builder = StateGraph(SmallRunState)
     builder.add_node('planner', planner)
     builder.add_node('gate', ask_for_approval)
@@ -254,7 +255,7 @@ def run_planning_and_filling(
         )
         stack.enter_context(patch.object(run_records, 's3', store))
         stack.enter_context(
-            patch.object(settings, 'eval_records_uri', records_uri)
+            patch.object(settings, 'eval_storage_uri', records_uri)
         )
         paused = stream_run(
             graph=graph,
@@ -280,7 +281,7 @@ def test_a_finished_run_leaves_its_plan_tool_calls_and_usage() -> None:
     store = MemoryStore()
     run_id, _, llm, log_records = run_planning_and_filling(store, RECORDS_URI)
 
-    folder = f'{RECORDS_URI}/{run_id}'
+    folder = f'{RECORDS_URI}/{USER_ID}/{run_id}'
     assert sorted(store.files) == [
         f'{folder}/plan.json',
         f'{folder}/run_usage.json',

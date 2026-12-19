@@ -4,6 +4,7 @@ import logging
 from typing import Any
 
 import polars as pl
+from celery.exceptions import SoftTimeLimitExceeded
 
 from solantis_mvp.redis.run_events import add_run_event
 from solantis_mvp.worker.helpers.missing_value_report import (
@@ -265,6 +266,9 @@ def add_dataset_preview_event(
     """
     try:
         preview = read_preview_rows(merged_dataset_uri, preview_rows, columns)
+    # the graph task's time limit ends the run
+    except SoftTimeLimitExceeded:
+        raise
     except Exception as error:
         log.warning(
             '⚠️ [step_dispatcher] dataset preview not read run_id=%s error=%s',

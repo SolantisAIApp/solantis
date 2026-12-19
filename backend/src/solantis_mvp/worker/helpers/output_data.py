@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import polars as pl
+from celery.exceptions import SoftTimeLimitExceeded
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.constants import (
@@ -627,6 +628,9 @@ def _generate_plan_summary(
         if isinstance(content, str):
             return content.strip()
         return None
+    # the graph task's time limit ends the run
+    except SoftTimeLimitExceeded:
+        raise
     except Exception as plan_summary_error:
         log.warning(
             '[graph_output_handler] LLM plan summary failed: %s',
@@ -778,6 +782,9 @@ def build_text_summary_md(
             content = response.content
             if isinstance(content, str):
                 step_summary = content.strip()
+        # the graph task's time limit ends the run
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as e:
             log.warning(
                 '[graph_output_handler] LLM step summary '

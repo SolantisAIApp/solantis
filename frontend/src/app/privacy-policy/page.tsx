@@ -1,6 +1,7 @@
 // Solantis privacy notice. Update the "Last updated" date when substance
 // of the policy changes.
 
+import SolantisId from '@/components/solantis-id';
 import { Card } from '@/components/ui/card';
 
 const PRIVACY_EMAIL = 'alex@solantis.app';
@@ -10,7 +11,7 @@ const PrivacyPolicyPage = () => {
     <Card size='md' className='glass-card flex flex-col p-5 sm:p-8 md:p-10'>
       <h1 className='heading-xl mb-2'>Privacy Policy</h1>
       <p className='mb-8 text-xs text-muted-foreground'>
-        Last updated 31 May 2026
+        Last updated 19 December 2026
       </p>
 
       <div className='space-y-6 text-sm leading-relaxed text-muted-foreground'>
@@ -39,12 +40,13 @@ const PrivacyPolicyPage = () => {
         <h2 className='heading-md text-foreground'>2. What we collect</h2>
         <p>
           <strong className='text-foreground'>You provide:</strong> the dataset
-          files (CSV or Parquet) you upload to have missing values filled, and
-          any free-text feedback you submit when rejecting a result. Because the
-          contents of uploaded files are entirely user-controlled, they may
-          include any category of personal or sensitive information you choose
-          to upload — we do not know what specific categories of data you will
-          provide in advance.
+          files (CSV or Parquet) you upload to have missing values filled, any
+          free-text feedback you submit when rejecting a result, and what you
+          decide in the app, such as approving a plan, downloading a result or
+          rejecting it. Because the contents of uploaded files are entirely
+          user-controlled, they may include any category of personal or
+          sensitive information you choose to upload — we do not know what
+          specific categories of data you will provide in advance.
         </p>
         <p>
           <strong className='text-foreground'>We collect automatically:</strong>{' '}
@@ -120,8 +122,13 @@ const PrivacyPolicyPage = () => {
           </li>
           <li>
             <strong className='text-foreground'>AWS</strong> (US) — hosts the
-            backend recovery pipeline and short-term storage of uploaded
-            datasets.
+            backend and stores your uploaded datasets, the results and the
+            record of each run.
+          </li>
+          <li>
+            <strong className='text-foreground'>LangSmith</strong> by LangChain
+            (US) — records each step of a run, so we can find errors and measure
+            quality. Its records contain content from your uploaded dataset.
           </li>
         </ul>
 
@@ -138,12 +145,28 @@ const PrivacyPolicyPage = () => {
 
         <h2 className='heading-md text-foreground'>6. How long we keep it</h2>
         <p>
-          Uploaded datasets and recovery results are stored only for as long as
-          needed to complete the active task and are then deleted from the
-          processing pipeline. Anonymous identifier cookies persist for up to 10
-          years; the consent record cookie persists for 6 months. Analytics
-          events follow Amplitude&apos;s default retention. We may keep some
-          information longer if required by law.
+          We keep the files you upload, the results and the record of each run
+          for up to 2 years, to evaluate and improve Solantis. The record of a
+          run holds the plan, the steps the AI agent took, its cost and time,
+          and what you decided. After 2 years they are deleted automatically.
+          Technical logs and LangSmith&apos;s records, which can contain parts
+          of your data, are deleted after 14 days. What you decided in the app
+          is kept for up to 2 years after your last use of Solantis. You can ask
+          us to delete your data at any time by emailing{' '}
+          <a
+            href={`mailto:${PRIVACY_EMAIL}`}
+            className='text-brand-accent hover:underline'
+          >
+            {PRIVACY_EMAIL}
+          </a>
+          . Include your Solantis id, shown below, so we can find your data.
+        </p>
+        <SolantisId />
+        <p>
+          Anonymous identifier cookies persist for up to 10 years; the consent
+          record cookie persists for 6 months. Analytics events follow
+          Amplitude&apos;s default retention. We may keep some information
+          longer if required by law.
         </p>
 
         <h2 className='heading-md text-foreground'>7. Your rights</h2>
