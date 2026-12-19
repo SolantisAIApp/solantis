@@ -155,6 +155,23 @@ PYTHONPATH=src poetry run python evals/compare_langsmith_with_s3.py <user_id> <r
 It saves the comparison as `langsmith_check.json` next to the three files,
 which it never changes.
 
+### Alerts for runs
+
+Set `SLACK_ALERT_WEBHOOK_URL` to a Slack incoming webhook, and the graph worker
+posts one message when a part of a run (planning or filling) ends and:
+
+- the run failed
+- the run cost more than $2 so far
+- planning or filling took longer than 6 minutes
+- the run was stopped, which happens after 15 minutes of planning or filling
+
+The message holds the environment, the run id, the reasons, the cost, the times
+and the links to the run's LangSmith traces. It never holds user data. If the
+setting is empty, no message is sent. A failed post is logged and never fails
+the run. The stop after 15 minutes needs Celery's default process pool, which
+the worker's Docker image uses. It does not work with `--pool=solo`, which
+`make start_celery_worker` uses locally.
+
 ### Running the evals
 
 `evals/run_evaluation.py` runs Solantis on the test datasets in

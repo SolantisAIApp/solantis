@@ -1,4 +1,8 @@
 from solantis_mvp.worker.celery_app import app as celery_app
+from solantis_mvp.worker.constants import (
+    GRAPH_TASK_SOFT_TIME_LIMIT_SECONDS,
+    GRAPH_TASK_TIME_LIMIT_SECONDS,
+)
 from solantis_mvp.worker.graph.fill_graph.stream_graph import (
     stream_fill_graph,
     stream_resumed_run,
@@ -6,8 +10,13 @@ from solantis_mvp.worker.graph.fill_graph.stream_graph import (
 from solantis_mvp.worker.schemas.state import InputState
 
 
-# register task
-@celery_app.task(name='run_fill_graph')
+# register task; at the soft limit Celery raises SoftTimeLimitExceeded in the
+# task, so a hung run fails and alerts instead of hanging forever
+@celery_app.task(
+    name='run_fill_graph',
+    soft_time_limit=GRAPH_TASK_SOFT_TIME_LIMIT_SECONDS,
+    time_limit=GRAPH_TASK_TIME_LIMIT_SECONDS,
+)
 def run_fill_graph(input_state: dict) -> dict:
     run_id = celery_app.current_task.request.id
     graph_input = InputState(
@@ -22,8 +31,13 @@ def run_fill_graph(input_state: dict) -> dict:
     return output
 
 
-# register task
-@celery_app.task(name='resume_graph_run')
+# register task; the user's time at plan review isn't counted, since filling
+# is its own task
+@celery_app.task(
+    name='resume_graph_run',
+    soft_time_limit=GRAPH_TASK_SOFT_TIME_LIMIT_SECONDS,
+    time_limit=GRAPH_TASK_TIME_LIMIT_SECONDS,
+)
 def resume_graph_run(reply: dict) -> dict:
     """Continue a run paused at a gate with the user's reply.
 

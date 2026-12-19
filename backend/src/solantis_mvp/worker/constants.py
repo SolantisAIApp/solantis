@@ -99,3 +99,13 @@ JSON_SAMPLE_STRING_TRUNCATE_LENGTH = 200
 # counts as "scattered", with longer runs on average it counts as
 # "multi_block"
 NULL_SCATTERED_AVG_SPAN_THRESHOLD = 3.0
+
+# a run's planning or filling stops after 15 minutes, far above what a working
+# run needs; the hard limit kills a task that ignores the stop
+GRAPH_TASK_SOFT_TIME_LIMIT_SECONDS = 900
+GRAPH_TASK_TIME_LIMIT_SECONDS = 960
+# a Slack alert goes out when a run costs more than the $2 ceiling, or when
+# planning or filling takes longer than 6 minutes, 1.5 times the slowest
+# planning of the saved runs
+ALERT_MAX_COST_USD = 2.0
+ALERT_MAX_PART_SECONDS = 360

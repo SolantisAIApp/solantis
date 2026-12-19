@@ -28,7 +28,6 @@ from compare_langsmith_with_s3 import (
     MAX_WAIT_SECONDS,
     check_and_save,
     list_warnings,
-    read_tracing_project,
 )
 from dotenv import load_dotenv
 from langsmith import Client
@@ -64,6 +63,7 @@ from tool_call_scores import (
 
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.helpers.llm_config import get_judge_llm
+from solantis_mvp.worker.helpers.run_records import read_tracing_project
 
 BACKEND_DIR = Path(__file__).parents[1]
 CONFIG_PATH = Path(__file__).with_name('config.yaml')

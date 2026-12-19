@@ -7,9 +7,10 @@ from urllib.parse import urlparse
 
 import boto3  # type: ignore[import-untyped]
 from botocore.config import Config  # type: ignore[import-untyped]
-from langsmith import trace
+from langsmith import Client, trace
 from langsmith.address import address_from_env
 from langsmith.run_trees import get_cached_client
+from langsmith.schemas import TracerSession
 from langsmith.utils import tracing_is_enabled
 from pydantic import BaseModel, TypeAdapter
 
@@ -312,6 +313,25 @@ def save_run_usage(
             complexity=costs.complexity,
         ),
     )
+
+
+def read_tracing_project(client: Client) -> Optional[TracerSession]:
+    """Read the LangSmith project the worker's traces go to.
+
+    Args:
+        client: The LangSmith client.
+
+    Returns:
+        The project, or None when no LangSmith agent is set.
+    """
+    address = address_from_env()
+    if address is None:
+        return None
+    # LangSmith names the project after the agent and its environment
+    project = client.read_project(
+        project_name=f'{address["id"]}-{address["environment"].lower()}'
+    )
+    return project
 
 
 def choose_trace_scores(
