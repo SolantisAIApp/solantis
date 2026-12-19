@@ -194,6 +194,8 @@
   --brand-2: #9fb9f8;
   --brand-3: #7fc3f4;
   --brand-4: #92dbe9;
+  /* dark lines drawn on the brand colors, in both themes */
+  --brand-ink: oklch(0.2 0.04 280);
   /* the logo's colors with more color and a little darker, to tell things
      apart, e.g. the steps running at once */
   --brand-1-strong: #8b74e8;
@@ -315,6 +317,19 @@
     &::after {
       animation: none;
     }
+  }
+}
+
+/* the 404 T-rex's arm reaching up, and the empty cell it can't reach */
+@keyframes rex-reach {
+  50% {
+    transform: rotate(-14deg);
+  }
+}
+
+@keyframes rex-cell {
+  50% {
+    stroke-opacity: 0.35;
   }
 }
 

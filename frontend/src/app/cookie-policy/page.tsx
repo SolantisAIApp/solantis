@@ -6,7 +6,7 @@
 // change or withdraw their choice.
 
 import * as CookieConsent from 'vanilla-cookieconsent';
-import { Card } from '@/components/ui/card';
+import { PageFrame } from '@/components/ui/page-frame';
 import { Button } from '@/components/ui/button';
 
 const cookieGroups = [
@@ -61,16 +61,14 @@ const cookieGroups = [
 
 const CookiePolicyPage = () => {
   return (
-    <Card size='md' className='glass-card flex flex-col p-5 sm:p-8 md:p-10'>
-      <h1 className='heading-xl mb-3'>Cookie Policy</h1>
-      <p className='mb-6 text-sm leading-relaxed text-muted-foreground sm:text-base'>
-        These are the cookies Solantis uses, grouped by category. You can change
-        or withdraw your consent at any time.
-      </p>
-
+    <PageFrame
+      title='Cookie policy'
+      description='These are the cookies Solantis uses, grouped by category. You can change or withdraw your consent at any time.'
+      width='text'
+    >
       <Button
         variant='outline'
-        className='mb-8 w-fit'
+        className='mt-8 mb-8 w-fit'
         onClick={() => CookieConsent.show(true)}
       >
         Manage cookie choices
@@ -79,9 +77,7 @@ const CookiePolicyPage = () => {
       <div className='space-y-6'>
         {cookieGroups.map(({ category, rows }) => (
           <div key={category} className='space-y-2'>
-            <h2 className='text-sm font-semibold text-foreground'>
-              {category}
-            </h2>
+            <h2 className='heading-md'>{category}</h2>
             <div className='overflow-x-auto rounded-md border border-border'>
               <table className='w-full text-left text-xs'>
                 <thead className='bg-muted/50 text-muted-foreground'>
@@ -111,7 +107,7 @@ const CookiePolicyPage = () => {
           </div>
         ))}
       </div>
-    </Card>
+    </PageFrame>
   );
 };
 
