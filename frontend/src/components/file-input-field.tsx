@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { FileSpreadsheet, Upload } from 'lucide-react';
 import { FieldError } from '@/components/ui/field';
-import { cn } from '@/lib/utils';
+import { cn, formatFileSize } from '@/lib/utils';
 
 type FileInputFieldProps = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,18 +27,7 @@ type FileInputFieldProps = {
   multiple?: boolean;
 };
 
-const BYTES_PER_KB = 1024;
-const BYTES_PER_MB = 1024 * 1024;
-
 // "812 KB" under a megabyte, "1.4 MB" from there on
-function formatFileSize(bytes: number): string {
-  const size =
-    bytes < BYTES_PER_MB
-      ? `${Math.max(1, Math.round(bytes / BYTES_PER_KB))} KB`
-      : `${(bytes / BYTES_PER_MB).toFixed(1)} MB`;
-  return size;
-}
-
 const FileInputField = ({
   field,
   label,

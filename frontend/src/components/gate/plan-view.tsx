@@ -16,6 +16,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import type { UserPlan, UserPlanStep } from '@/lib/types/task-result';
+import { formatCount } from '@/lib/utils';
 
 // what the confidence of a step means, shown next to it
 const CONFIDENCE_TIP =
@@ -90,10 +91,6 @@ const inlineMarkdown = {
 // one plan text, e.g. "I'll fill **2** of the **16** missing values."
 export function PlanText({ text }: { text: string }) {
   return <ReactMarkdown components={inlineMarkdown}>{text}</ReactMarkdown>;
-}
-
-function formatCount(count: number): string {
-  return count.toLocaleString('en-US');
 }
 
 // a section row of the plan card with its title and an optional count on

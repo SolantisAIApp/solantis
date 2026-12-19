@@ -1,6 +1,13 @@
 'use client';
 
+/*
+  ConfidenceThreshold — the slider of the result toolbar: the lowest
+  confidence a filled value needs to stay, and how many filled values
+  that keeps.
+*/
+
 import { Slider } from '@/components/ui/slider';
+import { formatCount } from '@/lib/utils';
 
 interface ConfidenceThresholdProps {
   value: number;
@@ -17,40 +24,27 @@ const ConfidenceThreshold = ({
 }: ConfidenceThresholdProps) => {
   const pct = Math.round(value * 100);
 
-  // describes the slider's actual UI behavior: cells below the
-  // threshold are dimmed in the preview table, cells at or above
-  // are highlighted as fills
-  const description =
-    'Filters the preview to cells at or above this confidence';
-
   return (
-    <div className='rounded-lg border border-border bg-card px-3 py-2.5 sm:px-4'>
-      <div className='mb-2.25 flex items-center justify-between'>
-        <div className='flex flex-col gap-0.5'>
-          <span className='text-sm font-semibold'>Confidence Threshold</span>
-          <span className='text-xs text-muted-foreground'>{description}</span>
-        </div>
-        <span className='font-mono text-lg font-bold text-brand-accent'>
-          {pct}%
+    <div className='min-w-0 flex-1 sm:min-w-[320px]'>
+      <div className='flex justify-between gap-3 text-[13px]'>
+        <span id='confidence-threshold-label' className='font-semibold'>
+          Keep values with at least
         </span>
+        <span className='font-mono text-brand-accent'>{pct}% confidence</span>
       </div>
-
       <Slider
+        aria-labelledby='confidence-threshold-label'
+        className='mt-2.5'
         value={[pct]}
-        onValueChange={([v]) => onChange(v / 100)}
+        onValueChange={([newPct]) => onChange(newPct / 100)}
         min={0}
         max={100}
         step={1}
       />
-
-      <div className='mt-1.5 flex justify-between text-xs text-muted-foreground'>
-        <span>0%</span>
-        <span>
-          <span className='font-bold text-brand-accent'>{activeCount}</span> of{' '}
-          {filledCount} cells active
-        </span>
-        <span>100%</span>
-      </div>
+      <p className='mt-2 text-xs text-muted-foreground'>
+        {formatCount(activeCount)} of {formatCount(filledCount)} filled values
+        kept · the rest show as empty in this preview
+      </p>
     </div>
   );
 };

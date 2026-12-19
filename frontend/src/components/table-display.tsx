@@ -1,9 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ban } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import { ScrollFade } from '@/components/ui/scroll-fade';
 import {
   Table,
   TableBody,
@@ -29,16 +34,18 @@ interface TableDisplayProps {
   preview: Preview;
   cellMeta: Record<string, Record<string, CellMeta>>;
   threshold: number;
+  // the control at the start of the toolbar, left of the row filter
+  toolbarStart?: React.ReactNode;
 }
 
-const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
+const TableDisplay = ({
+  preview,
+  cellMeta,
+  threshold,
+  toolbarStart,
+}: TableDisplayProps) => {
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<'all' | 'filled'>('all');
-  const [activeCell, setActiveCell] = useState<{
-    row: number;
-    col: number;
-  } | null>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
 
   const { columns, rows } = preview.data;
 
@@ -95,44 +102,11 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
     setPage(0);
   };
 
-  // Dismiss popover on outside click
-  useEffect(() => {
-    if (!activeCell) return;
-    const handler = (e: MouseEvent) => {
-      if (
-        popoverRef.current &&
-        !popoverRef.current.contains(e.target as Node)
-      ) {
-        setActiveCell(null);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [activeCell]);
-
   return (
     <div>
-      {/* Legend + row filter toggle */}
-      <div className='mb-2 flex flex-wrap items-center justify-between gap-2'>
-        <div className='flex flex-wrap items-center gap-4 text-xs text-muted-foreground'>
-          <div className='flex items-center gap-1.5'>
-            <div className='h-3 w-4 rounded border border-primary/25 bg-primary/10' />
-            <span>Filled</span>
-          </div>
-          <div className='flex items-center gap-1.5'>
-            <Badge
-              variant='outline'
-              className='rounded border-success/30 bg-success/10 px-1.5 py-0 font-mono text-[10px] font-bold text-success'
-            >
-              88%
-            </Badge>
-            <span>Confidence</span>
-          </div>
-          <span className='text-[10px] leading-snug'>
-            Click highlighted cells for source info
-          </span>
-        </div>
-
+      {/* the toolbar: the caller's control, then the row filter */}
+      <div className='flex flex-wrap items-center gap-3 border-t border-border pt-4 sm:gap-6'>
+        {toolbarStart}
         <ToggleBar
           options={[
             { label: 'All rows', value: 'all' },
@@ -147,8 +121,12 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
         />
       </div>
 
-      {/* Table */}
-      <div className='h-[31vh] min-h-[200px] overflow-x-auto overflow-y-auto rounded-lg border border-border'>
+      {/* the table scrolls sideways inside itself, the page scrolls up and
+          down */}
+      <ScrollFade
+        aria-label='Preview of your filled dataset'
+        className='mt-3.5 overflow-y-hidden rounded-lg border border-border'
+      >
         <Table>
           <TableHeader>
             <TableRow>
@@ -172,68 +150,53 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
                     const isFilled = !!meta;
                     const isAboveThreshold =
                       isFilled && meta.confidence_score >= threshold;
-                    const isPopoverOpen =
-                      activeCell?.row === rowIdx && activeCell?.col === colIdx;
                     const isNull = cell === null || cell === undefined;
+                    // a fill below the threshold shows as the empty cell
+                    // it stays in the download
+                    const cellText =
+                      (isFilled && !isAboveThreshold) || isNull
+                        ? 'null'
+                        : String(cell);
 
                     return (
                       <TableCell
                         key={colIdx}
-                        className={`relative ${
+                        className={
                           isAboveThreshold
-                            ? 'cursor-pointer border-l-2 border-l-primary/25 bg-primary/10 text-brand-accent'
-                            : isFilled && !isAboveThreshold
+                            ? 'border-l-2 border-l-primary/25 bg-primary/10 p-0'
+                            : isFilled
                               ? 'border-l-2 border-l-transparent text-muted-foreground'
-                              : 'border-l-2 border-l-transparent'
-                        } ${isNull && !isFilled ? 'italic text-muted-foreground/50' : ''}`}
-                        onClick={
-                          isAboveThreshold
-                            ? () =>
-                                setActiveCell(
-                                  isPopoverOpen
-                                    ? null
-                                    : {
-                                        row: rowIdx,
-                                        col: colIdx,
-                                      }
-                                )
-                            : undefined
+                              : `border-l-2 border-l-transparent ${isNull ? 'text-muted-foreground/50 italic' : ''}`
                         }
                       >
-                        {isAboveThreshold
-                          ? isNull
-                            ? 'null'
-                            : String(cell)
-                          : isFilled
-                            ? 'null'
-                            : isNull
-                              ? 'null'
-                              : String(cell)}
-                        {isAboveThreshold && meta && (
-                          <Badge
-                            variant='outline'
-                            className={`ml-3 rounded px-1 py-0 font-mono text-[10px] font-bold ${confidenceBadgeClass(meta.confidence_score)}`}
-                          >
-                            {Math.round(meta.confidence_score * 100)}%
-                          </Badge>
-                        )}
-
-                        {/* Source popover */}
-                        {isPopoverOpen && isAboveThreshold && meta && (
-                          <div
-                            ref={popoverRef}
-                            className='absolute top-[calc(100%+4px)] left-0 z-50 rounded-lg border border-border bg-card p-2.5 shadow-md'
-                            style={{
-                              minWidth: 180,
-                            }}
-                          >
-                            <div className='text-[10px] font-bold uppercase tracking-wider text-muted-foreground'>
-                              Source
-                            </div>
-                            <div className='mt-1 text-xs text-foreground'>
-                              {meta.provenance}
-                            </div>
-                          </div>
+                        {isAboveThreshold && meta ? (
+                          // a click on a kept fill shows where it came from
+                          <Popover>
+                            <PopoverTrigger asChild>
+                              <button
+                                type='button'
+                                className='flex w-full items-center px-3.5 py-2 text-left whitespace-nowrap text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
+                              >
+                                {cellText}
+                                <Badge
+                                  variant='outline'
+                                  className={`ml-3 rounded px-1 py-0 font-mono text-[10px] font-bold ${confidenceBadgeClass(meta.confidence_score)}`}
+                                >
+                                  {Math.round(meta.confidence_score * 100)}%
+                                </Badge>
+                              </button>
+                            </PopoverTrigger>
+                            <PopoverContent>
+                              <div className='text-[11px] font-semibold text-muted-foreground'>
+                                Source
+                              </div>
+                              <div className='mt-1 text-xs'>
+                                {meta.provenance}
+                              </div>
+                            </PopoverContent>
+                          </Popover>
+                        ) : (
+                          cellText
                         )}
                       </TableCell>
                     );
@@ -243,33 +206,29 @@ const TableDisplay = ({ preview, cellMeta, threshold }: TableDisplayProps) => {
             })}
           </TableBody>
         </Table>
-      </div>
+      </ScrollFade>
 
-      {/* Pagination */}
-      <div className='mt-2.5 flex items-center justify-between px-1'>
-        <span className='font-mono text-xs text-muted-foreground'>
+      <div className='mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted-foreground'>
+        <span>
           {filteredRows.length} {filter === 'filled' ? 'filled' : 'preview'}{' '}
-          rows &middot; page {page + 1} of {totalPages}
+          rows · page {page + 1} of {totalPages}
         </span>
         <div className='flex gap-1.5'>
           <Button
-            variant='ghost'
+            variant='outline'
             size='sm'
             onClick={() => setPage((p) => Math.max(0, p - 1))}
             disabled={page === 0}
           >
-            &larr; Prev
+            Previous
           </Button>
           <Button
-            variant='ghost'
+            variant='outline'
             size='sm'
             onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
             disabled={page >= totalPages - 1}
           >
-            Next &rarr;
-            {page >= totalPages - 1 && (
-              <Ban className='h-3 w-3 text-muted-foreground/50' />
-            )}
+            Next
           </Button>
         </div>
       </div>

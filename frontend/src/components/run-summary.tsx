@@ -1,123 +1,72 @@
 'use client';
 
+/*
+  RunSummary — the stat row at the top of the result card: how many
+  values were filled, the fill rate, the confidence and the dataset size.
+*/
+
 import { useMemo } from 'react';
 import { StatCard } from '@/components/ui/stat-card';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-import type { RunStats, CellMeta } from '@/lib/types/task-result';
+import type { CellMeta, RunStats } from '@/lib/types/task-result';
+import { formatCount } from '@/lib/utils';
 
 interface RunSummaryProps {
   runStats: RunStats;
   cellMeta: Record<string, Record<string, CellMeta>>;
 }
 
+// on desktop every stat after the first gets a line on its left
+const DIVIDED = 'sm:border-l sm:border-border sm:pl-5';
+
 const RunSummary = ({ runStats, cellMeta }: RunSummaryProps) => {
   const { recovery_stats, target_stats } = runStats;
 
-  // Compute min/max confidence from all filled cells
+  // the lowest and highest confidence of the filled values in the preview,
+  // in percent, or null when the preview has no filled value
   const confidenceRange = useMemo(() => {
     const allScores = Object.values(cellMeta)
       .flatMap((row) => Object.values(row))
       .map((meta) => meta.confidence_score);
-
     if (allScores.length === 0) return null;
-
-    const minScore = Math.round(Math.min(...allScores) * 100);
-    const maxScore = Math.round(Math.max(...allScores) * 100);
-
-    return {
-      min: minScore,
-      max: maxScore,
-      isSame: minScore === maxScore,
+    const range = {
+      min: Math.round(Math.min(...allScores) * 100),
+      max: Math.round(Math.max(...allScores) * 100),
     };
+    return range;
   }, [cellMeta]);
 
-  // Color based on lowest confidence score
-  const confidenceAccent = confidenceRange
-    ? confidenceRange.min >= 75
-      ? 'text-brand-accent'
-      : confidenceRange.min >= 50
-        ? 'text-warning'
-        : 'text-destructive'
-    : 'text-muted-foreground';
-
-  // String shown when StatCard uses `value` (range or single %; no cell meta → N/A)
-  const confidenceRangeValue = confidenceRange
-    ? confidenceRange.isSame
-      ? `${confidenceRange.min}%`
-      : `${confidenceRange.min}% – ${confidenceRange.max}%`
-    : 'N/A';
-
-  // Format remaining cells text
-  const remainingText = [
-    recovery_stats.missing_cells_before,
-    '→',
-    recovery_stats.missing_cells_after,
-    'remaining',
-  ].join(' ');
-
-  // Format dataset sub text
-  const datasetSub = [
-    `${target_stats.total_columns} cols`,
-    '·',
-    `${target_stats.missing_pct}% missing`,
-  ].join(' ');
+  const stayEmpty = recovery_stats.missing_cells_after;
+  const filledSub = `of ${formatCount(recovery_stats.missing_cells_before)} missing · ${formatCount(stayEmpty)} stay empty`;
+  const rangeText =
+    confidenceRange && confidenceRange.min !== confidenceRange.max
+      ? ` · ${confidenceRange.min}% to ${confidenceRange.max}%`
+      : '';
+  const confidenceValue = `${Math.round(recovery_stats.average_confidence * 100)}%`;
 
   return (
-    <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
-      {/* How many missing cells were filled */}
+    <div className='grid grid-cols-2 gap-3.5 sm:grid-cols-4 sm:gap-0'>
       <StatCard
-        label='Missing → Filled'
-        value={String(recovery_stats.recovered_cells_count)}
-        sub={remainingText}
-        accent='text-brand-accent'
+        label='Filled'
+        value={formatCount(recovery_stats.recovered_cells_count)}
+        sub={filledSub}
       />
-
-      {/* Percentage of missing cells filled */}
       <StatCard
-        label='Fill Rate'
+        label='Fill rate'
         value={`${recovery_stats.recovered_cells_pct}%`}
-        sub='of missing cells'
+        sub='of missing values'
+        className={DIVIDED}
       />
-
-      {/* Min–Max confidence across filled cells */}
       <StatCard
-        label='Confidence Range'
-        value={confidenceRangeValue}
-        accent={confidenceAccent}
-      >
-        {/* Single value: tooltip explains why no range */}
-        {confidenceRange?.isSame ? (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span
-                  className={[
-                    'cursor-help font-mono text-xl',
-                    'font-bold leading-tight',
-                    confidenceAccent,
-                  ].join(' ')}
-                >
-                  {confidenceRange.min}%
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>
-                All filled cells share the same confidence score
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        ) : undefined}
-      </StatCard>
-
-      {/* Target dataset dimensions */}
+        label='Confidence'
+        value={confidenceValue}
+        sub={`average${rangeText}`}
+        className={DIVIDED}
+      />
       <StatCard
         label='Dataset'
-        value={`${target_stats.total_rows.toLocaleString()} rows`}
-        sub={datasetSub}
+        value={`${formatCount(target_stats.total_rows)} rows`}
+        sub={`${target_stats.total_columns} columns`}
+        className={DIVIDED}
       />
     </div>
   );

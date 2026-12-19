@@ -16,6 +16,7 @@ import { ShimmerText } from '@/components/ui/shimmer-text';
 import { StatusDot } from '@/components/ui/status-dot';
 import { useVisiblePlannerReasoning } from '@/hooks/use-visible-planner-reasoning';
 import { slideOpen } from '@/lib/animations/motion-variants';
+import { formatCount } from '@/lib/utils';
 import { DatasetPreview } from '@/components/dataset-preview';
 import {
   readExecutionProgress,
@@ -185,10 +186,6 @@ function PlanDraftCard({
 
 function stepColor(stepNumber: number): string {
   return STEP_COLORS[(stepNumber - 1) % STEP_COLORS.length];
-}
-
-function formatCount(count: number): string {
-  return count.toLocaleString('en-US');
 }
 
 function nameColumns(columns: string[]): string {
