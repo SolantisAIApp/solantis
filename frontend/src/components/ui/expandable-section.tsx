@@ -32,7 +32,9 @@ interface ExpandableSectionProps {
 
 const ROOT_CLASS: Record<ExpandableVariant, string> = {
   section:
-    'border-t border-border transition-[background-image] data-[state=open]:bg-[linear-gradient(to_bottom_right,transparent_40%,color-mix(in_srgb,var(--primary)_18%,transparent))]',
+    // the open glow fades out before the section's edges, so no edge or
+    // corner of it shows against the card
+    'border-t border-border data-[state=open]:bg-[radial-gradient(closest-side_at_70%_55%,color-mix(in_srgb,var(--primary)_16%,transparent),transparent)]',
   step: '',
   link: '',
 };
