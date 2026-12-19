@@ -14,16 +14,14 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
-import { AlertCircle } from 'lucide-react';
 import TaskRunShell, { RunStage } from '@/components/task-run-shell';
 import { ResultsContent } from '@/components/results-content';
 import { GatePage } from '@/components/gate/gate-page';
 import { ProcessingView } from '@/components/processing-view';
-import { Alert, AlertTitle } from '@/components/ui/alert';
+import { ErrorCard } from '@/components/ui/error-card';
+import { PageFrame } from '@/components/ui/page-frame';
 import { GateReplyError, respondToGate } from '@/lib/api/respond-to-gate';
 import type { GateReply } from '@/lib/types/task-result';
-import { slideUp } from '@/lib/animations/motion-variants';
 import { track } from '@/lib/analytics/track';
 
 interface ResultsPageProps {
@@ -58,7 +56,7 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
   const replied = replyMutation.isSuccess;
 
   return (
-    <motion.div {...slideUp} className='flex w-full flex-1 flex-col'>
+    <>
       {replied ? (
         <ProcessingView stage='processing' />
       ) : (
@@ -90,12 +88,12 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
             // planning_question and result_review gates have no page yet
             if (gate.gate_kind !== 'plan_approval') {
               return (
-                <Alert variant='destructive'>
-                  <AlertCircle className='h-4 w-4' />
-                  <AlertTitle>
-                    Gate kind {gate.gate_kind} is not implemented yet
-                  </AlertTitle>
-                </Alert>
+                <PageFrame title='This run needs a reply the page cannot give yet'>
+                  <ErrorCard
+                    className='mt-6'
+                    heading={`Gate kind ${gate.gate_kind} is not implemented yet`}
+                  />
+                </PageFrame>
               );
             }
             const runId = data.result.run_id;
@@ -108,7 +106,7 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
                 onReply={(values) => {
                   if (replySending.current) return;
                   replySending.current = true;
-                  // send the answers; while it sends the spinner shows, on
+                  // send the answers; while it sends Approve is disabled, on
                   // success the new task opens, on failure the plan shows
                   // again with the reason
                   replyMutation.mutate({
@@ -122,7 +120,7 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
           }}
         </TaskRunShell>
       )}
-    </motion.div>
+    </>
   );
 };
 

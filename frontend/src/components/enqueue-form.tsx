@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useForm } from '@tanstack/react-form';
+import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { STEPS, useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
+import { ExpandableSection } from '@/components/ui/expandable-section';
 import { GlowCard } from '@/components/ui/glow-card';
-import { Loader2 } from 'lucide-react';
+import { PageActions, PageFrame } from '@/components/ui/page-frame';
 import FileInputField from '@/components/file-input-field';
 import { track } from '@/lib/analytics/track';
 import { wakeWorkers } from '@/lib/api/wake-workers';
@@ -16,8 +17,61 @@ import {
   enqueueFormSchema,
   MAX_SOURCE_FILES,
 } from '@/lib/validation/enqueue-form-schema';
-import { slideUp } from '@/lib/animations/motion-variants';
-import { motion } from 'framer-motion';
+
+// the four steps of a run, numbered in the fill view's step colors
+const HOW_IT_WORKS = [
+  {
+    title: 'Solantis checks your data',
+    text: 'and works out how to fill each column. 2 to 4 minutes.',
+    color: 'var(--brand-1-strong)',
+  },
+  {
+    title: 'You review the plan',
+    text: 'Nothing changes until you approve it.',
+    color: 'var(--brand-2-strong)',
+  },
+  {
+    title: 'Solantis fills your dataset',
+    text: 'Watch the gaps fill in, live.',
+    color: 'var(--brand-3-strong)',
+  },
+  {
+    title: 'You review the result',
+    text: "See each value's confidence and source, keep only what you trust, or tell us what to improve.",
+    color: 'var(--brand-4-strong)',
+  },
+];
+
+function HowItWorks() {
+  return (
+    <ExpandableSection variant='link' title='How it works' className='mt-3'>
+      <ol className='grid gap-3 text-left sm:grid-cols-4 sm:gap-4'>
+        {HOW_IT_WORKS.map(({ title, text, color }, index) => (
+          <li
+            key={title}
+            className='flex items-start gap-2.5 text-[13px] leading-[1.45] text-muted-foreground'
+          >
+            <span
+              aria-hidden
+              className='grid size-[22px] shrink-0 place-items-center rounded-full text-[11px] font-bold'
+              style={{
+                color,
+                background: `color-mix(in srgb, ${color} 22%, transparent)`,
+                boxShadow: `0 0 0 1.5px color-mix(in srgb, ${color} 55%, transparent)`,
+              }}
+            >
+              {index + 1}
+            </span>
+            <span>
+              <b className='block text-[13.5px] text-foreground'>{title}</b>
+              {text}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </ExpandableSection>
+  );
+}
 
 const EnqueueForm = () => {
   const router = useRouter();
@@ -90,101 +144,84 @@ const EnqueueForm = () => {
     },
   });
 
+  const targetFile = useStore(form.store, (state) => state.values.target_file);
+  const isUploading = form.state.isSubmitting || enqueueMutation.isPending;
+  const hasTarget = (targetFile?.length ?? 0) > 0;
+
   return (
-    <motion.div
-      {...slideUp}
-      className='mx-auto flex w-full max-w-4xl flex-col gap-3'
+    <PageFrame
+      title='Fill the missing values in your dataset'
+      description='Upload a table with blank cells. Solantis finds the values in your files, other rows or on the web.'
     >
-      {/* the value proposition, the page's headline */}
-      <header className='mt-10 mb-12 flex flex-col gap-4'>
-        {/* one line on desktop */}
-        <h1 className='font-display text-[30px] leading-tight font-semibold tracking-[-0.03em] sm:text-[40px]'>
-          Fill the missing values in your dataset
-        </h1>
-        <p className='max-w-3xl text-base leading-relaxed'>
-          Upload a target dataset with missing values, and optionally source
-          datasets to fill them from. Solantis fills each gap with a value found
-          in your sources, in other rows of your target dataset or on the web,
-          and gives every fill a confidence score.
-        </p>
-      </header>
-
-      {/* the step title, in the same style as the plan page's title */}
-      <h2 className='heading-lg font-heading'>
-        What dataset do you want to fill?
-      </h2>
-
+      <HowItWorks />
       <form
-        onSubmit={(e) => {
-          e.preventDefault();
+        onSubmit={(event) => {
+          event.preventDefault();
           form.handleSubmit();
         }}
-        className='flex flex-col gap-3'
+        className='mt-6 flex flex-col'
       >
-        <GlowCard>
-          {/* the plan card's style, each field in a white box like the
-              plan's sections */}
-          <div className='flex flex-col gap-3.5 rounded-2xl border bg-card p-4 sm:p-9'>
-            {/* target file input field */}
-            <form.Field name='target_file'>
-              {(field) => (
-                <FileInputField
-                  field={field}
-                  label='Target dataset (has missing values)'
-                  accept='.csv,.parquet'
-                  hint='CSV or Parquet, max 200MB'
-                  description='Only blank cells count as missing.'
-                />
-              )}
-            </form.Field>
-
-            {/* source file input field */}
-            <form.Field name='source_files'>
-              {(field) => (
-                <FileInputField
-                  field={field}
-                  label='Source datasets (optional)'
-                  accept='.csv,.parquet'
-                  multiple={true}
-                  hint={`CSV or Parquet, up to ${MAX_SOURCE_FILES} files, 200MB each`}
-                  description={
-                    'If none provided, Solantis attempts to fill from ' +
-                    'related rows and columns within your target dataset ' +
-                    'or from the web.'
-                  }
-                />
-              )}
-            </form.Field>
-          </div>
+        <GlowCard className='flex flex-col divide-y divide-border *:py-5 *:first:pt-0 *:last:pb-0'>
+          <form.Field name='target_file'>
+            {(field) => (
+              <FileInputField
+                field={field}
+                label='Target dataset'
+                description='The table with blank cells to fill. Only blank cells count as missing.'
+                dropText='Drop a CSV or Parquet file'
+                dropHint='Up to 200 MB'
+                accept='.csv,.parquet'
+              />
+            )}
+          </form.Field>
+          <form.Field name='source_files'>
+            {(field) => (
+              <FileInputField
+                field={field}
+                label='Source datasets'
+                optional
+                description='Files that hold the missing values. Without them, Solantis fills from other rows of your table or from the web.'
+                dropText={`Drop up to ${MAX_SOURCE_FILES} CSV or Parquet files`}
+                dropHint='Up to 200 MB each'
+                accept='.csv,.parquet'
+                multiple
+              />
+            )}
+          </form.Field>
         </GlowCard>
-        {/* disable button if form is submitting or POST request is
-              pending; pin a min-width that fits the wider "Uploading..."
-              state so the button doesn't grow when the spinner appears */}
-        <div className='flex justify-end'>
+
+        <PageActions
+          note={hasTarget ? undefined : 'Choose a target dataset to continue'}
+        >
+          {/* the label changes at once while the files upload, and its
+              dots count, so the button never changes size */}
           <Button
             type='submit'
-            disabled={form.state.isSubmitting || enqueueMutation.isPending}
+            disabled={!hasTarget || isUploading}
             size='lg'
-            className='min-w-[140px] text-[15px]'
+            className='min-w-[132px] text-[15px]'
           >
-            {(form.state.isSubmitting || enqueueMutation.isPending) && (
-              <Loader2 className='size-4 animate-spin' />
+            {isUploading ? (
+              <span className='counting-dots'>Uploading</span>
+            ) : (
+              'Start'
             )}
-            {form.state.isSubmitting || enqueueMutation.isPending
-              ? 'Uploading...'
-              : 'Submit'}
           </Button>
-        </div>
+        </PageActions>
 
-        {/* show error message if the mutation is unsuccessful */}
         {enqueueMutation.isError && (
-          <div className='rounded-lg bg-destructive/10 p-4 text-destructive'>
-            <p className='font-semibold'>Error</p>
-            <p className='text-sm'>{enqueueMutation.error.message}</p>
-          </div>
+          <p
+            role='alert'
+            className='mt-4 rounded-xl border border-destructive/50 p-4 text-sm'
+          >
+            <span className='font-semibold text-destructive'>
+              The upload did not work.{' '}
+            </span>
+            {enqueueMutation.error.message}
+          </p>
         )}
       </form>
-    </motion.div>
+    </PageFrame>
   );
 };
 

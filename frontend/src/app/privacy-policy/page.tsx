@@ -2,19 +2,18 @@
 // of the policy changes.
 
 import SolantisId from '@/components/solantis-id';
-import { Card } from '@/components/ui/card';
+import { PageFrame } from '@/components/ui/page-frame';
 
 const PRIVACY_EMAIL = 'alex@solantis.app';
 
 const PrivacyPolicyPage = () => {
   return (
-    <Card size='md' className='glass-card flex flex-col p-5 sm:p-8 md:p-10'>
-      <h1 className='heading-xl mb-2'>Privacy Policy</h1>
-      <p className='mb-8 text-xs text-muted-foreground'>
-        Last updated 19 December 2026
-      </p>
-
-      <div className='space-y-6 text-sm leading-relaxed text-muted-foreground'>
+    <PageFrame
+      title='Privacy policy'
+      description='Last updated 19 December 2026'
+      width='text'
+    >
+      <div className='mt-8 space-y-6 text-[15px] leading-relaxed'>
         <h2 className='heading-md text-foreground'>1. Who we are</h2>
         <p>
           Solantis is operated by{' '}
@@ -251,7 +250,7 @@ const PrivacyPolicyPage = () => {
           .
         </p>
       </div>
-    </Card>
+    </PageFrame>
   );
 };
 

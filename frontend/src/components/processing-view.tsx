@@ -8,24 +8,15 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown } from 'lucide-react';
 import { PlanText } from '@/components/gate/plan-view';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+import { ExpandableSection } from '@/components/ui/expandable-section';
 import { GlowCard } from '@/components/ui/glow-card';
+import { PageActions, PageFrame } from '@/components/ui/page-frame';
 import { ShimmerText } from '@/components/ui/shimmer-text';
 import { StatusDot } from '@/components/ui/status-dot';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { useVisiblePlannerReasoning } from '@/hooks/use-visible-planner-reasoning';
-import { fadeIn, slideOpen } from '@/lib/animations/motion-variants';
+import { slideOpen } from '@/lib/animations/motion-variants';
+import { formatCount } from '@/lib/utils';
 import { DatasetPreview } from '@/components/dataset-preview';
 import {
   readExecutionProgress,
@@ -45,9 +36,6 @@ const ROW = 'flex items-start gap-2.5 py-1.5 text-[14.5px] leading-[22px]';
 const DOT_ON_FIRST_LINE = 'mt-[3px]';
 // a line keeps to one line on a phone, cut with "…"
 const ONE_LINE_ON_PHONE = 'min-w-0 max-sm:truncate';
-// on a phone the card sits 12px in from the page edge, the GlowCard's
-// padding, so the heading and the line under it move in to line up with it
-const IN_LINE_WITH_CARD = 'max-sm:px-3';
 // the activity card shows this many of the newest lines, older ones fold
 const SHOWN_ACTIVITY_LINES = 3;
 // each step's color by its step number, the brand's strong shades in turn;
@@ -83,10 +71,8 @@ function FinishedRow({ text }: { text: string }) {
 
 function ProgressCard({ children }: { children: React.ReactNode }) {
   return (
-    <GlowCard>
-      <div className='rounded-2xl border bg-card px-4 py-3'>
-        <ul>{children}</ul>
-      </div>
+    <GlowCard className='mt-6 py-3 sm:py-4'>
+      <ul>{children}</ul>
     </GlowCard>
   );
 }
@@ -128,22 +114,16 @@ function ActivityCard({
   return (
     <ProgressCard>
       {lines.length === 0 && <RunningRow text='Looking at your file' />}
+      {rows.slice(foldedCount)}
       {foldedCount > 0 && (
-        <li>
-          <Collapsible>
-            <CollapsibleTrigger className='group flex w-full cursor-pointer items-center gap-2.5 py-1.5 text-left text-[13.5px] leading-[22px] text-muted-foreground'>
-              <StatusDot status='done' />
-              {foldedCount}{' '}
-              {foldedCount === 1 ? 'earlier check' : 'earlier checks'}
-              <ChevronDown className='ml-auto size-4 shrink-0 text-brand-accent transition-transform duration-(--duration-expand) ease-(--ease-smooth) group-data-[state=open]:rotate-180' />
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <ul>{rows.slice(0, foldedCount)}</ul>
-            </CollapsibleContent>
-          </Collapsible>
+        <li className='mt-2'>
+          <ExpandableSection
+            title={`${foldedCount} ${foldedCount === 1 ? 'earlier check' : 'earlier checks'}`}
+          >
+            <ul>{rows.slice(0, foldedCount)}</ul>
+          </ExpandableSection>
         </li>
       )}
-      {rows.slice(foldedCount)}
     </ProgressCard>
   );
 }
@@ -206,10 +186,6 @@ function PlanDraftCard({
 
 function stepColor(stepNumber: number): string {
   return STEP_COLORS[(stepNumber - 1) % STEP_COLORS.length];
-}
-
-function formatCount(count: number): string {
-  return count.toLocaleString('en-US');
 }
 
 function nameColumns(columns: string[]): string {
@@ -328,30 +304,45 @@ function ExecutionStepRows({
         />
       ))}
       {folded.length > 0 && (
-        <li className={`${ROW} text-muted-foreground`}>
-          <StatusDot status='done' className={DOT_ON_FIRST_LINE} />
-          <span className='min-w-0'>
-            {folded.length} {folded.length === 1 ? 'step' : 'steps'} done ·{' '}
-            {formatCount(foldedCellsFilled)} values filled
-          </span>
+        <li className='-mx-2 text-muted-foreground'>
+          <ExpandableSection
+            variant='step'
+            leading={<StatusDot status='done' />}
+            title={`${folded.length} ${folded.length === 1 ? 'step' : 'steps'} done`}
+            count={`${formatCount(foldedCellsFilled)} values filled`}
+          >
+            <ul>
+              {folded.map((step) => (
+                <StepDetailRow
+                  key={step.step_number}
+                  dot={
+                    <StatusDot status='done' className={DOT_ON_FIRST_LINE} />
+                  }
+                  title={`${nameColumns(step.target_columns)} filled`}
+                  detail={`${formatCount(step.cells_filled ?? 0)} values`}
+                />
+              ))}
+            </ul>
+          </ExpandableSection>
         </li>
       )}
     </ul>
   );
 }
 
-function PlanningContent({ events }: { events: RunEvent[] }) {
+function PlanningContent({
+  events,
+  elapsed,
+}: {
+  events: RunEvent[];
+  elapsed: React.ReactNode;
+}) {
   const progress = readPlanningProgress(events);
   return (
-    <>
-      <h1 className={`heading-lg font-heading ${IN_LINE_WITH_CARD}`}>
-        {progress.title}
-      </h1>
-      {progress.subtitle && (
-        <p className={`text-[13px] text-muted-foreground ${IN_LINE_WITH_CARD}`}>
-          {progress.subtitle}
-        </p>
-      )}
+    <PageFrame
+      title={progress.title}
+      description={progress.subtitle ?? undefined}
+    >
       {progress.planDraft ? (
         <PlanDraftCard
           planDraft={progress.planDraft}
@@ -360,15 +351,20 @@ function PlanningContent({ events }: { events: RunEvent[] }) {
       ) : (
         <ActivityCard lines={progress.activityLines} events={events} />
       )}
-    </>
+      {elapsed}
+    </PageFrame>
   );
 }
 
-function ExecutionContent({ events }: { events: RunEvent[] }) {
+function ExecutionContent({
+  events,
+  elapsed,
+}: {
+  events: RunEvent[];
+  elapsed: React.ReactNode;
+}) {
   const progress = readExecutionProgress(events);
   const { steps, preview, firstPreview } = progress;
-  // the user can hide the steps to see only the table; open at first
-  const [areStepsOpen, setAreStepsOpen] = useState(true);
   const finishedCount = steps.filter(isStepFinished).length;
   const allFinished = steps.length > 0 && finishedCount === steps.length;
   // each column a running step fills, in that step's color
@@ -395,70 +391,50 @@ function ExecutionContent({ events }: { events: RunEvent[] }) {
       ? preview.columns.filter((column) => !columnsStillToFill.has(column))
       : [];
 
+  const stepRows = (
+    <ExecutionStepRows
+      steps={steps}
+      justFinishedNumbers={progress.justFinishedNumbers}
+    />
+  );
+
   return (
-    <>
-      <h1 className={`heading-lg font-heading ${IN_LINE_WITH_CARD}`}>
-        {allFinished ? 'Getting your result ready' : 'Filling your dataset'}
-      </h1>
-      {steps.length > 0 && (
-        <p className={`text-[13px] text-muted-foreground ${IN_LINE_WITH_CARD}`}>
-          {finishedCount} of {steps.length} steps finished
-        </p>
-      )}
-      <GlowCard>
-        {/* the table takes the card's full width, the steps sit under it */}
-        <div className='flex flex-col gap-3 rounded-2xl border bg-card px-4 py-3'>
-          {/* the table slides open when the first preview arrives */}
-          <AnimatePresence initial={false}>
-            {preview && firstPreview && (
-              <motion.div {...slideOpen} className='min-w-0 overflow-hidden'>
-                <DatasetPreview
-                  preview={preview}
-                  firstPreview={firstPreview}
-                  previousPreview={progress.previousPreview}
-                  workingColumnColors={workingColumnColors}
-                  finishedColumns={finishedColumns}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
+    <PageFrame
+      title={allFinished ? 'Getting your result ready' : 'Filling your dataset'}
+      description={
+        steps.length > 0
+          ? `${finishedCount} of ${steps.length} steps finished`
+          : undefined
+      }
+    >
+      {/* the table takes the card's full width, the steps sit under it */}
+      <GlowCard className='mt-6 flex flex-col gap-3'>
+        {/* the table slides open when the first preview arrives */}
+        <AnimatePresence initial={false}>
           {preview && firstPreview && (
-            <div className='flex justify-end border-t border-border pt-2'>
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type='button'
-                      aria-expanded={areStepsOpen}
-                      aria-label={areStepsOpen ? 'Hide steps' : 'Show steps'}
-                      onClick={() => setAreStepsOpen(!areStepsOpen)}
-                      className='cursor-pointer text-muted-foreground hover:text-foreground'
-                    >
-                      <ChevronDown
-                        className={`size-4 transition-transform duration-200 ${areStepsOpen ? 'rotate-180' : ''}`}
-                      />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {areStepsOpen ? 'Hide steps' : 'Show steps'}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            </div>
+            <motion.div {...slideOpen} className='min-w-0 overflow-hidden'>
+              <DatasetPreview
+                preview={preview}
+                firstPreview={firstPreview}
+                previousPreview={progress.previousPreview}
+                workingColumnColors={workingColumnColors}
+                finishedColumns={finishedColumns}
+              />
+            </motion.div>
           )}
-          <AnimatePresence initial={false}>
-            {areStepsOpen && (
-              <motion.div {...slideOpen} className='min-w-0 overflow-hidden'>
-                <ExecutionStepRows
-                  steps={steps}
-                  justFinishedNumbers={progress.justFinishedNumbers}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+        </AnimatePresence>
+        {/* the user can fold the steps away to see only the table; open at
+            first */}
+        {preview && firstPreview ? (
+          <ExpandableSection title='Steps' defaultOpen>
+            {stepRows}
+          </ExpandableSection>
+        ) : (
+          stepRows
+        )}
       </GlowCard>
-    </>
+      {elapsed}
+    </PageFrame>
   );
 }
 
@@ -480,22 +456,22 @@ export function ProcessingView({ stage, events = [] }: ProcessingViewProps) {
     return () => clearInterval(minuteTimer);
   }, []);
 
-  return (
-    <motion.div
-      {...fadeIn}
-      className={`mx-auto flex w-full flex-1 flex-col gap-3 sm:pt-6 ${stage === 'planning' ? 'max-w-xl' : 'max-w-4xl'}`}
-    >
-      {/* before the plan is approved: what Solantis is doing, then the plan
-          as it is written. After approval: the user's rows filling in
-          above the running steps, which needs the wider page */}
-      {stage === 'planning' ? (
-        <PlanningContent events={events} />
-      ) : (
-        <ExecutionContent events={events} />
-      )}
-      <p className='mt-2 text-center font-mono text-xs text-muted-foreground/60'>
+  const elapsed = (
+    <PageActions>
+      <span className='font-mono text-xs text-muted-foreground'>
         {elapsedMinutes}m elapsed
-      </p>
-    </motion.div>
+      </span>
+    </PageActions>
   );
+
+  // before the plan is approved: what Solantis is doing, then the plan as
+  // it is written. After approval: the user's rows filling in above the
+  // running steps
+  const content =
+    stage === 'planning' ? (
+      <PlanningContent events={events} elapsed={elapsed} />
+    ) : (
+      <ExecutionContent events={events} elapsed={elapsed} />
+    );
+  return content;
 }

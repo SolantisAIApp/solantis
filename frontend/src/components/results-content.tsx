@@ -1,31 +1,34 @@
 'use client';
 
 /*
-  ResultsContent — review panel rendered by TaskRunShell on SUCCESS.
-
-  Displays: avg confidence, run summary, optional markdown summary,
-  source stats, confidence slider, preview table, and actions.
-
-  Actions: "Reject" (opens FeedbackRejectModal) and "Accept & Download"
-  (opens DownloadModal).
+  ResultsContent — the result page rendered by TaskRunShell on SUCCESS:
+  one card with the numbers, the Summary and Fill sources rows, the
+  confidence slider and row filter, and the preview table. The frosted
+  bar at the bottom holds Reject and "Accept and download". Once the file
+  is saved, the download page takes the result's place.
 */
 
 import { useState } from 'react';
-import { Download, X } from 'lucide-react';
 import { STEPS, useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
+import { GlowCard } from '@/components/ui/glow-card';
+import { FloatingActions, PageFrame } from '@/components/ui/page-frame';
 import TableDisplay from '@/components/table-display';
 import RunSummary from '@/components/run-summary';
 import TextSummary from '@/components/text-summary';
 import SourceStats from '@/components/source-stats';
 import ConfidenceThreshold from '@/components/confidence-threshold';
 import FeedbackRejectModal from '@/components/feedback-reject-modal';
-import DownloadModal from '@/components/download-modal';
+import DownloadModal, {
+  type DownloadedFile,
+} from '@/components/download-modal';
+import { DownloadPage } from '@/components/download-page';
 import type {
   CellMeta,
   TaskResult,
   TaskResultResponse,
 } from '@/lib/types/task-result';
+import { formatCount } from '@/lib/utils';
 
 function countCells(
   cellMeta: Record<string, Record<string, CellMeta>>,
@@ -56,6 +59,9 @@ export function ResultsContent({
   const { setStep } = useStep();
   const [rejectOpen, setRejectOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [downloadedFile, setDownloadedFile] = useState<DownloadedFile | null>(
+    null
+  );
   const taskResult = data.result as TaskResult;
   /* `final_response` is the recovery output: preview table + cell_meta, run_stats,
   optional markdown summary, and CSV/Parquet download URLs.
@@ -64,89 +70,85 @@ export function ResultsContent({
   // a paused run has a gate and no final response, so there is no result
   // to show here
   if (!result) return null;
-  const avgConfidence = result?.run_stats?.recovery_stats?.average_confidence;
   const cellMeta = result.preview?.meta.cell_meta ?? {};
   const { filled: filledCount, active: activeCount } = countCells(
     cellMeta,
     threshold
   );
+  const totalFilled =
+    result.run_stats?.recovery_stats.recovered_cells_count ?? filledCount;
+
+  if (downloadedFile) {
+    return <DownloadPage file={downloadedFile} filledCount={totalFilled} />;
+  }
+
+  // the slider filters only the preview rows, so the note counts those
+  const keptNote = result.preview
+    ? `${formatCount(activeCount)} of ${formatCount(filledCount)} filled values kept in the preview`
+    : undefined;
 
   return (
-    <div className='flex flex-col gap-5'>
-      {/* Avg confidence */}
-      <div className='flex items-center justify-end'>
-        {avgConfidence != null && (
-          <span className='rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-brand-accent'>
-            Avg. Confidence {Math.round(avgConfidence * 100)}%
-          </span>
+    <PageFrame
+      title='Your filled dataset'
+      description='Check the values, keep the ones you trust, then download.'
+    >
+      <GlowCard className='mt-6'>
+        {result.run_stats && result.preview && (
+          <RunSummary runStats={result.run_stats} cellMeta={cellMeta} />
         )}
-      </div>
-
-      {/* Run summary stat cards */}
-      {result.run_stats && result.preview && (
-        <RunSummary runStats={result.run_stats} cellMeta={cellMeta} />
-      )}
-
-      {/* LLM text summary */}
-      {result.text_summary_md && (
-        <TextSummary markdown={result.text_summary_md} />
-      )}
-
-      {/* Source contribution stats */}
-      {result.run_stats && result.preview && (
-        <SourceStats
-          sourceStats={result.run_stats.source_stats}
-          cellMeta={cellMeta}
-        />
-      )}
-
-      {/* Confidence threshold slider */}
-      {/* TODO(#546): send the threshold in the gate reply on Accept so the
-          graph filters the download; for now it only filters the preview */}
-      {result.preview && (
-        <ConfidenceThreshold
-          value={threshold}
-          onChange={setThreshold}
-          filledCount={filledCount}
-          activeCount={activeCount}
-        />
-      )}
-
-      {/* Data table */}
-      {result.preview && (
-        <TableDisplay
-          preview={result.preview}
-          cellMeta={cellMeta}
-          threshold={threshold}
-        />
-      )}
-
-      {/* Action buttons */}
-      <div className='-mt-2 flex flex-col gap-2'>
-        <div className='flex items-center justify-between'>
-          {/* Reject: opens FeedbackRejectModal (see below) */}
-          <Button
-            variant='destructive-outline'
-            onClick={() => setRejectOpen(true)}
-          >
-            <X className='size-4' />
-            Reject
-          </Button>
-          {/* Accept & Download: opens DownloadModal (see below) */}
-          {/* TODO(#546): send the gate reply (decision, threshold, format)
-              via respondToGate() and download the one URL it returns */}
-          <Button
-            onClick={() => {
-              setStep(STEPS.download);
-              setDownloadOpen(true);
-            }}
-          >
-            <Download className='size-4' />
-            Accept & Download
-          </Button>
+        <div className='mt-5'>
+          {result.text_summary_md && (
+            <TextSummary markdown={result.text_summary_md} />
+          )}
+          {result.run_stats && result.preview && (
+            <SourceStats
+              sourceStats={result.run_stats.source_stats}
+              cellMeta={cellMeta}
+            />
+          )}
         </div>
-      </div>
-      {/* Modal opened by Reject — feedback / rejection flow for this run */}
+        {/* TODO(#546): send the threshold in the gate reply on Accept so the
+            graph filters the download; for now it only filters the preview */}
+        {result.preview && (
+          <TableDisplay
+            preview={result.preview}
+            cellMeta={cellMeta}
+            threshold={threshold}
+            toolbarStart={
+              <ConfidenceThreshold
+                value={threshold}
+                onChange={setThreshold}
+                filledCount={filledCount}
+                activeCount={activeCount}
+              />
+            }
+          />
+        )}
+      </GlowCard>
+
+      <FloatingActions frosted note={keptNote}>
+        <Button
+          variant='outline'
+          size='lg'
+          className='text-[15px]'
+          onClick={() => setRejectOpen(true)}
+        >
+          Reject
+        </Button>
+        {/* TODO(#546): send the gate reply (decision, threshold, format)
+            via respondToGate() and download the one URL it returns */}
+        <Button
+          size='lg'
+          className='text-[15px]'
+          onClick={() => {
+            setStep(STEPS.download);
+            setDownloadOpen(true);
+          }}
+        >
+          Accept and download
+        </Button>
+      </FloatingActions>
+
       {rejectOpen && (
         <FeedbackRejectModal
           open={rejectOpen}
@@ -156,13 +158,16 @@ export function ResultsContent({
           confidenceThreshold={threshold}
         />
       )}
-      {/* Modal opened by Accept & Download — CSV / Parquet download */}
       {downloadOpen && (
         <DownloadModal
           open={downloadOpen}
           onOpenChange={(open) => {
             setDownloadOpen(open);
             if (!open) setStep(STEPS.review);
+          }}
+          onDownloaded={(file) => {
+            setDownloadOpen(false);
+            setDownloadedFile(file);
           }}
           csvUrl={result.result_csv_url}
           parquetUrl={result.result_parquet_url}
@@ -171,6 +176,6 @@ export function ResultsContent({
           confidenceThreshold={threshold}
         />
       )}
-    </div>
+    </PageFrame>
   );
 }

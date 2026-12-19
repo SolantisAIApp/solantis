@@ -6,23 +6,21 @@
   While the task is pending / in-progress: renders ProcessingView with
   the text of the run's stage, planning or processing.
   On success: renders the parent-supplied children(data) render prop.
-  On error / failure: renders an error alert.
+  On error / failure: renders the run stopped page.
 
   It moves the navbar to the step of the stage while the task runs, and
   to Plan review (gate) or Review (final response) on success.
 */
 
 import { useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
-import { AlertCircle } from 'lucide-react';
 import { useTaskResult } from '@/hooks/use-task-result';
 import { STEPS, useStep } from '@/components/providers/step-provider';
 import { TaskResultResponse } from '@/lib/types/task-result';
-import { scaleSpring } from '@/lib/animations/motion-variants';
 import { track } from '@/lib/analytics/track';
 import { ProcessingView } from '@/components/processing-view';
-import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { ErrorCard } from '@/components/ui/error-card';
+import { PageActions, PageFrame } from '@/components/ui/page-frame';
 
 // the phase of a running task: planning until the plan gate, processing
 // after the user approves the plan
@@ -43,6 +41,33 @@ function readRunFailureReason(
     return 'run_error';
   }
   return null;
+}
+
+// the page of a run that can't go on, with the way to a new run
+function RunStoppedPage({
+  heading,
+  message,
+  onReset,
+}: {
+  heading: string;
+  message: string;
+  onReset: () => void;
+}) {
+  return (
+    <PageFrame
+      title='This run stopped'
+      description='Something went wrong while filling your dataset. Your file was not changed.'
+    >
+      <ErrorCard className='mt-6' heading={heading}>
+        {message}
+      </ErrorCard>
+      <PageActions>
+        <Button size='lg' className='text-[15px]' onClick={onReset}>
+          Fill another dataset
+        </Button>
+      </PageActions>
+    </PageFrame>
+  );
 }
 
 interface TaskRunShellProps {
@@ -129,16 +154,11 @@ const TaskRunShell = ({
 
   if (isError) {
     return (
-      // @ts-expect-error
-      <motion.div {...scaleSpring}>
-        <Alert variant='destructive'>
-          <AlertCircle className='h-4 w-4' />
-          <AlertTitle>Error</AlertTitle>
-          <AlertDescription>
-            {error?.message || 'Failed to fetch task result'}
-          </AlertDescription>
-        </Alert>
-      </motion.div>
+      <RunStoppedPage
+        heading='The run could not be read'
+        message={error?.message || 'Failed to fetch task result'}
+        onReset={onReset}
+      />
     );
   }
 
@@ -152,62 +172,33 @@ const TaskRunShell = ({
         (graphErrors[0] as { message?: string })?.message ||
         'An error occurred during processing';
       return (
-        // @ts-expect-error
-        <motion.div {...scaleSpring} className='space-y-4'>
-          <Alert variant='destructive'>
-            <AlertCircle className='h-4 w-4' />
-            <AlertTitle>Task Failed</AlertTitle>
-            <AlertDescription>{errorMessage}</AlertDescription>
-          </Alert>
-
-          <Button onClick={onReset} className='w-full' variant='outline'>
-            Try Again
-          </Button>
-        </motion.div>
+        <RunStoppedPage
+          heading='The run cannot continue'
+          message={errorMessage}
+          onReset={onReset}
+        />
       );
     }
 
-    return (
-      // @ts-expect-error
-      <motion.div
-        {...scaleSpring}
-        className='flex min-h-0 flex-1 flex-col gap-4'
-      >
-        {children?.(data)}
-      </motion.div>
-    );
+    return children?.(data);
   }
 
   if (data.state === 'FAILURE') {
     return (
-      // @ts-expect-error
-      <motion.div {...scaleSpring} className='space-y-4'>
-        <Alert variant='destructive'>
-          <AlertCircle className='h-4 w-4' />
-          <AlertTitle>Task Failed</AlertTitle>
-          <AlertDescription>
-            {data.error || 'An error occurred during processing'}
-          </AlertDescription>
-        </Alert>
-
-        <Button onClick={onReset} className='w-full' variant='outline'>
-          Try Again
-        </Button>
-      </motion.div>
+      <RunStoppedPage
+        heading='The run cannot continue'
+        message={data.error || 'An error occurred during processing'}
+        onReset={onReset}
+      />
     );
   }
 
   return (
-    // @ts-expect-error
-    <motion.div {...scaleSpring}>
-      <Alert variant='destructive'>
-        <AlertCircle className='h-4 w-4' />
-        <AlertTitle>Unknown State</AlertTitle>
-        <AlertDescription>
-          Task is in an unexpected state: {data.state}
-        </AlertDescription>
-      </Alert>
-    </motion.div>
+    <RunStoppedPage
+      heading='The run is in a state the page does not know'
+      message={`The run reports the state ${data.state}.`}
+      onReset={onReset}
+    />
   );
 };
 

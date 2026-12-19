@@ -1,32 +1,68 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
-import {
-  AlertCircle,
-  CircleCheckBig,
-  FileSpreadsheet,
-  Zap,
-} from 'lucide-react';
+/*
+  DownloadModal — the format dialog of "Accept and download": Parquet or
+  CSV, then Download. A download still running after 2 seconds fills the
+  button from left to right with its percent; when it ends, the button
+  says "Downloaded" and the caller shows the download page.
+*/
+
+import { useEffect, useRef, useState } from 'react';
+import { Check, FileSpreadsheet, Zap } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from '@/components/ui/dialog';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { ProcessingSpinner } from '@/components/ui/processing-spinner';
-import { downloadFile } from '@/lib/api/download-file';
+import { downloadFile, type DownloadProgress } from '@/lib/api/download-file';
 import { postFeedback } from '@/lib/api/post-feedback';
 import { track } from '@/lib/analytics/track';
 import { cn } from '@/lib/utils';
 
+export type DownloadFormat = 'parquet' | 'csv';
+
+// what the download page shows about the saved file
+export interface DownloadedFile {
+  format: DownloadFormat;
+  fileName: string;
+  sizeBytes: number;
+}
+
+// a faster download shows no count, so the button doesn't flash
+const COUNT_AFTER_MS = 2000;
+// how long the button says "Downloaded" before the download page shows
+const DOWNLOADED_HOLD_MS = 800;
+
+const FORMATS: {
+  format: DownloadFormat;
+  label: string;
+  hint: string;
+  icon: typeof Zap;
+}[] = [
+  {
+    format: 'parquet',
+    label: 'Parquet',
+    hint: 'Smaller, keeps column types',
+    icon: Zap,
+  },
+  {
+    format: 'csv',
+    label: 'CSV',
+    hint: 'Opens in any spreadsheet',
+    icon: FileSpreadsheet,
+  },
+];
+
+type DownloadState = 'choose' | 'downloading' | 'downloaded' | 'error';
+
 interface DownloadModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onDownloaded: (file: DownloadedFile) => void;
   csvUrl: string | null;
   parquetUrl: string | null;
   runId: string;
@@ -34,262 +70,177 @@ interface DownloadModalProps {
   confidenceThreshold: number;
 }
 
-type ModalState = 'format' | 'downloading' | 'complete' | 'error';
-type Format = 'csv' | 'parquet';
-
-/* ── Countdown footer ──────────────────────────────────────── */
-
-function RedirectFooter({
-  seconds,
-  onStay,
-  onGo,
-}: {
-  seconds: number;
-  onStay: () => void;
-  onGo: () => void;
-}) {
-  const [count, setCount] = useState(seconds);
-
-  useEffect(() => {
-    setCount(seconds);
-  }, [seconds]);
-
-  useEffect(() => {
-    if (count <= 0) {
-      onGo();
-      return;
-    }
-    const timer = setTimeout(() => setCount((c) => c - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [count, onGo]);
-
-  return (
-    <div className='flex items-center justify-between border-t border-border pt-4'>
-      <span className='font-mono text-xs font-semibold text-destructive'>
-        Redirecting in {count}s
-      </span>
-      <div className='flex gap-2.5'>
-        <Button
-          variant='ghost'
-          size='sm'
-          className='text-success hover:bg-success/10 hover:text-success'
-          onClick={onStay}
-        >
-          Stay on page
-        </Button>
-        <Button size='sm' onClick={onGo}>
-          Go to upload
-        </Button>
-      </div>
-    </div>
-  );
+function readButtonLabel(
+  state: DownloadState,
+  isCounting: boolean,
+  progress: DownloadProgress
+): React.ReactNode {
+  let label: React.ReactNode = 'Download';
+  if (state === 'downloaded') {
+    label = (
+      <>
+        Downloaded <Check aria-hidden className='size-4' />
+      </>
+    );
+  } else if (state === 'downloading' && isCounting) {
+    label =
+      progress === null
+        ? 'Downloading'
+        : `Downloading ${Math.round(progress * 100)}%`;
+  }
+  return label;
 }
-
-/* ── Main modal ────────────────────────────────────────────── */
 
 export default function DownloadModal({
   open,
   onOpenChange,
+  onDownloaded,
   csvUrl,
   parquetUrl,
   runId,
   taskId,
   confidenceThreshold,
 }: DownloadModalProps) {
-  const router = useRouter();
-  const [state, setState] = useState<ModalState>('format');
-  const [selectedFormat, setSelectedFormat] = useState<Format | null>(null);
-  const [stayOnPage, setStayOnPage] = useState(false);
+  const [format, setFormat] = useState<DownloadFormat>('parquet');
+  const [state, setState] = useState<DownloadState>('choose');
+  const [progress, setProgress] = useState<DownloadProgress>(0);
+  const [isCounting, setIsCounting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const timersRef = useRef<number[]>([]);
 
-  const handleSelect = useCallback(
-    async (format: Format) => {
-      // pick the matching presigned URL; bail with an error if it
-      // wasn't provided (only happens on a malformed FullRunResult)
-      const url = format === 'csv' ? csvUrl : parquetUrl;
-      if (!url) {
-        setSelectedFormat(format);
-        setErrorMessage('Download link is unavailable for this run.');
-        setState('error');
-        return;
-      }
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, []);
 
-      setSelectedFormat(format);
-      setErrorMessage(null);
-      setState('downloading');
+  const isBusy = state === 'downloading' || state === 'downloaded';
 
-      // fetch + Blob via shared helper; existing per-card spinner
-      // handles the loading affordance, no progress bar needed
-      try {
-        await downloadFile(url, `filled_dataset.${format}`);
-        track('Dataset Downloaded', { format });
-        // the download is the only sign the user accepted the result; not
-        // awaited and its failure ignored, so the user never waits or sees it
-        postFeedback({
-          type: 'download',
-          run_id: runId,
-          task_id: taskId,
-          format,
-          confidence_threshold: confidenceThreshold,
-          timestamp: new Date().toISOString(),
-        }).catch(() => {});
-        setState('complete');
-      } catch (err) {
-        setErrorMessage((err as Error).message);
-        setState('error');
-      }
-    },
-    [csvUrl, parquetUrl, runId, taskId, confidenceThreshold]
-  );
+  const startDownload = async () => {
+    const url = format === 'csv' ? csvUrl : parquetUrl;
+    if (!url) {
+      setErrorMessage('The download link is missing for this run.');
+      setState('error');
+      return;
+    }
+    const fileName = `filled_dataset.${format}`;
+    setErrorMessage(null);
+    setProgress(0);
+    setIsCounting(false);
+    setState('downloading');
+    const countTimer = window.setTimeout(
+      () => setIsCounting(true),
+      COUNT_AFTER_MS
+    );
+    timersRef.current.push(countTimer);
 
-  const goHome = useCallback(() => {
-    router.push('/');
-  }, [router]);
+    try {
+      const sizeBytes = await downloadFile(url, fileName, setProgress);
+      window.clearTimeout(countTimer);
+      track('Dataset Downloaded', { format });
+      // the download is the only sign the user accepted the result; not
+      // awaited and its failure ignored, so the user never waits or sees it
+      postFeedback({
+        type: 'download',
+        run_id: runId,
+        task_id: taskId,
+        format,
+        confidence_threshold: confidenceThreshold,
+        timestamp: new Date().toISOString(),
+      }).catch(() => {});
+      setState('downloaded');
+      timersRef.current.push(
+        window.setTimeout(
+          () => onDownloaded({ format, fileName, sizeBytes }),
+          DOWNLOADED_HOLD_MS
+        )
+      );
+    } catch (err) {
+      window.clearTimeout(countTimer);
+      setErrorMessage((err as Error).message);
+      setState('error');
+    }
+  };
+
+  const showFill = state === 'downloading' && isCounting && progress !== null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!isBusy) onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent>
-        {/* ── Format selection ──────────────────────────── */}
-        {state === 'format' && (
-          <>
-            <DialogHeader>
-              <DialogTitle>Select download format</DialogTitle>
-            </DialogHeader>
+        <DialogHeader>
+          <DialogTitle>
+            {state === 'error'
+              ? 'The download did not work'
+              : 'Download your filled dataset'}
+          </DialogTitle>
+          <DialogDescription>
+            {state === 'error'
+              ? (errorMessage ?? 'Something went wrong.')
+              : 'Choose a format.'}
+          </DialogDescription>
+        </DialogHeader>
 
-            <div className='mt-4 grid grid-cols-2 gap-3'>
+        <div
+          role='radiogroup'
+          aria-label='Format'
+          className='mt-5 grid grid-cols-2 gap-3'
+        >
+          {FORMATS.map(({ format: tileFormat, label, hint, icon: Icon }) => {
+            const isChosen = format === tileFormat;
+            return (
               <button
+                key={tileFormat}
                 type='button'
-                onClick={() => handleSelect('csv')}
-                className='flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-10 transition-all hover:border-primary/30 hover:bg-primary/5'
-              >
-                <FileSpreadsheet className='h-10 w-10 text-brand-accent' />
-                <span className='text-sm font-semibold'>CSV</span>
-              </button>
-              <button
-                type='button'
-                onClick={() => handleSelect('parquet')}
-                className='flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-10 transition-all hover:border-primary/30 hover:bg-primary/5'
-              >
-                <Zap className='h-10 w-10 text-brand-accent' />
-                <span className='text-sm font-semibold'>Parquet</span>
-              </button>
-            </div>
-
-            <DialogFooter className='mt-5'>
-              <Button variant='ghost' onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-
-        {/* ── Downloading ───────────────────────────────── */}
-        {state === 'downloading' && (
-          <>
-            <DialogHeader>
-              <DialogTitle>Select download format</DialogTitle>
-            </DialogHeader>
-
-            <div className='mt-4 grid grid-cols-2 gap-3'>
-              <div
+                role='radio'
+                aria-checked={isChosen}
+                disabled={isBusy}
+                onClick={() => setFormat(tileFormat)}
                 className={cn(
-                  'flex flex-col items-center gap-2 rounded-lg border px-4 py-10',
-                  selectedFormat === 'csv'
-                    ? 'border-primary/30 bg-primary/5'
-                    : 'border-border bg-card opacity-40'
+                  'flex flex-col items-start gap-1 rounded-xl border p-4 text-left transition-colors duration-(--duration-fast) disabled:cursor-default',
+                  isChosen
+                    ? 'border-primary bg-primary/10'
+                    : 'border-border hover:bg-muted'
                 )}
               >
-                {selectedFormat === 'csv' ? (
-                  <ProcessingSpinner size='sm' />
-                ) : (
-                  <FileSpreadsheet className='h-10 w-10 text-muted-foreground' />
-                )}
-                <span className='text-sm font-semibold'>CSV</span>
-              </div>
-              <div
-                className={cn(
-                  'flex flex-col items-center gap-2 rounded-lg border px-4 py-10',
-                  selectedFormat === 'parquet'
-                    ? 'border-primary/30 bg-primary/5'
-                    : 'border-border bg-card opacity-40'
-                )}
-              >
-                {selectedFormat === 'parquet' ? (
-                  <ProcessingSpinner size='sm' />
-                ) : (
-                  <Zap className='h-10 w-10 text-muted-foreground' />
-                )}
-                <span className='text-sm font-semibold'>Parquet</span>
-              </div>
-            </div>
+                <Icon aria-hidden className='mb-1 size-5 text-brand-accent' />
+                <span className='text-sm font-semibold'>{label}</span>
+                <span className='text-xs text-muted-foreground'>{hint}</span>
+              </button>
+            );
+          })}
+        </div>
 
-            <DialogFooter className='mt-5'>
-              <Button variant='ghost' disabled>
-                Cancel
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-
-        {/* ── Download complete ─────────────────────────── */}
-        {state === 'complete' && (
-          <>
-            <div className='flex flex-col items-center gap-3 py-10'>
-              <CircleCheckBig className='h-12 w-12 text-success' />
-              <DialogHeader className='items-center'>
-                <DialogTitle>Download complete</DialogTitle>
-                <DialogDescription>
-                  Your filled dataset has been downloaded.
-                </DialogDescription>
-              </DialogHeader>
-            </div>
-
-            <div>
-              {!stayOnPage ? (
-                <RedirectFooter
-                  seconds={15}
-                  onStay={() => setStayOnPage(true)}
-                  onGo={goHome}
-                />
-              ) : (
-                <DialogFooter className='border-t border-border pt-4'>
-                  <Button onClick={goHome}>Go to upload</Button>
-                </DialogFooter>
-              )}
-            </div>
-          </>
-        )}
-
-        {/* ── Error ─────────────────────────────────────── */}
-        {state === 'error' && (
-          <>
-            <DialogHeader>
-              <DialogTitle>Download failed</DialogTitle>
-            </DialogHeader>
-
-            <Alert variant='destructive' className='mt-4'>
-              <AlertCircle className='h-4 w-4' />
-              <AlertTitle>We couldn&apos;t download your file</AlertTitle>
-              <AlertDescription>
-                {errorMessage ?? 'An unexpected error occurred.'}
-              </AlertDescription>
-            </Alert>
-
-            <DialogFooter className='mt-5'>
-              <Button variant='ghost' onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={() => {
-                  if (selectedFormat) handleSelect(selectedFormat);
-                }}
-                disabled={!selectedFormat}
-              >
-                Retry
-              </Button>
-            </DialogFooter>
-          </>
-        )}
+        <DialogFooter>
+          <Button
+            variant='outline'
+            disabled={isBusy}
+            onClick={() => onOpenChange(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            className='relative min-w-[168px] overflow-hidden aria-disabled:cursor-default'
+            aria-disabled={isBusy}
+            onClick={() => {
+              if (!isBusy) startDownload();
+            }}
+          >
+            {showFill && (
+              <span
+                aria-hidden
+                className='absolute inset-y-0 left-0 bg-primary-foreground/20 transition-[width] duration-600 ease-out motion-reduce:transition-none'
+                style={{ width: `${Math.round((progress ?? 0) * 100)}%` }}
+              />
+            )}
+            <span className='relative inline-flex items-center gap-1.5'>
+              {readButtonLabel(state, isCounting, progress)}
+            </span>
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

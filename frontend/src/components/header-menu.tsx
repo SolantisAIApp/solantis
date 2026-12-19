@@ -34,8 +34,8 @@ const socials = [
 const LAST_SYSTEM_THEME_KEY = 'solantis-last-system-theme';
 
 const policies = [
-  { label: 'Privacy Policy', href: '/privacy-policy' },
-  { label: 'Cookie Policy', href: '/cookie-policy' },
+  { label: 'Privacy policy', href: '/privacy-policy' },
+  { label: 'Cookie policy', href: '/cookie-policy' },
 ];
 
 // the browser query that matches when the system theme is dark
@@ -78,8 +78,8 @@ const ThemeMenuItem = () => {
         setTheme(nextTheme === systemTheme ? 'system' : nextTheme);
       }}
     >
-      {isDark ? <Sun className='h-4 w-4' /> : <Moon className='h-4 w-4' />}
-      <span>Theme</span>
+      {isDark ? <Moon className='h-4 w-4' /> : <Sun className='h-4 w-4' />}
+      <span>{isDark ? 'Dark theme' : 'Light theme'}</span>
     </DropdownMenuItem>
   );
 };
@@ -116,7 +116,8 @@ const HeaderMenu = () => {
           <MoreHorizontal className='h-4 w-4' />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align='end' sideOffset={8} className='w-48'>
+      <DropdownMenuContent align='end' sideOffset={8} className='w-[220px]'>
+        <ThemeMenuItem />
         {socials.map(({ label, href, icon: Icon }) => (
           <DropdownMenuItem key={label} asChild>
             <a
@@ -131,10 +132,12 @@ const HeaderMenu = () => {
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <ThemeMenuItem />
-        <DropdownMenuSeparator />
         {policies.map(({ label, href }) => (
-          <DropdownMenuItem key={label} asChild>
+          <DropdownMenuItem
+            key={label}
+            asChild
+            className='text-muted-foreground'
+          >
             <Link href={href}>{label}</Link>
           </DropdownMenuItem>
         ))}

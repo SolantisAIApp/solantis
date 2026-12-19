@@ -39,7 +39,10 @@ const CookieConsentBanner = () => {
           // single horizontal row (text left, buttons right)
           layout: 'bar inline',
           position: 'bottom',
-          equalWeightButtons: true,
+          // Accept, on the right, gets a periwinkle outline (globals.css);
+          // Decline keeps the same size, so declining stays as easy
+          equalWeightButtons: false,
+          flipButtons: true,
         },
       },
       categories: {

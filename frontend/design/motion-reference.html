@@ -535,8 +535,8 @@
           <h3>Page entrance: slide up</h3>
           <p>
             Every page of the flow rises a little and fades in as it appears:
-            upload, planning, plan review, filling, result, download, a failed
-            run and starting up.
+            upload, planning, plan review, filling, result, download and a
+            failed run.
           </p>
           <div class="spec">
             rises 20 px while fading in, in half a second; fast at first,
@@ -711,23 +711,24 @@
         <div>
           <h3>Download</h3>
           <p>
-            The button fills from left to right in a lighter shade and counts
-            with the bytes that arrive, then says it's done and returns after 2
-            seconds. The fill glides to each new value, so it moves steadily.
-            Waits under half a second show nothing.
+            A download still running after 2 seconds fills the button from left
+            to right in a lighter shade and counts with the bytes that arrive,
+            then says it's done. The fill glides to each new value, so it moves
+            steadily. A faster download shows no count, so the button doesn't
+            flash.
           </p>
           <div class="spec">
             the fill glides to each new value over about half a second, slowing
-            as it arrives; nothing shows for the first half second (600 ms
-            ease-out, shown after 500 ms)
+            as it arrives; nothing shows for the first 2 seconds (600 ms
+            ease-out, shown after 2 s)
           </div>
           <div class="where">
-            the "Accept and download" button (result page)
+            the Download button of the format dialog, before the download page
           </div>
         </div>
         <div class="stage">
           <button class="btn" id="dl">
-            <i class="fill"></i><span>Accept and download</span></button
+            <i class="fill"></i><span>Download</span></button
           ><span class="hint">click it</span>
         </div>
       </div>
@@ -845,7 +846,6 @@
         ['Result', 'Your filled dataset', 'table'],
         ['Download', 'Your filled dataset', 'file'],
         ['Run failed', 'This run stopped', 'error'],
-        ['Starting up', 'Getting to know your data', 'lines'],
       ];
       const body = (kind) =>
         ({
@@ -980,7 +980,7 @@
           (h) => (h.onclick = () => h.parentElement.classList.toggle('open'))
         );
 
-      // download: bytes arrive in uneven chunks; nothing is shown for the first 500 ms
+      // download: bytes arrive in uneven chunks; nothing is shown for the first 2 s
       document.getElementById('dl').onclick = function () {
         const fill = this.querySelector('.fill'),
           label = this.querySelector('span');
@@ -994,7 +994,7 @@
           );
           shown = p;
           if (t < 4000) {
-            if (t > 500) {
+            if (t > 2000) {
               fill.style.width = `${p * 100}%`;
               label.textContent = `Downloading ${Math.round(p * 100)}%`;
             }
@@ -1005,7 +1005,7 @@
             setTimeout(() => {
               fill.style.transition = 'none';
               fill.style.width = '0';
-              label.textContent = 'Accept and download';
+              label.textContent = 'Download';
               requestAnimationFrame(() => (fill.style.transition = ''));
             }, 2000);
           }

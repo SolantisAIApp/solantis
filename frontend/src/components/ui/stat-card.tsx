@@ -1,39 +1,22 @@
 import { cn } from '@/lib/utils';
 
 interface StatCardProps {
-  /** Uppercase title displayed above the value */
+  /** Title above the value, e.g. "Fill rate" */
   label: string;
-  /** Primary stat value (number, percentage, etc.) */
+  /** Primary stat value, e.g. "96.9%" */
   value: string;
-  /** Optional secondary text below the value */
+  /** Optional line under the value, e.g. "of missing values" */
   sub?: string;
-  /** Tailwind text color class for the value, defaults to text-foreground */
-  accent?: string;
-  /**
-   * When set, replaces `value` in the stat line. Use for non-string UI:
-   * charts, icons, tooltips, or multi-part formatted output.
-   */
-  children?: React.ReactNode;
+  className?: string;
 }
 
-function StatCard({
-  label,
-  value,
-  sub,
-  accent = 'text-foreground',
-  children,
-}: StatCardProps) {
+// one number of a card's stat row: its label, value and the line under it
+function StatCard({ label, value, sub, className }: StatCardProps) {
   return (
-    <div className='min-w-[110px] flex-1 rounded-dlg border border-border bg-card p-4'>
-      <div className='mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'>
-        {label}
-      </div>
-      <div className={cn('font-mono text-xl font-bold leading-tight', accent)}>
-        {children ?? value}
-      </div>
-      {sub && (
-        <div className='mt-1 text-[11px] text-muted-foreground/70'>{sub}</div>
-      )}
+    <div data-slot='stat-card' className={cn('min-w-0', className)}>
+      <div className='text-[13px] text-muted-foreground'>{label}</div>
+      <div className='my-0.5 text-[22px] font-bold'>{value}</div>
+      {sub && <div className='text-xs text-muted-foreground'>{sub}</div>}
     </div>
   );
 }

@@ -19,7 +19,6 @@
         --input: oklch(1 0 0 / 15%);
         --primary: oklch(0.685 0.11 273.91);
         --primary-foreground: oklch(0.98 0.005 280);
-        --destructive: oklch(0.72 0.15 18);
         --brand-1: #c2b2f4;
         --brand-2: #9fb9f8;
         --brand-3: #7fc3f4;
@@ -30,7 +29,7 @@
         --brand-4-strong: #5ccbdf;
         --success: #4fd1a5;
         --warning: #f2bb55;
-        --destructive: #f2607e;
+        --destructive: #f27d85;
         /* proposed: a solid primary with white text that reads as active (contrast about 5:1) */
         --primary-solid: #5172cd;
         --primary-solid-hover: #6582d2;
@@ -59,9 +58,9 @@
         --input: oklch(0.85 0.022 290);
         --primary: oklch(0.6388 0.17 273.91);
         --primary-foreground: oklch(0.98 0.005 280);
-        --success: #1f9e74;
-        --warning: #b9801a;
-        --destructive: #d23f60;
+        --success: #157958;
+        --warning: #92610c;
+        --destructive: #cc3e47;
         --strong: oklch(0.18 0.03 280);
         --line-strong: oklch(0.8 0.02 290);
         --line-mid: oklch(0.82 0.02 290);
@@ -304,7 +303,7 @@
         display: flex;
         align-items: center;
         gap: 6px;
-        color: var(--strong);
+        color: var(--muted-foreground);
       }
       .st .dot {
         width: 18px;
@@ -315,7 +314,20 @@
         font-size: 10.5px;
         font-weight: 700;
         border: 1.5px solid var(--step-ring);
-        color: var(--strong);
+        color: var(--muted-foreground);
+      }
+      /* the bar under the stages, moving on with a spring (motion-reference.html) */
+      .st-track {
+        height: 3px;
+        border-radius: 2px;
+        background: var(--track);
+        margin-top: 8px;
+        overflow: hidden;
+      }
+      .st-track i {
+        display: block;
+        height: 100%;
+        background: var(--primary-solid);
       }
       .st.done {
         color: var(--strong);
@@ -1008,7 +1020,7 @@
     <script>
       const D = { w: 1180, h: 760 };
       const P = { w: 390, h: 800 };
-      // proposed frame: title 104 px under the navbar on desktop, 48 on a phone; one 896 px column
+      // proposed frame: title 40 px under the navbar on desktop, 20 on a phone; one 896 px column
       const FRAME = { top: 40, topPhone: 20, col: 896 };
       let LABEL = 'Start';
       // single-task pages can take a narrower column; data pages keep 896
@@ -1016,8 +1028,6 @@
       const SINGLE_TASK = [
         'upload',
         'upload2',
-        'planning',
-        'waiting',
         'error',
         'notfound',
         'download',
@@ -1048,7 +1058,7 @@
           return `<div class="nav2">${logo}<div style="color:var(--muted-foreground)">···</div></div>`;
         const right = ph
           ? `<div class="mstep">Step ${cur + 1} of 6 · <b>${STAGES[cur]}</b><div class="pb"><i style="width:${((cur + 1) / 6) * 100}%"></i></div></div>`
-          : `<div class="stepper">${STAGES.map((s, i) => `${i ? `<span class="st-line ${i <= cur ? 'done' : ''}"></span>` : ''}<span class="st ${i < cur ? 'done' : i === cur ? 'cur' : ''}"><span class="dot">${i < cur ? '✓' : i + 1}</span>${s}</span>`).join('')}</div>`;
+          : `<div><div class="stepper">${STAGES.map((s, i) => `${i ? `<span class="st-line ${i <= cur ? 'done' : ''}"></span>` : ''}<span class="st ${i < cur ? 'done' : i === cur ? 'cur' : ''}"><span class="dot">${i < cur ? '✓' : i + 1}</span>${s}</span>`).join('')}</div><div class="st-track"><i style="width:${((cur + 1) / 6) * 100}%"></i></div></div>`;
         return `<div class="nav2">${logo}${right}<div style="color:var(--muted-foreground)">···</div></div>`;
       };
 
@@ -1095,14 +1105,14 @@
   <div class="sec"><div class="lab2">Target dataset</div><div class="help">The table with blank cells to fill. Only blank cells count as missing.</div>
     ${
       chosen
-        ? `<div class="file">${fileIcon}<div><div class="fn">positions.csv</div><div class="meta">812 KB · 10,000 rows · 11 columns · <b>12,823 missing cells</b></div></div><span class="x">Remove</span></div>`
+        ? `<div class="file">${fileIcon}<div><div class="fn">positions.csv</div><div class="meta">812 KB</div></div><span class="x">Remove</span></div>`
         : `<div class="drop">${upIcon}<div>Drop a CSV or Parquet file, or <b>browse</b><div style="font-size:12px;margin-top:2px">Up to 200 MB</div></div></div>`
     }</div>
-  <div class="sec"><div class="lab2">Source datasets <span style="font-weight:400;color:var(--muted-foreground)">(optional)</span></div>
+  <div class="sec"><div class="lab2">Source datasets <span style="font-weight:400;font-size:12px;color:var(--muted-foreground);margin-left:6px">Optional</span></div>
     <div class="help">Files that hold the missing values. Without them, Solantis fills from other rows of your table or from the web.</div>
     ${
       chosen
-        ? `<div class="file">${fileIcon}<div><div class="fn">transactions.csv</div><div class="meta">19 KB · 900 rows · 4 columns</div></div><span class="x">Remove</span></div>`
+        ? `<div class="file">${fileIcon}<div><div class="fn">transactions.csv</div><div class="meta">19 KB</div></div><span class="x">Remove</span></div>`
         : `<div class="drop">${upIcon}<div>Drop up to 3 CSV or Parquet files, or <b>browse</b></div></div>`
     }</div>
 </div>`;
@@ -1275,7 +1285,7 @@
             body: uploadCard(true, ph),
             action: `<span class="btn2">${LABEL}</span>`,
           }),
-          why: 'A chosen file shows its name, size, rows, columns and missing cells. "How it works" open: four steps numbered in the fill view\'s step colors.',
+          why: 'A chosen file shows only its name and size; the plan review gives the missing count from Solantis\'s own count. "How it works" open: four steps numbered in the fill view\'s step colors.',
         },
 
         {
@@ -1286,10 +1296,9 @@
           proposed: () => ({
             title: 'Getting to know your data',
             sub: 'Solantis works out how to fill each column. You review it before anything changes. Usually 2 to 4 minutes.',
-            body: `<div class="card glow" style="max-width:576px">${lines(['Reading your file', 'Querying <span class="chip">account_id</span> and 2 more', 'Querying <span class="chip">unit_price</span> and 2 more'], 2)}
+            body: `<div class="card glow">${lines(['Reading your file', 'Querying <span class="chip">account_id</span> and 2 more', 'Querying <span class="chip">unit_price</span> and 2 more'], 2)}
         <div class="exp" data-exp style="margin-top:12px"><div class="exp-h">${chev}9 earlier checks</div><div class="exp-b"><div><div>${lines(['Reading the columns of your dataset', 'Reading <span class="chip">transactions.csv</span>', 'Querying <span class="chip">quantity</span>'], -1)}</div></div></div></div></div>`,
             action: `<span style="font-family:'Geist Mono';font-size:12px;color:var(--muted-foreground)">48s elapsed</span>`,
-            narrow: 576,
           }),
           why: "The title sits on the shared line. Newest activity lines in the card; earlier checks open with the shared expand. Time counts from the run's start.",
         },
@@ -1416,22 +1425,9 @@
           stage: 'Upload',
           proposed: () => ({
             base: 'upload',
-            overlay: `<div style="position:absolute;left:0;right:0;bottom:0;background:color-mix(in srgb, var(--card) 70%, transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid color-mix(in srgb, var(--border) 50%, transparent);padding:16px 24px;font-size:14px;display:flex;gap:12px;align-items:center;z-index:30"><span style="flex:1">We use analytics cookies to understand how Solantis is used and improve it.</span><span class="btn2 ghost sm">Decline</span><span class="btn2 ghost sm">Accept</span></div>`,
+            overlay: `<div style="position:absolute;left:0;right:0;bottom:0;background:color-mix(in srgb, var(--card) 70%, transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid color-mix(in srgb, var(--border) 50%, transparent);padding:16px 24px;font-size:14px;display:flex;gap:12px;align-items:center;z-index:30"><span style="flex:1">We use analytics cookies to understand how Solantis is used and improve it.</span><span class="btn2 ghost sm">Decline</span><span class="btn2 ghost sm" style="border-color:var(--primary-solid);color:var(--accent-text)">Accept</span></div>`,
           }),
-          why: 'A slim, frosted full-width bar; Decline and Accept with equal weight, so declining is as easy as accepting.',
-        },
-
-        {
-          group: 'Other states and pages',
-          id: 'waiting',
-          name: 'Waiting for a worker',
-          stage: 'Planning',
-          proposed: () => ({
-            title: 'Getting to know your data',
-            sub: 'Starting up. This can take up to a minute when Solantis has been idle.',
-            body: `<div class="card glow" style="max-width:576px">${lines(['Starting Solantis'], 0)}</div>`,
-          }),
-          why: 'While a worker starts: the planning page at once, with an honest line.',
+          why: 'A slim, frosted full-width bar. Accept gets a periwinkle outline and text, with no fill, as a light nudge; Decline is the same size, in the same row and just as easy to reach.',
         },
 
         {
@@ -1471,11 +1467,11 @@
           proposed: () => ({
             title: 'This page is just out of reach',
             sub: 'Our T-rex tried, but its arms are too short. The link may be old, or a run may have expired after 24 hours.',
-            pre: notFoundArt(),
+            body: notFoundArt(),
             action: `<span class="btn2">Fill a dataset</span>`,
             actionCenter: true,
           }),
-          why: 'Our own T-rex in the brand gradient, its tiny arm reaching for the empty 404 cell. Its animations stop when the user turns off motion.',
+          why: 'Our own T-rex in the brand gradient, its tiny arm reaching for the empty 404 cell. It sits under the title, so the title stays on the shared line. Its animations stop when the user turns off motion.',
         },
       ];
 
@@ -1579,7 +1575,7 @@
     <div style="font-size:14px;margin:4px 0">Body 14</div>
     <div style="font-size:13px;color:var(--muted-foreground)">Helper 13, muted</div>
     <div style="margin-top:6px"><span class="chip">column_name</span> data 12 mono</div></div>
-  <div class="comp"><h4>Spacing: 4, 8, 12, 16, 24, 32, 48, 64, 104</h4><p class="r">Navbar to title 40 desktop, 20 phone. Title to its line 8. Line to card 24. Card padding 24 (16 on a phone). Card to actions 24. Sections inside a card 20 apart, split by a divider.</p>
+  <div class="comp"><h4>Spacing: 4, 8, 12, 16, 24, 32, 40, 48, 64</h4><p class="r">Navbar to title 40 desktop, 20 phone. Title to its line 8. Line to card 24. Card padding 24 (16 on a phone). Card to actions 24. Sections inside a card 20 apart, split by a divider.</p>
     ${[4, 8, 12, 16, 24, 32, 48, 64].map((n) => `<div class="swatch"><span style="display:inline-block;height:10px;width:${n * 2}px;background:var(--brand-1-strong);border-radius:2px"></span>${n}</div>`).join('')}</div>
   <div class="comp"><h4>Brand color: periwinkle, one hue in a few shades</h4><p class="r">Fill #5172cd with white text (4.5:1) for buttons and selected states, the same in both themes. Accent #9fb9f8 for links and outlines on dark; the deeper #4165c8 on light, since the fill is too pale as text on the tinted page. The blue-to-aqua glow stays as the brand's signature around cards and the logo.</p>
     <div style="display:flex;gap:8px">${['#5172cd', '#6582d2', '#9fb9f8', '#4165c8'].map((c) => `<div style="flex:1;height:44px;border-radius:8px;background:${c}"></div>`).join('')}</div>
@@ -1599,7 +1595,7 @@
           `<div style="display:flex;gap:10px;align-items:center;margin:8px 0"><span style="width:28px;height:28px;border-radius:8px;background:color-mix(in srgb, ${c} 20%, transparent);box-shadow:0 0 0 1.5px ${c} inset"></span><div><div style="font-size:13px;font-weight:600;color:${c}">${n}</div><div style="font-size:12px;color:var(--muted-foreground)">${d}</div></div></div>`
       )
       .join('')}</div>
-  <div class="comp"><h4>Buttons</h4><p class="r">Solid primary, white text. Secondary is an outline. Disabled is grey and says why next to it. Primary always last, on the right edge of the card.</p>
+  <div class="comp"><h4>Buttons</h4><p class="r">Solid primary, white text. Secondary is an outline. Disabled is grey and says why next to it, except a feature that is coming soon, which says so in a tooltip. Primary always last, on the right edge of the card.</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span class="btn2">${LABEL}</span><span class="btn2 ghost">Request changes</span><span class="btn2 off">${LABEL}</span></div>
     <div class="reason" style="margin-top:8px">Choose a target dataset to continue</div></div>
   <div class="comp"><h4>Containers</h4><p class="r">One container per surface: the branded card. Inside it, sections split by dividers, never boxes inside boxes. Everything starts on the card's content edge.</p>

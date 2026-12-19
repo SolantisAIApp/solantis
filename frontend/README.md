@@ -20,6 +20,27 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Browser tests
+
+Playwright runs browser tests on the production build, in desktop Chromium and in iPhone 16
+Pro WebKit, each in the dark and the light theme. The tests fake every API call, so they need
+no backend and cost nothing. The app is built against `http://api.solantis.test`, an address
+that never answers, so a call a test forgot to fake fails.
+
+Install the browsers once, from `frontend/`:
+
+```bash
+pnpm exec playwright install chromium webkit
+```
+
+Run the tests of a folder with `PLAYWRIGHT_TEST_DIR`. Without it, Playwright runs `e2e/`, which
+holds no tests yet. A test run rebuilds `.next` against the fake API address, so run `pnpm build`
+again before a local `pnpm start`.
+
+```bash
+PLAYWRIGHT_TEST_DIR=../claude_scratchpad/<branch>/spec_tests pnpm exec playwright test --project=phone-dark
+```
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

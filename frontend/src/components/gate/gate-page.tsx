@@ -1,25 +1,34 @@
 'use client';
 
 /*
-  GatePage — the page of a paused run: a title for the gate kind, the
-  gate's message, what the gate shows, and the buttons of its fields.
-  On a phone the buttons stay in a bar at the bottom of the screen.
+  GatePage — the page of a paused run: a title and a line for the gate
+  kind, what the gate shows, and the buttons of its fields.
+  On a phone the buttons float at the bottom of the screen over a fade.
   When the run no longer takes a reply, the page shows that instead, with
-  a warm glow and a button to start a new run.
+  a button to start a new run.
 */
 
 import Link from 'next/link';
-import { AlertCircle } from 'lucide-react';
 import type { GateKind, GatePayload } from '@/lib/types/task-result';
 import type { GateReplyError } from '@/lib/api/respond-to-gate';
 import { Button } from '@/components/ui/button';
+import { ErrorCard } from '@/components/ui/error-card';
 import { GlowCard } from '@/components/ui/glow-card';
+import {
+  FloatingActions,
+  PageActions,
+  PageFrame,
+} from '@/components/ui/page-frame';
 import { ReviewDecisionButtons } from '@/components/gate/review-decision-buttons';
 import { PlanView } from '@/components/gate/plan-view';
 
-// the page title of each gate kind that has a gate page
+// the page title and the line under it of each gate kind that has a gate
+// page
 const GATE_TITLES: Partial<Record<GateKind, string>> = {
   plan_approval: 'Does this plan look right?',
+};
+const GATE_DESCRIPTIONS: Partial<Record<GateKind, string>> = {
+  plan_approval: 'Nothing is filled until you approve.',
 };
 
 interface GatePageProps {
@@ -45,56 +54,49 @@ export function GatePage({
   // the run already got a reply, ended or expired, so only a new run helps
   const runGone = replyError === 'expired';
 
-  return (
-    // the layout centers short pages, so the run gone view takes most of the
-    // screen height to keep its title near where the plan page's title is
-    <div
-      className={`mx-auto flex w-full max-w-4xl flex-col gap-3 ${runGone ? 'min-h-[65vh]' : ''}`}
-    >
-      <header className='mt-6 flex flex-col gap-2.5'>
-        <h1 className='heading-lg font-heading'>
-          {runGone
-            ? 'This run is no longer waiting for a reply'
-            : GATE_TITLES[gate.gate_kind]}
-        </h1>
-        {!runGone && <p className='text-base'>{gate.message}</p>}
-      </header>
-
-      <GlowCard tone={runGone ? 'error' : 'brand'}>
-        {runGone ? (
-          <div className='flex items-start gap-3 rounded-2xl border bg-card px-6 py-6 sm:px-9'>
-            <AlertCircle className='mt-0.5 size-5 shrink-0 text-destructive' />
-            <p className='text-base'>
-              It already got a reply, or it ended or expired.
-            </p>
-          </div>
-        ) : (
-          gate.gate_kind === 'plan_approval' && <PlanView plan={gate.data} />
-        )}
-      </GlowCard>
-
-      <div className='sticky bottom-0 flex flex-col gap-2 border-t bg-background pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:static sm:border-0 sm:bg-transparent sm:py-0'>
-        {runGone ? (
-          <Button asChild size='lg' className='text-[15px] sm:self-end'>
-            <Link href='/'>Start a new run</Link>
+  if (runGone) {
+    return (
+      <PageFrame
+        title='This run is no longer waiting for a reply'
+        description='It already got a reply, or it ended or expired.'
+      >
+        <ErrorCard
+          className='mt-6'
+          heading='The plan can no longer be approved'
+        >
+          Start a new run to fill your dataset.
+        </ErrorCard>
+        <PageActions>
+          <Button asChild size='lg' className='text-[15px]'>
+            <Link href='/'>Fill another dataset</Link>
           </Button>
-        ) : (
-          <>
-            {replyError === 'retry' && (
-              <p className='text-sm text-destructive sm:text-right'>
-                Could not send your reply, please try again.
-              </p>
-            )}
-            {decisionField && (
-              <ReviewDecisionButtons
-                label={decisionField.label}
-                sending={sending}
-                onApprove={() => onReply({ [decisionField.id]: 'approve' })}
-              />
-            )}
-          </>
-        )}
-      </div>
-    </div>
+        </PageActions>
+      </PageFrame>
+    );
+  }
+
+  return (
+    <PageFrame
+      title={GATE_TITLES[gate.gate_kind]}
+      description={GATE_DESCRIPTIONS[gate.gate_kind]}
+    >
+      <GlowCard className='mt-6'>
+        {gate.gate_kind === 'plan_approval' && <PlanView plan={gate.data} />}
+      </GlowCard>
+      {replyError === 'retry' && (
+        <p role='alert' className='mt-4 text-sm text-destructive sm:text-right'>
+          Could not send your reply, please try again.
+        </p>
+      )}
+      {decisionField && (
+        <FloatingActions>
+          <ReviewDecisionButtons
+            label={decisionField.label}
+            sending={sending}
+            onApprove={() => onReply({ [decisionField.id]: 'approve' })}
+          />
+        </FloatingActions>
+      )}
+    </PageFrame>
   );
 }

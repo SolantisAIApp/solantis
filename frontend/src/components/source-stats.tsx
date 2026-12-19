@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { CollapsibleSection } from '@/components/ui/collapsible-section';
+import { ExpandableSection } from '@/components/ui/expandable-section';
 import type {
   SourceStats as SourceStatsType,
   CellMeta,
@@ -61,7 +61,10 @@ const SourceStats = (props: SourceStatsProps) => {
   if (contributions.length === 0) return null;
 
   return (
-    <CollapsibleSection title='Fill Sources'>
+    <ExpandableSection
+      title='Fill sources'
+      count={`${contributions.length} ${contributions.length === 1 ? 'source' : 'sources'}`}
+    >
       {/* Segmented progress bar */}
       <div className='flex h-3 w-full overflow-hidden rounded-full'>
         {contributions.map((source) => (
@@ -90,7 +93,7 @@ const SourceStats = (props: SourceStatsProps) => {
           </div>
         ))}
       </div>
-    </CollapsibleSection>
+    </ExpandableSection>
   );
 };
 

@@ -30,20 +30,21 @@ export function ReviewDecisionButtons({
     <div
       role='group'
       aria-label={label}
-      className='grid grid-cols-2 gap-2.5 sm:flex sm:justify-end'
+      className='flex w-full gap-2 *:flex-1 sm:w-auto sm:gap-3 sm:*:flex-none'
     >
       {/* TODO(#339): send the revise decision with the user's feedback */}
       <TooltipProvider>
         <Tooltip>
           {/* a disabled button gets no pointer events, so the tooltip
-              listens on a wrapper around it */}
+              listens on a wrapper around it; a feature that is coming soon
+              says so in the tooltip only */}
           <TooltipTrigger asChild>
-            <span tabIndex={0} className='inline-flex'>
+            <span tabIndex={0} className='inline-flex rounded-lg'>
               <Button
                 variant='outline'
                 size='lg'
                 disabled
-                className='w-full text-[15px]'
+                className='w-full min-w-[132px] text-[15px]'
               >
                 Request changes
               </Button>
@@ -54,7 +55,7 @@ export function ReviewDecisionButtons({
       </TooltipProvider>
       <Button
         size='lg'
-        className='text-[15px]'
+        className='min-w-[132px] text-[15px]'
         onClick={onApprove}
         disabled={sending}
       >

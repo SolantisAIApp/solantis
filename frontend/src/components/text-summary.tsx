@@ -2,7 +2,7 @@
 
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { CollapsibleSection } from '@/components/ui/collapsible-section';
+import { ExpandableSection } from '@/components/ui/expandable-section';
 
 interface TextSummaryProps {
   markdown: string;
@@ -57,14 +57,21 @@ const markdownComponents = {
 
 const TextSummary = ({ markdown }: TextSummaryProps) => {
   return (
-    <CollapsibleSection title='Solantis Summary'>
+    <ExpandableSection
+      title='Summary'
+      count={
+        <span className='max-sm:hidden'>
+          what was filled, from where, and what stayed empty
+        </span>
+      }
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={markdownComponents}
       >
         {markdown}
       </ReactMarkdown>
-    </CollapsibleSection>
+    </ExpandableSection>
   );
 };
 
