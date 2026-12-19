@@ -4,18 +4,21 @@ import argparse
 import sys
 from datetime import datetime, timezone
 
-import fsspec  # type: ignore[import-untyped]
 import httpx
 import polars as pl
+from check_release import (
+    Spending,
+    read_saved_runs,
+    read_spending,
+    save_spending,
+)
 from compare_langsmith_with_s3 import LANGSMITH_ERRORS
 from dotenv import load_dotenv
 from run_evaluation import (
     CONFIG_PATH,
-    Spending,
     build_experiment,
     find_trace_urls,
     print_tool_call_scores,
-    save_spending,
     score_runs_tool_calls,
     upload_experiment,
 )
@@ -37,23 +40,10 @@ def load_saved_evaluation(evaluation_dir: str) -> tuple[EvalResult, Spending]:
         The evaluation as a result with its runs, in the order of the
         spending record, and what it cost.
     """
-    with fsspec.open(f'{evaluation_dir}/spending.json', 'r') as file:
-        spending = Spending.model_validate_json(file.read())
-    file_system, folder = fsspec.core.url_to_fs(evaluation_dir)
-    run_paths = sorted(file_system.glob(f'{folder}/runs/**/run.parquet'))
+    spending = read_spending(evaluation_dir)
     # each run keeps the folder its results are in, so the judge's file goes
     # next to them, also in an evaluation saved under longer folder names
-    runs_df = pl.concat(
-        [
-            pl.read_parquet(file_system.unstrip_protocol(path)).with_columns(
-                run_dir=pl.lit(
-                    file_system.unstrip_protocol(path.rsplit('/', 1)[0])
-                )
-            )
-            for path in run_paths
-        ],
-        how='diagonal_relaxed',
-    )
+    runs_df = read_saved_runs(evaluation_dir)
     # the runs in the order of the spending record, which is the order
     # solantis-evals ran them in
     order_df = pl.DataFrame(

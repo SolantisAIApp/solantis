@@ -38,3 +38,8 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
         run: poetry run python tests/evals/test_tool_call_scores.py
+
+      - name: Test the release check's verdict on fixed example results
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend/src
+        run: poetry run python tests/evals/test_check_release.py

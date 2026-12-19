@@ -10,10 +10,19 @@ from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-import fsspec  # type: ignore[import-untyped]
 import httpx
 import polars as pl
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
+from check_release import (
+    RunSpending,
+    Spending,
+    build_run_spread,
+    load_release_thresholds,
+    print_run_spread,
+    read_evaluation_results,
+    run_release_check,
+    save_spending,
+)
 from compare_langsmith_with_s3 import (
     LANGSMITH_ERRORS,
     MAX_WAIT_SECONDS,
@@ -23,7 +32,7 @@ from compare_langsmith_with_s3 import (
 )
 from dotenv import load_dotenv
 from langsmith import Client
-from pydantic import BaseModel
+from pydantic import ValidationError
 from solantis_adapter import (
     SolantisRunError,
     read_run_usage,
@@ -58,6 +67,9 @@ from solantis_mvp.worker.helpers.llm_config import get_judge_llm
 
 BACKEND_DIR = Path(__file__).parents[1]
 CONFIG_PATH = Path(__file__).with_name('config.yaml')
+RELEASE_THRESHOLDS_PATH = Path(__file__).with_name('release_thresholds.yaml')
+# the middle of fewer runs says nothing about how far runs are apart
+MIN_RELEASE_RUNS = 3
 # the LangSmith dataset that groups all evaluations, so they can be compared
 LANGSMITH_DATASET = 'solantis-evals'
 # LangSmith rejects scores with more decimals
@@ -99,47 +111,6 @@ LOWER_IS_BETTER_SCORES = [
 FAILED_RUN_PATTERN = re.compile(
     rf'^{SolantisRunError.__name__}: run ([0-9a-f-]{{36}}): '
 )
-
-
-class RunSpending(BaseModel):
-    """What one run of an evaluation cost."""
-
-    test_case: str
-    run_number: int
-    # None when the API started no run
-    run_id: str | None
-    # with the decimals LangSmith can store; None when the worker saved no
-    # cost, or an LLM call had no known price
-    cost_usd: float | None
-    # False when the run cost more than cost_usd says
-    cost_is_complete: bool
-    # what the tool call judge cost for this run; None when it wasn't asked
-    # or its model has no known price
-    judge_cost_usd: float | None = None
-
-
-class Spending(BaseModel):
-    """What an evaluation cost, failed runs included."""
-
-    evaluation_id: str
-    # the known costs of all runs and of their judge calls, with the
-    # decimals LangSmith can store
-    total_cost_usd: float
-    runs: list[RunSpending]
-
-
-def save_spending(evaluation_dir: str, spending: Spending) -> None:
-    """Save what an evaluation cost in its results folder.
-
-    Args:
-        evaluation_dir: The evaluation's results folder.
-        spending: What the evaluation cost.
-
-    Returns:
-        None.
-    """
-    with fsspec.open(f'{evaluation_dir}/spending.json', 'w') as file:
-        file.write(spending.model_dump_json(indent=2))
 
 
 def find_run_id(run: dict[str, Any]) -> str | None:
@@ -601,9 +572,18 @@ def parse_arguments() -> argparse.Namespace:
     """Read the command line.
 
     Returns:
-        The arguments dataset, runs and resume, each None when not given.
+        The arguments dataset, runs and resume, each None when not given,
+        and release, False when not given.
     """
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        '--release',
+        action='store_true',
+        help=(
+            'check a release: run every dataset 3 times and say GO or NO-GO; '
+            'allows --resume only'
+        ),
+    )
     parser.add_argument(
         '--dataset', help='run only this dataset, e.g. rental_listings'
     )
@@ -619,6 +599,16 @@ def parse_arguments() -> argparse.Namespace:
         ),
     )
     arguments = parser.parse_args()
+    # a release is checked on every dataset, with every run, no shortcut
+    for option, value in (
+        ('--dataset', arguments.dataset),
+        ('--runs', arguments.runs),
+    ):
+        if arguments.release and value is not None:
+            parser.error(
+                f'--release checks every dataset {MIN_RELEASE_RUNS} times, '
+                f'so it does not allow {option}'
+            )
     return arguments
 
 
@@ -645,13 +635,15 @@ def main() -> None:
     """Run one evaluation from the command line and show its results.
 
     Returns:
-        None; the exit code is 0 when the evaluation passed, 1 when it
-        failed and 2 when it could not start.
+        None; the exit code is 0 when the evaluation passed, or with
+        --release when the release check says GO; 1 otherwise; 2 when it
+        could not start.
     """
     load_dotenv()
     arguments = parse_arguments()
 
-    # the commit in the label has to be the code behind the numbers
+    # check that all is committed in backend/; should be empty to make sure
+    # evals get indexed with a commit that matches the current code in the repo
     changes = run_git('status', '--porcelain', '--', '.')
     if changes:
         print(f'Commit the changes in backend/ first:\n{changes}')
@@ -703,7 +695,20 @@ def main() -> None:
         config = EvalConfig.model_validate(
             config.model_dump() | changed_settings
         )
-        # checked before the first paid run
+        # checked before the first paid run, as the thresholds file is
+        try:
+            release_thresholds = load_release_thresholds(
+                RELEASE_THRESHOLDS_PATH
+            )
+        except ValidationError as error:
+            print(f'The evaluation could not start: {error}')
+            sys.exit(2)
+        if arguments.release and config.runs_per_test_case < MIN_RELEASE_RUNS:
+            print(
+                f'--release needs runs_per_test_case of at least '
+                f'{MIN_RELEASE_RUNS} in evals/config.yaml'
+            )
+            sys.exit(2)
         gold_files = load_gold_files(config.test_cases)
         result, spending = evaluate_and_save_spending(
             config, resume_dir=arguments.resume
@@ -749,7 +754,21 @@ def main() -> None:
             'so the total is higher'
         )
     print(f'Total cost: ${spending.total_cost_usd:.4f}')
-    sys.exit(0 if result.passed else 1)
+
+    if not arguments.release:
+        print_run_spread(
+            build_run_spread(
+                read_evaluation_results(result.evaluation_dir), None
+            )
+        )
+        sys.exit(0 if result.passed else 1)
+    check = run_release_check(
+        result.evaluation_dir,
+        str(config.results_dir),
+        config.thresholds,
+        release_thresholds,
+    )
+    sys.exit(0 if check.verdict == 'GO' else 1)
 
 
 if __name__ == '__main__':

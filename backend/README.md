@@ -177,6 +177,7 @@ poetry run python evals/run_evaluation.py --dataset rental_listings --runs 1
 | `--dataset` | Runs only this dataset. Without it, all datasets in `evals/config.yaml` run. |
 | `--runs` | The number of runs per dataset. Without it, `runs_per_test_case` in `evals/config.yaml` counts. |
 | `--resume` | Continues an interrupted evaluation. Takes its results folder, with the same `--dataset`, `--runs` and commit it was started with. The judge scores every run of the evaluation again, and `spending.json` holds only the cost of that last judging. |
+| `--release` | Checks a release: runs every dataset 3 times and ends with GO or NO-GO, see "The release check". Allows `--resume`, refuses `--dataset` and `--runs`. |
 
 For each run, `evals/solantis_adapter.py` uploads the dataset to the API,
 approves the plan and downloads the filled table. A run fails if Solantis
@@ -217,6 +218,12 @@ its reason, and the total cost, judge included, as the last line. It saves in
 - `spending.json`: the cost per run, its judge's cost and the total, failed
   runs included
 
+For every dataset that ran 3 times or more, with or without `--release`, the
+script also prints how far
+its runs are apart: the lowest, the middle and the highest run for planning
+cost, filling cost, planning time, filling time, and each run's lowest
+accuracy and recall among its columns.
+
 The same scores go to LangSmith as one experiment in the dataset
 `solantis-evals`, rounded to 4 decimals, with the judge's reasons as comments
 and each run's planning and execution trace links in its outputs. Its metadata
@@ -230,6 +237,76 @@ LLM calls, writes a new judge file per run and uploads a new experiment:
 ```bash
 PYTHONPATH=src poetry run python evals/score_saved_runs.py <evaluation_id>
 ```
+
+### The release check
+
+Every release is checked with one command, after the owner's yes on its cost
+of about $7.50:
+
+```bash
+poetry run python evals/run_evaluation.py --release
+```
+
+It runs every dataset in `evals/config.yaml` 3 times, as any evaluation does.
+Then `evals/check_release.py` reads the new runs' results back from S3 and
+compares them with the thresholds. It prints one line per threshold, with
+the metric's name in parentheses, and under a threshold that was missed each
+result that missed it. A failed run shows its error. A comparison that was
+missed shows the values of the new runs and of the last GO, lowest first,
+with "failed" for a run that has none. Then come the spread of the runs and
+🟢 GO or 🔴 NO-GO. The output calls the last GO "the last release" and names
+it by its evaluation id, which is also the name of its LangSmith experiment
+and its results folder. The check saves its result as `release_check.json`
+in the evaluation's folder. The exit code is 0 for GO, 1 for NO-GO and 2 when
+the check could not start.
+
+There are two kinds of thresholds:
+
+- **Fixed thresholds,** checked on every run. The four score thresholds are
+  `thresholds` in `evals/config.yaml`, which `solantis-evals` also uses, and
+  are checked on every column of every run. The cost per run, without the
+  judges, is `max_run_cost_usd` in `evals/release_thresholds.yaml`. A run that
+  failed, or whose full cost is not known, is a NO-GO.
+- **Thresholds from the last GO,** the newest earlier evaluation whose
+  `release_check.json` says GO and has the same `schema_version`. Per dataset,
+  the middle run of the new runs must not be worse than the last GO's worst
+  run: accuracy and recall per column, planning and filling cost and time per
+  dataset. `compared_with_last_go` in `evals/release_thresholds.yaml` says
+  whether a worse middle run is a NO-GO or only a warning; all six are NO-GO
+  by default. Without a last GO,
+  or for a dataset it doesn't hold, only the fixed thresholds are checked.
+
+A score with nothing to measure, such as accuracy in a column where no cell
+was filled, meets its threshold, as in `solantis-evals`. `schema_version`
+goes up when a number two evaluations compare changes its meaning, such as a
+score's formula or what a run's cost includes.
+
+#### Why the middle run is compared with the last GO's worst run
+
+The middle run is one run's exact value per metric, the one between the best
+and the worst, never an average. One expensive or slow run then doesn't
+decide; it takes two of three.
+
+LLM runs vary, so a release that changed nothing still gets different
+numbers. Take one metric of one dataset and assume nothing changed: the 3 old
+and the 3 new runs are then six draws from the same pot.
+
+- Compared with the last GO's middle run, the new middle run is worse in 1 of
+  2 checks, by chance alone.
+- Compared with the last GO's worst run, it is worse only when the two worst
+  of the six runs are both new: 3/6 × 2/5, so 1 in 5.
+
+For example, the last GO's recall in a column is 0.94, 0.97 and 0.99. New runs
+of 0.95, 0.96 and 0.99 changed nothing, and the middle, 0.96, is not below
+0.94, so they pass. New runs of 0.88, 0.90 and 0.98 got worse, and the middle,
+0.90, is below 0.94, so they fail. A small real drop that stays inside the old
+runs' range passes, because 3 runs can't tell it from chance. The spread
+table shows the last GO's middle run next to the new one, so such a drift is
+still visible.
+
+1 in 5 is still strict when many comparisons block a release, so the rule is
+reviewed on the first real evaluations with 3 runs, for example with a
+tolerance in `evals/release_thresholds.yaml`.
 
 ## Development
 

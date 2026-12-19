@@ -1,0 +1,150 @@
+dataset: crm_accounts
+version: v0
+# the day the owner approved the file
+approved_on: 2026-12-19
+# the run the draft started from
+drafted_from_run: aff10f0b-d005-49d3-a115-7842a393b549
+
+# the best sequence we know: the fewest calls that give a correct plan
+gold:
+  - name: joins all four columns from the directory
+    why_gold: >-
+      Three calls prove the one step. The join step check counts the cells
+      whose directory rows disagree and the cells whose domain has no
+      directory row, on the full data, so no query has to find them first.
+      The duplicated input rows need no call, because a join fills both
+      copies the same way.
+    calls:
+      - &explore_missing
+        tool: explore_missing_cells
+        arguments:
+          columns: [industry, country, employee_band, account_owner]
+          missing: any
+        purpose: See why values are missing, all four columns in one call.
+      - &list_sources
+        tool: list_sources
+        arguments: {}
+        purpose: >-
+          See the directory's size and columns, and that company_domain is
+          its likely key, as the planner's instructions ask before it
+          explores a source.
+      - &directory_join
+        tool: check_source_join_step
+        arguments:
+          target_columns: [industry, country, employee_band, account_owner]
+          target_key_columns: [company_domain]
+          source_handle: company_directory.csv
+          source_key_columns: [company_domain]
+          source_columns: [industry, country, employee_band, account_owner]
+        purpose: >-
+          Prove that the four columns can be joined from the directory on
+          company_domain, and count the cells that stay empty because the
+          directory rows disagree or the domain is not in the directory.
+
+# other sequences that are fine, though a gold one is better
+acceptable:
+  - name: explores the source's and the target's columns first
+    why_acceptable: >-
+      The planner's instructions ask it to explore the target and each source
+      before it checks a step. One call for the directory's key and fill
+      columns, and one call for the target's columns, each made once, is fine
+      when it shows something the earlier calls didn't. A run may make one or
+      both of them.
+    calls:
+      - *explore_missing
+      - *list_sources
+      - tool: explore_source_columns
+        arguments:
+          source_handle: company_directory.csv
+          columns: [company_domain, industry, country, employee_band,
+                    account_owner]
+        purpose: >-
+          See that company_domain is not quite unique in the directory, which
+          hints at domains with two rows.
+      - tool: explore_target_columns
+        arguments:
+          columns: [company_domain, industry, country, employee_band,
+                    account_owner]
+        purpose: >-
+          See how the target writes the domains and the four columns, next to
+          the directory's.
+      - *directory_join
+
+  - name: reads the target's schema first
+    why_acceptable: >-
+      One more call at the start. It shows the columns and their types, which
+      the agent can use to choose the key.
+    calls:
+      - tool: explore_target_schema
+        arguments: {}
+        purpose: Learn the target's columns and their types.
+      - *explore_missing
+      - *list_sources
+      - *directory_join
+
+  - name: checks once whether other rows with the same domain fill the rest
+    why_acceptable: >-
+      The join step check tells the agent to check whether another step can
+      fill the cells it leaves empty. One such check that fails is fine: it
+      proves the cells must stay empty. A second one finds out nothing new.
+    calls:
+      - *explore_missing
+      - *list_sources
+      - *directory_join
+      - tool: check_target_lookup_step
+        arguments:
+          target_columns: [industry, country, employee_band, account_owner]
+          key_columns: [company_domain]
+        purpose: >-
+          Find out whether other rows with the same company_domain hold the
+          values the join left empty.
+
+  - name: checks once whether a join on the company name fills the rest
+    why_acceptable: >-
+      The same follow-up as the lookup, with the other key the directory
+      shares with the target. One such check that fails is fine. A second
+      follow-up check finds out nothing new.
+    calls:
+      - *explore_missing
+      - *list_sources
+      - *directory_join
+      - tool: check_source_join_step
+        arguments:
+          target_columns: [industry, country, employee_band, account_owner]
+          target_key_columns: [company_name]
+          source_handle: company_directory.csv
+          source_key_columns: [company_name]
+          source_columns: [industry, country, employee_band, account_owner]
+        purpose: >-
+          Find out whether the directory holds the values the join on
+          company_domain left empty under a domain spelled differently.
+
+  - name: joins the columns in two steps
+    why_acceptable: >-
+      The dataset card allows several join steps, e.g. one for the columns
+      the duplicate directory rows agree on and one for the others. It is one
+      call more than the gold sequence.
+    calls:
+      - *explore_missing
+      - *list_sources
+      - tool: check_source_join_step
+        arguments:
+          target_columns: [country, employee_band]
+          target_key_columns: [company_domain]
+          source_handle: company_directory.csv
+          source_key_columns: [company_domain]
+          source_columns: [country, employee_band]
+        purpose: >-
+          Prove that country and employee_band can be joined from the
+          directory on company_domain.
+      - tool: check_source_join_step
+        arguments:
+          target_columns: [industry, account_owner]
+          target_key_columns: [company_domain]
+          source_handle: company_directory.csv
+          source_key_columns: [company_domain]
+          source_columns: [industry, account_owner]
+        purpose: >-
+          Prove that industry and account_owner can be joined from the
+          directory on company_domain, and count the cells whose directory
+          rows disagree.

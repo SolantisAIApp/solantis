@@ -29,9 +29,10 @@ Frontend (run from `frontend/`, Next.js with pnpm; the owner runs installs):
 - Dev server: `pnpm dev`
 - Lint: `pnpm lint`. Type check: `pnpm exec tsc --noEmit`. Build: `pnpm build`.
 
-Evals: the `solantis-evals` package (separate public repo) runs the test cases in
-`backend/evals/config.yaml` with `solantis-evals evaluate --config <file>`. Every eval run costs
-money, so ask first with the reason and the estimated cost.
+Evals: `poetry run python evals/run_evaluation.py`, from `backend/`, runs Solantis on the test
+cases in `backend/evals/config.yaml` through the `solantis-evals` package (separate public repo)
+and scores them. The backend README explains its options. Every eval run costs money, so ask
+first with the reason and the estimated cost.
 
 ## Architecture
 
@@ -104,3 +105,7 @@ money, so ask first with the reason and the estimated cost.
   production promotion are run by the owner only. Claude may trigger a staging deploy only when
   the owner asks in chat.
 - Evals run on release PRs only, after the owner's yes on the cost.
+- Release check: `poetry run python evals/run_evaluation.py --release`, from `backend/`. It
+  runs every dataset of `backend/evals/config.yaml` 3 times and says GO or NO-GO.
+  `/check-plan` runs it locally after the owner's yes on the cost, about $7.50. The verdict, the
+  scores, the cost and the links to LangSmith and S3 go into the release PR.
