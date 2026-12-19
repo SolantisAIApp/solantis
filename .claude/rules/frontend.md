@@ -12,8 +12,8 @@ paths:
   red.
 - Motion values come from `lib/animations/motion-variants.ts`, mirrored in `globals.css`. Motion
   only for meaning. Hovers change color only, over 150 ms.
-- No spinners. Downloads show progress inside the button. Download formats: Parquet first, then
-  CSV.
+- No spinners. Downloads show progress inside the button, only once they run longer than 2
+  seconds, so a fast one doesn't flash. Download formats: Parquet first, then CSV.
 - One 896 px column. Titles centered, card content left-aligned, the primary action bottom
   right.
 - Reuse `components/ui/*` and shared modules. Search before building. shadcn and Radix over
