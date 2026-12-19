@@ -59,10 +59,18 @@ function RunStepper({ step }: { step: number }) {
                 LABEL_CLASS[status]
               )}
             >
-              {status === 'done' && <StatusDot status='done' />}
-              {status === 'current' && <StatusDot status='running' />}
+              {status === 'done' && (
+                <StatusDot status='done' className='size-[18px]' />
+              )}
+              {status === 'current' && (
+                <StatusDot status='running' className='size-[18px]' />
+              )}
               {status === 'upcoming' && (
-                <StatusDot status='number' stepNumber={index + 1} />
+                <StatusDot
+                  status='number'
+                  stepNumber={index + 1}
+                  className='size-[18px] text-[13px]'
+                />
               )}
               {/* the hidden bold copy keeps the label's width, so the steps
                   don't shift when the current one turns bold */}

@@ -125,7 +125,7 @@ export function DatasetPreview({
           </TableBody>
         </Table>
       </ScrollFade>
-      <div className='flex flex-wrap gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground'>
+      <div className='flex flex-wrap gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground sm:text-[13px]'>
         <LegendItem swatch={`border-border ${EMPTY}`} label='empty' />
         {/* the same swatch as "Filled" in the result table's legend */}
         <LegendItem
