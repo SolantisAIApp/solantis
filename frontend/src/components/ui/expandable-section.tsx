@@ -40,7 +40,7 @@ const ROOT_CLASS: Record<ExpandableVariant, string> = {
 const TRIGGER_CLASS: Record<ExpandableVariant, string> = {
   section: 'gap-2 py-3.5 font-heading text-base font-semibold',
   step: 'gap-2.5 rounded-lg px-2 py-2 text-sm font-semibold transition-colors duration-(--duration-fast) hover:bg-muted',
-  link: 'w-fit gap-1.5 text-sm font-medium text-brand-accent',
+  link: 'mx-auto w-fit gap-1.5 text-sm font-medium text-brand-accent',
 };
 
 const CONTENT_CLASS: Record<ExpandableVariant, string> = {

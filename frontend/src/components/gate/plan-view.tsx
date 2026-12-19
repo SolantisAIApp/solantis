@@ -7,19 +7,14 @@
 */
 
 import ReactMarkdown from 'react-markdown';
-import { ChevronRight, Info } from 'lucide-react';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+import { Info } from 'lucide-react';
+import { ExpandableSection } from '@/components/ui/expandable-section';
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { cn } from '@/lib/utils';
 import type { UserPlan, UserPlanStep } from '@/lib/types/task-result';
 
 // what the confidence of a step means, shown next to it
@@ -97,34 +92,12 @@ export function PlanText({ text }: { text: string }) {
   return <ReactMarkdown components={inlineMarkdown}>{text}</ReactMarkdown>;
 }
 
-// a part of the plan that opens and closes with the shared expand of
-// CollapsibleContent; it starts closed
-function Expandable({
-  header,
-  children,
-  headerClassName,
-}: {
-  header: React.ReactNode;
-  children: React.ReactNode;
-  headerClassName?: string;
-}) {
-  return (
-    <Collapsible>
-      <CollapsibleTrigger
-        className={cn(
-          'group flex w-full cursor-pointer items-center gap-3 text-left',
-          headerClassName
-        )}
-      >
-        <ChevronRight className='size-4 shrink-0 text-brand-accent transition-transform duration-(--duration-expand) ease-(--ease-smooth) group-data-[state=open]:rotate-90' />
-        {header}
-      </CollapsibleTrigger>
-      <CollapsibleContent>{children}</CollapsibleContent>
-    </Collapsible>
-  );
+function formatCount(count: number): string {
+  return count.toLocaleString('en-US');
 }
 
-// a white section box with its title and an optional count on the right
+// a section row of the plan card with its title and an optional count on
+// the right; it starts closed
 function PlanSection({
   title,
   count,
@@ -135,23 +108,9 @@ function PlanSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className='rounded-xl border bg-background px-4 sm:px-5'>
-      <Expandable
-        headerClassName='py-5 text-base font-semibold'
-        header={
-          <>
-            <span>{title}</span>
-            {count && (
-              <span className='ml-auto text-[13px] font-medium text-muted-foreground'>
-                {count}
-              </span>
-            )}
-          </>
-        }
-      >
-        <div className='pb-6 text-[15px] leading-relaxed'>{children}</div>
-      </Expandable>
-    </div>
+    <ExpandableSection title={title} count={count}>
+      <div className='text-[15px] leading-relaxed'>{children}</div>
+    </ExpandableSection>
   );
 }
 
@@ -181,23 +140,17 @@ function StepRow({ step }: { step: UserPlanStep }) {
     0
   );
   return (
-    <Expandable
-      headerClassName='rounded-md py-2 hover:bg-muted'
-      header={
-        <>
-          <span className='grid size-[22px] shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-brand-accent'>
-            {step.step_number}
-          </span>
-          <span className='flex-1 font-semibold'>
-            <PlanText text={step.step_title} />
-          </span>
-          <span className='text-[12.5px] whitespace-nowrap text-muted-foreground'>
-            {valuesFilled} values
-          </span>
-        </>
+    <ExpandableSection
+      variant='step'
+      leading={
+        <span className='grid size-[22px] shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-brand-accent'>
+          {step.step_number}
+        </span>
       }
+      title={<PlanText text={step.step_title} />}
+      count={`${formatCount(valuesFilled)} values`}
     >
-      <div className='pb-2 pl-0 sm:pl-[34px]'>
+      <div className='text-[14.5px]'>
         <StepField label='Columns filled'>
           <ul>
             {step.columns_filled.map((column) => {
@@ -279,7 +232,7 @@ function StepRow({ step }: { step: UserPlanStep }) {
           will be right.
         </StepField>
       </div>
-    </Expandable>
+    </ExpandableSection>
   );
 }
 
@@ -308,8 +261,8 @@ export function PlanView({ plan }: { plan: UserPlan }) {
   );
 
   return (
-    <div className='flex flex-col gap-3.5 rounded-2xl border bg-card px-4 pt-6 pb-8 sm:px-9 sm:pt-9 sm:pb-10'>
-      <div className='mb-3 flex flex-col gap-3 text-base leading-7'>
+    <div className='flex flex-col'>
+      <div className='mb-4 flex flex-col gap-3 text-base leading-7'>
         {plan.summary.map((sentence) => (
           <p key={sentence}>
             <PlanText text={sentence} />
@@ -342,13 +295,9 @@ export function PlanView({ plan }: { plan: UserPlan }) {
           ))}
         </div>
         {stages.map((stage, stageIndex) => (
-          <div
-            key={stageIndex}
-            className='relative pl-6 sm:pl-[30px] before:absolute before:top-2 before:-bottom-1.5 before:left-2.5 before:w-0.5 before:bg-border last:before:bottom-auto last:before:h-3'
-          >
-            <span className='absolute top-1 left-1 size-3.5 rounded-full border-2 border-primary bg-background' />
+          <div key={stageIndex} className='-mx-2 mt-2 first:mt-0'>
             {(stage.label || stage.steps.length > 1) && (
-              <div className='text-[11.5px] font-bold tracking-wider text-brand-accent uppercase'>
+              <div className='px-2 pb-0.5 text-[11.5px] font-bold tracking-wider text-brand-accent uppercase'>
                 {stage.label}
                 {stage.steps.length > 1 && (
                   <span className='font-medium tracking-normal text-muted-foreground normal-case'>
@@ -391,7 +340,10 @@ export function PlanView({ plan }: { plan: UserPlan }) {
       </PlanSection>
 
       {plan.left_empty && (
-        <PlanSection title='Left empty' count={`${valuesLeftEmpty} values`}>
+        <PlanSection
+          title='Left empty'
+          count={`${formatCount(valuesLeftEmpty)} values`}
+        >
           <ul className='flex flex-col'>
             {plan.left_empty.map((group) => (
               <li
