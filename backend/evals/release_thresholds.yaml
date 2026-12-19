@@ -1,0 +1,18 @@
+# The thresholds of the release check that solantis-evals doesn't know. The
+# four score thresholds are in config.yaml under thresholds.
+
+# the most one run may cost, without the judges
+max_run_cost_usd: 2.0
+
+# What happens when the middle run of a dataset is worse than the last GO's
+# worst run: no_go blocks the release, warning only shows. Why the worst run
+# and not the middle run: backend/README.md, "The release check".
+compared_with_last_go:
+  # the middle run not below the lowest run of the last GO, per column
+  accuracy: no_go
+  recall: no_go
+  # the middle run not above the highest run of the last GO, per dataset
+  planning_cost_usd: no_go
+  execution_cost_usd: no_go
+  planning_seconds: warning
+  execution_seconds: warning
