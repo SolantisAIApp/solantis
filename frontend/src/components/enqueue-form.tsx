@@ -22,7 +22,7 @@ import {
 const HOW_IT_WORKS = [
   {
     title: 'Solantis checks your data',
-    text: 'and works out how to fill each column. 2 to 4 minutes.',
+    text: 'It works out how to fill each column, in 2 to 4 minutes.',
     color: 'var(--brand-1-strong)',
   },
   {
@@ -32,12 +32,12 @@ const HOW_IT_WORKS = [
   },
   {
     title: 'Solantis fills your dataset',
-    text: 'Watch the gaps fill in, live.',
+    text: 'Watch the gaps fill in.',
     color: 'var(--brand-3-strong)',
   },
   {
     title: 'You review the result',
-    text: "See each value's confidence and source, keep only what you trust, or tell us what to improve.",
+    text: "See each value's confidence and source, and keep only what you trust.",
     color: 'var(--brand-4-strong)',
   },
 ];
