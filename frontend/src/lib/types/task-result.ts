@@ -123,6 +123,10 @@ export const columnFillSchema = z.object({
   // true when the check could test only part of the fill, so the count
   // shows with "about"
   estimated: z.boolean().default(false),
+  // values the step leaves empty at a web limit, and which limit; 0 and
+  // null when it reaches none
+  over_limit: z.number().default(0),
+  limit: z.enum(['web_requests', 'page_reads']).nullable().default(null),
 });
 export type ColumnFill = z.infer<typeof columnFillSchema>;
 

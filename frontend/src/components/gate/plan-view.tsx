@@ -26,6 +26,32 @@ const CONFIDENCE_TIP =
 const ESTIMATE_TIP =
   'Only part of this could be tested in advance, so the final count may ' +
   'differ.';
+// per web limit, its name in the step's line and why it exists, shown next
+// to the line
+const WEB_LIMITS = {
+  web_requests: {
+    name: 'web request limit',
+    tip: 'I send at most 100 web requests per step, to keep Solantis free.',
+  },
+  page_reads: {
+    name: 'page read limit',
+    tip: 'I read at most 12 web pages per step, to keep Solantis free.',
+  },
+};
+
+// an info icon that shows a short text on hover, focus or tap
+function InfoTip({ text, className }: { text: string; className: string }) {
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Info tabIndex={0} aria-label={text} className={className} />
+        </TooltipTrigger>
+        <TooltipContent className='max-w-60'>{text}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
 
 // steps that run together because they wait for the same earlier steps,
 // e.g. {label: 'Then', steps: [step 2, step 3]}
@@ -168,20 +194,22 @@ function StepRow({ step }: { step: UserPlanStep }) {
                   </code>{' '}
                   {countText}
                   {column.estimated && (
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Info
-                            tabIndex={0}
-                            aria-label={ESTIMATE_TIP}
-                            className='ml-1 inline size-3.5 cursor-help align-[-2px] text-muted-foreground'
-                          />
-                        </TooltipTrigger>
-                        <TooltipContent className='max-w-60'>
-                          {ESTIMATE_TIP}
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
+                    <InfoTip
+                      text={ESTIMATE_TIP}
+                      className='ml-1 inline size-3.5 cursor-help align-[-2px] text-muted-foreground'
+                    />
+                  )}
+                  {/* the values a web limit leaves empty, written by code */}
+                  {column.over_limit > 0 && column.limit && (
+                    <p className='mt-0.5'>
+                      {formatCount(column.over_limit)} values will stay empty
+                      because of the {WEB_LIMITS[column.limit].name}. See Left
+                      empty.
+                      <InfoTip
+                        text={WEB_LIMITS[column.limit].tip}
+                        className='ml-1 inline size-3.5 cursor-help align-[-2px] text-muted-foreground'
+                      />
+                    </p>
                   )}
                 </li>
               );
@@ -208,20 +236,10 @@ function StepRow({ step }: { step: UserPlanStep }) {
           label={
             <>
               Confidence
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Info
-                      tabIndex={0}
-                      aria-label={CONFIDENCE_TIP}
-                      className='ml-1 size-3.5 cursor-help'
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent className='max-w-60'>
-                    {CONFIDENCE_TIP}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
+              <InfoTip
+                text={CONFIDENCE_TIP}
+                className='ml-1 size-3.5 cursor-help'
+              />
             </>
           }
         >

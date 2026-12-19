@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -82,6 +82,11 @@ function HowItWorks() {
 const EnqueueForm = () => {
   const router = useRouter();
   const { setStep } = useStep();
+  // set in the submit handler before the request starts, so a second click
+  // or Enter in the same frame sends nothing; both stay set after success
+  // until the planning page shows, and reset only on an error
+  const uploadStarted = useRef(false);
+  const [isUploading, setIsUploading] = useState(false);
 
   useEffect(() => {
     setStep(STEPS.upload);
@@ -110,17 +115,27 @@ const EnqueueForm = () => {
       );
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.detail || 'Upload failed');
+        // the API's own errors are JSON with a detail to show; a page in
+        // front of it, e.g. the load balancer's 502, answers with HTML
+        const errorBody = await response.json().catch(() => null);
+        throw new Error(
+          errorBody?.detail ||
+            `The upload did not work (error ${response.status}). Please try again.`
+        );
       }
 
       return response.json();
     },
     onSuccess: (data) => {
       track('Dataset Uploaded');
-      setStep(STEPS.planning);
-      // open the processing view shown while the backend plans the fill
+      // open the processing view shown while the backend plans the fill;
+      // it moves the nav bar to Planning once it shows
       router.push(`/results/${data.task_id}?stage=planning`);
+    },
+    // the button comes back, with the error under it
+    onError: () => {
+      uploadStarted.current = false;
+      setIsUploading(false);
     },
   });
 
@@ -151,7 +166,6 @@ const EnqueueForm = () => {
   });
 
   const targetFile = useStore(form.store, (state) => state.values.target_file);
-  const isUploading = form.state.isSubmitting || enqueueMutation.isPending;
   const hasTarget = (targetFile?.length ?? 0) > 0;
 
   return (
@@ -162,9 +176,18 @@ const EnqueueForm = () => {
     >
       <HowItWorks />
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
-          form.handleSubmit();
+          if (uploadStarted.current) return;
+          uploadStarted.current = true;
+          setIsUploading(true);
+          await form.handleSubmit();
+          // a form that fails its checks sends nothing, so the button comes
+          // back at once
+          if (!form.state.isValid) {
+            uploadStarted.current = false;
+            setIsUploading(false);
+          }
         }}
         className='mt-6 flex flex-col sm:mt-10'
       >
@@ -214,14 +237,11 @@ const EnqueueForm = () => {
           </Button>
         </PageActions>
 
-        {enqueueMutation.isError && (
+        {enqueueMutation.isError && !isUploading && (
           <p
             role='alert'
             className='mt-4 rounded-xl border border-destructive/50 p-4 text-sm'
           >
-            <span className='font-semibold text-destructive'>
-              The upload did not work.{' '}
-            </span>
             {enqueueMutation.error.message}
           </p>
         )}
