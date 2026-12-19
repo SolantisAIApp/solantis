@@ -272,7 +272,8 @@ There are two kinds of thresholds:
   the middle run of the new runs must not be worse than the last GO's worst
   run: accuracy and recall per column, planning and filling cost and time per
   dataset. `compared_with_last_go` in `evals/release_thresholds.yaml` says
-  whether a worse middle run is a NO-GO or only a warning. Without a last GO,
+  whether a worse middle run is a NO-GO or only a warning; all six are NO-GO
+  by default. Without a last GO,
   or for a dataset it doesn't hold, only the fixed thresholds are checked.
 
 A score with nothing to measure, such as accuracy in a column where no cell

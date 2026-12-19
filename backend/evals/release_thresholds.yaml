@@ -14,5 +14,5 @@ compared_with_last_go:
   # the middle run not above the highest run of the last GO, per dataset
   planning_cost_usd: no_go
   execution_cost_usd: no_go
-  planning_seconds: warning
-  execution_seconds: warning
+  planning_seconds: no_go
+  execution_seconds: no_go

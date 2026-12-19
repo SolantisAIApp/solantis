@@ -290,24 +290,24 @@ def test_one_outlier_run_does_not_move_the_middle_run() -> None:
     assert spread.last_go_highest == 0.3, spread
 
 
-def test_a_slower_middle_run_only_warns_unless_set_to_no_go() -> None:
-    """Times warn by default; the thresholds file can make them block."""
+def test_a_slower_middle_run_blocks_unless_set_to_warning() -> None:
+    """Times block by default; the thresholds file can make them only warn."""
     new = build_evaluation('new', DATASETS)
     for run_number in (1, 2):
         find_run(new, run_number).planning_seconds = 81.0
     check = run_check(new, build_evaluation('last_go', DATASETS))
-    assert_verdict(check, 'GO', ['planning_seconds_against_last_go'])
+    assert_verdict(check, 'NO-GO', ['planning_seconds_against_last_go'])
     outcome = next(
         o
         for o in check.thresholds
         if o.threshold == 'planning_seconds_against_last_go'
     )
-    assert outcome.when_not_met == 'warning', outcome
+    assert outcome.when_not_met == 'no_go', outcome
 
     thresholds = load_release_thresholds(THRESHOLDS_PATH)
-    thresholds.compared_with_last_go.planning_seconds = 'no_go'
+    thresholds.compared_with_last_go.planning_seconds = 'warning'
     check = run_check(new, build_evaluation('last_go', DATASETS), thresholds)
-    assert_verdict(check, 'NO-GO', ['planning_seconds_against_last_go'])
+    assert_verdict(check, 'GO', ['planning_seconds_against_last_go'])
 
 
 def test_a_higher_cost_threshold_in_the_file_changes_the_verdict() -> None:
@@ -363,8 +363,8 @@ if __name__ == '__main__':
     print('✅ The middle run worse than the last GO gets NO-GO')
     test_one_outlier_run_does_not_move_the_middle_run()
     print('✅ One outlier run does not move the middle run')
-    test_a_slower_middle_run_only_warns_unless_set_to_no_go()
-    print('✅ A slower middle run only warns unless set to no_go')
+    test_a_slower_middle_run_blocks_unless_set_to_warning()
+    print('✅ A slower middle run blocks unless set to warning')
     test_a_higher_cost_threshold_in_the_file_changes_the_verdict()
     print('✅ A higher cost threshold in the file changes the verdict')
     test_without_a_last_go_only_fixed_thresholds_are_checked()
