@@ -1,8 +1,8 @@
 'use client';
 
 /*
-  GatePage — the page of a paused run: a title for the gate kind, the
-  gate's message, what the gate shows, and the buttons of its fields.
+  GatePage — the page of a paused run: a title and a line for the gate
+  kind, what the gate shows, and the buttons of its fields.
   On a phone the buttons float at the bottom of the screen over a fade.
   When the run no longer takes a reply, the page shows that instead, with
   a button to start a new run.
@@ -22,9 +22,13 @@ import {
 import { ReviewDecisionButtons } from '@/components/gate/review-decision-buttons';
 import { PlanView } from '@/components/gate/plan-view';
 
-// the page title of each gate kind that has a gate page
+// the page title and the line under it of each gate kind that has a gate
+// page
 const GATE_TITLES: Partial<Record<GateKind, string>> = {
   plan_approval: 'Does this plan look right?',
+};
+const GATE_DESCRIPTIONS: Partial<Record<GateKind, string>> = {
+  plan_approval: 'Nothing is filled until you approve.',
 };
 
 interface GatePageProps {
@@ -72,7 +76,10 @@ export function GatePage({
   }
 
   return (
-    <PageFrame title={GATE_TITLES[gate.gate_kind]} description={gate.message}>
+    <PageFrame
+      title={GATE_TITLES[gate.gate_kind]}
+      description={GATE_DESCRIPTIONS[gate.gate_kind]}
+    >
       <GlowCard className='mt-6'>
         {gate.gate_kind === 'plan_approval' && <PlanView plan={gate.data} />}
       </GlowCard>

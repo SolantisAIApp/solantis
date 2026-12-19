@@ -25,7 +25,7 @@ const ConfidenceThreshold = ({
   const pct = Math.round(value * 100);
 
   return (
-    <div className='min-w-0 flex-1 sm:min-w-[320px]'>
+    <div className='min-w-[260px] flex-1 sm:min-w-[320px]'>
       <div className='flex justify-between gap-3 text-[13px]'>
         <span id='confidence-threshold-label' className='font-semibold'>
           Keep values with at least
