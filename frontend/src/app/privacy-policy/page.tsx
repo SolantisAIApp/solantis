@@ -9,6 +9,7 @@ const PRIVACY_EMAIL = 'alex@solantis.app';
 const PrivacyPolicyPage = () => {
   return (
     <PageFrame
+      position='top'
       title='Privacy policy'
       description='Last updated 19 December 2026'
       width='text'

@@ -62,6 +62,7 @@ const cookieGroups = [
 const CookiePolicyPage = () => {
   return (
     <PageFrame
+      position='top'
       title='Cookie policy'
       description='These are the cookies Solantis uses, grouped by category. You can change or withdraw your consent at any time.'
       width='text'

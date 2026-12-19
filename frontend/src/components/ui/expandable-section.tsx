@@ -40,7 +40,7 @@ const ROOT_CLASS: Record<ExpandableVariant, string> = {
 const TRIGGER_CLASS: Record<ExpandableVariant, string> = {
   section: 'gap-2 py-3.5 font-heading text-base font-semibold',
   step: 'gap-2.5 rounded-lg px-2 py-2 text-sm font-semibold transition-colors duration-(--duration-fast) hover:bg-muted',
-  link: 'mx-auto w-fit gap-1.5 text-sm font-medium text-brand-accent',
+  link: 'mx-auto w-fit gap-1.5 text-sm font-medium text-brand-accent sm:text-[15px]',
 };
 
 const CONTENT_CLASS: Record<ExpandableVariant, string> = {
@@ -87,7 +87,7 @@ export function ExpandableSection({
         {count !== undefined && (
           <span
             data-slot='expandable-count'
-            className='shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground'
+            className='shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground sm:text-sm'
           >
             {count}
           </span>

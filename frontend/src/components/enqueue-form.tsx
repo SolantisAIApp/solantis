@@ -44,12 +44,16 @@ const HOW_IT_WORKS = [
 
 function HowItWorks() {
   return (
-    <ExpandableSection variant='link' title='How it works' className='mt-3'>
-      <ol className='grid gap-3 text-left sm:grid-cols-4 sm:gap-4'>
+    <ExpandableSection
+      variant='link'
+      title='How it works'
+      className='mt-3 sm:mt-[22px]'
+    >
+      <ol className='mx-auto grid max-w-[820px] gap-3 text-left sm:mt-2.5 sm:mb-2 sm:grid-cols-2 sm:gap-x-12 sm:gap-y-6 sm:px-6'>
         {HOW_IT_WORKS.map(({ title, text, color }, index) => (
           <li
             key={title}
-            className='flex items-start gap-2.5 text-[13px] leading-[1.45] text-muted-foreground'
+            className='flex items-start gap-2.5 text-[13px] leading-[1.45] text-muted-foreground sm:gap-3 sm:text-[15px] sm:leading-[1.55]'
           >
             <span
               aria-hidden
@@ -63,7 +67,9 @@ function HowItWorks() {
               {index + 1}
             </span>
             <span>
-              <b className='block text-[13.5px] text-foreground'>{title}</b>
+              <b className='block text-[13.5px] text-foreground sm:mb-1 sm:text-base'>
+                {title}
+              </b>
               {text}
             </span>
           </li>
@@ -150,8 +156,9 @@ const EnqueueForm = () => {
 
   return (
     <PageFrame
+      hero
       title='Fill the missing values in your dataset'
-      description='Upload a table with blank cells. Solantis finds the values in your files, other rows or on the web.'
+      description='Upload a table with missing values. Solantis finds the actual values in your files, other rows or on the web. It never guesses, and shows how sure it is of every value.'
     >
       <HowItWorks />
       <form
@@ -159,7 +166,7 @@ const EnqueueForm = () => {
           event.preventDefault();
           form.handleSubmit();
         }}
-        className='mt-6 flex flex-col'
+        className='mt-6 flex flex-col sm:mt-7'
       >
         <GlowCard className='flex flex-col divide-y divide-border *:py-5 *:first:pt-0 *:last:pb-0'>
           <form.Field name='target_file'>
@@ -167,7 +174,7 @@ const EnqueueForm = () => {
               <FileInputField
                 field={field}
                 label='Target dataset'
-                description='The table with blank cells to fill. Only blank cells count as missing.'
+                description='The table with missing values to fill.'
                 dropText='Drop a CSV or Parquet file'
                 dropHint='Up to 200 MB'
                 accept='.csv,.parquet'
@@ -190,9 +197,7 @@ const EnqueueForm = () => {
           </form.Field>
         </GlowCard>
 
-        <PageActions
-          note={hasTarget ? undefined : 'Choose a target dataset to continue'}
-        >
+        <PageActions>
           {/* the label changes at once while the files upload, and its
               dots count, so the button never changes size */}
           <Button

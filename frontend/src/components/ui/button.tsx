@@ -9,10 +9,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        // the main action; disabled it turns grey, so it clearly reads as
-        // unavailable instead of a faded primary
+        // the main action; disabled it takes the card color with a brand
+        // label and a thin line, so it still reads on a pale page
         default:
-          'bg-primary text-primary-foreground hover:bg-primary-hover disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100',
+          'bg-primary text-primary-foreground hover:bg-primary-hover disabled:bg-card disabled:text-brand-accent disabled:shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-100',
         destructive:
           'bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40',
         'destructive-outline':

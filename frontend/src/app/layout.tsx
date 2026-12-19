@@ -52,7 +52,7 @@ export default function RootLayout({
               <MotionConfig reducedMotion='user'>
                 <div className='flex h-dvh flex-col overflow-hidden'>
                   <Navbar />
-                  <main className='flex flex-1 flex-col overflow-y-auto px-4 pb-12 sm:px-6'>
+                  <main className='flex flex-1 flex-col overflow-y-auto px-4 pb-12 sm:px-6 sm:py-10'>
                     {children}
                   </main>
                 </div>

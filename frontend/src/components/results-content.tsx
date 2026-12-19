@@ -3,7 +3,7 @@
 /*
   ResultsContent — the result page rendered by TaskRunShell on SUCCESS:
   one card with the numbers, the Summary and Fill sources rows, the
-  confidence slider and row filter, and the preview table. The frosted
+  confidence slider and row filter, and the preview table. The solid
   bar at the bottom holds Reject and "Accept and download". Once the file
   is saved, the download page takes the result's place.
 */
@@ -89,6 +89,7 @@ export function ResultsContent({
 
   return (
     <PageFrame
+      position='top'
       title='Your filled dataset'
       description='Check the values, keep the ones you trust, then download.'
     >
@@ -126,7 +127,7 @@ export function ResultsContent({
         )}
       </GlowCard>
 
-      <FloatingActions frosted note={keptNote}>
+      <FloatingActions bar note={keptNote}>
         <Button
           variant='outline'
           size='lg'

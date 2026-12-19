@@ -77,6 +77,7 @@ export function GatePage({
 
   return (
     <PageFrame
+      position='top'
       title={GATE_TITLES[gate.gate_kind]}
       description={GATE_DESCRIPTIONS[gate.gate_kind]}
     >
