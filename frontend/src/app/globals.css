@@ -45,6 +45,11 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-line-strong: var(--line-strong);
+  --color-track: var(--track);
+  --color-frost: var(--frost);
+  --shadow-card-glow: var(--card-glow);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -135,6 +140,7 @@
      on it reads at 4.8:1 */
   --primary: #5172cd;
   --primary-foreground: #ffffff;
+  --primary-hover: #6582d2;
   --secondary: oklch(0.9 0.03 290);
   --secondary-foreground: oklch(0.25 0.03 290);
   --muted: oklch(0.93 0.018 290);
@@ -155,6 +161,18 @@
   --warning-foreground: #ffffff;
   --border: oklch(0.88 0.022 290);
   --input: oklch(0.85 0.022 290);
+  /* drop zone and ghost button outlines, and the empty part of a slider or
+     progress bar */
+  --line-strong: oklch(0.8 0.02 290);
+  --track: oklch(0.88 0.01 290);
+  /* the frosted bars: the result's actions and the cookie bar */
+  --frost: color-mix(in srgb, var(--card) 70%, transparent);
+  /* the glow around a page's main card, in the logo's colors */
+  --card-glow:
+    0 0 0 1px color-mix(in srgb, var(--brand-1) 55%, transparent),
+    -30px 10px 90px -20px color-mix(in srgb, var(--brand-1) 85%, transparent),
+    30px 20px 90px -20px color-mix(in srgb, var(--brand-4) 80%, transparent),
+    0 0 60px -10px color-mix(in srgb, var(--brand-2) 70%, transparent);
   --ring: #5172cd;
   --chart-1: oklch(0.7 0.15 300);
   --chart-2: oklch(0.78 0.12 184);
@@ -231,6 +249,10 @@
   --warning-foreground: oklch(0.2 0.035 280);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
+  --line-strong: oklch(1 0 0 / 22%);
+  --track: oklch(0.32 0.03 280);
+  --card-glow: 0 0 60px -12px
+    color-mix(in srgb, var(--brand-2) 35%, transparent);
   --ring: #5172cd;
   --chart-1: oklch(0.65 0.18 300);
   --chart-2: oklch(0.7 0.15 184);
@@ -255,34 +277,36 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* everything the user can click shows the hand */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  a[href],
+  [role='menuitem'],
+  [role='menuitemradio'],
+  [role='menuitemcheckbox'],
+  label[for],
+  summary {
+    cursor: pointer;
+  }
 }
 
 @layer components {
-  .glass-card {
-    background: oklch(0.96 0.012 290 / 0.85);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
-
-  /* Standardized heading sizes with letter spacing */
+  /* the page title, 28 px on desktop and 22 px on a phone */
   .heading-xl {
-    @apply text-2xl font-bold tracking-[0.015em] sm:text-3xl;
+    @apply font-heading text-[22px] leading-[1.2] font-bold tracking-[-0.015em] sm:text-[28px];
   }
-  .heading-lg {
-    @apply text-xl font-bold tracking-[0.015em] sm:text-2xl;
-  }
+  /* a section heading inside a page or card, 18 px and 16 px on a phone */
   .heading-md {
-    @apply text-base font-semibold tracking-wide sm:text-lg;
-  }
-  .heading-sm {
-    @apply text-sm font-semibold tracking-wide;
+    @apply font-heading text-base font-semibold sm:text-lg;
   }
 }
 
-@keyframes spin-reverse {
-  to {
-    transform: rotate(-360deg);
-  }
+/* the frosted bars, over the page content behind them */
+@utility frosted {
+  background: var(--frost);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 
 /* === Cookie consent banner — themed to match Solantis ===
@@ -290,31 +314,42 @@
    so the banner inherits the same surface, colors, and font as the rest
    of the chrome. */
 :root {
-  --cc-bg: var(--card);
+  --cc-bg: var(--frost);
   --cc-primary-color: var(--foreground);
-  --cc-secondary-color: var(--muted-foreground);
+  --cc-secondary-color: var(--foreground);
   --cc-font-family: var(--font-geist), system-ui, sans-serif;
   --cc-modal-border-radius: 0;
-  --cc-btn-border-radius: calc(var(--radius) - 2px);
+  --cc-btn-border-radius: 10px;
 
+  /* Accept: a light nudge, a periwinkle outline and text with no fill;
+     Decline keeps the same size and place, so declining stays as easy */
   --cc-btn-primary-bg: transparent;
-  --cc-btn-primary-color: var(--foreground);
-  --cc-btn-primary-border-color: var(--border);
-  --cc-btn-primary-hover-bg: var(--accent);
-  --cc-btn-primary-hover-color: var(--accent-foreground);
-  --cc-btn-primary-hover-border-color: var(--border);
+  --cc-btn-primary-color: var(--brand-accent);
+  --cc-btn-primary-border-color: var(--primary);
+  --cc-btn-primary-hover-bg: color-mix(
+    in srgb,
+    var(--primary) 12%,
+    transparent
+  );
+  --cc-btn-primary-hover-color: var(--brand-accent);
+  --cc-btn-primary-hover-border-color: var(--primary);
 
   --cc-btn-secondary-bg: transparent;
   --cc-btn-secondary-color: var(--foreground);
-  --cc-btn-secondary-border-color: var(--border);
+  --cc-btn-secondary-border-color: var(--line-strong);
   --cc-btn-secondary-hover-bg: var(--accent);
   --cc-btn-secondary-hover-color: var(--accent-foreground);
-  --cc-btn-secondary-hover-border-color: var(--border);
+  --cc-btn-secondary-hover-border-color: var(--line-strong);
 }
 
 /* Slim the bar layout — text left, buttons right, in a single row */
 #cc-main .cm--bar {
-  border-top: 1px solid var(--border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+}
+#cc-main .cm__btn {
+  transition-duration: var(--duration-fast);
 }
 #cc-main .cm--bar.cm--inline .cm__body {
   padding: 12px 24px;
