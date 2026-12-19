@@ -22,7 +22,7 @@ type PagePosition = 'center' | 'top';
 // 1710 x 952 window
 const POSITION_CLASS: Record<PagePosition, string> = {
   center: 'sm:my-auto sm:pb-[5vh]',
-  top: 'sm:pt-[6.6vh]',
+  top: 'sm:pt-[5.3vh]',
 };
 
 interface PageFrameProps {
