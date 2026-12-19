@@ -160,12 +160,14 @@ const PrivacyPolicyPage = () => {
             {PRIVACY_EMAIL}
           </a>
           . Include your Solantis id, shown below, so we can find your data.
+        </p>
+        <SolantisId />
+        <p>
           Anonymous identifier cookies persist for up to 10 years; the consent
           record cookie persists for 6 months. Analytics events follow
           Amplitude&apos;s default retention. We may keep some information
           longer if required by law.
         </p>
-        <SolantisId />
 
         <h2 className='heading-md text-foreground'>7. Your rights</h2>
         <p>
