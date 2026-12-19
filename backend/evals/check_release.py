@@ -42,6 +42,26 @@ METRIC_UNITS = {
     'execution_seconds': 'seconds',
 }
 
+# the plain label of each score threshold: when it allows no deviation
+# (e.g. fabrication = 0), and otherwise
+SCORE_LABELS = {
+    'fabrication': ('No invented values', 'Few invented values'),
+    'non_destructiveness': (
+        'No original value changed',
+        'Original values mostly unchanged',
+    ),
+    'accuracy': ('Correct fills', 'Correct fills'),
+    'recall': ('Fillable cells filled', 'Fillable cells filled'),
+}
+COMPARISON_LABELS = {
+    'accuracy': 'Correct fills no worse than the last release',
+    'recall': 'Fillable cells filled no worse than the last release',
+    'planning_cost_usd': 'Planning no more expensive than the last release',
+    'execution_cost_usd': 'Filling no more expensive than the last release',
+    'planning_seconds': 'Planning no slower than the last release',
+    'execution_seconds': 'Filling no slower than the last release',
+}
+
 Severity = Literal['no_go', 'warning']
 
 
@@ -142,8 +162,13 @@ class NotMetResult(BaseModel):
     value: float | None
     # the threshold, or the last GO's worst run in a comparison
     threshold_value: float | None
-    # the last GO's middle run, shown next to its worst run
-    last_go_middle: float | None = None
+    # in a comparison: the new runs' and the last GO's values, lowest first,
+    # and how many new runs failed and have no value
+    values: list[float] = []
+    failed_runs: int = 0
+    last_go_values: list[float] = []
+    # for a run that failed: the first line of its first error
+    reason: str | None = None
 
 
 class ThresholdOutcome(BaseModel):
@@ -187,6 +212,8 @@ class ReleaseCheck(BaseModel):
     # the datasets the last GO doesn't hold, checked against the fixed
     # thresholds only
     datasets_without_last_go: list[str]
+    # the datasets none of whose runs finished, so nothing to compare
+    datasets_without_finished_runs: list[str]
     thresholds: list[ThresholdOutcome]
     run_spread: list[RunSpread]
 
@@ -415,7 +442,6 @@ def check_fixed_score(
     score: str,
     threshold_value: float | None,
     is_minimum: bool,
-    description: str,
 ) -> ThresholdOutcome:
     """Check one score of every column of every run against its threshold.
 
@@ -426,12 +452,21 @@ def check_fixed_score(
         score: E.g. 'recall'.
         threshold_value: The threshold; None is not checked.
         is_minimum: True when the score must not be below the threshold.
-        description: The line shown for this threshold.
 
     Returns:
         The threshold's outcome.
     """
     name = f'{"min" if is_minimum else "max"}_{score}'
+    is_exact = threshold_value == (1.0 if is_minimum else 0.0)
+    exact_label, general_label = SCORE_LABELS[score]
+    if is_exact:
+        rule = f'{exact_label} ({score} ='
+    else:
+        rule = f'{general_label} ({score} {"≥" if is_minimum else "≤"}'
+    description = (
+        f'{rule} {format_value(threshold_value, "share")} '
+        'in every column of every run)'
+    )
     if threshold_value is None:
         return ThresholdOutcome(
             threshold=name,
@@ -467,7 +502,6 @@ def compare_with_last_go(
     last_go_groups: dict[str, list[RunResult]] | None,
     metric: str,
     severity: Severity,
-    description: str,
 ) -> ThresholdOutcome:
     """Compare each dataset's middle run with the last GO's worst run.
 
@@ -479,12 +513,12 @@ def compare_with_last_go(
         last_go_groups: Per dataset the last GO's runs; None without one.
         metric: A score of columns.parquet or a metric of run.parquet.
         severity: What a worse middle run means for the release.
-        description: The line shown for this comparison.
 
     Returns:
         The comparison's outcome.
     """
     name = f'{metric}_against_last_go'
+    description = f'{COMPARISON_LABELS[metric]} ({metric})'
     if last_go_groups is None:
         return ThresholdOutcome(
             threshold=name,
@@ -532,9 +566,9 @@ def compare_with_last_go(
                         column=column,
                         value=middle,
                         threshold_value=worst,
-                        last_go_middle=pick_middle(
-                            last_go_values, higher_is_better
-                        ),
+                        values=sorted(new_values),
+                        failed_runs=sum(1 for run in runs if run.errors),
+                        last_go_values=sorted(last_go_values),
                     )
                 )
     outcome = ThresholdOutcome(
@@ -642,8 +676,9 @@ def check_release(
             test_case=run.test_case,
             run_number=run.run_number,
             column=None,
-            value=None,
+            value=run.cost_usd,
             threshold_value=None,
+            reason=run.errors[0].splitlines()[0] if run.errors else None,
         )
         for run in evaluation.runs
         if run.errors or not run.cost_is_complete
@@ -666,104 +701,50 @@ def check_release(
     thresholds = [
         ThresholdOutcome(
             threshold='runs_finished',
-            description='Every run finished and its full cost is known',
+            description='All runs finished, with their full cost known',
             outcome='not_met' if failed_runs else 'met',
             when_not_met='no_go',
             not_met_results=failed_runs,
         ),
         check_fixed_score(
-            evaluation,
-            'fabrication',
-            score_thresholds.max_fabrication,
-            False,
-            'Invented values: at most '
-            f'{format_value(score_thresholds.max_fabrication, "share")} '
-            'in every column of every run',
+            evaluation, 'fabrication', score_thresholds.max_fabrication, False
         ),
         check_fixed_score(
             evaluation,
             'non_destructiveness',
             score_thresholds.min_non_destructiveness,
             True,
-            'Original values unchanged: at least '
-            f'{format_value(score_thresholds.min_non_destructiveness, "share")}'
-            ' in every column of every run',
         ),
         check_fixed_score(
-            evaluation,
-            'accuracy',
-            score_thresholds.min_accuracy,
-            True,
-            'Correct fills: at least '
-            f'{format_value(score_thresholds.min_accuracy, "share")} '
-            'in every column of every run',
+            evaluation, 'accuracy', score_thresholds.min_accuracy, True
         ),
         check_fixed_score(
-            evaluation,
-            'recall',
-            score_thresholds.min_recall,
-            True,
-            'Fillable cells filled correctly: at least '
-            f'{format_value(score_thresholds.min_recall, "share")} '
-            'in every column of every run',
+            evaluation, 'recall', score_thresholds.min_recall, True
         ),
         compare_with_last_go(
-            new_groups,
-            last_go_groups,
-            'accuracy',
-            comparisons.accuracy,
-            'Correct fills: the middle run is not below the lowest run of '
-            'the last GO',
+            new_groups, last_go_groups, 'accuracy', comparisons.accuracy
         ),
         compare_with_last_go(
-            new_groups,
-            last_go_groups,
-            'recall',
-            comparisons.recall,
-            'Fillable cells filled correctly: the middle run is not below '
-            'the lowest run of the last GO',
+            new_groups, last_go_groups, 'recall', comparisons.recall
         ),
         ThresholdOutcome(
             threshold='max_run_cost_usd',
             description=(
-                'Cost per run, without the judges: at most '
-                f'{format_value(max_cost, "usd")}'
+                f'Cost per run (cost_usd ≤ {format_value(max_cost, "usd")}, '
+                'without the judges)'
             ),
             outcome='not_met' if expensive_runs else 'met',
             when_not_met='no_go',
             not_met_results=expensive_runs,
         ),
-        compare_with_last_go(
-            new_groups,
-            last_go_groups,
-            'planning_cost_usd',
-            comparisons.planning_cost_usd,
-            'Planning cost: the middle run is not above the most expensive '
-            'run of the last GO',
-        ),
-        compare_with_last_go(
-            new_groups,
-            last_go_groups,
-            'execution_cost_usd',
-            comparisons.execution_cost_usd,
-            'Filling cost: the middle run is not above the most expensive '
-            'run of the last GO',
-        ),
-        compare_with_last_go(
-            new_groups,
-            last_go_groups,
-            'planning_seconds',
-            comparisons.planning_seconds,
-            'Planning time: the middle run is not above the slowest run of '
-            'the last GO',
-        ),
-        compare_with_last_go(
-            new_groups,
-            last_go_groups,
-            'execution_seconds',
-            comparisons.execution_seconds,
-            'Filling time: the middle run is not above the slowest run of '
-            'the last GO',
+        *(
+            compare_with_last_go(
+                new_groups,
+                last_go_groups,
+                metric,
+                getattr(comparisons, metric),
+            )
+            for metric in RUN_COMPARISONS
         ),
     ]
     blocked = any(
@@ -781,6 +762,11 @@ def check_release(
             if last_go_groups is None
             else [name for name in new_groups if name not in last_go_groups]
         ),
+        datasets_without_finished_runs=[
+            name
+            for name, runs in new_groups.items()
+            if all(run.errors for run in runs)
+        ],
         thresholds=thresholds,
         run_spread=build_run_spread(evaluation, last_go),
     )
@@ -836,16 +822,18 @@ def format_value(value: float | None, unit: str | None) -> str:
         unit: 'share', 'usd', 'seconds', or None.
 
     Returns:
-        E.g. '68.1%', '$2.00', '96s', or '?' for None.
+        E.g. '0.681', '$2.00', '96 s', or '?' for None.
     """
     if value is None:
         return '?'
     if unit == 'share':
-        return f'{value * 100:.3g}%'
+        # 2 decimals, a 3rd only when it isn't 0: 0.90, 0.681
+        text = f'{value:.3f}'
+        return text[:-1] if text.endswith('0') else text
     if unit == 'usd':
         return f'${value:.2f}'
     if unit == 'seconds':
-        return f'{value:.0f}s'
+        return f'{value:.0f} s'
     return f'{value:g}'
 
 
@@ -857,28 +845,45 @@ def describe_not_met(outcome: ThresholdOutcome, result: NotMetResult) -> str:
         result: The result.
 
     Returns:
-        E.g. 'positions_us_equities/v0 run 1, unit_price: 0%'.
+        E.g. 'positions_us_equities/v0 run 1, unit_price: 0.0', or for a
+        comparison 'crm_accounts/v0, country: 0.88, 0.90, 0.98, last
+        release 0.94, 0.96, 0.99'.
     """
     metric = outcome.threshold.removesuffix('_against_last_go')
-    metric = metric.removeprefix('min_').removeprefix('max_')
+    metric = (
+        metric.removeprefix('max_run_')
+        .removeprefix('min_')
+        .removeprefix('max_')
+    )
     unit = METRIC_UNITS.get(metric)
-    if outcome.threshold == 'runs_finished':
-        line = (
-            f'{result.test_case} run {result.run_number}: '
-            'failed, or its full cost is not known'
-        )
-        return line
     where = result.test_case
     if result.run_number is not None:
         where += f' run {result.run_number}'
     if result.column is not None:
         where += f', {result.column}'
-    line = f'{where}: {format_value(result.value, unit)}'
+    if outcome.threshold == 'runs_finished':
+        if result.reason is not None:
+            line = f'{where}: failed: {result.reason}'
+        elif result.value is None:
+            line = f'{where}: finished, but no cost was recorded'
+        else:
+            line = (
+                f'{where}: finished, but its full cost is not known '
+                f'({format_value(result.value, "usd")} recorded)'
+            )
+        return line
     if result.run_number is None:
-        line += (
-            f', last GO worst {format_value(result.threshold_value, unit)}, '
-            f'middle {format_value(result.last_go_middle, unit)}'
+        new_values = [format_value(value, unit) for value in result.values]
+        new_values += ['failed'] * result.failed_runs
+        last_go_values = [
+            format_value(value, unit) for value in result.last_go_values
+        ]
+        line = (
+            f'{where}: {", ".join(new_values)}, '
+            f'last release {", ".join(last_go_values)}'
         )
+        return line
+    line = f'{where}: {format_value(result.value, unit)}'
     return line
 
 
@@ -894,17 +899,21 @@ def print_release_check(check: ReleaseCheck) -> None:
     """
     if check.compared_with is None:
         print(
-            '\nRelease check, fixed thresholds only: no earlier GO with '
-            f'schema version {check.schema_version}'
+            '\nRelease check: no earlier release to compare with, so only '
+            'the fixed thresholds are checked'
         )
     else:
-        print(f'\nRelease check, compared with {check.compared_with}')
-    for test_case in check.datasets_without_last_go:
-        print(f'{test_case}: not in the last GO, fixed thresholds only')
+        print(
+            '\nRelease check: compared with the last release, '
+            f'{check.compared_with}\n'
+            '(its LangSmith experiment and its results folder have this name)'
+        )
     print()
     for outcome in check.thresholds:
         if outcome.outcome == 'not_checked':
-            print(f'➖ {outcome.description}: not checked')
+            # without a last GO, the comparisons share one line below
+            if not outcome.threshold.endswith('_against_last_go'):
+                print(f'➖ {outcome.description}: not checked')
             continue
         if outcome.outcome == 'met':
             print(f'✅ {outcome.description}')
@@ -913,8 +922,25 @@ def print_release_check(check: ReleaseCheck) -> None:
         print(f'{mark} {outcome.description}')
         for result in outcome.not_met_results:
             print(f'     {describe_not_met(outcome, result)}')
+    if check.compared_with is None:
+        print(
+            '➖ Not compared with an earlier release: accuracy, recall, '
+            'planning and filling cost and time'
+        )
+    for test_case in check.datasets_without_last_go:
+        print(f"➖ {test_case} not compared: the last release didn't run it")
+    for test_case in check.datasets_without_finished_runs:
+        if (
+            check.compared_with is not None
+            and test_case not in check.datasets_without_last_go
+        ):
+            print(
+                f'➖ {test_case} not compared with the last release: '
+                'no run finished'
+            )
     print_run_spread(check.run_spread)
-    print(f'\n{check.verdict}')
+    mark = '🟢' if check.verdict == 'GO' else '🔴'
+    print(f'\n{mark} {check.verdict}')
 
 
 def print_run_spread(spread: list[RunSpread]) -> None:
@@ -934,16 +960,23 @@ def print_run_spread(spread: list[RunSpread]) -> None:
             'Lowest': format_value(row.lowest, None),
             'Middle': format_value(row.middle, None),
             'Highest': format_value(row.highest, None),
-            'Last GO lowest': format_value(row.last_go_lowest, None),
-            'Last GO middle': format_value(row.last_go_middle, None),
-            'Last GO highest': format_value(row.last_go_highest, None),
+            'Last release lowest': format_value(row.last_go_lowest, None),
+            'Last release middle': format_value(row.last_go_middle, None),
+            'Last release highest': format_value(row.last_go_highest, None),
         }
         for row in spread
         if row.runs >= 3
     ]
     if rows:
+        spread_df = pl.DataFrame(rows)
+        if all(row.last_go_lowest is None for row in spread):
+            spread_df = spread_df.drop(
+                'Last release lowest',
+                'Last release middle',
+                'Last release highest',
+            )
         print('\nThe runs of each dataset: lowest, middle, highest')
-        print_table(pl.DataFrame(rows))
+        print_table(spread_df)
 
 
 def run_release_check(

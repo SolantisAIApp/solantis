@@ -249,10 +249,16 @@ poetry run python evals/run_evaluation.py --release
 
 It runs every dataset in `evals/config.yaml` 3 times, as any evaluation does.
 Then `evals/check_release.py` reads the new runs' results back from S3 and
-compares them with the thresholds. It prints one line per threshold, met or
-not, each result that missed it, the spread of the runs, and GO or NO-GO. It
-saves the same as `release_check.json` in the evaluation's folder. The exit
-code is 0 for GO, 1 for NO-GO and 2 when the check could not start.
+compares them with the thresholds. It prints one line per threshold, with
+the metric's name in parentheses, and under a threshold that was missed each
+result that missed it. A failed run shows its error. A comparison that was
+missed shows the values of the new runs and of the last GO, lowest first,
+with "failed" for a run that has none. Then come the spread of the runs and
+🟢 GO or 🔴 NO-GO. The output calls the last GO "the last release" and names
+it by its evaluation id, which is also the name of its LangSmith experiment
+and its results folder. The check saves its result as `release_check.json`
+in the evaluation's folder. The exit code is 0 for GO, 1 for NO-GO and 2 when
+the check could not start.
 
 There are two kinds of thresholds:
 
@@ -293,8 +299,9 @@ For example, the last GO's recall in a column is 0.94, 0.97 and 0.99. New runs
 of 0.95, 0.96 and 0.99 changed nothing, and the middle, 0.96, is not below
 0.94, so they pass. New runs of 0.88, 0.90 and 0.98 got worse, and the middle,
 0.90, is below 0.94, so they fail. A small real drop that stays inside the old
-runs' range passes, because 3 runs can't tell it from chance. The last GO's
-middle run is shown next to its worst run, so such a drift is still visible.
+runs' range passes, because 3 runs can't tell it from chance. The spread
+table shows the last GO's middle run next to the new one, so such a drift is
+still visible.
 
 1 in 5 is still strict when many comparisons block a release, so the rule is
 reviewed on the first real evaluations with 3 runs, for example with a
