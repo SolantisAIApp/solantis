@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Optional, TypedDict
 
 import polars as pl
+from celery.exceptions import SoftTimeLimitExceeded
 
 from solantis_mvp.worker.constants import (
     NUMERIC_TYPES,
@@ -316,6 +317,9 @@ def build_fill_metadata_dfs(
                 .alias('source_path'),
             )
         )
+    # the graph task's time limit ends the run
+    except SoftTimeLimitExceeded:
+        raise
     except Exception as e:
         log.error(f'❌ JSON parsing failed: {e}')
         # Return empty dataframe to continue
@@ -793,6 +797,9 @@ def build_signals_and_postprocess_struct(
                 score_dtype = 0.9 if exact else (0.8 if castable else 0.0)
                 if not castable:
                     cell_scores['zero_confidence_reasons'].append('wrong_dtype')
+            # the graph task's time limit ends the run
+            except SoftTimeLimitExceeded:
+                raise
             # for any unexpected error during datatype check set score to 0.1
             except Exception:
                 score_dtype = 0.1
@@ -856,6 +863,9 @@ def build_signals_and_postprocess_struct(
                     # if out of range set 0.4 since values out of range may
                     # still be valid fills
                     cell_scores['soft'].append(0.9 if in_range else 0.4)
+                # the graph task's time limit ends the run
+                except SoftTimeLimitExceeded:
+                    raise
                 except Exception as range_error:
                     # the check itself failed, so add no score at all: the
                     # cell is judged on the signals that did run, and the
@@ -881,6 +891,9 @@ def build_signals_and_postprocess_struct(
                         for d in domain_values
                     )
                     cell_scores['soft'].append(0.9 if is_in_domain else 0.4)
+                # the graph task's time limit ends the run
+                except SoftTimeLimitExceeded:
+                    raise
                 except Exception as domain_error:
                     # the check itself failed, so add no score at all and
                     # judge the cell on the signals that did run
@@ -901,6 +914,9 @@ def build_signals_and_postprocess_struct(
                         cell_scores['soft'].append(
                             0.9 if len(val) <= int(max_len) else 0.4
                         )
+                # the graph task's time limit ends the run
+                except SoftTimeLimitExceeded:
+                    raise
                 except Exception as length_error:
                     # the check itself failed, so add no score at all and
                     # judge the cell on the signals that did run
@@ -1220,6 +1236,9 @@ def add_confidence_to_recovered(
         df_recovered = df_recovered.with_columns(
             pl.col('solantis_idx').cast(pl.Int64)
         )
+    # the graph task's time limit ends the run as stopped, not as a failure
+    except SoftTimeLimitExceeded:
+        raise
     except Exception as e:
         raise ValueError(
             "Recovered dataset 'solantis_idx' column must be integer "

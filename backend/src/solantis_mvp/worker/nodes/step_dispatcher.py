@@ -14,6 +14,7 @@ routing decisions:
 import logging
 from pathlib import Path
 
+from celery.exceptions import SoftTimeLimitExceeded
 from langgraph.graph import END
 from langgraph.types import Command, Send
 
@@ -151,6 +152,9 @@ def step_dispatcher(state: PipelineBuilderState) -> Command:
                 step.step_id,
                 current_merged_uri,
             )
+        # the graph task's time limit ends the run
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as merge_error:
             # the step fails and the run goes on without its values; the
             # merged dataset stays as it was before this step

@@ -10,6 +10,7 @@ import time
 from typing import Literal, TypedDict, cast
 
 import polars as pl
+from celery.exceptions import SoftTimeLimitExceeded
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, ToolCall, ToolMessage
@@ -728,6 +729,9 @@ def _run_planner_agent_loop(
                 }
                 try:
                     result = tool_fn.invoke(merged_args)
+                # the graph task's time limit ends the run, never one call
+                except SoftTimeLimitExceeded:
+                    raise
                 except Exception as tool_error:
                     record_tool_call(
                         tool_calls,
@@ -968,6 +972,9 @@ def _plan(
                 planner_output['preview_rows'] = preview_rows
         return planner_output
 
+    # the graph task's time limit ends the run as stopped, not as a failure
+    except SoftTimeLimitExceeded:
+        raise
     except Exception as exc:
         log.exception('[planner] planning failed')
         return {

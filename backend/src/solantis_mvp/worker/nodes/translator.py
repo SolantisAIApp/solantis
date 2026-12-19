@@ -5,6 +5,7 @@ import logging
 import time
 from typing import Any, cast
 
+from celery.exceptions import SoftTimeLimitExceeded
 from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
 
@@ -120,6 +121,9 @@ def translator(state: PipelineBuilderState) -> dict:
             # with include_raw=True the reply is always a dict with the keys
             # raw, parsed and parsing_error
             output = cast(dict[str, Any], llm.invoke(messages))
+        # the graph task's time limit ends the run as stopped, not as a failure
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as exc:
             log.exception('⚠️ [translator] LLM call failed')
             return {

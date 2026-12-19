@@ -7,6 +7,7 @@ from typing import cast
 
 import anthropic
 import httpx
+from celery.exceptions import SoftTimeLimitExceeded
 from langchain_anthropic import convert_to_anthropic_tool
 from langchain_core.messages import (
     AIMessage,
@@ -108,6 +109,9 @@ def _run_partial_reply_function(
     """
     try:
         on_partial_reply(partial_reply)
+    # the graph task's time limit ends the run
+    except SoftTimeLimitExceeded:
+        raise
     except Exception as error:
         log.warning('⚠️ [llm] on_partial_reply failed: %r', error)
 

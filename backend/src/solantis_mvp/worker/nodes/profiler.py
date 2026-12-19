@@ -2,6 +2,7 @@ import logging
 from typing import cast
 
 import polars as pl
+from celery.exceptions import SoftTimeLimitExceeded
 
 from solantis_mvp.worker.constants import TARGET_INTERNAL_HANDLE
 from solantis_mvp.worker.helpers.cost_and_runtime import (
@@ -120,6 +121,9 @@ def profiler(state: FillGraphState) -> dict:
             enriched_sources_metadata.append(
                 src.model_copy(update={'schema_info': schema_info})
             )
+        # the graph task's time limit ends the run
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as e:
             log.warning(
                 f'[profiler] ⚠️ could not read schema metadata for '

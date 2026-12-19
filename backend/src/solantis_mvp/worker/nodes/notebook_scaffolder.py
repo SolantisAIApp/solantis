@@ -2,6 +2,7 @@
 
 import logging
 
+from celery.exceptions import SoftTimeLimitExceeded
 from langgraph.types import Command, Send
 
 from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
@@ -84,6 +85,9 @@ def scaffold_step_notebook(worker_state: StepWorkerState) -> Command:
             target_node = 'engineer'
     # the notebook could not be built, e.g. a source file is unreadable:
     # the step fails with the reason and goes back to the dispatcher
+    # (the graph task's time limit ends the run instead)
+    except SoftTimeLimitExceeded:
+        raise
     except Exception as build_error:
         log.exception(
             '📓 [notebook_scaffolder] step=%r notebook could not be built',
