@@ -7,6 +7,7 @@
 */
 
 import ReactMarkdown from 'react-markdown';
+import { useState } from 'react';
 import { Info } from 'lucide-react';
 import { ExpandableSection } from '@/components/ui/expandable-section';
 import {
@@ -39,13 +40,24 @@ const WEB_LIMITS = {
   },
 };
 
-// an info icon that shows a short text on hover, focus or tap
+// an info icon that shows a short text on hover, focus or tap; a tap keeps
+// it open, since a tooltip closes on a click of its trigger, and a tap
+// anywhere else closes it
 function InfoTip({ text, className }: { text: string; className: string }) {
+  const [isOpen, setIsOpen] = useState(false);
   return (
     <TooltipProvider>
-      <Tooltip>
+      <Tooltip open={isOpen} onOpenChange={setIsOpen}>
         <TooltipTrigger asChild>
-          <Info tabIndex={0} aria-label={text} className={className} />
+          <Info
+            tabIndex={0}
+            aria-label={text}
+            className={className}
+            onClick={(event) => {
+              event.preventDefault();
+              setIsOpen(true);
+            }}
+          />
         </TooltipTrigger>
         <TooltipContent className='max-w-60'>{text}</TooltipContent>
       </Tooltip>
