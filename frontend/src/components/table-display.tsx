@@ -180,17 +180,17 @@ const TableDisplay = ({
                                 {cellText}
                                 <Badge
                                   variant='outline'
-                                  className={`ml-3 rounded px-1 py-0 font-mono text-[10px] font-bold ${confidenceBadgeClass(meta.confidence_score)}`}
+                                  className={`ml-3 rounded px-1 py-0 font-mono text-[10px] font-bold sm:text-[13px] ${confidenceBadgeClass(meta.confidence_score)}`}
                                 >
                                   {Math.round(meta.confidence_score * 100)}%
                                 </Badge>
                               </button>
                             </PopoverTrigger>
                             <PopoverContent>
-                              <div className='text-[11px] font-semibold text-muted-foreground'>
+                              <div className='text-[11px] font-semibold text-muted-foreground sm:text-[13px]'>
                                 Source
                               </div>
-                              <div className='mt-1 text-xs'>
+                              <div className='mt-1 text-xs sm:text-sm'>
                                 {meta.provenance}
                               </div>
                             </PopoverContent>
@@ -208,7 +208,7 @@ const TableDisplay = ({
         </Table>
       </ScrollFade>
 
-      <div className='mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted-foreground'>
+      <div className='mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted-foreground sm:text-sm'>
         <span>
           {filteredRows.length} {filter === 'filled' ? 'filled' : 'preview'}{' '}
           rows · page {page + 1} of {totalPages}

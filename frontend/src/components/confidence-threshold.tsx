@@ -26,7 +26,7 @@ const ConfidenceThreshold = ({
 
   return (
     <div className='min-w-[260px] flex-1 sm:min-w-[320px]'>
-      <div className='flex justify-between gap-3 text-[13px]'>
+      <div className='flex justify-between gap-3 text-[13px] sm:text-[15px]'>
         <span id='confidence-threshold-label' className='font-semibold'>
           Keep values with at least
         </span>
@@ -41,7 +41,7 @@ const ConfidenceThreshold = ({
         max={100}
         step={1}
       />
-      <p className='mt-2 text-xs text-muted-foreground'>
+      <p className='mt-2 text-xs text-muted-foreground sm:text-[13px]'>
         {formatCount(activeCount)} of {formatCount(filledCount)} filled values
         kept · the rest show as empty in this preview
       </p>

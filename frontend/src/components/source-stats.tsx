@@ -84,9 +84,11 @@ const SourceStats = (props: SourceStatsProps) => {
               <div
                 className={`h-2.5 w-2.5 shrink-0 rounded-full ${source.colorClass}`}
               />
-              <span className='text-xs text-foreground'>{source.name}</span>
+              <span className='text-xs text-foreground sm:text-[13px]'>
+                {source.name}
+              </span>
             </div>
-            <span className='text-xs text-muted-foreground'>
+            <span className='text-xs text-muted-foreground sm:text-[13px]'>
               {source.cellCount} {source.cellCount === 1 ? 'cell' : 'cells'} ·{' '}
               {source.percentage}%
             </span>

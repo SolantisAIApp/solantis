@@ -82,7 +82,7 @@ const inlineMarkdown = {
     <strong className='font-semibold'>{children}</strong>
   ),
   code: ({ children }: { children?: React.ReactNode }) => (
-    <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-brand-accent'>
+    <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-brand-accent sm:text-[13.5px]'>
       {children}
     </code>
   ),
@@ -106,7 +106,7 @@ function PlanSection({
 }) {
   return (
     <ExpandableSection title={title} count={count}>
-      <div className='text-[15px] leading-relaxed'>{children}</div>
+      <div className='text-[15px] leading-relaxed sm:text-base'>{children}</div>
     </ExpandableSection>
   );
 }
@@ -121,7 +121,7 @@ function StepField({
 }) {
   return (
     <div className='mt-2.5'>
-      <div className='mb-0.5 flex items-center text-[11.5px] font-bold tracking-wider text-muted-foreground uppercase'>
+      <div className='mb-0.5 flex items-center text-[11.5px] font-bold sm:text-[13px] tracking-wider text-muted-foreground uppercase'>
         {label}
       </div>
       <div>{children}</div>
@@ -140,14 +140,14 @@ function StepRow({ step }: { step: UserPlanStep }) {
     <ExpandableSection
       variant='step'
       leading={
-        <span className='grid size-[22px] shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-brand-accent'>
+        <span className='grid size-[22px] shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-brand-accent sm:text-[13px]'>
           {step.step_number}
         </span>
       }
       title={<PlanText text={step.step_title} />}
       count={`${formatCount(valuesFilled)} values`}
     >
-      <div className='text-[14.5px]'>
+      <div className='text-[14.5px] sm:text-base'>
         <StepField label='Columns filled'>
           <ul>
             {step.columns_filled.map((column) => {
@@ -163,7 +163,7 @@ function StepRow({ step }: { step: UserPlanStep }) {
               }
               return (
                 <li key={column.column}>
-                  <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-brand-accent'>
+                  <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-brand-accent sm:text-[13.5px]'>
                     {column.column}
                   </code>{' '}
                   {countText}
@@ -243,7 +243,9 @@ function UnderstandingBlock({
 }) {
   return (
     <div className='border-t py-3 first:border-t-0 first:pt-0'>
-      <div className='mb-1 text-[13.5px] font-semibold'>{title}</div>
+      <div className='mb-1 text-[13.5px] font-semibold sm:text-[15px]'>
+        {title}
+      </div>
       {children}
     </div>
   );
@@ -294,7 +296,7 @@ export function PlanView({ plan }: { plan: UserPlan }) {
         {stages.map((stage, stageIndex) => (
           <div key={stageIndex} className='-mx-2 mt-2 first:mt-0'>
             {(stage.label || stage.steps.length > 1) && (
-              <div className='px-2 pb-0.5 text-[11.5px] font-bold tracking-wider text-brand-accent uppercase'>
+              <div className='px-2 pb-0.5 text-[11.5px] font-bold sm:text-[13px] tracking-wider text-brand-accent uppercase'>
                 {stage.label}
                 {stage.steps.length > 1 && (
                   <span className='font-medium tracking-normal text-muted-foreground normal-case'>
@@ -351,7 +353,7 @@ export function PlanView({ plan }: { plan: UserPlan }) {
                   {group.columns.map((column) => (
                     <code
                       key={column}
-                      className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-brand-accent'
+                      className='rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] break-all text-brand-accent sm:text-[13.5px]'
                     >
                       {column}
                     </code>
@@ -368,7 +370,7 @@ export function PlanView({ plan }: { plan: UserPlan }) {
       )}
 
       {plan.wording_may_be_off && (
-        <p className='mt-1 text-xs text-muted-foreground'>
+        <p className='mt-1 text-xs text-muted-foreground sm:text-[13px]'>
           Part of the wording of this plan may be off. The steps, columns and
           counts are exact.
         </p>
