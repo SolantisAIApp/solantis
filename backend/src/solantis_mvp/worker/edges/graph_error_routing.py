@@ -15,7 +15,7 @@ def route_on_error(
     to the error node when the node set an error.
 
     Args:
-        next_node: The node that runs after a success, e.g. "translator".
+        next_node: The node that runs after a success, e.g. "plan_translator".
         error_node: The node that runs after an error, e.g.
             "graph_output_handler"; "__end__" ends the graph.
 

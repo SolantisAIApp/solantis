@@ -64,7 +64,7 @@ def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
 
     Args:
         state: Current PipelineBuilderState with a planner-emitted
-            pending_plan and a translator-emitted user_plan.
+            pending_plan and the user_plan from plan_translator.
 
     Returns:
         On approval, the approved plan, a pending StepStatus per step and
@@ -82,14 +82,14 @@ def human_gate_handler(state: PipelineBuilderState) -> HumanGateHandlerOutput:
                 reason='the planner returned no plan',
             )
         }
-    # the translator always sets user_plan before this node, so a missing
+    # plan_translator always sets user_plan before this node, so a missing
     # one is a bug too and ends the run with an error
     if state.user_plan is None:
         return {
             'error': GraphError(
                 error_type='planning_failure',
                 source_node='human_gate_handler',
-                reason='the translator returned no user plan',
+                reason='plan_translator returned no user plan',
             )
         }
 

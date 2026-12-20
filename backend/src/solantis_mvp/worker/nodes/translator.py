@@ -39,8 +39,8 @@ log = logging.getLogger('solantis.graph')
 MAX_DRAFT_ATTEMPTS = 2
 
 
-@measure_node_runtime('translator')
-def translator(state: PipelineBuilderState) -> dict:
+@measure_node_runtime('plan_translator')
+def plan_translator(state: PipelineBuilderState) -> dict:
     """Translate the pending plan into the user-facing plan.
 
     Reads: pending_plan, missing_value_report, sources_metadata
@@ -57,7 +57,7 @@ def translator(state: PipelineBuilderState) -> dict:
         raise ValueError('pending_plan and missing_value_report required')
     plan = state.pending_plan
     sources_metadata = state.sources_metadata or []
-    add_run_event(state.run_id, 'plan_translating', 'translator', {})
+    add_run_event(state.run_id, 'plan_translating', 'plan_translator', {})
 
     # --- 1. Build the context pieces the LLM gets: the plan facts and the
     # plan
@@ -125,12 +125,12 @@ def translator(state: PipelineBuilderState) -> dict:
         except SoftTimeLimitExceeded:
             raise
         except Exception as exc:
-            log.exception('⚠️ [translator] LLM call failed')
+            log.exception('⚠️ [plan_translator] LLM call failed')
             return {
                 'error': GraphError(
                     error_type='planning_failure',
-                    source_node='translator',
-                    reason=f'translator LLM call failed: {exc}',
+                    source_node='plan_translator',
+                    reason=f'plan_translator LLM call failed: {exc}',
                 )
             }
         call_seconds = time.monotonic() - call_started
@@ -139,9 +139,11 @@ def translator(state: PipelineBuilderState) -> dict:
         # tokens
         if response.usage_metadata:
             model = response.response_metadata.get('model_name', '')
-            cost = record_llm_call('translator', model, response.usage_metadata)
+            cost = record_llm_call(
+                'plan_translator', model, response.usage_metadata
+            )
             log.info(
-                '🗣️ [translator] attempt=%d model=%s seconds=%.1f usage=%s '
+                '🗣️ [plan_translator] attempt=%d model=%s seconds=%.1f usage=%s '
                 'cost=%s',
                 attempt,
                 model,
@@ -156,22 +158,23 @@ def translator(state: PipelineBuilderState) -> dict:
         if parsing_error is not None:
             if attempt == MAX_DRAFT_ATTEMPTS:
                 log.error(
-                    '⚠️ [translator] answer still does not match the schema '
+                    '⚠️ [plan_translator] answer still does not match the '
+                    'schema '
                     'after the retry: %s',
                     parsing_error,
                 )
                 return {
                     'error': GraphError(
                         error_type='planning_failure',
-                        source_node='translator',
+                        source_node='plan_translator',
                         reason=(
-                            'translator answer did not match the schema: '
+                            'plan_translator answer did not match the schema: '
                             f'{parsing_error}'
                         ),
                     )
                 }
             log.warning(
-                '⚠️ [translator] answer does not match the schema: %s',
+                '⚠️ [plan_translator] answer does not match the schema: %s',
                 parsing_error,
             )
             # retries left, so the LLM gets its own answer back with the error
@@ -211,13 +214,15 @@ def translator(state: PipelineBuilderState) -> dict:
                 # facts below, and the user plan carries a notice
                 wording_may_be_off = True
                 log.warning(
-                    '⚠️ [translator] draft still fails its checks after the '
+                    '⚠️ [plan_translator] draft still fails its checks after '
+                    'the '
                     'retry: %s',
                     problems,
                 )
                 break
             log.warning(
-                '⚠️ [translator] draft fails its checks attempt=%d, retrying: '
+                '⚠️ [plan_translator] draft fails its checks attempt=%d, '
+                'retrying: '
                 '%s',
                 attempt,
                 problems,

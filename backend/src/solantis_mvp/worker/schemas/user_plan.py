@@ -290,7 +290,7 @@ class LeftEmptyGroup(BaseModel):
 
 
 class UserPlanDraft(BaseModel):
-    """The text of the user-facing plan, as the translator writes it."""
+    """The text of the user-facing plan, as the plan translator writes it."""
 
     # --- Summary: the sentences the user reads first, one per line
     summary: list[str] = Field(
@@ -681,7 +681,7 @@ class UserPlanLeftEmpty(BaseModel):
 
 
 class UserPlan(BaseModel):
-    """The plan as the frontend shows it: the translator's text with the
+    """The plan as the frontend shows it: the plan translator's text with the
     counts from the plan facts."""
 
     summary: list[str]

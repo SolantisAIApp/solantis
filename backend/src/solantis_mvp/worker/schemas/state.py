@@ -126,7 +126,7 @@ class PipelineBuilderState(BaseModel):
 
     # planner writes here, human_gate_handler shows it to the user
     pending_plan: Optional[EnrichedPlan] = None
-    # translator writes the user-facing version of pending_plan here
+    # plan_translator writes the user-facing version of pending_plan here
     user_plan: Optional[UserPlan] = None
 
     # feedback on a plan for the planner's fix mode
