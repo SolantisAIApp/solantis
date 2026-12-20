@@ -14,7 +14,7 @@ ROUTE53_HOSTED_ZONE_ID="${ROUTE53_HOSTED_ZONE_ID:-Z0260666GH2FS6L7AY0F}"
 MGMT_AWS_ACCESS_KEY_ID="${MGMT_AWS_ACCESS_KEY_ID:?Set MGMT_AWS_ACCESS_KEY_ID (management account)}"
 MGMT_AWS_SECRET_ACCESS_KEY="${MGMT_AWS_SECRET_ACCESS_KEY:?Set MGMT_AWS_SECRET_ACCESS_KEY (management account)}"
 
-# Space-separated ids, from GitHub repo variables in CI and backend/.env.infra locally
+# Space-separated ids, from GitHub repo secrets in CI and backend/.env.infra locally
 ALB_SUBNETS=(${ALB_SUBNETS:?Set ALB_SUBNETS})
 ALB_SECURITY_GROUPS=(${ALB_SECURITY_GROUPS:?Set ALB_SECURITY_GROUPS})
 
