@@ -1,8 +1,9 @@
 'use client';
 
 /*
-  ScrollFade — a box that scrolls sideways, with a fade on each edge while
-  content is hidden past it, so it is clear the box scrolls.
+  ScrollFade — a box that scrolls sideways, and up and down when the caller
+  caps its height, with a fade on each side edge while content is hidden
+  past it, so it is clear the box scrolls.
 */
 
 import * as React from 'react';
@@ -12,12 +13,14 @@ import { cn } from '@/lib/utils';
 const FADE =
   'pointer-events-none absolute inset-y-px z-20 w-12 transition-opacity duration-200 motion-reduce:transition-none';
 
-// which edges have content hidden past them, with 2px slack for rounding
+// which edges have content hidden past them, and whether the box scrolls
+// up and down, with 2px slack for rounding
 function readHiddenSides(scroller: HTMLDivElement) {
   return {
     left: scroller.scrollLeft > 2,
     right:
       scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 2,
+    vertical: scroller.scrollHeight > scroller.clientHeight + 2,
   };
 }
 
@@ -30,6 +33,7 @@ function ScrollFade({
   const [hiddenSides, setHiddenSides] = React.useState({
     left: false,
     right: false,
+    vertical: false,
   });
 
   React.useEffect(() => {
@@ -54,7 +58,8 @@ function ScrollFade({
 
   // while the box scrolls, keyboard users reach it with Tab and scroll it
   // with the arrow keys; the caller names it with aria-label
-  const isScrollable = hiddenSides.left || hiddenSides.right;
+  const isScrollable =
+    hiddenSides.left || hiddenSides.right || hiddenSides.vertical;
 
   return (
     <div className='relative'>
