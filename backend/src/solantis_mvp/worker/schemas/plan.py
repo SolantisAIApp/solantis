@@ -340,15 +340,23 @@ Cause = Literal[
     'other rows with the same key disagree',
     # web_lookup
     'row excluded by step filter',
-    # TODO: no check gives this cause yet. It is for a limit the user sets
-    # at plan review once billing exists, e.g. "spend at most $5 on this".
     'over web request limit',
+    'over page read limit',
     'no web page returned',
     'value not found in web source',
     # target_compute
     'formula input empty',
     'formula gives no value',
 ]
+
+# a web lookup step's limit that left cells empty: its most web requests,
+# or its most full page reads
+WebLimit = Literal['web_requests', 'page_reads']
+# the cause each web limit gives the cells it leaves empty
+WEB_LIMIT_CAUSES: dict[WebLimit, Cause] = {
+    'web_requests': 'over web request limit',
+    'page_reads': 'over page read limit',
+}
 
 
 class NotFilled(BaseModel):

@@ -17,3 +17,6 @@ backend/tests/evals/test_tool_call_scores.py
 
 # feat/release-check-with-evals
 backend/tests/evals/test_check_release.py
+
+# fix/submit-button-and-web-limits
+backend/tests/integration/test_web_request_limit.py

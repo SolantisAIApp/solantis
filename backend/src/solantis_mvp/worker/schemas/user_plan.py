@@ -4,7 +4,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
-from solantis_mvp.worker.schemas.plan import Cause
+from solantis_mvp.worker.schemas.plan import Cause, WebLimit
 
 # the longest step title the draft check accepts; the field description asks
 # for at most 70, and a slightly longer title still wraps to about 3 lines on
@@ -640,6 +640,10 @@ class ColumnFill(BaseModel):
     # True when the check could test only part of the fill, so the page
     # shows the count with "about"
     estimated: bool = False
+    # values of the column the step leaves empty at a web limit, and which
+    # limit; 0 and None when it reaches none
+    over_limit: int = 0
+    limit: Optional[WebLimit] = None
 
 
 class UserPlanStep(BaseModel):

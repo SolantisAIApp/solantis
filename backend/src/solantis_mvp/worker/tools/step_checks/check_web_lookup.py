@@ -34,9 +34,11 @@ from solantis_mvp.worker.tools.step_checks.shared import (
 from solantis_operators.shared.fill import _cast_to_column
 from solantis_operators.web_lookup.extract import (
     KEY_VALUES_EXTRACTED_PER_CALL,
+    MAX_PAGE_READS,
     extract,
 )
 from solantis_operators.web_lookup.fetch import (
+    DEFAULT_MAX_WEB_REQUESTS,
     SourceType,
     _check_request_template,
     fetch,
@@ -65,13 +67,27 @@ EXTRACT_COST_PER_REQUEST_USD = 0.004
 # optimized, the goal is to raise it
 REQUEST_NUDGE_COUNT = 20
 # why a missing cell stays empty after the web lookup, checked in the same
-# way; the first two need no request, the last two come from the requests
+# way; the first four need no request, the last two come from the requests
 WEB_NOT_FILLED_CAUSES = (
     'row excluded by step filter',
     'target key empty',
+    'over web request limit',
+    'over page read limit',
     'no web page returned',
     'value not found in web source',
 )
+# how the user and the planner agent read each web limit, e.g. "the limit
+# of 100 web requests"
+WEB_LIMIT_TEXTS = {
+    'web_requests': f'{DEFAULT_MAX_WEB_REQUESTS} web requests',
+    'page_reads': f'{MAX_PAGE_READS} page reads',
+}
+# each web limit's cause with its text, e.g. {"over web request limit":
+# "100 web requests"}
+WEB_LIMIT_NAMES = {
+    'over web request limit': WEB_LIMIT_TEXTS['web_requests'],
+    'over page read limit': WEB_LIMIT_TEXTS['page_reads'],
+}
 
 
 def _validate_check_web_lookup_step_args(
@@ -415,6 +431,125 @@ def _count_web_requests(
     return existing_request_count + parent_key_count
 
 
+def _mark_keys_over_web_limits(
+    keys_df: pl.DataFrame,
+    target_columns: list[str],
+    source_type: SourceType,
+    request_template: str,
+) -> pl.DataFrame:
+    """Mark the keys a web lookup step leaves empty at one of its limits.
+
+    Orders the keys the way the step's fetch sends their requests, by the
+    first target row with a missing cell. Keys past the step's most web
+    requests are over the web request limit. For a page or API source,
+    each request's keys are read in groups, one page read per group, the
+    way extract reads them, and keys past the step's most page reads are
+    over the page read limit, which they reach first.
+
+    Args:
+        keys_df: The rows to look up grouped by key, from
+            `_group_target_by_web_key`.
+        target_columns: The target columns the step fills, e.g.
+            ["elevation_m"].
+        source_type: "api", "page" or "search".
+        request_template: The search query or URL with key column names in
+            braces, e.g. "{iata_code} airport elevation".
+
+    Returns:
+        keys_df with `__over_limit`, the cause of a key past a limit,
+        "over web request limit" or "over page read limit", and null for
+        every other key.
+    """
+    numbered_keys_df = keys_df.with_row_index('__key_number')
+    placeholder_columns = list(
+        dict.fromkeys(
+            placeholder
+            for _, placeholder, _, _ in string.Formatter().parse(
+                request_template
+            )
+            if placeholder
+        )
+    )
+    # the first target row with a missing cell, which orders the requests
+    first_missing_row = pl.min_horizontal(
+        pl.col(f'__missing_ids_{column}').list.min()
+        for column in target_columns
+    )
+    # what tells one request from another: the values of the columns in
+    # braces, the same for every key without them, and the row for a key a
+    # parent fills, which gets a request of its own
+    if placeholder_columns:
+        existing_key_request = pl.concat_str(
+            [pl.col(column).cast(pl.String) for column in placeholder_columns],
+            separator='\x1f',
+        )
+    else:
+        existing_key_request = pl.lit('')
+    request = (
+        pl.when(pl.col('__key_filled_by_parent'))
+        .then(pl.format('parent {}', first_missing_row))
+        .otherwise(existing_key_request)
+    )
+    ordered_keys_df = (
+        numbered_keys_df.filter(
+            pl.any_horizontal(
+                pl.col(f'__missing_count_{column}') > 0
+                for column in target_columns
+            )
+        )
+        .with_columns(
+            first_missing_row.alias('__first_missing_row'),
+            request.alias('__request'),
+        )
+        .sort('__first_missing_row')
+    )
+    # one row per request in the order fetch sends them, with its number
+    # and the page reads of the requests before it; a search reads its
+    # snippets, which are no page reads
+    reads_page_text = source_type in ('page', 'api')
+    requests_df = (
+        ordered_keys_df.group_by('__request', maintain_order=True)
+        .agg(pl.len().alias('__key_count'))
+        .with_row_index('__request_number')
+        # a request's page reads, one per group of keys, e.g. 2 for 60 keys
+        .with_columns(
+            (pl.col('__key_count') / KEY_VALUES_EXTRACTED_PER_CALL)
+            .ceil()
+            .cast(pl.Int64)
+            .alias('__reads')
+        )
+        .with_columns(
+            (pl.col('__reads').cum_sum() - pl.col('__reads')).alias(
+                '__reads_before'
+            )
+        )
+    )
+    # per key its request's number and the number of the page read that
+    # reads it, counting from 0
+    read_number = pl.col('__reads_before') + (
+        pl.int_range(pl.len()).over('__request')
+        // KEY_VALUES_EXTRACTED_PER_CALL
+    )
+    over_page_reads = pl.lit(reads_page_text) & (read_number >= MAX_PAGE_READS)
+    over_requests = pl.col('__request_number') >= DEFAULT_MAX_WEB_REQUESTS
+    over_limit_df = ordered_keys_df.join(
+        requests_df, on='__request', how='left', maintain_order='left'
+    ).select(
+        '__key_number',
+        pl.when(over_page_reads)
+        .then(pl.lit('over page read limit'))
+        .when(over_requests)
+        .then(pl.lit('over web request limit'))
+        .alias('__over_limit'),
+    )
+    marked_keys_df = (
+        numbered_keys_df.join(over_limit_df, on='__key_number', how='left')
+        .sort('__key_number')
+        .drop('__key_number')
+    )
+    return marked_keys_df
+
+
 def _write_web_lookup_notes(
     column_results: list[dict[str, Any]],
     request_template: str,
@@ -593,7 +728,9 @@ def _pick_web_test_keys(
             # fills. A key a parent fills has no value yet to put in a
             # request, so it cannot be tested and is filtered out here
             'missing_with_existing_key': has_missing_cell
-            & ~pl.col('__key_filled_by_parent'),
+            & ~pl.col('__key_filled_by_parent')
+            # a key past a web limit is never looked up by the step
+            & pl.col('__over_limit').is_null(),
             'known': pl.col(f'__known_{column}').is_not_null(),
         }
         for kind, condition in kind_conditions.items():
@@ -945,8 +1082,20 @@ def _count_web_lookup_results(
         # counts as filled
         missing_ids_column_name = f'__missing_ids_{column}'
         # all keys with a missing cell in this column, keys a parent fills
-        # included
-        target_keys_df = keys_df.filter(pl.col(missing_count_column_name) > 0)
+        # included, and the cells of the keys past a web limit, which the
+        # step never looks up
+        has_missing_cell = pl.col(missing_count_column_name) > 0
+        target_keys_df = keys_df.filter(
+            has_missing_cell, pl.col('__over_limit').is_null()
+        )
+        over_limit_cells = {
+            cause: int(
+                keys_df.filter(
+                    has_missing_cell, pl.col('__over_limit') == cause
+                )[missing_count_column_name].sum()
+            )
+            for cause in WEB_LIMIT_NAMES
+        }
         # the sample keys missing this column, one row per key with what the
         # web found for it, its missing cells and their row ids, e.g.
         #   model_slug | __page_returned | __found | site
@@ -1088,6 +1237,7 @@ def _count_web_lookup_results(
                 'outside filter'
             ],
             'target key empty': exact_counts[column]['empty key'],
+            **over_limit_cells,
             'no web page returned': target_no_page_cells,
             'value not found in web source': target_not_found_cells,
         }
@@ -1247,12 +1397,19 @@ def _write_web_lookup_summary(
         column = column_result['column']
         causes = column_result.get('causes', {})
         empty_key_count = causes.get('target key empty', 0)
+        # the missing cells past a web limit, per limit, e.g. {"over web
+        # request limit": 50}
+        over_limit_counts = {
+            cause: causes[cause] for cause in WEB_LIMIT_NAMES if cause in causes
+        }
         # the missing cells under the keys the step looks up, so without
-        # the cells outside the filter and those with an empty key
+        # the cells outside the filter, those with an empty key and those
+        # past a web limit
         looked_up_count = (
             column_result['missing']
             - causes.get('row excluded by step filter', 0)
             - empty_key_count
+            - sum(over_limit_counts.values())
         )
         key_count = column_result['missing_values_to_look_up']
         tested_count = column_result['missing_values_tested']
@@ -1316,6 +1473,11 @@ def _write_web_lookup_summary(
             missing_lines.append(
                 f'{empty_key_count:,} more missing cells are in rows with an '
                 'empty key, which cannot be looked up.'
+            )
+        for cause, over_limit_count in over_limit_counts.items():
+            missing_lines.append(
+                f'{over_limit_count:,} cells are over the limit of '
+                f'{WEB_LIMIT_NAMES[cause]} and will stay empty.'
             )
         # the column's heading and its full Missing cells section
         sections.append(
@@ -1954,6 +2116,11 @@ def check_web_lookup_step(
     # --- Price the full step ---
     keys_df = _group_target_by_web_key(
         parent_filled_lf, target_columns, key_columns, rows_covered
+    )
+    # the keys past the step's web request or page read limit, which stay
+    # empty, marked in __over_limit
+    keys_df = _mark_keys_over_web_limits(
+        keys_df, target_columns, source_type, request_template
     )
     # the distinct requests the step sends, one per distinct value of the
     # request's brace columns among keys with a missing value, or one for

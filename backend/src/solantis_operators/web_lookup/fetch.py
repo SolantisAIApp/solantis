@@ -33,6 +33,9 @@ PAGE_WINDOW_CHARS = 10_000
 # (Tavily plus Haiku reading the snippets), so 100 is about $1.00
 # TODO: replace with the allowance a paying user buys once billing exists.
 DEFAULT_MAX_WEB_REQUESTS = 100
+# the column of fetch's output with each key value's missing target cells,
+# which extract reads to count the cells it skips
+MISSING_CELLS_COLUMN = '__missing_cells'
 
 
 class Page(TypedDict):
@@ -265,6 +268,7 @@ def _choose_request_function(
 
 def _fetch(
     rows: pl.LazyFrame,
+    target_columns: list[str],
     key_columns: list[str],
     source_type: SourceType,
     request_template: str,
@@ -277,10 +281,13 @@ def _fetch(
     template the same way share one request and its pages. Rows with an
     empty key column have nothing to look up and are left out. Only the
     first `max_web_requests` distinct requests are sent; key values past
-    them get no pages.
+    them get no pages, and the missing target cells of their rows are
+    printed as over the web request limit.
 
     Args:
         rows: The target rows to fetch pages for.
+        target_columns: The columns this step fills, whose empty cells
+            each key value's rows count, e.g. ["arrival_city"].
         key_columns: The columns holding each row's key value, e.g.
             ["arrival_airport_code"].
         source_type: "api", "page" or "search".
@@ -289,14 +296,13 @@ def _fetch(
         max_web_requests: The most distinct requests to send.
 
     Returns:
-        One row per key value with the key columns, `request` (the
-        filled query or URL) and `pages` (the url, text and has_page_text
-        of each page the request returned). Example:
-            arrival_airport_code | request          | pages
-            LIS                  | LIS airport city | [{url, text,
-                                                    |   has_page_text}, ...]
-            JFK                  | JFK airport city | [{url, text,
-                                                    |   has_page_text}, ...]
+        One row per key value with the key columns, the empty target
+        cells of its rows, `request` (the filled query or URL) and `pages`
+        (the url, text and has_page_text of each page the request
+        returned). Example:
+            arrival_airport_code | __missing_cells | request          | pages
+            LIS                  | 2               | LIS airport city | [...]
+            JFK                  | 1               | JFK airport city | [...]
 
     Raises:
         ValueError: If a key column is not in `rows`, or the request
@@ -326,11 +332,16 @@ def _fetch(
             rows_without_key,
         )
 
-    # one row per distinct key value
+    # one row per distinct key value, in the order of its first row, with
+    # the empty target cells of its rows
     key_values = (
-        rows.select(key_columns)
-        .drop_nulls()
-        .unique(maintain_order=True)
+        rows.drop_nulls(key_columns)
+        .group_by(key_columns, maintain_order=True)
+        .agg(
+            pl.sum_horizontal(pl.col(target_columns).is_null())
+            .sum()
+            .alias(MISSING_CELLS_COLUMN)
+        )
         .collect()
     )
 
@@ -345,7 +356,7 @@ def _fetch(
                 for column, value in key_value.items()
             }
         )
-        for key_value in key_values.iter_rows(named=True)
+        for key_value in key_values.select(key_columns).iter_rows(named=True)
     ]
     # dict.fromkeys drops repeated requests and keeps their order
     distinct_requests = list(dict.fromkeys(requests_per_key_value))
@@ -357,6 +368,17 @@ def _fetch(
             len(distinct_requests) - max_web_requests,
             len(distinct_requests),
             max_web_requests,
+        )
+        # the empty cells of the key values whose request is skipped,
+        # printed for the run's record of what the limit left empty, e.g.
+        # "📏 [web lookup] limit=web_requests cells_over_limit=340"
+        skipped_requests = distinct_requests[max_web_requests:]
+        cells_over_limit = key_values.filter(
+            pl.Series(requests_per_key_value).is_in(skipped_requests)
+        )[MISSING_CELLS_COLUMN].sum()
+        print(
+            '📏 [web lookup] limit=web_requests '
+            f'cells_over_limit={cells_over_limit}'
         )
         distinct_requests = distinct_requests[:max_web_requests]
 
@@ -441,12 +463,11 @@ def fetch(
         max_web_requests: The most distinct requests to send.
 
     Returns:
-        One row per key value with the key columns, the filled `request`
-        and the `pages` it returned, each page with its url, text and
-        has_page_text. Example:
-            arrival_airport_code | request          | pages
-            LIS                  | LIS airport city | [{url, text,
-                                                    |   has_page_text}, ...]
+        One row per key value with the key columns, the empty target
+        cells of its rows, the filled `request` and the `pages` it
+        returned, each page with its url, text and has_page_text. Example:
+            arrival_airport_code | __missing_cells | request          | pages
+            LIS                  | 2               | LIS airport city | [...]
 
     Raises:
         ValueError: If a target, key or rows_covered column is not in
@@ -479,6 +500,7 @@ def fetch(
         rows_to_fill = rows_to_fill.filter(pl.col(column).is_in(values))
     return _fetch(
         rows_to_fill,
+        target_columns,
         key_columns,
         source_type,
         request_template,

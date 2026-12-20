@@ -8,14 +8,17 @@ user ids from being minted for crawler and scanner traffic.
 
 import logging
 import re
+import time
 import uuid
 
+import redis
 from fastapi import HTTPException, Request, Response
 
 from solantis_mvp.api.config import settings
 from solantis_mvp.api.helpers import rate_limit
 from solantis_mvp.api.helpers.validation import valid_uuid
 from solantis_mvp.config import Env
+from solantis_mvp.redis import enqueue_locks
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +31,9 @@ _CAPACITY_REACHED = (
 )
 _NOT_A_BROWSER = 'Forbidden'
 _NO_IDENTITY = 'Could not identify the session for this request.'
+_ALREADY_STARTING = (
+    "I'm already starting a run for you. It will show in a moment."
+)
 
 
 def client_ip(request: Request) -> str:
@@ -98,21 +104,24 @@ def require_ip_burst_limits(request: Request) -> None:
         return
 
     ip_address = client_ip(request)
-    # count this request in the IP's Redis counter for the current second
-    # and reject it with 429 once the IP is over its per-second limit
+    # count this request in the IP's Redis counters for the current second
+    # and minute, in one round trip, and reject it with 429 once the IP is
+    # over either limit
     rate_limit.enforce(
-        key=rate_limit.build_key('ip', ip_address, 'second'),
-        limit=settings.ip_requests_per_second,
-        message=_TOO_FAST,
-        window_seconds=1,
-    )
-    # count this request again in the IP's Redis counter for the current
-    # minute and reject it with 429 once the IP is over its per-minute limit
-    rate_limit.enforce(
-        key=rate_limit.build_key('ip', ip_address, 'minute'),
-        limit=settings.ip_requests_per_minute,
-        message=_TOO_FAST,
-        window_seconds=rate_limit.SECONDS_PER_MINUTE,
+        [
+            rate_limit.LimitCheck(
+                key=rate_limit.build_key('ip', ip_address, 'second'),
+                limit=settings.ip_requests_per_second,
+                message=_TOO_FAST,
+                window_seconds=1,
+            ),
+            rate_limit.LimitCheck(
+                key=rate_limit.build_key('ip', ip_address, 'minute'),
+                limit=settings.ip_requests_per_minute,
+                message=_TOO_FAST,
+                window_seconds=rate_limit.SECONDS_PER_MINUTE,
+            ),
+        ]
     )
 
 
@@ -190,12 +199,58 @@ def resolve_known_user(request: Request) -> str:
     return user_id
 
 
+def _take_enqueue_lock(user_id: str) -> None:
+    """
+    Take the user's lock for starting a run, or refuse a second run.
+
+    Args:
+        user_id: Id of the user starting the run.
+
+    Returns:
+        None. Raises HTTPException 409 when the API is already starting a
+        run for the user, or 503 when Redis is unreachable.
+    """
+    try:
+        acquired = enqueue_locks.acquire_enqueue_lock(user_id)
+    except redis.RedisError:
+        logger.warning('Enqueue lock store unavailable', exc_info=True)
+        raise HTTPException(
+            status_code=503, detail=rate_limit.UNAVAILABLE_MESSAGE
+        )
+    if not acquired:
+        logger.info(f'🔒 second run refused user_id={user_id}')
+        raise HTTPException(status_code=409, detail=_ALREADY_STARTING)
+
+
+def release_enqueue_lock_quietly(user_id: str) -> None:
+    """
+    Free the user's lock after a request that started no run.
+
+    A failure is only logged; the lock then expires on its own.
+
+    Args:
+        user_id: Id of the user whose request failed.
+
+    Returns:
+        None.
+    """
+    try:
+        enqueue_locks.release_enqueue_lock(user_id)
+    except redis.RedisError:
+        logger.warning('Enqueue lock not released', exc_info=True)
+
+
 def enqueue_guard(request: Request, response: Response) -> str:
     """
     Admit an enqueue request and resolve the caller's user id.
 
-    Checks the origin and the per-IP burst limits before resolving an
-    identity, then the per-user burst limit and the daily caps.
+    Checks the origin, then refuses a second run of a user the API is
+    already starting a run for, before the per-IP burst limits, so a
+    double click gets that answer rather than "too many requests". Then
+    resolves an identity, and checks the per-user burst limit and the
+    daily caps. The user's lock stays held when the request is admitted,
+    and is freed when a check refuses it. Saves its own time in
+    milliseconds as `request.state.guard_ms`.
 
     Args:
         request: Incoming request.
@@ -205,47 +260,65 @@ def enqueue_guard(request: Request, response: Response) -> str:
         str: The user id to attribute the run to.
 
     Raises:
-        HTTPException: 403 for a disallowed origin, 429 when a limit is
-            reached, 503 when the counter store is unreachable.
+        HTTPException: 403 for a disallowed origin, 409 for a second run,
+            429 when a limit is reached, 503 when Redis is unreachable.
     """
+    start = time.perf_counter()
     require_browser_origin(request)
-    require_ip_burst_limits(request)
 
-    ip_address = client_ip(request)
-
-    # /tasks/enqueue is the only route that declares this dependency,
-    # so it is the only path on which a new id can be minted
+    # reading the id the request carries mints none, so the lock of a known
+    # user is taken before the burst limits
     user_id = _read_user_id(request)
-    if user_id is None:
-        user_id = str(uuid.uuid4())
-        logger.info(f'🆕 New user: {user_id}')
-    _set_user_cookie(response, user_id)
+    if user_id is not None:
+        _take_enqueue_lock(user_id)
+    try:
+        require_ip_burst_limits(request)
 
-    if settings.limits_enforced:
-        rate_limit.enforce(
-            key=rate_limit.build_key('user', user_id, 'minute'),
-            limit=settings.user_requests_per_minute,
-            message=_TOO_FAST,
-            window_seconds=rate_limit.SECONDS_PER_MINUTE,
-        )
-        # daily counters only move once a run is accepted, so these
-        # read them without counting the request
-        rate_limit.enforce(
-            key=rate_limit.build_key('user', user_id, 'day'),
-            limit=settings.user_runs_per_day,
-            message=_DAILY_REACHED,
-        )
-        rate_limit.enforce(
-            key=rate_limit.build_key('ip', ip_address, 'day'),
-            limit=settings.ip_runs_per_day,
-            message=_DAILY_REACHED,
-        )
-        rate_limit.enforce(
-            key=rate_limit.build_key('global', 'day'),
-            limit=settings.global_runs_per_day,
-            message=_CAPACITY_REACHED,
-        )
+        # /tasks/enqueue is the only route that declares this dependency,
+        # so it is the only path on which a new id can be minted
+        if user_id is None:
+            user_id = str(uuid.uuid4())
+            logger.info(f'🆕 New user: {user_id}')
+            _take_enqueue_lock(user_id)
+        _set_user_cookie(response, user_id)
 
+        if settings.limits_enforced:
+            ip_address = client_ip(request)
+            # the user's burst counter, then the daily counters, which only
+            # move once a run is accepted, so these are read without
+            # counting the request; all in one round trip
+            rate_limit.enforce(
+                [
+                    rate_limit.LimitCheck(
+                        key=rate_limit.build_key('user', user_id, 'minute'),
+                        limit=settings.user_requests_per_minute,
+                        message=_TOO_FAST,
+                        window_seconds=rate_limit.SECONDS_PER_MINUTE,
+                    ),
+                    rate_limit.LimitCheck(
+                        key=rate_limit.build_key('user', user_id, 'day'),
+                        limit=settings.user_runs_per_day,
+                        message=_DAILY_REACHED,
+                    ),
+                    rate_limit.LimitCheck(
+                        key=rate_limit.build_key('ip', ip_address, 'day'),
+                        limit=settings.ip_runs_per_day,
+                        message=_DAILY_REACHED,
+                    ),
+                    rate_limit.LimitCheck(
+                        key=rate_limit.build_key('global', 'day'),
+                        limit=settings.global_runs_per_day,
+                        message=_CAPACITY_REACHED,
+                    ),
+                ]
+            )
+    except HTTPException:
+        # the lock is taken by now only when a user id was resolved
+        if user_id is not None:
+            release_enqueue_lock_quietly(user_id)
+        raise
+
+    request.state.guard_ms = round((time.perf_counter() - start) * 1000)
     return user_id
 
 
@@ -265,14 +338,18 @@ def record_run(request: Request, user_id: str) -> None:
         return
 
     rate_limit.count_daily(
-        rate_limit.build_key('user', user_id, 'day'),
-        settings.user_runs_per_day,
-    )
-    rate_limit.count_daily(
-        rate_limit.build_key('ip', client_ip(request), 'day'),
-        settings.ip_runs_per_day,
-    )
-    rate_limit.count_daily(
-        rate_limit.build_key('global', 'day'),
-        settings.global_runs_per_day,
+        [
+            (
+                rate_limit.build_key('user', user_id, 'day'),
+                settings.user_runs_per_day,
+            ),
+            (
+                rate_limit.build_key('ip', client_ip(request), 'day'),
+                settings.ip_runs_per_day,
+            ),
+            (
+                rate_limit.build_key('global', 'day'),
+                settings.global_runs_per_day,
+            ),
+        ]
     )

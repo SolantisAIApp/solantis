@@ -1,4 +1,6 @@
+import functools
 import logging
+from typing import Any
 
 import boto3  # type: ignore[import-untyped]
 import redis
@@ -70,6 +72,18 @@ def _check_if_workers_still_needed(redis_client: redis.Redis) -> str | None:
     return None
 
 
+@functools.cache
+def _get_ecs_client() -> Any:
+    """Create the ECS client once per process and reuse it after.
+
+    boto3 clients are thread-safe, so every request can share it.
+
+    Returns:
+        The ECS client for the configured region.
+    """
+    return boto3.client('ecs', region_name=settings.aws_region)
+
+
 def ensure_workers_running() -> None:
     """Scale up both worker ECS services if at 0. No-op when APP_ENV != prod."""
     if settings.app_env != Env.prod:
@@ -80,8 +94,7 @@ def ensure_workers_running() -> None:
         or not settings.ecs_notebook_service
     ):
         return
-    # get ECS client
-    ecs = boto3.client('ecs', region_name=settings.aws_region)
+    ecs = _get_ecs_client()
 
     # scale up both services to 1 task if at 0 tasks
     for service_name in [
@@ -159,7 +172,7 @@ def scale_down_if_idle() -> dict[str, str]:
 
     # if no tasks are in the queue and no workers are running, scale both
     # worker services to 0 tasks
-    ecs = boto3.client('ecs', region_name=settings.aws_region)
+    ecs = _get_ecs_client()
     for service_name in [
         settings.ecs_graph_service,
         settings.ecs_notebook_service,

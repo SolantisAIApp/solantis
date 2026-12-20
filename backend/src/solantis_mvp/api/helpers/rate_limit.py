@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import redis
@@ -7,6 +8,7 @@ from fastapi import HTTPException
 from solantis_mvp.api.config import settings
 from solantis_mvp.redis import counters
 from solantis_mvp.redis.config import RedisSettings
+from solantis_mvp.redis.counters import CounterCall
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +22,7 @@ _redis_settings = RedisSettings(
 
 SECONDS_PER_MINUTE = 60
 
-_UNAVAILABLE = 'Service temporarily unavailable. Please try again.'
+UNAVAILABLE_MESSAGE = 'Service temporarily unavailable. Please try again.'
 
 
 def build_key(*parts: str) -> str:
@@ -53,71 +55,93 @@ def seconds_until_utc_midnight() -> int:
     return max(1, int((tomorrow - now).total_seconds()))
 
 
-def enforce(
-    key: str,
-    limit: int,
-    message: str,
-    window_seconds: int | None = None,
-) -> None:
-    """
-    Reject a request once its counter has reached the limit.
+@dataclass(frozen=True)
+class LimitCheck:
+    """One limit a request must be under.
 
-    Counts the request against key when window_seconds is given,
-    otherwise reads the counter without changing it.
+    The request is counted against `key` when `window_seconds` is given;
+    otherwise the counter is only read, e.g. a daily cap of accepted runs.
+    """
+
+    key: str
+    limit: int
+    message: str
+    window_seconds: int | None = None
+
+
+def enforce(checks: list[LimitCheck]) -> None:
+    """
+    Reject a request once one of its counters has reached its limit.
+
+    Runs every check in one round trip to Redis, so a request is counted
+    against all its counted limits, also when an earlier one rejects it.
+    The first check over its limit gives the rejection.
 
     Args:
-        key: Counter key.
-        limit: Maximum allowed for this key.
-        message: Detail string returned to the caller on rejection.
-        window_seconds: Counter lifetime, or None to read only.
+        checks: The limits, in the order they are judged.
 
     Returns:
-        None. Raises HTTPException 429 when the limit is reached, or
-        503 when the counter store is unreachable.
+        None. Raises HTTPException 429 when a limit is reached, or 503
+        when the counter store is unreachable.
     """
     try:
-        if window_seconds is None:
-            exceeded = counters.read(_redis_settings, key) >= limit
-        else:
-            exceeded = (
-                counters.increment(_redis_settings, key, window_seconds) > limit
-            )
+        values = counters.run_counter_calls(
+            _redis_settings,
+            [CounterCall(check.key, check.window_seconds) for check in checks],
+        )
     except redis.RedisError:
         # the broker is this same Redis, so the run could not be
         # queued either — fail closed with the broker's own status
         logger.warning('Rate limit store unavailable', exc_info=True)
-        raise HTTPException(status_code=503, detail=_UNAVAILABLE)
+        raise HTTPException(status_code=503, detail=UNAVAILABLE_MESSAGE)
 
-    if exceeded:
-        logger.info(f'🚦 ratelimit key={key} limit={limit} rejected=true')
-        raise HTTPException(status_code=429, detail=message)
+    for check, value in zip(checks, values):
+        # a counted request is over once it passes the limit, a read
+        # counter once it reaches it
+        exceeded = (
+            value > check.limit
+            if check.window_seconds is not None
+            else value >= check.limit
+        )
+        if exceeded:
+            logger.info(
+                f'🚦 ratelimit key={check.key} limit={check.limit} '
+                'rejected=true'
+            )
+            raise HTTPException(status_code=429, detail=check.message)
 
 
-def count_daily(key: str, limit: int) -> None:
+def count_daily(caps: list[tuple[str, int]]) -> None:
     """
-    Increment a daily counter and log as it approaches its cap.
+    Increment daily counters and log each as it approaches its cap.
 
-    Logs at half the cap and again at the cap. Never rejects: an
-    unreachable store is logged and skipped.
+    Counts all of them in one round trip to Redis. Logs at half the cap
+    and again at the cap. Never rejects: an unreachable store is logged
+    and skipped.
 
     Args:
-        key: Daily counter key.
-        limit: Cap the counter is logged against.
+        caps: Each daily counter key with the cap it is logged against.
 
     Returns:
         None.
     """
+    window_seconds = seconds_until_utc_midnight()
     try:
-        count = counters.increment(
-            _redis_settings, key, seconds_until_utc_midnight()
+        counts = counters.run_counter_calls(
+            _redis_settings,
+            [CounterCall(key, window_seconds) for key, _ in caps],
         )
     except redis.RedisError:
-        logger.warning(f'Could not count run against {key}', exc_info=True)
+        logger.warning('Could not count the run', exc_info=True)
         return
 
-    if count >= limit:
-        logger.warning(
-            f'🚨 ratelimit key={key} count={count} limit={limit} exhausted=true'
-        )
-    elif count >= limit / 2:
-        logger.warning(f'🚨 ratelimit key={key} count={count} limit={limit}')
+    for (key, limit), count in zip(caps, counts):
+        if count >= limit:
+            logger.warning(
+                f'🚨 ratelimit key={key} count={count} limit={limit} '
+                'exhausted=true'
+            )
+        elif count >= limit / 2:
+            logger.warning(
+                f'🚨 ratelimit key={key} count={count} limit={limit}'
+            )

@@ -1,5 +1,7 @@
 import logging
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Literal
 
@@ -28,6 +30,7 @@ from solantis_mvp.api.constants import (
 from solantis_mvp.api.guards import (
     enqueue_guard,
     record_run,
+    release_enqueue_lock_quietly,
     require_browser_origin,
     require_ip_burst_limits,
     resolve_known_user,
@@ -86,148 +89,206 @@ class ResultResponse(BaseModel):
     events: list[RunEvent] = []
 
 
-@router.post(
-    '/enqueue', status_code=202
-)  # 202: request is valid, async work will be done
-def enqueue_task(
-    request: Request,
-    response: Response,
-    target_file: UploadFile = File(...),
-    source_files: list[UploadFile] = File(default=[]),
-    # runs before this handler: rejects non-browser and rate-limited
-    # callers, then returns the user id to attribute the run to
-    user_id: str = Depends(enqueue_guard),
-) -> EnqueueResponse:
+def _measure_ms(since: float) -> tuple[int, float]:
+    """Measure the milliseconds since a perf_counter reading.
+
+    Args:
+        since: The earlier time.perf_counter() reading.
+
+    Returns:
+        The elapsed milliseconds, rounded, and the new reading, from which
+        the next part is measured.
     """
-    Receives uploaded files from the user (multipart/form-data),
-    validates them, uploads them to S3, and enqueues the Celery run.
+    now = time.perf_counter()
+    elapsed_ms = round((now - since) * 1000)
+    return elapsed_ms, now
+
+
+def _wake_workers_quietly() -> None:
+    """Start the ECS workers if they are idle, logging a failure.
+
+    Returns:
+        None.
     """
-    # generate a unique run id before sending the task for tracability
-    run_id = str(uuid.uuid4())
-
-    # define a timestamp to use for unique filenames
-    timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-
-    if len(source_files) > MAX_SOURCE_FILES:
-        raise HTTPException(
-            status_code=400,  # bad request
-            detail=(
-                f'Too many source files. Please upload at most '
-                f'{MAX_SOURCE_FILES}.'
-            ),
-        )
-
-    # validate uploaded target file
-    validate_uploaded_file(
-        upload_file=target_file,
-        allowed_exts=TARGET_EXTENSIONS,
-        max_size=MAX_TARGET_SIZE_BYTES,
-    )
-    # validate uploaded source files
-    for source_file in source_files:
-        validate_uploaded_file(
-            upload_file=source_file,
-            allowed_exts=SOURCE_EXTENSIONS,
-            max_size=MAX_SOURCE_SIZE_BYTES,
-        )
-    # the checks above look at each file alone; this one compares the
-    # sources with each other: no two may share a name or their data
-    reject_duplicate_sources(source_files)
-
-    try:
-        # upload target file to S3
-        target_uri = upload_raw_to_s3(
-            upload_file=target_file,
-            bucket=app_settings.aws_data_bucket,
-            kind='target',
-            run_id=run_id,
-            timestamp=timestamp,
-            user_id=user_id,
-        )
-    except StorageError:
-        raise HTTPException(
-            # service unavailable
-            status_code=503,
-            detail='Failed to upload target file to storage',
-        )
-
-    try:
-        # upload source files to S3
-        source_uris = [
-            upload_raw_to_s3(
-                upload_file=src,
-                bucket=app_settings.aws_data_bucket,
-                kind='source',
-                run_id=run_id,
-                timestamp=timestamp,
-                user_id=user_id,
-            )
-            for src in source_files
-        ]
-    except StorageError:
-        raise HTTPException(
-            # service unavailable
-            status_code=503,
-            detail='Failed to upload source file(s) to storage',
-        )
-
-    # save who started the run before it is queued, so only they can poll
-    # its events and result; without an owner the run is not started
-    try:
-        run_owners.write_run_owner(run_id, user_id)
-    # a wrong Redis password or config is our error and fails every request
-    # until fixed; caught first since it subclasses ConnectionError
-    except redis.AuthenticationError as error:
-        logger.error('🚨 run owner not saved run_id=%s error=%r', run_id, error)
-        raise HTTPException(status_code=500, detail='Internal server error')
-    # Redis unreachable, too slow, full or read-only: temporary, so the
-    # user can submit again
-    except redis.RedisError as error:
-        logger.warning(
-            '⚠️ run owner not saved run_id=%s error=%r', run_id, error
-        )
-        raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
-
-    # scale up ECS workers if at 0 — non-blocking, task is queued
-    # in Redis immediately regardless of whether workers are running
     try:
         # only scales up if running in prod, otherwise does nothing
         ensure_workers_running()
     except Exception:
         logger.warning('ECS scale-up failed', exc_info=True)
 
+
+@router.post(
+    '/enqueue', status_code=202
+)  # 202: request is valid, async work will be done
+def enqueue_task(
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    target_file: UploadFile = File(...),
+    source_files: list[UploadFile] = File(default=[]),
+    # runs before this handler: rejects non-browser and rate-limited
+    # callers and a second run, then returns the user id to attribute the
+    # run to, with the user's enqueue lock held
+    user_id: str = Depends(enqueue_guard),
+) -> EnqueueResponse:
+    """
+    Receives uploaded files from the user (multipart/form-data),
+    validates them, uploads them to S3, and enqueues the Celery run.
+
+    Logs the milliseconds of each part of the request in one line. The
+    user's enqueue lock is freed when the run is not queued, so the user
+    can send the files again at once.
+    """
+    handler_start = time.perf_counter()
+    clock = handler_start
+    # the milliseconds of each part, in the order they run
+    part_ms = {'guard': request.state.guard_ms}
+
+    # generate a unique run id before sending the task for tracability
+    run_id = str(uuid.uuid4())
+
+    # define a timestamp to use for unique filenames
+    timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
+
     try:
-        r = celery_app.send_task(
-            'run_fill_graph',
-            # build the input state to pass to the graph
-            kwargs={
-                'input_state': {
-                    'user_id': user_id,  # from solantis_user cookie
-                    'target_uri': target_uri,  # target file URI
-                    'source_uris': source_uris,  # list of source file URIs
-                }
-            },
-            task_id=run_id,  # use run_id as task_id for tracability
+        if len(source_files) > MAX_SOURCE_FILES:
+            raise HTTPException(
+                status_code=400,  # bad request
+                detail=(
+                    f'Too many source files. Please upload at most '
+                    f'{MAX_SOURCE_FILES}.'
+                ),
+            )
+
+        # validate uploaded target file
+        validate_uploaded_file(
+            upload_file=target_file,
+            allowed_exts=TARGET_EXTENSIONS,
+            max_size=MAX_TARGET_SIZE_BYTES,
         )
+        # validate uploaded source files
+        for source_file in source_files:
+            validate_uploaded_file(
+                upload_file=source_file,
+                allowed_exts=SOURCE_EXTENSIONS,
+                max_size=MAX_SOURCE_SIZE_BYTES,
+            )
+        # the checks above look at each file alone; this one compares the
+        # sources with each other: no two may share a name or their data
+        reject_duplicate_sources(source_files)
+        part_ms['validate'], clock = _measure_ms(clock)
 
-        # count the queued run against the per-user, per-IP and
-        # global daily caps
-        record_run(request=request, user_id=user_id)
+        # upload the target and source files to S3 at the same time, one
+        # thread each
+        with ThreadPoolExecutor(max_workers=1 + len(source_files)) as pool:
+            target_upload = pool.submit(
+                upload_raw_to_s3,
+                upload_file=target_file,
+                bucket=app_settings.aws_data_bucket,
+                kind='target',
+                run_id=run_id,
+                timestamp=timestamp,
+                user_id=user_id,
+            )
+            source_uploads = [
+                pool.submit(
+                    upload_raw_to_s3,
+                    upload_file=source_file,
+                    bucket=app_settings.aws_data_bucket,
+                    kind='source',
+                    run_id=run_id,
+                    timestamp=timestamp,
+                    user_id=user_id,
+                )
+                for source_file in source_files
+            ]
+        try:
+            target_uri = target_upload.result()
+        except StorageError:
+            raise HTTPException(
+                # service unavailable
+                status_code=503,
+                detail='Failed to upload target file to storage',
+            )
+        try:
+            source_uris = [upload.result() for upload in source_uploads]
+        except StorageError:
+            raise HTTPException(
+                # service unavailable
+                status_code=503,
+                detail='Failed to upload source file(s) to storage',
+            )
+        part_ms['s3'], clock = _measure_ms(clock)
 
-        # before returning, add no-cache headers to avoid caching task id
-        response.headers['Cache-Control'] = (
-            'no-cache, no-store, must-revalidate'
-        )
-        response.headers['Pragma'] = 'no-cache'
-        response.headers['Expires'] = '0'
+        # save who started the run before it is queued, so only they can
+        # poll its events and result; without an owner the run is not
+        # started
+        try:
+            run_owners.write_run_owner(run_id, user_id)
+        # a wrong Redis password or config is our error and fails every
+        # request until fixed; caught first since it subclasses
+        # ConnectionError
+        except redis.AuthenticationError as error:
+            logger.error(
+                '🚨 run owner not saved run_id=%s error=%r', run_id, error
+            )
+            raise HTTPException(status_code=500, detail='Internal server error')
+        # Redis unreachable, too slow, full or read-only: temporary, so the
+        # user can submit again
+        except redis.RedisError as error:
+            logger.warning(
+                '⚠️ run owner not saved run_id=%s error=%r', run_id, error
+            )
+            raise HTTPException(status_code=503, detail=_REDIS_UNAVAILABLE)
+        part_ms['owner'], clock = _measure_ms(clock)
 
-        return EnqueueResponse(task_id=r.task_id)
-    # Redis down, tell caller to try again, temporarily unavailable
-    except OperationalError:
-        raise HTTPException(status_code=503, detail='Broker unavailable')
-    # for everything else, raise 500
+        try:
+            queued_task = celery_app.send_task(
+                'run_fill_graph',
+                # build the input state to pass to the graph
+                kwargs={
+                    'input_state': {
+                        'user_id': user_id,  # from solantis_user cookie
+                        'target_uri': target_uri,  # target file URI
+                        'source_uris': source_uris,  # source file URIs
+                    }
+                },
+                task_id=run_id,  # use run_id as task_id for tracability
+            )
+        # Redis down, tell caller to try again, temporarily unavailable
+        except OperationalError:
+            raise HTTPException(status_code=503, detail='Broker unavailable')
+        # for everything else, raise 500
+        except Exception:
+            raise HTTPException(status_code=500, detail='Internal server error')
+        part_ms['queue'], clock = _measure_ms(clock)
+    # the run is not queued, so the user may send the files again at once
     except Exception:
-        raise HTTPException(status_code=500, detail='Internal server error')
+        release_enqueue_lock_quietly(user_id)
+        raise
+
+    # count the queued run against the per-user, per-IP and global daily
+    # caps; the lock stays until it expires, so a click while the page
+    # changes to planning starts no second run
+    record_run(request=request, user_id=user_id)
+    part_ms['record'], clock = _measure_ms(clock)
+
+    # scale up the ECS workers if at 0, after the response is sent; opening
+    # the upload page already wakes them, so this only covers workers that
+    # stopped while the page was open
+    background_tasks.add_task(_wake_workers_quietly)
+
+    # before returning, add no-cache headers to avoid caching task id
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['Expires'] = '0'
+
+    handler_ms, _ = _measure_ms(handler_start)
+    parts_text = ' '.join(f'{part}={ms}' for part, ms in part_ms.items())
+    logger.info(
+        f'⏱️ [enqueue] {parts_text} total={part_ms["guard"] + handler_ms} ms'
+    )
+    return EnqueueResponse(task_id=queued_task.task_id)
 
 
 @router.post(
