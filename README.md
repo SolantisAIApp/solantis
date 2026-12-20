@@ -25,7 +25,7 @@ Agents and analytics act on single records, and a guessed value in a record is a
 
 ## Evaluation
 
-Every release runs each test dataset 3 times through [solantis-evals](https://github.com/SolantisAIApp/solantis-evals), which compares the filled table with checked ground truth cell by cell. The release check then says GO or NO-GO from fixed thresholds, in every column of every run: no invented values, no original value changed, at least 85% of fills correct and at least 70% of fillable cells filled correctly, and at most $2 a run.
+Every release runs each test dataset 3 times through [solantis-evals](https://github.com/SolantisAIApp/solantis-evals), which compares the filled table with checked ground truth cell by cell. The release check then says GO or NO-GO from fixed thresholds, in every column of every run: no invented values, no original value changed, at least 85% of fills correct and at least 70% of fillable cells filled correctly. Each run costs at most $2.
 
 - **Configure:** the test datasets, the runs per dataset and the score thresholds live in `backend/evals/config.yaml`, and the release check's own thresholds in `backend/evals/release_thresholds.yaml`.
 - **Run:** from `backend/`, `poetry run python evals/run_evaluation.py`, with `--release` for the GO or NO-GO. See [Running the evals](./backend/README.md#running-the-evals).
