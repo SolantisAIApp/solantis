@@ -19,7 +19,9 @@ env:
   ECS_SERVICE: horizonapp-staging-api-service
   CONTAINER_NAME: api
   STAGING_API_HOSTNAME: api-staging.solantis.app
-  STAGING_API_TARGET_GROUP_ARN: arn:aws:elasticloadbalancing:us-east-1:158040762597:targetgroup/horizonapp-staging-api-tg/d75214d671bf3a7a
+  # Set via GitHub repo secrets, masked in the public logs:
+  # - STAGING_API_TARGET_GROUP_ARN, STAGING_ALB_SUBNETS (space-separated) and
+  #   STAGING_ALB_SECURITY_GROUPS, read by the ALB step
   # Set via GitHub repo variables:
   # - STAGING_API_SHUTDOWN_AFTER_DEPLOY (true/false)
   # - STAGING_API_SHUTDOWN_DELAY_MINUTES (number of minutes to wait before
@@ -100,7 +102,9 @@ jobs:
       - name: Create ALB and configure HTTPS, HTTP redirect, Route 53
         env:
           STAGING_API_HOSTNAME: ${{ env.STAGING_API_HOSTNAME }}
-          STAGING_API_TARGET_GROUP_ARN: ${{ env.STAGING_API_TARGET_GROUP_ARN }}
+          STAGING_API_TARGET_GROUP_ARN: ${{ secrets.STAGING_API_TARGET_GROUP_ARN }}
+          ALB_SUBNETS: ${{ secrets.STAGING_ALB_SUBNETS }}
+          ALB_SECURITY_GROUPS: ${{ secrets.STAGING_ALB_SECURITY_GROUPS }}
           MGMT_AWS_ACCESS_KEY_ID: ${{ secrets.MGMT_AWS_ACCESS_KEY_ID }}
           MGMT_AWS_SECRET_ACCESS_KEY: ${{ secrets.MGMT_AWS_SECRET_ACCESS_KEY }}
         run: bash .github/scripts/configure-staging-api-alb.sh
