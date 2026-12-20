@@ -19,6 +19,7 @@ from solantis_mvp.worker.nodes.graph_output_handler import (
 from solantis_mvp.worker.nodes.load_null_profiler import load_null_profiler
 from solantis_mvp.worker.nodes.profiler import profiler
 from solantis_mvp.worker.nodes.sampler import sampler
+from solantis_mvp.worker.nodes.translator import result_translator
 from solantis_mvp.worker.schemas.state import (
     FillGraphState,
     PipelineBuilderState,
@@ -51,6 +52,8 @@ def build_fill_graph(
 
     # postprocessing
     builder.add_node('confidence_scorer', confidence_scorer)
+    # writes the result summary from the facts of the finished run
+    builder.add_node('result_translator', result_translator)
     builder.add_node('graph_output_handler', graph_output_handler)
 
     builder.set_entry_point('load_null_profiler')
@@ -79,7 +82,8 @@ def build_fill_graph(
             'graph_output_handler': 'graph_output_handler',
         },
     )
-    builder.add_edge('confidence_scorer', 'graph_output_handler')
+    builder.add_edge('confidence_scorer', 'result_translator')
+    builder.add_edge('result_translator', 'graph_output_handler')
     builder.add_edge('graph_output_handler', END)
 
     # the checkpointer only loads back the classes declared in the graph state

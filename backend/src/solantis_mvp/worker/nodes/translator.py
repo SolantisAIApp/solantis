@@ -1,10 +1,11 @@
-"""Translator node: writes the user-facing version of the plan."""
+"""Translator nodes: the plan review and the result summary the user reads."""
 
 import json
 import logging
 import time
 from typing import Any, cast
 
+import polars as pl
 from celery.exceptions import SoftTimeLimitExceeded
 from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
@@ -17,15 +18,30 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     measure_node_runtime,
     record_llm_call,
 )
-from solantis_mvp.worker.helpers.llm_config import get_translator_llm
+from solantis_mvp.worker.helpers.llm_config import (
+    get_summary_llm,
+    get_translator_llm,
+)
+from solantis_mvp.worker.helpers.output_data import (
+    SOLANTIS_COLS,
+    build_run_stats,
+)
 from solantis_mvp.worker.helpers.plan_review import (
     build_column_fills,
     build_plan_facts,
+    build_result_facts,
+    build_result_summary_md,
     replace_source_handles,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
+from solantis_mvp.worker.schemas.state import (
+    FillGraphState,
+    GraphError,
+    PipelineBuilderState,
+)
 from solantis_mvp.worker.schemas.user_plan import (
+    ResultSummaryDraft,
+    ResultTextFacts,
     UserPlan,
     UserPlanDraft,
     UserPlanLeftEmpty,
@@ -39,8 +55,8 @@ log = logging.getLogger('solantis.graph')
 MAX_DRAFT_ATTEMPTS = 2
 
 
-@measure_node_runtime('translator')
-def translator(state: PipelineBuilderState) -> dict:
+@measure_node_runtime('plan_translator')
+def plan_translator(state: PipelineBuilderState) -> dict:
     """Translate the pending plan into the user-facing plan.
 
     Reads: pending_plan, missing_value_report, sources_metadata
@@ -57,7 +73,7 @@ def translator(state: PipelineBuilderState) -> dict:
         raise ValueError('pending_plan and missing_value_report required')
     plan = state.pending_plan
     sources_metadata = state.sources_metadata or []
-    add_run_event(state.run_id, 'plan_translating', 'translator', {})
+    add_run_event(state.run_id, 'plan_translating', 'plan_translator', {})
 
     # --- 1. Build the context pieces the LLM gets: the plan facts and the
     # plan
@@ -125,12 +141,12 @@ def translator(state: PipelineBuilderState) -> dict:
         except SoftTimeLimitExceeded:
             raise
         except Exception as exc:
-            log.exception('⚠️ [translator] LLM call failed')
+            log.exception('⚠️ [plan_translator] LLM call failed')
             return {
                 'error': GraphError(
                     error_type='planning_failure',
-                    source_node='translator',
-                    reason=f'translator LLM call failed: {exc}',
+                    source_node='plan_translator',
+                    reason=f'plan_translator LLM call failed: {exc}',
                 )
             }
         call_seconds = time.monotonic() - call_started
@@ -139,9 +155,11 @@ def translator(state: PipelineBuilderState) -> dict:
         # tokens
         if response.usage_metadata:
             model = response.response_metadata.get('model_name', '')
-            cost = record_llm_call('translator', model, response.usage_metadata)
+            cost = record_llm_call(
+                'plan_translator', model, response.usage_metadata
+            )
             log.info(
-                '🗣️ [translator] attempt=%d model=%s seconds=%.1f usage=%s '
+                '🗣️ [plan_translator] attempt=%d model=%s seconds=%.1f usage=%s '
                 'cost=%s',
                 attempt,
                 model,
@@ -156,22 +174,23 @@ def translator(state: PipelineBuilderState) -> dict:
         if parsing_error is not None:
             if attempt == MAX_DRAFT_ATTEMPTS:
                 log.error(
-                    '⚠️ [translator] answer still does not match the schema '
+                    '⚠️ [plan_translator] answer still does not match the '
+                    'schema '
                     'after the retry: %s',
                     parsing_error,
                 )
                 return {
                     'error': GraphError(
                         error_type='planning_failure',
-                        source_node='translator',
+                        source_node='plan_translator',
                         reason=(
-                            'translator answer did not match the schema: '
+                            'plan_translator answer did not match the schema: '
                             f'{parsing_error}'
                         ),
                     )
                 }
             log.warning(
-                '⚠️ [translator] answer does not match the schema: %s',
+                '⚠️ [plan_translator] answer does not match the schema: %s',
                 parsing_error,
             )
             # retries left, so the LLM gets its own answer back with the error
@@ -211,13 +230,15 @@ def translator(state: PipelineBuilderState) -> dict:
                 # facts below, and the user plan carries a notice
                 wording_may_be_off = True
                 log.warning(
-                    '⚠️ [translator] draft still fails its checks after the '
+                    '⚠️ [plan_translator] draft still fails its checks after '
+                    'the '
                     'retry: %s',
                     problems,
                 )
                 break
             log.warning(
-                '⚠️ [translator] draft fails its checks attempt=%d, retrying: '
+                '⚠️ [plan_translator] draft fails its checks attempt=%d, '
+                'retrying: '
                 '%s',
                 attempt,
                 problems,
@@ -380,3 +401,167 @@ def translator(state: PipelineBuilderState) -> dict:
             wording_may_be_off=wording_may_be_off,
         )
     }
+
+
+@measure_node_runtime('result_translator')
+def result_translator(state: FillGraphState) -> dict:
+    """Write the result summary of the finished run.
+
+    Code counts the facts from the scored dataset and the run's state, and
+    writes the summary. The summary LLM is called only when a step failed
+    or a column has no step, to put the error and the reason in everyday
+    words. When its call fails, the summary keeps code's text, so the run
+    never fails because of the summary.
+
+    Args:
+        state: The fill graph's state after the confidence scorer.
+
+    Returns:
+        {'text_summary_md': the summary as markdown}
+    """
+    if state.scoring_result is None or state.plan is None:
+        raise ValueError(
+            'scoring_result and plan are required for result_translator'
+        )
+    if state.missing_value_report is None:
+        raise ValueError(
+            'missing_value_report is required for result_translator '
+            '(set by load_null_profiler)'
+        )
+    sources_metadata = state.sources_metadata or []
+
+    # --- 1. Count the facts of the run; a run whose facts can't be counted
+    # still finishes, without a summary
+    try:
+        scored_df = pl.read_parquet(state.scoring_result.scored_dataset_uri)
+        run_stats = build_run_stats(
+            full_df=scored_df, sources_metadata=sources_metadata
+        )
+        facts = build_result_facts(
+            plan=state.plan,
+            user_plan=state.user_plan,
+            step_statuses=state.step_statuses,
+            uncommitted_fills=state.uncommitted_fills,
+            report=state.missing_value_report,
+            scored_df=scored_df,
+            run_stats=run_stats,
+            sources_metadata=sources_metadata,
+        )
+        column_names = [
+            column
+            for column in scored_df.columns
+            if column not in SOLANTIS_COLS
+        ]
+    # the graph task's time limit ends the run as stopped, not as a failure
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception:
+        log.exception(
+            '🧾 [result_translator] ❌ result facts failed, no summary written'
+        )
+        return {'text_summary_md': None}
+
+    # --- 2. Get the lines that need language from the LLM, only when there
+    # are any; a line it leaves out or blank keeps code's text
+    text_facts = ResultTextFacts(
+        failed_steps=[step for step in facts.steps if step.status == 'failed'],
+        no_step_columns=[
+            entry
+            for entry in facts.left_empty
+            if any(
+                cause.cause == 'no step fills the column'
+                for cause in entry.causes
+            )
+        ],
+    )
+    problems: dict[str, str] = {}
+    no_step_reasons: dict[str, str] = {}
+    if text_facts.failed_steps or text_facts.no_step_columns:
+        problems, no_step_reasons = write_result_texts(text_facts)
+
+    # --- 3. Write the summary
+    text_summary_md = build_result_summary_md(
+        facts, column_names, problems, no_step_reasons
+    )
+    log.info('🧾 [result_translator] ✅ summary written')
+    return {'text_summary_md': text_summary_md}
+
+
+def write_result_texts(
+    text_facts: ResultTextFacts,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Ask the summary LLM for the problem of each failed step and the
+    reason of each column no step fills, in everyday words.
+
+    Args:
+        text_facts: The failed steps and the columns no step fills.
+
+    Returns:
+        The problems by step id and the reasons by left-empty id; both
+        empty when the call fails.
+    """
+    problems: dict[str, str] = {}
+    no_step_reasons: dict[str, str] = {}
+    system_key = (
+        f'v{settings.translator_result_summary_system_prompt_version}'
+        '_translator_result_summary_system'
+    )
+    user_key = (
+        f'v{settings.translator_result_summary_user_prompt_version}'
+        '_translator_result_summary_user'
+    )
+    messages = build_prompt_messages(
+        prompt_ids=[system_key, user_key],
+        values_by_prompt={
+            user_key: {
+                # counts with thousands separators, e.g. "10,929"
+                'result_facts_json': text_facts.model_dump_json(indent=2),
+            }
+        },
+    )
+    try:
+        llm = get_summary_llm().with_structured_output(
+            ResultSummaryDraft, method='json_schema', include_raw=True
+        )
+        call_started = time.monotonic()
+        # with include_raw=True the reply is always a dict with the keys
+        # raw, parsed and parsing_error
+        output = cast(dict[str, Any], llm.invoke(messages))
+        response = output['raw']
+        if response.usage_metadata:
+            model = response.response_metadata.get('model_name', '')
+            cost = record_llm_call('summary', model, response.usage_metadata)
+            log.info(
+                '🧾 [result_translator] model=%s seconds=%.1f cost=%s',
+                model,
+                time.monotonic() - call_started,
+                format_cost(cost),
+            )
+        draft = output['parsed']
+        if output['parsing_error'] is not None or draft is None:
+            raise ValueError(
+                f'answer does not match the schema: {output["parsing_error"]}'
+            )
+        failed_ids = {step.step_id for step in text_facts.failed_steps}
+        no_step_ids = {
+            entry.left_empty_id for entry in text_facts.no_step_columns
+        }
+        for step_draft in draft.failed_steps:
+            if step_draft.step_id in failed_ids and step_draft.problem.strip():
+                problems[step_draft.step_id] = step_draft.problem.strip()
+        for entry_draft in draft.no_step_columns:
+            if (
+                entry_draft.left_empty_id in no_step_ids
+                and entry_draft.reason.strip()
+            ):
+                no_step_reasons[entry_draft.left_empty_id] = (
+                    entry_draft.reason.strip()
+                )
+    # the graph task's time limit ends the run as stopped, not as a failure
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception:
+        log.exception(
+            "🧾 [result_translator] ❌ LLM call failed, keeping code's text"
+        )
+    return problems, no_step_reasons

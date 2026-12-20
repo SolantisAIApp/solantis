@@ -8,7 +8,7 @@ from solantis_mvp.worker.nodes.notebook_scaffolder import notebook_scaffolder
 from solantis_mvp.worker.nodes.operator_executor import operator_executor
 from solantis_mvp.worker.nodes.planner import planner
 from solantis_mvp.worker.nodes.step_dispatcher import step_dispatcher
-from solantis_mvp.worker.nodes.translator import translator
+from solantis_mvp.worker.nodes.translator import plan_translator
 from solantis_mvp.worker.schemas.state import PipelineBuilderState
 
 
@@ -21,7 +21,7 @@ def build_pipeline_builder() -> Runnable:
     builder = StateGraph(PipelineBuilderState)
     builder.add_node('planner', planner)
     # writes the user-facing plan the gate shows
-    builder.add_node('translator', translator)
+    builder.add_node('plan_translator', plan_translator)
     builder.add_node('human_gate_handler', human_gate_handler)
     # step_dispatcher returns a Command with routing baked in — declare
     # its possible destinations so LangGraph can validate edges
@@ -58,9 +58,9 @@ def build_pipeline_builder() -> Runnable:
     builder.set_entry_point('planner')
     builder.add_conditional_edges(
         'planner',
-        route_on_error('translator'),
+        route_on_error('plan_translator'),
         {
-            'translator': 'translator',  # in case of success
+            'plan_translator': 'plan_translator',  # in case of success
             '__end__': END,  # in case of error
         },
     )
@@ -68,7 +68,7 @@ def build_pipeline_builder() -> Runnable:
     # "nothing to fill" final response carrying the user plan's left-empty
     # reasons, so no plan that fills nothing is ever approved
     builder.add_conditional_edges(
-        'translator',
+        'plan_translator',
         route_on_error('human_gate_handler'),
         {
             'human_gate_handler': 'human_gate_handler',  # in case of success

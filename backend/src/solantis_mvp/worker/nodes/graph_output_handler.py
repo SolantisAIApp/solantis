@@ -17,7 +17,6 @@ from solantis_mvp.worker.helpers.cost_and_runtime import measure_node_runtime
 from solantis_mvp.worker.helpers.output_data import (
     build_preview_data,
     build_run_stats,
-    build_text_summary_md,
     drop_solantis_cols,
     sample_to_preview,
     validate_recovery_output_quality,
@@ -249,15 +248,8 @@ def graph_output_handler(state: FillGraphState) -> dict:
         folder='outputs',
     )
 
-    # Build text summary markdown for UI: dataset understanding, the fill
-    # steps with the steps not completed, run stats sentences
-    text_summary_md = build_text_summary_md(
-        plan=state.plan,
-        run_stats=run_stats,
-        uncommitted_fills=state.uncommitted_fills,
-        step_statuses=state.step_statuses,
-        sources_metadata=sources_metadata,
-    )
+    # the result summary result_translator wrote
+    text_summary_md = state.text_summary_md
 
     # Persist text summary markdown to S3
     if text_summary_md:

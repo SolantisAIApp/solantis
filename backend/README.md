@@ -371,12 +371,21 @@ Fill graph:
 - **profiler**: Builds the dataset profile and names the user's sources
 - **sampler**: Aligns dtypes and samples the dataset for the planner
 - **pipeline_builder**: The subgraph below
-- **confidence_scorer**: Scores each filled value and adds provenance
+- **confidence_scorer**: Scores each filled value and adds provenance. A
+  value copied, joined or calculated from the user's own files gets the
+  type check only. A web value also gets the range, known-value and length
+  checks, which lower its confidence when it is unusual for its column.
+- **result_translator**: Writes the result summary. Code counts what each
+  step filled and why values stay empty, from the scored dataset and the
+  run's state, and writes the whole summary. The summary LLM is called only
+  when a step failed or a column has no step, to put the error and the
+  planner's reason in everyday words; when the call fails, code's text stays
 - **graph_output_handler**: Builds the user-facing result and output files
 
 Pipeline builder subgraph:
 
 - **planner**: Plans the recovery steps
+- **plan_translator**: Writes the plan the user reviews
 - **human_gate_handler**: Pauses the run until the user approves the plan
 - **step_dispatcher**: Dispatches ready steps and folds their output back
   into the running dataset

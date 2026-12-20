@@ -655,6 +655,16 @@ def build_signals_and_postprocess_struct(
     #  user feedback on similar fills).
     signal_scores: dict[str, dict[int, CellSignals]] = {}
 
+    # the handles of the target and of every uploaded file. A value taken
+    # from them by a copy, join or formula is exact, so being unusual for
+    # its column says nothing about it and the column checks below skip it
+    exact_source_handles = {TARGET_INTERNAL_HANDLE}
+    for source in sources_metadata:
+        exact_source_handles.add(source.source_handle)
+        if source.semantic_handle:
+            exact_source_handles.add(source.semantic_handle)
+    exact_source_handles.discard(PUBLIC_WEB_HANDLE)
+
     # TODO: Signal not used since misleading this way, this can not be
     # implemented correctly before we have a clear way to tell which strategy
     # was used to fill a cell, since existece in source can only be checked
@@ -851,7 +861,9 @@ def build_signals_and_postprocess_struct(
         # this is based on observed data, filled values may be out of that
         # range and still valid fills
         col_meta = target_profile.columns.get(col, {})
-        if col_meta.get('kind') == 'numeric':
+        if source_path in exact_source_handles:
+            pass
+        elif col_meta.get('kind') == 'numeric':
             lb = col_meta.get('lower_bound')
             ub = col_meta.get('upper_bound')
             if lb is not None and ub is not None:

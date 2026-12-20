@@ -126,7 +126,7 @@ class PipelineBuilderState(BaseModel):
 
     # planner writes here, human_gate_handler shows it to the user
     pending_plan: Optional[EnrichedPlan] = None
-    # translator writes the user-facing version of pending_plan here
+    # plan_translator writes the user-facing version of pending_plan here
     user_plan: Optional[UserPlan] = None
 
     # feedback on a plan for the planner's fix mode
@@ -197,6 +197,9 @@ class FillGraphState(BaseModel):
 
     # subgraph outputs (key-match writeback from PipelineBuilderState)
     plan: Optional[EnrichedPlan] = None
+    # the plan as the user reviewed it, for the step titles of the result
+    # summary
+    user_plan: Optional[UserPlan] = None
     step_statuses: Annotated[list[StepStatus], merge_step_statuses] = []
     result_dataset_uri: Optional[str] = None
     error: Optional[GraphError] = None
@@ -208,6 +211,8 @@ class FillGraphState(BaseModel):
 
     # postprocess outputs
     scoring_result: Optional[ScoringResult] = None
+    # the result summary as markdown, written by result_translator
+    text_summary_md: Optional[str] = None
     final_response: Optional[RunResult] = None
 
     @field_validator('local_raw_dataset_uri')

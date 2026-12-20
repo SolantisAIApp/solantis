@@ -11,7 +11,7 @@ RunEventType = Literal[
     'planner_reasoning',
     # the plan as far as the planner agent has written it
     'plan_draft',
-    # the translator started on the finished plan
+    # the plan translator started on the finished plan
     'plan_translating',
     # all steps of the plan with their current status, sent each time
     # step_dispatcher runs, when steps start and when they finish
@@ -58,7 +58,7 @@ class PlanDraftData(BaseModel):
 
 
 class PlanTranslatingData(BaseModel):
-    """The translator started on the finished plan."""
+    """The plan translator started on the finished plan."""
 
     model_config = ConfigDict(extra='forbid')
 

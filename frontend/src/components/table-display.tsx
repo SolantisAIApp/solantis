@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
   Popover,
@@ -19,8 +18,6 @@ import {
 } from '@/components/ui/table';
 import { ToggleBar } from '@/components/ui/toggle-bar';
 import type { CellMeta, Preview } from '@/lib/types/task-result';
-
-const ROWS_PER_PAGE = 50;
 
 /** Returns Tailwind classes for confidence badge styling */
 function confidenceBadgeClass(score: number): string {
@@ -44,7 +41,6 @@ const TableDisplay = ({
   threshold,
   toolbarStart,
 }: TableDisplayProps) => {
-  const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<'all' | 'filled'>('all');
 
   const { columns, rows } = preview.data;
@@ -87,19 +83,8 @@ const TableDisplay = ({
     hasActiveCell(originalIndex)
   );
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredRows.length / ROWS_PER_PAGE)
-  );
-  const pageRows = filteredRows.slice(
-    page * ROWS_PER_PAGE,
-    (page + 1) * ROWS_PER_PAGE
-  );
-
-  // Reset page when filter changes
   const handleFilterChange = (value: string) => {
     setFilter(value as 'all' | 'filled');
-    setPage(0);
   };
 
   return (
@@ -121,11 +106,11 @@ const TableDisplay = ({
         />
       </div>
 
-      {/* the table scrolls sideways inside itself, the page scrolls up and
-          down */}
+      {/* the table scrolls inside its box, which fits in the window under
+          the confidence slider */}
       <ScrollFade
         aria-label='Preview of your filled dataset'
-        className='mt-3.5 overflow-y-hidden rounded-lg border border-border'
+        className='mt-3.5 max-h-[45vh] min-h-[200px] overflow-y-auto rounded-lg border border-border'
       >
         <Table>
           <TableHeader>
@@ -136,7 +121,7 @@ const TableDisplay = ({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {pageRows.map(({ row, originalIndex }, rowIdx) => {
+            {filteredRows.map(({ row, originalIndex }, rowIdx) => {
               const rowMeta = cellMeta[String(originalIndex)];
 
               return (
@@ -208,30 +193,9 @@ const TableDisplay = ({
         </Table>
       </ScrollFade>
 
-      <div className='mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted-foreground sm:text-sm'>
-        <span>
-          {filteredRows.length} {filter === 'filled' ? 'filled' : 'preview'}{' '}
-          rows · page {page + 1} of {totalPages}
-        </span>
-        <div className='flex gap-1.5'>
-          <Button
-            variant='outline'
-            size='sm'
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-            disabled={page === 0}
-          >
-            Previous
-          </Button>
-          <Button
-            variant='outline'
-            size='sm'
-            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-            disabled={page >= totalPages - 1}
-          >
-            Next
-          </Button>
-        </div>
-      </div>
+      <p className='mt-3 text-[12.5px] text-muted-foreground sm:text-sm'>
+        {filteredRows.length} {filter === 'filled' ? 'filled' : 'preview'} rows
+      </p>
     </div>
   );
 };

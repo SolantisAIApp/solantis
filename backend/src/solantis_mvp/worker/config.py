@@ -33,20 +33,14 @@ class WorkerSettings(BaseSettings):
     engineer_operator_fix_user_prompt_version: str = Field(
         alias='ENGINEER_OPERATOR_FIX_USER_PROMPT_VERSION',
     )
-    # the text summary's step list and its Dataset Understanding section
-    step_summary_system_prompt_version: str = Field(
-        alias='STEP_SUMMARY_SYSTEM_PROMPT_VERSION',
+    # the result summary's detail lines, from the facts of the finished run
+    translator_result_summary_system_prompt_version: str = Field(
+        alias='TRANSLATOR_RESULT_SUMMARY_SYSTEM_PROMPT_VERSION',
     )
-    step_summary_user_prompt_version: str = Field(
-        alias='STEP_SUMMARY_USER_PROMPT_VERSION',
+    translator_result_summary_user_prompt_version: str = Field(
+        alias='TRANSLATOR_RESULT_SUMMARY_USER_PROMPT_VERSION',
     )
-    plan_summary_system_prompt_version: str = Field(
-        alias='PLAN_SUMMARY_SYSTEM_PROMPT_VERSION',
-    )
-    plan_summary_user_prompt_version: str = Field(
-        alias='PLAN_SUMMARY_USER_PROMPT_VERSION',
-    )
-    # the translator's plan review, the plan in the user's version
+    # the plan translator's plan review, the plan in the user's version
     translator_plan_review_system_prompt_version: str = Field(
         alias='TRANSLATOR_PLAN_REVIEW_SYSTEM_PROMPT_VERSION',
     )

@@ -182,7 +182,7 @@ def get_judge_llm() -> ChatAnthropic:
 
 
 def get_translator_llm() -> ChatAnthropic:
-    """Get LLM configured for the translator node.
+    """Get LLM configured for the plan translator node.
 
     Raises:
         ValueError: If ANTHROPIC_API_KEY is not configured.

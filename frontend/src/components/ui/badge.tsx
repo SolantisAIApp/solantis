@@ -19,6 +19,8 @@ const badgeVariants = cva(
           'border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         ghost: '[a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         link: 'text-brand-accent underline-offset-4 [a&]:hover:underline',
+        // a quiet label next to a title, e.g. "Optional" or "Failed"
+        tag: 'rounded-md bg-muted px-1.5 text-muted-foreground sm:px-2 sm:text-[13px]',
       },
     },
     defaultVariants: {

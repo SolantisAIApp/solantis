@@ -1,9 +1,17 @@
-"""The user-facing plan and the facts code computes from the plan for it."""
+"""The user-facing plan and result summary, and the facts code computes for
+them."""
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, Field, ValidationInfo, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PlainSerializer,
+    ValidationInfo,
+    model_validator,
+)
 
+from solantis_mvp.worker.constants import UncommittedReason
 from solantis_mvp.worker.schemas.plan import Cause, WebLimit
 
 # the longest step title the draft check accepts; the field description asks
@@ -290,7 +298,7 @@ class LeftEmptyGroup(BaseModel):
 
 
 class UserPlanDraft(BaseModel):
-    """The text of the user-facing plan, as the translator writes it."""
+    """The text of the user-facing plan, as the plan translator writes it."""
 
     # --- Summary: the sentences the user reads first, one per line
     summary: list[str] = Field(
@@ -681,7 +689,7 @@ class UserPlanLeftEmpty(BaseModel):
 
 
 class UserPlan(BaseModel):
-    """The plan as the frontend shows it: the translator's text with the
+    """The plan as the frontend shows it: the plan translator's text with the
     counts from the plan facts."""
 
     summary: list[str]
@@ -696,3 +704,176 @@ class UserPlan(BaseModel):
     # True when the draft still failed its checks after the retry, then the
     # frontend shows a notice that some wording may be off
     wording_may_be_off: bool
+
+
+# ---------------------------------------------------------------------------
+# Result facts
+# ---------------------------------------------------------------------------
+
+
+def format_count(count: int) -> str:
+    """Write a count the way the user reads it.
+
+    Args:
+        count: A count of values.
+
+    Returns:
+        The count with thousands separators, e.g. "10,929".
+    """
+    count_text = f'{count:,}'
+    return count_text
+
+
+# a count that the summary LLM reads with thousands separators, so it copies
+# "10,929" and never writes "10929"
+SummaryCount = Annotated[
+    int, PlainSerializer(format_count, return_type=str, when_used='json')
+]
+
+# a step's status at the end of the run; skipped is a step that failed only
+# because a step it depends on failed
+ResultStatus = Literal['completed', 'failed', 'skipped']
+
+# why values of a column stay empty after the run: a cause the step's check
+# counted before the run, a value the merge or the confidence scorer refused,
+# or a cause only the run itself knows
+ResultCause = Union[
+    Cause,
+    UncommittedReason,
+    Literal[
+        'step failed',
+        'step did not run',
+        'no step fills the column',
+        'not recorded',
+    ],
+]
+
+
+class ResultColumnFill(BaseModel):
+    """The values one step filled in one column, still in the result."""
+
+    column: str
+    filled: SummaryCount
+    # the other steps that fill the same column from the same source, which
+    # share this count; [] for most steps
+    shared_with_steps: list[int]
+
+
+class ResultStepFacts(BaseModel):
+    """One step of the plan, as the run ended it."""
+
+    step_id: str
+    step_number: int
+    # the title the user read in plan review, or one code writes from the
+    # step's strategy and columns
+    step_title: str
+    strategy: str
+    # the source as the user knows it, e.g. "supplier_catalog.csv"
+    source_name: str
+    status: ResultStatus
+    # the line of the error that states the problem; only for a failed step
+    error_line: Optional[str]
+    # the numbers of the steps it depends on that failed or didn't run; only
+    # for a skipped step
+    failed_dependencies: list[int]
+    # the columns the step reads its values from, e.g. the inputs of a
+    # formula; [] for a web lookup
+    input_columns: list[str]
+    columns_filled: list[ResultColumnFill]
+
+
+class ResultEmptyCause(BaseModel):
+    """Values of a left-empty entry that stay empty for one cause."""
+
+    cause: ResultCause
+    count: SummaryCount
+    # the step the cause belongs to, for a step that failed, didn't run or
+    # reached a web limit
+    step_number: Optional[int] = None
+    # the words the summary gives for the cause: the reason of a web limit,
+    # or the planner's reason for a column no step fills
+    reason: Optional[str] = None
+
+
+class ResultLeftEmpty(BaseModel):
+    """The values that stay empty in one column, or in the columns of one
+    web lookup step that reached a web limit."""
+
+    # matches the LLM's detail to the entry, e.g. "empty_1"
+    left_empty_id: str
+    columns: list[str]
+    count: SummaryCount
+    # the causes, the causes the run backs first, adding up to count
+    causes: list[ResultEmptyCause]
+
+
+class ResultFacts(BaseModel):
+    """Every number and name the result summary needs, from the run."""
+
+    missing_total: SummaryCount
+    filled_total: SummaryCount
+    left_empty_total: SummaryCount
+    # the summary's first sentence, written by code
+    first_line: str
+    steps: list[ResultStepFacts]
+    # most values first
+    left_empty: list[ResultLeftEmpty]
+
+
+# ---------------------------------------------------------------------------
+# Result summary draft
+# ---------------------------------------------------------------------------
+
+
+class ResultTextFacts(BaseModel):
+    """The parts of the result facts whose text needs language: the failed
+    steps and the columns no step fills."""
+
+    failed_steps: list[ResultStepFacts]
+    no_step_columns: list[ResultLeftEmpty]
+
+
+class FailedStepDraft(BaseModel):
+    """The plain-words problem of one failed step."""
+
+    step_id: str = Field(
+        description=(
+            'The step_id from the failed_steps list in the facts, copied '
+            'exactly.'
+        )
+    )
+    problem: str = Field(
+        description=(
+            'One short sentence on what went wrong, in everyday words, from '
+            'the error_line of the step.'
+        )
+    )
+
+
+class NoStepReasonDraft(BaseModel):
+    """The plain-words reason why no step fills one column."""
+
+    left_empty_id: str = Field(
+        description=(
+            'The left_empty_id from the no_step_columns list in the facts, '
+            'copied exactly.'
+        )
+    )
+    reason: str = Field(
+        description=(
+            'At most two short sentences on why no step fills the column, '
+            'from the reason of its cause.'
+        )
+    )
+
+
+class ResultSummaryDraft(BaseModel):
+    """The lines of the result summary that need language, as the result
+    translator writes them."""
+
+    failed_steps: list[FailedStepDraft] = Field(
+        description='One entry per step in failed_steps, in their order.'
+    )
+    no_step_columns: list[NoStepReasonDraft] = Field(
+        description='One entry per entry in no_step_columns, in their order.'
+    )

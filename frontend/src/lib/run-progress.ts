@@ -16,7 +16,7 @@ export interface PlanningProgress {
   activityLines: string[];
   // the plan as far as it is written, null before writing starts
   planDraft: PlanDraft | null;
-  // true while the translator node turns the finished plan into the plan
+  // true while the plan_translator node turns the finished plan into the plan
   // the user reviews
   isPreparingReview: boolean;
 }
