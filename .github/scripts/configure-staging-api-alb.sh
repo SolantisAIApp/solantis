@@ -14,9 +14,9 @@ ROUTE53_HOSTED_ZONE_ID="${ROUTE53_HOSTED_ZONE_ID:-Z0260666GH2FS6L7AY0F}"
 MGMT_AWS_ACCESS_KEY_ID="${MGMT_AWS_ACCESS_KEY_ID:?Set MGMT_AWS_ACCESS_KEY_ID (management account)}"
 MGMT_AWS_SECRET_ACCESS_KEY="${MGMT_AWS_SECRET_ACCESS_KEY:?Set MGMT_AWS_SECRET_ACCESS_KEY (management account)}"
 
-# Defaults to staging, override via env vars for prod
-ALB_SUBNETS=(${ALB_SUBNETS:-subnet-0c07968d943e795ee subnet-0e261ad1f8e9a12d5})
-ALB_SECURITY_GROUPS=(${ALB_SECURITY_GROUPS:-sg-096a49881a619cd65})
+# Space-separated ids, from GitHub repo variables in CI and backend/.env.infra locally
+ALB_SUBNETS=(${ALB_SUBNETS:?Set ALB_SUBNETS})
+ALB_SECURITY_GROUPS=(${ALB_SECURITY_GROUPS:?Set ALB_SECURITY_GROUPS})
 
 # Strip trailing dot and optional dualstack. prefix so ELB vs Route 53 alias match.
 normalize_dns_name() {

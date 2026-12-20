@@ -89,6 +89,10 @@ The sandbox worker executes the step notebooks and SQL queries, which are
 routed to their own queue. Without it a run reaches its first step and waits
 there indefinitely with no error.
 
+The `start_api_*` and `stop_api_*` targets, which create and remove the cloud
+API's load balancer, read the target group ARNs, subnets and security groups
+from `backend/.env.infra`. Copy it from `backend/.env.infra.example`.
+
 ### Testing the API
 
 8. Send a POST request to kick off a job
