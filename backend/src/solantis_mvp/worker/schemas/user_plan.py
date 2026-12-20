@@ -776,6 +776,9 @@ class ResultStepFacts(BaseModel):
     # the numbers of the steps it depends on that failed or didn't run; only
     # for a skipped step
     failed_dependencies: list[int]
+    # the columns the step reads its values from, e.g. the inputs of a
+    # formula; [] for a web lookup
+    input_columns: list[str]
     columns_filled: list[ResultColumnFill]
 
 
@@ -822,51 +825,55 @@ class ResultFacts(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class StepDetailDraft(BaseModel):
-    """The detail line of one step under What I filled."""
+class ResultTextFacts(BaseModel):
+    """The parts of the result facts whose text needs language: the failed
+    steps and the columns no step fills."""
+
+    failed_steps: list[ResultStepFacts]
+    no_step_columns: list[ResultLeftEmpty]
+
+
+class FailedStepDraft(BaseModel):
+    """The plain-words problem of one failed step."""
 
     step_id: str = Field(
         description=(
-            'The step_id from the steps list in the result facts, copied '
+            'The step_id from the failed_steps list in the facts, copied '
             'exactly.'
         )
     )
-    detail: str = Field(
+    problem: str = Field(
         description=(
-            'One or two sentences on what the step did: how many values it '
-            'filled in which columns and where they came from, or why it '
-            'filled none.'
+            'One short sentence on what went wrong, in everyday words, from '
+            'the error_line of the step.'
         )
     )
 
 
-class LeftEmptyDetailDraft(BaseModel):
-    """The detail line of one entry under Left empty."""
+class NoStepReasonDraft(BaseModel):
+    """The plain-words reason why no step fills one column."""
 
     left_empty_id: str = Field(
         description=(
-            'The left_empty_id from the left_empty list in the result facts, '
+            'The left_empty_id from the no_step_columns list in the facts, '
             'copied exactly.'
         )
     )
-    detail: str = Field(
+    reason: str = Field(
         description=(
-            'One or two sentences on why these values stay empty, with the '
-            'count of each cause when there are several.'
+            'At most two short sentences on why no step fills the column, '
+            'from the reason of its cause.'
         )
     )
 
 
 class ResultSummaryDraft(BaseModel):
-    """The detail lines of the result summary, as the result translator
-    writes them."""
+    """The lines of the result summary that need language, as the result
+    translator writes them."""
 
-    steps: list[StepDetailDraft] = Field(
-        description='One entry per step in the result facts, in plan order.'
+    failed_steps: list[FailedStepDraft] = Field(
+        description='One entry per step in failed_steps, in their order.'
     )
-    left_empty: list[LeftEmptyDetailDraft] = Field(
-        description=(
-            'One entry per left_empty entry in the result facts, in their '
-            'order.'
-        )
+    no_step_columns: list[NoStepReasonDraft] = Field(
+        description='One entry per entry in no_step_columns, in their order.'
     )

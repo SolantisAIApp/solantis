@@ -1,4 +1,4 @@
-These are the result facts of this run. Write the detail of every step
-and of every left-empty entry.
+These are the facts of this run. Write the problem of every failed step
+and the reason of every column no step fills.
 
 {result_facts_json}

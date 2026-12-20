@@ -49,9 +49,9 @@ const markdownComponents = {
       {children}
     </p>
   ),
-  // inside a summary bullet the bold text is the bullet's title line
+  // inside a summary bullet the bold text is the bullet's title
   strong: ({ children }: { children?: ReactNode }) => (
-    <strong className='font-semibold text-foreground in-[li]:block in-[li]:font-medium'>
+    <strong className='font-semibold text-foreground in-[li]:font-medium'>
       {renderTitle(children)}
     </strong>
   ),

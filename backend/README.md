@@ -377,9 +377,9 @@ Fill graph:
   checks, which lower its confidence when it is unusual for its column.
 - **result_translator**: Writes the result summary. Code counts what each
   step filled and why values stay empty, from the scored dataset and the
-  run's state, and writes the first line, titles and counts. The summary
-  LLM writes one detail line per step and per left-empty column, with a
-  written-by-code fallback when the call fails
+  run's state, and writes the whole summary. The summary LLM is called only
+  when a step failed or a column has no step, to put the error and the
+  planner's reason in everyday words; when the call fails, code's text stays
 - **graph_output_handler**: Builds the user-facing result and output files
 
 Pipeline builder subgraph:

@@ -21,7 +21,6 @@ os.environ['LANGSMITH_TRACING'] = 'false'
 
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
-from langchain_core.messages import AIMessage  # noqa: E402
 
 from solantis_mvp.worker.helpers.cost_and_runtime import (  # noqa: E402
     find_notebook_costs,
@@ -49,11 +48,6 @@ from solantis_mvp.worker.schemas.state import (  # noqa: E402
 )
 from solantis_mvp.worker.schemas.step_execution import (  # noqa: E402
     StepStatus,
-)
-from solantis_mvp.worker.schemas.user_plan import (  # noqa: E402
-    LeftEmptyDetailDraft,
-    ResultSummaryDraft,
-    StepDetailDraft,
 )
 from solantis_mvp.worker.tools.step_checks.check_web_lookup import (  # noqa: E402
     check_web_lookup_step,
@@ -360,73 +354,27 @@ def build_scored_state(
     return state
 
 
-def build_summaries(state: FillGraphState) -> tuple[str, str, str]:
-    """Run the result translator with a fixed reply and with a failing call.
-
-    Args:
-        state: The state after the scorer.
-
-    Returns:
-        The summary with the fixed reply, the user prompt the LLM got, and
-        the summary the fallback writes when the LLM call fails.
-    """
-    draft = ResultSummaryDraft(
-        steps=[
-            StepDetailDraft(
-                step_id='step_1',
-                detail='I looked up each company on the web.',
-            )
-        ],
-        left_empty=[
-            LeftEmptyDetailDraft(
-                left_empty_id='empty_1',
-                detail='Step 1 reached its limit.',
-            )
-        ],
-    )
-    summary_llm = MagicMock()
-    structured_llm = summary_llm.with_structured_output.return_value
-    structured_llm.invoke.return_value = {
-        'raw': AIMessage(content=''),
-        'parsed': draft,
-        'parsing_error': None,
-    }
-    with patch(
-        'solantis_mvp.worker.nodes.translator.get_summary_llm',
-        return_value=summary_llm,
-    ):
-        summary = result_translator(state)['text_summary_md']
-    messages = structured_llm.invoke.call_args.args[0]
-    user_prompt = str(messages[-1].content)
-    with patch(
-        'solantis_mvp.worker.nodes.translator.get_summary_llm',
-        side_effect=RuntimeError('LLM down'),
-    ):
-        fallback_summary = result_translator(state)['text_summary_md']
-    return summary, user_prompt, fallback_summary
-
-
 def check_left_empty_reported(
     state: FillGraphState, count: int, reason: str
 ) -> None:
-    """Check both summaries give the limit's count and reason under Left
-    empty, and the LLM got both in its facts.
+    """Check the summary gives the limit's count and reason under Left
+    empty, written by code without a call to the summary LLM.
 
     Args:
         state: The state after the scorer.
         count: The values the step left empty at its limit.
         reason: The agreed sentence for the limit.
     """
-    summary, user_prompt, fallback_summary = build_summaries(state)
-    print('user prompt:', user_prompt)
+    with patch(
+        'solantis_mvp.worker.nodes.translator.get_summary_llm',
+    ) as get_summary_llm:
+        summary = result_translator(state)['text_summary_md']
     print('summary:', summary)
-    print('fallback summary:', fallback_summary)
-    assert f'"{count}"' in user_prompt
-    assert reason in user_prompt
-    for written in (summary, fallback_summary):
-        left_empty_section = written.split('## Left empty')[1]
-        assert f'**`{TARGET_COLUMN}` · {count}**' in left_empty_section
-        assert reason in left_empty_section
+    get_summary_llm.assert_not_called()
+    assert summary is not None
+    left_empty_section = summary.split('## Left empty')[1]
+    assert f'**`{TARGET_COLUMN}` · {count}**' in left_empty_section
+    assert reason in left_empty_section
 
 
 def test_search_step_over_web_request_limit_is_reported(

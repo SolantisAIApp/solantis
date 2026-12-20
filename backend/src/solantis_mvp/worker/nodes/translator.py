@@ -22,14 +22,16 @@ from solantis_mvp.worker.helpers.llm_config import (
     get_summary_llm,
     get_translator_llm,
 )
-from solantis_mvp.worker.helpers.output_data import build_run_stats
+from solantis_mvp.worker.helpers.output_data import (
+    SOLANTIS_COLS,
+    build_run_stats,
+)
 from solantis_mvp.worker.helpers.plan_review import (
     build_column_fills,
     build_plan_facts,
     build_result_facts,
     build_result_summary_md,
     replace_source_handles,
-    write_fallback_details,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
 from solantis_mvp.worker.schemas.state import (
@@ -39,6 +41,7 @@ from solantis_mvp.worker.schemas.state import (
 )
 from solantis_mvp.worker.schemas.user_plan import (
     ResultSummaryDraft,
+    ResultTextFacts,
     UserPlan,
     UserPlanDraft,
     UserPlanLeftEmpty,
@@ -405,10 +408,10 @@ def result_translator(state: FillGraphState) -> dict:
     """Write the result summary of the finished run.
 
     Code counts the facts from the scored dataset and the run's state, and
-    writes the first line, the headings, the titles and the counts. The
-    summary LLM writes one detail line per step and per left-empty entry.
-    When its call fails, code writes the detail lines too, so the run never
-    fails because of the summary.
+    writes the summary. The summary LLM is called only when a step failed
+    or a column has no step, to put the error and the reason in everyday
+    words. When its call fails, the summary keeps code's text, so the run
+    never fails because of the summary.
 
     Args:
         state: The fill graph's state after the confidence scorer.
@@ -444,18 +447,61 @@ def result_translator(state: FillGraphState) -> dict:
             run_stats=run_stats,
             sources_metadata=sources_metadata,
         )
-        step_details, left_empty_details = write_fallback_details(facts)
+        column_names = [
+            column
+            for column in scored_df.columns
+            if column not in SOLANTIS_COLS
+        ]
     # the graph task's time limit ends the run as stopped, not as a failure
     except SoftTimeLimitExceeded:
         raise
     except Exception:
         log.exception(
-            '📝 [result_translator] ❌ result facts failed, no summary written'
+            '🧾 [result_translator] ❌ result facts failed, no summary written'
         )
         return {'text_summary_md': None}
 
-    # --- 2. Get the detail lines from the LLM; a detail it leaves out or
-    # leaves blank keeps the fallback's sentence
+    # --- 2. Get the lines that need language from the LLM, only when there
+    # are any; a line it leaves out or blank keeps code's text
+    text_facts = ResultTextFacts(
+        failed_steps=[step for step in facts.steps if step.status == 'failed'],
+        no_step_columns=[
+            entry
+            for entry in facts.left_empty
+            if any(
+                cause.cause == 'no step fills the column'
+                for cause in entry.causes
+            )
+        ],
+    )
+    problems: dict[str, str] = {}
+    no_step_reasons: dict[str, str] = {}
+    if text_facts.failed_steps or text_facts.no_step_columns:
+        problems, no_step_reasons = write_result_texts(text_facts)
+
+    # --- 3. Write the summary
+    text_summary_md = build_result_summary_md(
+        facts, column_names, problems, no_step_reasons
+    )
+    log.info('🧾 [result_translator] ✅ summary written')
+    return {'text_summary_md': text_summary_md}
+
+
+def write_result_texts(
+    text_facts: ResultTextFacts,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Ask the summary LLM for the problem of each failed step and the
+    reason of each column no step fills, in everyday words.
+
+    Args:
+        text_facts: The failed steps and the columns no step fills.
+
+    Returns:
+        The problems by step id and the reasons by left-empty id; both
+        empty when the call fails.
+    """
+    problems: dict[str, str] = {}
+    no_step_reasons: dict[str, str] = {}
     system_key = (
         f'v{settings.translator_result_summary_system_prompt_version}'
         '_translator_result_summary_system'
@@ -469,7 +515,7 @@ def result_translator(state: FillGraphState) -> dict:
         values_by_prompt={
             user_key: {
                 # counts with thousands separators, e.g. "10,929"
-                'result_facts_json': facts.model_dump_json(indent=2),
+                'result_facts_json': text_facts.model_dump_json(indent=2),
             }
         },
     )
@@ -486,7 +532,7 @@ def result_translator(state: FillGraphState) -> dict:
             model = response.response_metadata.get('model_name', '')
             cost = record_llm_call('summary', model, response.usage_metadata)
             log.info(
-                '📝 [result_translator] model=%s seconds=%.1f cost=%s',
+                '🧾 [result_translator] model=%s seconds=%.1f cost=%s',
                 model,
                 time.monotonic() - call_started,
                 format_cost(cost),
@@ -496,28 +542,26 @@ def result_translator(state: FillGraphState) -> dict:
             raise ValueError(
                 f'answer does not match the schema: {output["parsing_error"]}'
             )
-        for step_draft in draft.steps:
-            if step_draft.step_id in step_details and step_draft.detail.strip():
-                step_details[step_draft.step_id] = step_draft.detail.strip()
-        for entry_draft in draft.left_empty:
+        failed_ids = {step.step_id for step in text_facts.failed_steps}
+        no_step_ids = {
+            entry.left_empty_id for entry in text_facts.no_step_columns
+        }
+        for step_draft in draft.failed_steps:
+            if step_draft.step_id in failed_ids and step_draft.problem.strip():
+                problems[step_draft.step_id] = step_draft.problem.strip()
+        for entry_draft in draft.no_step_columns:
             if (
-                entry_draft.left_empty_id in left_empty_details
-                and entry_draft.detail.strip()
+                entry_draft.left_empty_id in no_step_ids
+                and entry_draft.reason.strip()
             ):
-                left_empty_details[entry_draft.left_empty_id] = (
-                    entry_draft.detail.strip()
+                no_step_reasons[entry_draft.left_empty_id] = (
+                    entry_draft.reason.strip()
                 )
-        log.info('📝 [result_translator] ✅ summary written')
     # the graph task's time limit ends the run as stopped, not as a failure
     except SoftTimeLimitExceeded:
         raise
     except Exception:
         log.exception(
-            '📝 [result_translator] ❌ LLM call failed, writing the fallback'
+            "🧾 [result_translator] ❌ LLM call failed, keeping code's text"
         )
-
-    # --- 3. Join the summary
-    text_summary_md = build_result_summary_md(
-        facts, step_details, left_empty_details
-    )
-    return {'text_summary_md': text_summary_md}
+    return problems, no_step_reasons

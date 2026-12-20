@@ -80,13 +80,6 @@ STRATEGY_VERBS = {
     'target_compute': 'Calculate',
     'web_lookup': 'Look up',
 }
-# where a step of each strategy takes its values from, for the fallback
-# summary; a source_join step names its file instead
-STRATEGY_ORIGINS = {
-    'target_lookup': 'copied from other rows of your dataset',
-    'target_compute': 'calculated from other columns of your dataset',
-    'web_lookup': 'from the web',
-}
 # the reasons the merge and the confidence scorer refuse a value, for which
 # the cell stays empty; a value written to a cell that was never missing is
 # the user's own value and leaves nothing empty
@@ -97,14 +90,17 @@ REFUSAL_REASONS = (
     'value_not_in_source',
     'source_lookup_failed',
 )
-# the fallback summary's words for each cause, completing "For 24 of them,
-# ..." or standing alone when one cause covers the whole entry. A step's
-# number fills {step}, a web limit's text fills {limit}
+# the summary's words for each cause, completing "For 24 of them, ..." or
+# standing alone when one cause covers the whole entry. A step's number
+# fills {step}, a web limit's text {limit}, the step's source {source} and
+# its input columns {inputs}
 CAUSE_PHRASES: dict[str, str] = {
     'target key empty': 'the column used to match them is empty',
-    'target key not in source': 'their key is not in the source',
-    'matched source cell empty': 'the matching source row has no value',
-    'matched source rows disagree': 'the matching source rows disagree',
+    'target key not in source': 'their key is not in `{source}`',
+    'matched source cell empty': 'the matching row of `{source}` has no value',
+    'matched source rows disagree': (
+        'the matching rows of `{source}` disagree'
+    ),
     'no other row with the same key has a value': (
         'no other row with the same key has a value'
     ),
@@ -120,7 +116,10 @@ CAUSE_PHRASES: dict[str, str] = {
     'value not found in web source': (
         'the web page I read does not hold the value'
     ),
-    'formula input empty': 'a value the formula needs is empty',
+    'formula input empty': (
+        '{inputs} is empty in these rows, so the formula has nothing to work '
+        'with'
+    ),
     'formula gives no value': 'the formula gives no value',
     'no_source_annotation': (
         "I found the value but didn't record where it came from, so I left "
@@ -486,20 +485,21 @@ def build_column_fills(
     return column_fills
 
 
-def join_words(words: Sequence[str]) -> str:
+def join_words(words: Sequence[str], last_word: str = 'and') -> str:
     """Join words the way a sentence lists them.
 
     Args:
         words: The words, e.g. ["`price`", "`stock`", "`city`"].
+        last_word: The word before the last one, "and" or "or".
 
     Returns:
-        The words joined with commas and a last "and", e.g. "`price`,
+        The words joined with commas and the last word, e.g. "`price`,
         `stock` and `city`"; "" for no words.
     """
     if len(words) <= 1:
         joined = ''.join(words)
     else:
-        joined = ', '.join(words[:-1]) + ' and ' + words[-1]
+        joined = ', '.join(words[:-1]) + f' {last_word} ' + words[-1]
     return joined
 
 
@@ -940,6 +940,7 @@ def build_result_facts(
                 status=status,
                 error_line=error_line,
                 failed_dependencies=failed_dependencies_by_step[step.step_id],
+                input_columns=step.source_columns,
                 # in the order of the step's target columns
                 columns_filled=sorted(
                     fills_by_step[step.step_id],
@@ -1002,101 +1003,151 @@ def build_result_facts(
     return facts
 
 
-def write_fallback_details(
-    facts: ResultFacts,
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Write the detail line of every step and left-empty entry from the
-    facts, for when the summary LLM fails or leaves one out.
+def quote_column_names(text: str, column_names: Sequence[str]) -> str:
+    """Put every bare column name in a text in backticks.
 
     Args:
-        facts: The result facts.
+        text: A sentence, e.g. "Every row is missing cost_basis.".
+        column_names: The dataset's column names.
 
     Returns:
-        The details by step id, e.g. {"step_1": "I filled 8,000
-        `headquarters_city` values, from the web."}, and by left-empty id,
-        e.g. {"empty_1": "Step 3 didn't run."}.
+        The text with each column name not yet in backticks put in them,
+        e.g. "Every row is missing `cost_basis`.".
     """
-    step_details = {}
-    for step in facts.steps:
-        if step.status == 'failed':
-            detail = 'This step failed, so it filled no values.'
-        elif step.status == 'skipped':
-            numbers = [str(number) for number in step.failed_dependencies]
-            step_word = 'step' if len(numbers) == 1 else 'steps'
-            detail = (
-                f"It couldn't run, because it needs {step_word} "
-                f"{join_words(numbers)}, which didn't finish."
-            )
-        elif not step.columns_filled:
-            detail = 'I filled no values in this step.'
-        else:
-            fills = join_words(
-                [
-                    f'{format_count(fill.filled)} `{fill.column}` '
-                    + ('value' if fill.filled == 1 else 'values')
-                    for fill in step.columns_filled
-                ]
-            )
-            origin = STRATEGY_ORIGINS.get(
-                step.strategy, f'from `{step.source_name}`'
-            )
-            detail = f'I filled {fills}, {origin}.'
-            shared_numbers = sorted(
-                {
-                    number
-                    for fill in step.columns_filled
-                    for number in fill.shared_with_steps
-                }
-            )
-            if shared_numbers:
-                step_word = 'Step' if len(shared_numbers) == 1 else 'Steps'
-                detail += (
-                    f' {step_word} '
-                    f'{join_words([str(n) for n in shared_numbers])} filled '
-                    'the same values from the same source, so this count is '
-                    'shared.'
-                )
-        step_details[step.step_id] = detail
+    if not column_names:
+        return text
+    # longest first, so "unit_price_usd" wins over "unit_price"
+    names = sorted(column_names, key=len, reverse=True)
+    # a column name that is a whole word and not already in backticks
+    pattern = re.compile(
+        r'(?<![`\w])('
+        + '|'.join(re.escape(name) for name in names)
+        + r')(?![`\w])'
+    )
+    quoted_text = pattern.sub(r'`\1`', text)
+    return quoted_text
 
-    left_empty_details = {}
-    for entry in facts.left_empty:
-        sentences = []
-        for cause in entry.causes:
-            if cause.cause == 'no step fills the column':
-                sentences.append(cause.reason or NO_LEFT_EMPTY_REASON)
-                continue
-            web_limit = LIMITS_BY_CAUSE.get(cause.cause)
-            phrase = CAUSE_PHRASES[cause.cause].format(
-                step=cause.step_number,
-                limit=WEB_LIMIT_TEXTS[web_limit] if web_limit else '',
+
+def write_step_line(step: ResultStepFacts, problems: dict[str, str]) -> str:
+    """Write a step's one line under What I filled.
+
+    Args:
+        step: The step's result facts.
+        problems: The plain-words problem of each failed step, by step id,
+            for the steps the summary LLM wrote one for.
+
+    Returns:
+        The line as markdown, e.g. "- **Step 1 · Match `orders.csv` to fill
+        `city`** · 800 missing values filled".
+    """
+    title = (
+        f'Step {step.step_number} · {step.step_title}{STATUS_TAGS[step.status]}'
+    )
+    if step.status == 'failed':
+        ending = problems.get(step.step_id, 'This step failed.')
+    elif step.status == 'skipped':
+        numbers = [str(number) for number in step.failed_dependencies]
+        step_word = 'step' if len(numbers) == 1 else 'steps'
+        ending = f'needs {step_word} {join_words(numbers)}'
+    elif not step.columns_filled:
+        ending = 'no missing values filled'
+    elif len(step.columns_filled) == 1:
+        filled = step.columns_filled[0].filled
+        value_word = 'value' if filled == 1 else 'values'
+        ending = f'{format_count(filled)} missing {value_word} filled'
+    else:
+        fills = join_words(
+            [
+                f'{format_count(fill.filled)} `{fill.column}`'
+                for fill in step.columns_filled
+            ]
+        )
+        ending = f'{fills} values filled'
+    shared_numbers = sorted(
+        {
+            number
+            for fill in step.columns_filled
+            for number in fill.shared_with_steps
+        }
+    )
+    if shared_numbers:
+        step_word = 'step' if len(shared_numbers) == 1 else 'steps'
+        numbers_text = join_words([str(number) for number in shared_numbers])
+        ending += f', together with {step_word} {numbers_text}'
+    step_line = f'- **{title}** · {ending}'
+    return step_line
+
+
+def write_left_empty_reason(
+    entry: ResultLeftEmpty,
+    steps_by_number: dict[int, ResultStepFacts],
+    no_step_reasons: dict[str, str],
+) -> str:
+    """Write why the values of a left-empty entry stay empty.
+
+    Args:
+        entry: The left-empty entry.
+        steps_by_number: The steps' result facts, by step number.
+        no_step_reasons: The plain-words reason why no step fills a column,
+            by left-empty id, for the entries the summary LLM wrote one for.
+
+    Returns:
+        One sentence per cause; one cause for the whole entry has no count,
+        e.g. "`cost_basis` is empty in these rows, so the formula has
+        nothing to work with."
+    """
+    sentences = []
+    for cause in entry.causes:
+        if cause.cause == 'no step fills the column':
+            sentences.append(
+                no_step_reasons.get(entry.left_empty_id)
+                or cause.reason
+                or NO_LEFT_EMPTY_REASON
             )
-            # one cause for the whole entry stands alone as a sentence
-            if cause.count == entry.count:
-                sentences.append(phrase[0].upper() + phrase[1:] + '.')
-            else:
-                sentences.append(
-                    f'For {format_count(cause.count)} of them, {phrase}.'
-                )
-        left_empty_details[entry.left_empty_id] = ' '.join(sentences)
-    return step_details, left_empty_details
+            continue
+        step = steps_by_number.get(cause.step_number or 0)
+        web_limit = LIMITS_BY_CAUSE.get(cause.cause)
+        inputs = (
+            [f'`{column}`' for column in step.input_columns] if step else []
+        )
+        phrase = CAUSE_PHRASES[cause.cause].format(
+            step=cause.step_number,
+            limit=WEB_LIMIT_TEXTS[web_limit] if web_limit else '',
+            source=step.source_name if step else '',
+            inputs=join_words(inputs, 'or') or 'a value the formula needs',
+        )
+        # one cause for the whole entry stands alone as a sentence
+        if cause.count == entry.count:
+            sentence = phrase[0].upper() + phrase[1:] + '.'
+        else:
+            sentence = f'For {format_count(cause.count)} of them, {phrase}.'
+        # the reason of a web limit is always given in the agreed words
+        if web_limit and cause.reason:
+            sentence += f' {cause.reason}'
+        sentences.append(sentence)
+    reason = ' '.join(sentences)
+    return reason
 
 
 def build_result_summary_md(
     facts: ResultFacts,
-    step_details: dict[str, str],
-    left_empty_details: dict[str, str],
+    column_names: Sequence[str],
+    problems: dict[str, str],
+    no_step_reasons: dict[str, str],
 ) -> str:
-    """Join the result summary from the facts and the detail lines.
+    """Write the result summary from the facts.
 
-    Code writes the first line, the headings, each bullet's title with its
-    count or tag, and the reason of each web limit. The detail lines come
-    from the summary LLM or the fallback.
+    Code writes every line. The summary LLM's lines, when given, replace the
+    error of a failed step and the planner's reason for a column no step
+    fills.
 
     Args:
         facts: The result facts.
-        step_details: The detail line of each step, by step id.
-        left_empty_details: The detail line of each left-empty entry, by
-            its id.
+        column_names: The dataset's column names, put in backticks wherever
+            they appear bare.
+        problems: The plain-words problem of each failed step, by step id.
+        no_step_reasons: The plain-words reason why no step fills a column,
+            by left-empty id.
 
     Returns:
         The summary as markdown, e.g.
@@ -1104,24 +1155,22 @@ def build_result_summary_md(
 
             ## What I filled
 
-            - **Step 1 · Look up each company's CEO**
-              100 `ceo_name` values, from company pages on the web.
+            - **Step 1 · Look up `ceo_name` on the web** · 100 missing
+              values filled
 
             ## Left empty · 50 values
 
-            - **`ceo_name` · 50**
+            - **`ceo_name` · 50**\\
               Step 1 reached its limit of 100 web requests. I send at most
               100 web requests per step, to keep Solantis free.
     """
     lines = [f'**{facts.first_line}**']
     if facts.steps:
         lines += ['', '## What I filled', '']
-        for step in facts.steps:
-            title = (
-                f'Step {step.step_number} · {step.step_title}'
-                f'{STATUS_TAGS[step.status]}'
-            )
-            lines.append(f'- **{title}**\n  {step_details[step.step_id]}')
+        lines += [
+            quote_column_names(write_step_line(step, problems), column_names)
+            for step in facts.steps
+        ]
     if facts.left_empty:
         values_word = 'value' if facts.left_empty_total == 1 else 'values'
         lines += [
@@ -1130,19 +1179,19 @@ def build_result_summary_md(
             f'{values_word}',
             '',
         ]
+        steps_by_number = {step.step_number: step for step in facts.steps}
         for entry in facts.left_empty:
             columns = ', '.join(f'`{column}`' for column in entry.columns)
-            detail = left_empty_details[entry.left_empty_id]
-            # the reason of a web limit is always given in the agreed words
-            for cause in entry.causes:
-                if (
-                    cause.cause in LIMITS_BY_CAUSE
-                    and cause.reason
-                    and cause.reason not in detail
-                ):
-                    detail = f'{detail} {cause.reason}'
+            reason = quote_column_names(
+                write_left_empty_reason(
+                    entry, steps_by_number, no_step_reasons
+                ),
+                column_names,
+            )
+            # a backslash at the end of the line breaks it, so the reason
+            # shows under the title
             lines.append(
-                f'- **{columns} · {format_count(entry.count)}**\n  {detail}'
+                f'- **{columns} · {format_count(entry.count)}**\\\n  {reason}'
             )
     summary_md = '\n'.join(lines) + '\n'
     return summary_md
