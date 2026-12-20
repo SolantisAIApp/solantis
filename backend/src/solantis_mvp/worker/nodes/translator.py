@@ -427,22 +427,32 @@ def result_translator(state: FillGraphState) -> dict:
         )
     sources_metadata = state.sources_metadata or []
 
-    # --- 1. Count the facts of the run
-    scored_df = pl.read_parquet(state.scoring_result.scored_dataset_uri)
-    run_stats = build_run_stats(
-        full_df=scored_df, sources_metadata=sources_metadata
-    )
-    facts = build_result_facts(
-        plan=state.plan,
-        user_plan=state.user_plan,
-        step_statuses=state.step_statuses,
-        uncommitted_fills=state.uncommitted_fills,
-        report=state.missing_value_report,
-        scored_df=scored_df,
-        run_stats=run_stats,
-        sources_metadata=sources_metadata,
-    )
-    step_details, left_empty_details = write_fallback_details(facts)
+    # --- 1. Count the facts of the run; a run whose facts can't be counted
+    # still finishes, without a summary
+    try:
+        scored_df = pl.read_parquet(state.scoring_result.scored_dataset_uri)
+        run_stats = build_run_stats(
+            full_df=scored_df, sources_metadata=sources_metadata
+        )
+        facts = build_result_facts(
+            plan=state.plan,
+            user_plan=state.user_plan,
+            step_statuses=state.step_statuses,
+            uncommitted_fills=state.uncommitted_fills,
+            report=state.missing_value_report,
+            scored_df=scored_df,
+            run_stats=run_stats,
+            sources_metadata=sources_metadata,
+        )
+        step_details, left_empty_details = write_fallback_details(facts)
+    # the graph task's time limit ends the run as stopped, not as a failure
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception:
+        log.exception(
+            '📝 [result_translator] ❌ result facts failed, no summary written'
+        )
+        return {'text_summary_md': None}
 
     # --- 2. Get the detail lines from the LLM; a detail it leaves out or
     # leaves blank keeps the fallback's sentence
