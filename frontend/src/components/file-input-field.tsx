@@ -8,6 +8,7 @@
 
 import * as React from 'react';
 import { FileSpreadsheet, Upload } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { FieldError } from '@/components/ui/field';
 import { cn, formatFileSize } from '@/lib/utils';
 
@@ -68,11 +69,7 @@ const FileInputField = ({
     <div data-invalid={isInvalid} className='flex flex-col'>
       <div className='flex items-center gap-2 text-[15px] font-semibold sm:gap-2.5 sm:text-base'>
         {label}
-        {optional && (
-          <span className='rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground sm:px-2 sm:text-[13px]'>
-            Optional
-          </span>
-        )}
+        {optional && <Badge variant='tag'>Optional</Badge>}
       </div>
       <p className='mt-1 mb-3 text-[13px] leading-[1.45] text-muted-foreground sm:mb-3.5 sm:text-[15px]'>
         {description}
