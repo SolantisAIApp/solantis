@@ -96,11 +96,9 @@ REFUSAL_REASONS = (
 # its input columns {inputs}
 CAUSE_PHRASES: dict[str, str] = {
     'target key empty': 'the column used to match them is empty',
-    'target key not in source': 'their key is not in `{source}`',
-    'matched source cell empty': 'the matching row of `{source}` has no value',
-    'matched source rows disagree': (
-        'the matching rows of `{source}` disagree'
-    ),
+    'target key not in source': 'their key is not in {source}',
+    'matched source cell empty': 'the matching row of {source} has no value',
+    'matched source rows disagree': 'the matching rows of {source} disagree',
     'no other row with the same key has a value': (
         'no other row with the same key has a value'
     ),
@@ -1082,6 +1080,7 @@ def write_left_empty_reason(
     entry: ResultLeftEmpty,
     steps_by_number: dict[int, ResultStepFacts],
     no_step_reasons: dict[str, str],
+    column_names: Sequence[str],
 ) -> str:
     """Write why the values of a left-empty entry stay empty.
 
@@ -1090,6 +1089,8 @@ def write_left_empty_reason(
         steps_by_number: The steps' result facts, by step number.
         no_step_reasons: The plain-words reason why no step fills a column,
             by left-empty id, for the entries the summary LLM wrote one for.
+        column_names: The dataset's column names, put in backticks where
+            they appear bare in the reason why no step fills a column.
 
     Returns:
         One sentence per cause; one cause for the whole entry has no count,
@@ -1099,11 +1100,12 @@ def write_left_empty_reason(
     sentences = []
     for cause in entry.causes:
         if cause.cause == 'no step fills the column':
-            sentences.append(
+            no_step_reason = (
                 no_step_reasons.get(entry.left_empty_id)
                 or cause.reason
                 or NO_LEFT_EMPTY_REASON
             )
+            sentences.append(quote_column_names(no_step_reason, column_names))
             continue
         step = steps_by_number.get(cause.step_number or 0)
         web_limit = LIMITS_BY_CAUSE.get(cause.cause)
@@ -1113,7 +1115,7 @@ def write_left_empty_reason(
         phrase = CAUSE_PHRASES[cause.cause].format(
             step=cause.step_number,
             limit=WEB_LIMIT_TEXTS[web_limit] if web_limit else '',
-            source=step.source_name if step else '',
+            source=f'`{step.source_name}`' if step else 'the source',
             inputs=join_words(inputs, 'or') or 'a value the formula needs',
         )
         # one cause for the whole entry stands alone as a sentence
@@ -1143,8 +1145,8 @@ def build_result_summary_md(
 
     Args:
         facts: The result facts.
-        column_names: The dataset's column names, put in backticks wherever
-            they appear bare.
+        column_names: The dataset's column names, put in backticks where
+            they appear bare in the LLM's lines and the planner's reasons.
         problems: The plain-words problem of each failed step, by step id.
         no_step_reasons: The plain-words reason why no step fills a column,
             by left-empty id.
@@ -1166,10 +1168,13 @@ def build_result_summary_md(
     """
     lines = [f'**{facts.first_line}**']
     if facts.steps:
+        quoted_problems = {
+            step_id: quote_column_names(problem, column_names)
+            for step_id, problem in problems.items()
+        }
         lines += ['', '## What I filled', '']
         lines += [
-            quote_column_names(write_step_line(step, problems), column_names)
-            for step in facts.steps
+            write_step_line(step, quoted_problems) for step in facts.steps
         ]
     if facts.left_empty:
         values_word = 'value' if facts.left_empty_total == 1 else 'values'
@@ -1182,11 +1187,8 @@ def build_result_summary_md(
         steps_by_number = {step.step_number: step for step in facts.steps}
         for entry in facts.left_empty:
             columns = ', '.join(f'`{column}`' for column in entry.columns)
-            reason = quote_column_names(
-                write_left_empty_reason(
-                    entry, steps_by_number, no_step_reasons
-                ),
-                column_names,
+            reason = write_left_empty_reason(
+                entry, steps_by_number, no_step_reasons, column_names
             )
             # a backslash at the end of the line breaks it, so the reason
             # shows under the title
