@@ -23,6 +23,15 @@ Agents and analytics act on single records, and a guessed value in a record is a
 5. **Score.** The results merge into one dataset, and every filled value gets a confidence score.
 6. **Download.** You review the result, choose a confidence threshold, and download the filled dataset as CSV or Parquet.
 
+## Evaluation
+
+Every release runs each test dataset 3 times through [solantis-evals](https://github.com/SolantisAIApp/solantis-evals), which compares the filled table with checked ground truth cell by cell. The release check then says GO or NO-GO from fixed thresholds, in every column of every run: no invented values, no original value changed, at least 85% of fills correct and at least 70% of fillable cells filled correctly, and at most $2 a run.
+
+- **Configure:** the test datasets, the runs per dataset and the score thresholds live in `backend/evals/config.yaml`, and the release check's own thresholds in `backend/evals/release_thresholds.yaml`.
+- **Run:** from `backend/`, `poetry run python evals/run_evaluation.py`, with `--release` for the GO or NO-GO. See [Running the evals](./backend/README.md#running-the-evals).
+
+The scores go here once more datasets are in the release set.
+
 ## Status
 
 Solantis is live in production as an MVP, free to use, and in active development. It is also a research project for self-improving agents: agents that learn from human feedback and from how their past work scored.
@@ -36,7 +45,6 @@ Solantis is live in production as an MVP, free to use, and in active development
 - **Data processing:** Polars, with datasets and notebooks stored in S3
 - **Infrastructure:** Docker services on AWS ECS, in staging and production, deployed with GitHub Actions
 - **Observability:** LangSmith tracing, plus cost and run time for every run
-- **Evaluation:** filled values are scored against ground truth on synthetic datasets with known answers
 
 ## Repository
 
@@ -48,6 +56,10 @@ Solantis is live in production as an MVP, free to use, and in active development
 ## Running Locally
 
 See [backend/README.md](./backend/README.md) for the API and workers, and [frontend/README.md](./frontend/README.md) for the web app.
+
+## License
+
+[FSL-1.1-ALv2](./LICENSE.md): any use is allowed except a competing product, and each release becomes Apache 2.0 two years after it is published.
 
 ## Author
 
