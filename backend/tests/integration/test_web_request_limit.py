@@ -12,6 +12,7 @@ import io
 import json
 import os
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -28,12 +29,12 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (  # noqa: E402
 from solantis_mvp.worker.helpers.missing_value_report import (  # noqa: E402
     build_null_report,
 )
-from solantis_mvp.worker.helpers.output_data import (  # noqa: E402
-    build_text_summary_md,
-)
 from solantis_mvp.worker.helpers.plan_review import (  # noqa: E402
     build_column_fills,
     build_plan_facts,
+)
+from solantis_mvp.worker.nodes.translator import (  # noqa: E402
+    result_translator,
 )
 from solantis_mvp.worker.schemas.plan import (  # noqa: E402
     Plan,
@@ -41,8 +42,18 @@ from solantis_mvp.worker.schemas.plan import (  # noqa: E402
     WebLookupSpec,
     enrich_plan,
 )
+from solantis_mvp.worker.schemas.state import (  # noqa: E402
+    FillGraphState,
+    InputState,
+    ScoringResult,
+)
 from solantis_mvp.worker.schemas.step_execution import (  # noqa: E402
     StepStatus,
+)
+from solantis_mvp.worker.schemas.user_plan import (  # noqa: E402
+    LeftEmptyDetailDraft,
+    ResultSummaryDraft,
+    StepDetailDraft,
 )
 from solantis_mvp.worker.tools.step_checks.check_web_lookup import (  # noqa: E402
     check_web_lookup_step,
@@ -60,6 +71,13 @@ fetch_module = importlib.import_module('solantis_operators.web_lookup.fetch')
 TARGET_COLUMN = 'ceo_name'
 KEY_COLUMN = 'company'
 EXTRACT_INSTRUCTIONS = {TARGET_COLUMN: 'Full name of the current CEO'}
+# the reasons the result summary gives for each web limit
+WEB_REQUEST_LIMIT_REASON = (
+    'I send at most 100 web requests per step, to keep Solantis free.'
+)
+PAGE_READ_LIMIT_REASON = (
+    'I read at most 12 web pages per step, to keep Solantis free.'
+)
 
 
 def build_target_lf(row_count: int) -> pl.LazyFrame:
@@ -270,15 +288,25 @@ def run_step(
     return output
 
 
-def build_summary(plan: Any, notebook_output: str) -> str:
-    """Build the result summary of a run whose one step printed the output.
+def build_scored_state(
+    plan: Any,
+    notebook_output: str,
+    target_lf: pl.LazyFrame,
+    tmp_path: Path,
+) -> FillGraphState:
+    """Build the fill graph state after the scorer of a run with one step.
+
+    The step fills the CEO of every company its limit let it look up, the
+    first rows of the target, and leaves the rest empty.
 
     Args:
         plan: The enriched plan.
         notebook_output: What the step's notebook printed.
+        target_lf: The target dataset.
+        tmp_path: A folder for the scored dataset.
 
     Returns:
-        The summary markdown.
+        The state the result translator reads.
     """
     costs = find_notebook_costs(notebook_output)
     step_status = StepStatus(
@@ -287,31 +315,122 @@ def build_summary(plan: Any, notebook_output: str) -> str:
         cells_over_limit=costs['cells_over_limit'],
         limit=costs['limit'],
     )
-    summary_llm = MagicMock()
-    summary_llm.invoke.return_value = AIMessage(
-        content='## Fill Steps\n\nStep 1 looked up each company on the web.'
+    target_df = target_lf.collect()
+    filled_rows = target_df.height - costs['cells_over_limit']
+    is_filled = pl.int_range(pl.len()) < filled_rows
+    fill_entry = pl.struct(
+        pl.lit(TARGET_COLUMN).alias('column'),
+        pl.lit(plan.steps[0].source_handle).alias('provenance'),
     )
+    score_entry = pl.struct(
+        pl.lit(TARGET_COLUMN).alias('column'), pl.lit(0.6).alias('score')
+    )
+    scored_df = target_df.with_columns(
+        pl.when(is_filled)
+        .then(pl.lit('CEO of ') + pl.col(KEY_COLUMN))
+        .alias(TARGET_COLUMN),
+        pl.when(is_filled)
+        .then(pl.concat_list(fill_entry))
+        .otherwise(None)
+        .alias('source'),
+        pl.when(is_filled)
+        .then(pl.concat_list(score_entry))
+        .otherwise(pl.concat_list(score_entry).list.head(0))
+        .alias('confidence_evidence'),
+    )
+    scored_path = tmp_path / 'scored_target.parquet'
+    scored_df.write_parquet(scored_path)
+    state = FillGraphState(
+        input_state=InputState(
+            user_id='user-1',
+            target_uri='s3://bucket/target.parquet',
+            source_uris=[],
+            run_id='run-1',
+        ),
+        user_id='user-1',
+        run_id='run-1',
+        plan=plan,
+        step_statuses=[step_status],
+        missing_value_report=build_null_report(target_lf),
+        sources_metadata=[],
+        scoring_result=ScoringResult(
+            scored_dataset_uri=str(scored_path), postprocess={}
+        ),
+    )
+    return state
+
+
+def build_summaries(state: FillGraphState) -> tuple[str, str, str]:
+    """Run the result translator with a fixed reply and with a failing call.
+
+    Args:
+        state: The state after the scorer.
+
+    Returns:
+        The summary with the fixed reply, the user prompt the LLM got, and
+        the summary the fallback writes when the LLM call fails.
+    """
+    draft = ResultSummaryDraft(
+        steps=[
+            StepDetailDraft(
+                step_id='step_1',
+                detail='I looked up each company on the web.',
+            )
+        ],
+        left_empty=[
+            LeftEmptyDetailDraft(
+                left_empty_id='empty_1',
+                detail='Step 1 reached its limit.',
+            )
+        ],
+    )
+    summary_llm = MagicMock()
+    structured_llm = summary_llm.with_structured_output.return_value
+    structured_llm.invoke.return_value = {
+        'raw': AIMessage(content=''),
+        'parsed': draft,
+        'parsing_error': None,
+    }
     with patch(
-        'solantis_mvp.worker.helpers.output_data.get_summary_llm',
+        'solantis_mvp.worker.nodes.translator.get_summary_llm',
         return_value=summary_llm,
     ):
-        summary = build_text_summary_md(
-            plan=plan,
-            run_stats={
-                'recovery_stats': {
-                    'missing_cells_before': 150,
-                    'recovered_cells_count': 100,
-                    'average_confidence': 0.7,
-                }
-            },
-            uncommitted_fills=[],
-            step_statuses=[step_status],
-        )
-    return summary
+        summary = result_translator(state)['text_summary_md']
+    messages = structured_llm.invoke.call_args.args[0]
+    user_prompt = str(messages[-1].content)
+    with patch(
+        'solantis_mvp.worker.nodes.translator.get_summary_llm',
+        side_effect=RuntimeError('LLM down'),
+    ):
+        fallback_summary = result_translator(state)['text_summary_md']
+    return summary, user_prompt, fallback_summary
+
+
+def check_left_empty_reported(
+    state: FillGraphState, count: int, reason: str
+) -> None:
+    """Check both summaries give the limit's count and reason under Left
+    empty, and the LLM got both in its facts.
+
+    Args:
+        state: The state after the scorer.
+        count: The values the step left empty at its limit.
+        reason: The agreed sentence for the limit.
+    """
+    summary, user_prompt, fallback_summary = build_summaries(state)
+    print('user prompt:', user_prompt)
+    print('summary:', summary)
+    print('fallback summary:', fallback_summary)
+    assert f'"{count}"' in user_prompt
+    assert reason in user_prompt
+    for written in (summary, fallback_summary):
+        left_empty_section = written.split('## Left empty')[1]
+        assert f'**`{TARGET_COLUMN}` · {count}**' in left_empty_section
+        assert reason in left_empty_section
 
 
 def test_search_step_over_web_request_limit_is_reported(
-    fixed_web: None,
+    fixed_web: None, tmp_path: Path
 ) -> None:
     """A search step with 150 keys leaves the 50 past 100 requests empty,
     and the check, plan review, the run and the summary all say so."""
@@ -346,16 +465,13 @@ def test_search_step_over_web_request_limit_is_reported(
         in notebook_output
     )
 
-    summary = build_summary(plan, notebook_output)
-    print('summary:', summary)
-    left_empty_section = summary.split('## Left empty')[1]
-    assert (
-        'left 50 values empty because it reached the limit of 100 web '
-        'requests' in left_empty_section
-    )
+    state = build_scored_state(plan, notebook_output, target_lf, tmp_path)
+    check_left_empty_reported(state, 50, WEB_REQUEST_LIMIT_REASON)
 
 
-def test_page_step_over_page_read_limit_is_reported(fixed_web: None) -> None:
+def test_page_step_over_page_read_limit_is_reported(
+    fixed_web: None, tmp_path: Path
+) -> None:
     """A page step with 20 keys reads 12 pages and leaves the other 8 keys
     empty, and the check, the run and the summary all say so."""
     target_lf = build_target_lf(20)
@@ -373,10 +489,5 @@ def test_page_step_over_page_read_limit_is_reported(fixed_web: None) -> None:
     )
 
     plan = enrich_plan(build_plan('page', request_template), plan_context)
-    summary = build_summary(plan, notebook_output)
-    print('summary:', summary)
-    left_empty_section = summary.split('## Left empty')[1]
-    assert (
-        'left 8 values empty because it reached the limit of 12 page reads'
-        in left_empty_section
-    )
+    state = build_scored_state(plan, notebook_output, target_lf, tmp_path)
+    check_left_empty_reported(state, 8, PAGE_READ_LIMIT_REASON)

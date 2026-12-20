@@ -121,15 +121,15 @@ PROMPT_TEMPLATES: dict[str, ChatPromptTemplate] = {
     # TODO: adapt as new versions are added
     'profiler_source_naming_system': PROFILER_SOURCE_NAMING_SYSTEM,
     'profiler_source_naming_user': PROFILER_SOURCE_NAMING_USER,
-    # graph output handler / step summary: a bullet list of the plan's
-    # steps for the text summary
-    'v1_step_summary_system': _load_prompt('summary', 'v1_step_summary_system'),
-    'v1_step_summary_user': _load_prompt('summary', 'v1_step_summary_user'),
-    # graph output handler / plan summary: the Dataset Understanding
-    # section of the text summary
-    'v1_plan_summary_system': _load_prompt('summary', 'v1_plan_summary_system'),
-    'v0_plan_summary_user': _load_prompt('summary', 'v0_plan_summary_user'),
-    # translator / plan review: the plan in the user's version
+    # result translator / result summary: the detail lines of the summary
+    # of a finished run
+    'v0_translator_result_summary_system': _load_prompt(
+        'translator', 'v0_translator_result_summary_system'
+    ),
+    'v0_translator_result_summary_user': _load_prompt(
+        'translator', 'v0_translator_result_summary_user'
+    ),
+    # plan translator / plan review: the plan in the user's version
     'v0_translator_plan_review_system': _load_prompt(
         'translator', 'v0_translator_plan_review_system'
     ),

@@ -1,10 +1,11 @@
-"""Translator node: writes the user-facing version of the plan."""
+"""Translator nodes: the plan review and the result summary the user reads."""
 
 import json
 import logging
 import time
 from typing import Any, cast
 
+import polars as pl
 from celery.exceptions import SoftTimeLimitExceeded
 from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
@@ -17,15 +18,27 @@ from solantis_mvp.worker.helpers.cost_and_runtime import (
     measure_node_runtime,
     record_llm_call,
 )
-from solantis_mvp.worker.helpers.llm_config import get_translator_llm
+from solantis_mvp.worker.helpers.llm_config import (
+    get_summary_llm,
+    get_translator_llm,
+)
+from solantis_mvp.worker.helpers.output_data import build_run_stats
 from solantis_mvp.worker.helpers.plan_review import (
     build_column_fills,
     build_plan_facts,
+    build_result_facts,
+    build_result_summary_md,
     replace_source_handles,
+    write_fallback_details,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
-from solantis_mvp.worker.schemas.state import GraphError, PipelineBuilderState
+from solantis_mvp.worker.schemas.state import (
+    FillGraphState,
+    GraphError,
+    PipelineBuilderState,
+)
 from solantis_mvp.worker.schemas.user_plan import (
+    ResultSummaryDraft,
     UserPlan,
     UserPlanDraft,
     UserPlanLeftEmpty,
@@ -385,3 +398,116 @@ def plan_translator(state: PipelineBuilderState) -> dict:
             wording_may_be_off=wording_may_be_off,
         )
     }
+
+
+@measure_node_runtime('result_translator')
+def result_translator(state: FillGraphState) -> dict:
+    """Write the result summary of the finished run.
+
+    Code counts the facts from the scored dataset and the run's state, and
+    writes the first line, the headings, the titles and the counts. The
+    summary LLM writes one detail line per step and per left-empty entry.
+    When its call fails, code writes the detail lines too, so the run never
+    fails because of the summary.
+
+    Args:
+        state: The fill graph's state after the confidence scorer.
+
+    Returns:
+        {'text_summary_md': the summary as markdown}
+    """
+    if state.scoring_result is None or state.plan is None:
+        raise ValueError(
+            'scoring_result and plan are required for result_translator'
+        )
+    if state.missing_value_report is None:
+        raise ValueError(
+            'missing_value_report is required for result_translator '
+            '(set by load_null_profiler)'
+        )
+    sources_metadata = state.sources_metadata or []
+
+    # --- 1. Count the facts of the run
+    scored_df = pl.read_parquet(state.scoring_result.scored_dataset_uri)
+    run_stats = build_run_stats(
+        full_df=scored_df, sources_metadata=sources_metadata
+    )
+    facts = build_result_facts(
+        plan=state.plan,
+        user_plan=state.user_plan,
+        step_statuses=state.step_statuses,
+        uncommitted_fills=state.uncommitted_fills,
+        report=state.missing_value_report,
+        scored_df=scored_df,
+        run_stats=run_stats,
+        sources_metadata=sources_metadata,
+    )
+    step_details, left_empty_details = write_fallback_details(facts)
+
+    # --- 2. Get the detail lines from the LLM; a detail it leaves out or
+    # leaves blank keeps the fallback's sentence
+    system_key = (
+        f'v{settings.translator_result_summary_system_prompt_version}'
+        '_translator_result_summary_system'
+    )
+    user_key = (
+        f'v{settings.translator_result_summary_user_prompt_version}'
+        '_translator_result_summary_user'
+    )
+    messages = build_prompt_messages(
+        prompt_ids=[system_key, user_key],
+        values_by_prompt={
+            user_key: {
+                # counts with thousands separators, e.g. "10,929"
+                'result_facts_json': facts.model_dump_json(indent=2),
+            }
+        },
+    )
+    try:
+        llm = get_summary_llm().with_structured_output(
+            ResultSummaryDraft, method='json_schema', include_raw=True
+        )
+        call_started = time.monotonic()
+        # with include_raw=True the reply is always a dict with the keys
+        # raw, parsed and parsing_error
+        output = cast(dict[str, Any], llm.invoke(messages))
+        response = output['raw']
+        if response.usage_metadata:
+            model = response.response_metadata.get('model_name', '')
+            cost = record_llm_call('summary', model, response.usage_metadata)
+            log.info(
+                '📝 [result_translator] model=%s seconds=%.1f cost=%s',
+                model,
+                time.monotonic() - call_started,
+                format_cost(cost),
+            )
+        draft = output['parsed']
+        if output['parsing_error'] is not None or draft is None:
+            raise ValueError(
+                f'answer does not match the schema: {output["parsing_error"]}'
+            )
+        for step_draft in draft.steps:
+            if step_draft.step_id in step_details and step_draft.detail.strip():
+                step_details[step_draft.step_id] = step_draft.detail.strip()
+        for entry_draft in draft.left_empty:
+            if (
+                entry_draft.left_empty_id in left_empty_details
+                and entry_draft.detail.strip()
+            ):
+                left_empty_details[entry_draft.left_empty_id] = (
+                    entry_draft.detail.strip()
+                )
+        log.info('📝 [result_translator] ✅ summary written')
+    # the graph task's time limit ends the run as stopped, not as a failure
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception:
+        log.exception(
+            '📝 [result_translator] ❌ LLM call failed, writing the fallback'
+        )
+
+    # --- 3. Join the summary
+    text_summary_md = build_result_summary_md(
+        facts, step_details, left_empty_details
+    )
+    return {'text_summary_md': text_summary_md}
