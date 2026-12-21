@@ -2,6 +2,8 @@ name: Worker CI
 
 on:
   pull_request:
+    paths-ignore:
+      - '**.md'
 
 jobs:
   ci-worker:
