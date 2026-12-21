@@ -9,9 +9,9 @@ Live at [solantis.app](https://www.solantis.app/).
 A mean, a median or a model's prediction is a fine stand-in for a missing value when the dataset feeds an average or trains a model. It is the wrong thing when the row itself gets used: an email goes to that contact, an invoice to that address, or an agent reads that record and acts on it. There an estimate is a made-up fact, and names, identifiers and dates can't be estimated at all. Often the actual value exists, in another file of yours, in related rows of the same dataset or on the web. Solantis finds it there, and leaves the cell empty when it can't.
 
 - **Fills only what it can back.** A value found in a source or computed from known values, never an estimate. What cannot be backed stays empty, and the plan says why.
-- **Most reliable and cheapest sources first.** The planner agent prefers your own source files, which you trust and which hold values no web search can find. Next come related rows and formulas in the same dataset. The web is the slowest, most expensive and least reliable source, so it fills only what is left with it.
+- **Most reliable and cheapest sources first.** The planner agent prefers your own source files, which you trust and which hold values no web search can find. Next come related rows and formulas in the same dataset. The web is the slowest, most expensive and least reliable source, so it fills only what is left.
 - **Agents build and run the pipeline.** A planner agent picks a strategy for each column (match to a source dataset, copy from related rows, compute with a formula, look up on the web) and tests each step on your data before it goes into the plan. Engineer agents then write, run and check the code for each step in a sandboxed notebook. You write no joins and no code.
-- **Every fill can be checked.** Each value carries a confidence score and its source, whatever strategy produced it, and you set the confidence a fill needs to be accepted.
+- **Every fill can be checked.** Each value carries a confidence score and its source, whatever strategy produced it.
 - **A person approves before anything runs.** The plan is reviewed first, and the code that ran is kept as reusable notebooks.
 
 ## How It Works
