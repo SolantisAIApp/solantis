@@ -1,31 +1,31 @@
 # Solantis
 
-Solantis fills the missing values in a dataset with real values. A multi-agent system recovers them from your other datasets, from related rows and columns of the same dataset, or from the web. It does not estimate: a cell it cannot back with a source stays empty. Every filled value comes with a confidence score and where it came from.
+Solantis fills the missing values in a dataset with real values. A multi-agent system recovers them from your other datasets, from related rows and columns of the same dataset, or from the web. It does not estimate — a cell it cannot back with a source stays empty and it gives the reason why. Every filled value comes with a confidence score and annotation where it came from.
 
-Live at [solantis.app](https://www.solantis.app).
+Live at [solantis.app](https://www.solantis.app/).
 
-## Why It Matters
+## Why Solantis?
 
-Agents and analytics act on single records, and a guessed value in a record is a wrong value. Most tools that fill missing values estimate them with a mean, a median or a trained model. Solantis recovers the value that is actually true, or leaves the cell empty.
+A mean, a median or a model's prediction is a fine stand-in for a missing value when the dataset feeds an average or trains a model. It is the wrong thing when the row itself gets used: an email goes to that contact, an invoice to that address, or an agent reads that record and acts on it. There an estimate is a made-up fact, and names, identifiers and dates can't be estimated at all. Often the actual value exists, in another file of yours, in related rows of the same dataset or on the web. Solantis finds it there, and leaves the cell empty when it can't.
 
-- **Real values or nothing.** A fill is a value found in a source, never an estimate. What cannot be backed stays empty, and the plan says why.
-- **Your own data first.** It recovers values that exist only in your other files, which a web lookup cannot find, and uses the web for the rest.
-- **One agent chooses the strategy for each column.** It decides between matching to a source dataset, copying from related rows, a formula and a web lookup. Nobody has to build the joins by hand.
-- **Every fill can be checked.** Each value carries a confidence score and its source, whatever strategy produced it, and you set the confidence a fill needs to be accepted.
-- **A person approves before anything runs.** The plan is reviewed first, and the code that ran is kept as notebooks.
+- **Fills only what it can back.** A value found in a source or computed from known values, never an estimate. What cannot be backed stays empty, and the plan says why.
+- **Most reliable and cheapest sources first.** The planner agent prefers your own source files, which you trust and which hold values no web search can find. Next come related rows and formulas in the same dataset. The web is the slowest, most expensive and least reliable source, so it fills only what is left.
+- **Agents build and run the pipeline.** A planner agent picks a strategy for each column (match to a source dataset, copy from related rows, compute with a formula, look up on the web) and tests each step on your data before it goes into the plan. Engineer agents then write, run and check the code for each step in a sandboxed notebook. You write no joins and no code.
+- **Every fill can be checked.** Each value carries a confidence score and its source, whatever strategy produced it.
+- **A person approves before anything runs.** The plan is reviewed first, and the code that ran is kept as reusable notebooks.
 
 ## How It Works
 
 1. **Upload** a dataset (CSV or Parquet) with blank cells, and optionally source datasets to fill from.
 2. **Plan.** A planner agent profiles and explores the data, then writes a fill plan: which strategy fills which column (match to a source dataset, copy from related rows, compute with a formula, look up on the web), and which cells stay empty and why.
-3. **Review.** You approve the plan or request changes. Nothing is filled before that.
+3. **Review.** You approve the plan. Nothing is filled before that.
 4. **Fill.** Engineer agents carry out the plan's steps, in parallel where the plan allows. Each one writes and runs code in a sandboxed notebook and checks its own result.
 5. **Score.** The results merge into one dataset, and every filled value gets a confidence score.
-6. **Download.** You review the result, choose a confidence threshold, and download the filled dataset as CSV or Parquet.
+6. **Download.** You review the result, filter it by confidence threshold, and download the filled dataset as CSV or Parquet.
 
 ## Evaluation
 
-Every release runs each test dataset 3 times through [solantis-evals](https://github.com/SolantisAIApp/solantis-evals), which compares the filled table with checked ground truth cell by cell. The release check then says GO or NO-GO from fixed thresholds, in every column of every run: no invented values, no original value changed, at least 85% of fills correct and at least 70% of fillable cells filled correctly. Each run costs at most $2.
+Every release runs each test dataset 3 times through [solantis-evals](https://github.com/SolantisAIApp/solantis-evals), which compares a filled table with checked ground truth cell by cell. The release check then says GO or NO-GO from fixed thresholds, in every column of every run. Metrics being checked before release are no invented values, no original value changed, at least 85% of fills correct and at least 70% of fillable cells filled correctly and run costs at most $2 and no more than the previous version.
 
 - **Configure:** the test datasets, the runs per dataset and the score thresholds live in `backend/evals/config.yaml`, and the release check's own thresholds in `backend/evals/release_thresholds.yaml`.
 - **Run:** from `backend/`, `poetry run python evals/run_evaluation.py`, with `--release` for the GO or NO-GO. See [Running the evals](./backend/README.md#running-the-evals).
@@ -35,6 +35,8 @@ The scores go here once more datasets are in the release set.
 ## Status
 
 Solantis is live in production as an MVP, free to use, and in active development. It is also a research project for self-improving agents: agents that learn from human feedback and from how their past work scored.
+
+If you find Solantis adds value to your work, or would like to request a change or new features, please get in touch. It’s my key priority to convert Solantis into a tool that makes your workflows to achieve high data quality for AI or analytics more efficient!
 
 ## Architecture
 
