@@ -11,7 +11,7 @@ A mean, a median or a model's prediction is a fine stand-in for a missing value 
 - **Fills only what it can back.** A value found in a source or computed from known values, never an estimate. What cannot be backed stays empty, and the plan says why.
 - **Most reliable and cheapest sources first.** The planner agent prefers your own source files, which you trust and which hold values no web search can find. Next come related rows and formulas in the same dataset. The web is the slowest, most expensive and least reliable source, so it fills only what is left.
 - **Agents build and run the pipeline.** A planner agent picks a strategy for each column (match to a source dataset, copy from related rows, compute with a formula, look up on the web) and tests each step on your data before it goes into the plan. Engineer agents then write, run and check the code for each step in a sandboxed notebook. You write no joins and no code.
-- **Every fill can be checked.** Each value carries a confidence score and its source, whatever strategy produced it.
+- **Every fill can be checked before you download.** Each value carries a confidence score and its source, whatever strategy produced it. The result page shows how many missing values were filled and how many stay empty, the average confidence and its range, and how many fills each source gave. A summary says what each step did and why values stayed empty. A sample of up to 200 rows shows each fill with its score, and its source on a click. If the result is wrong, you reject it and say why.
 - **A person approves before anything runs.** The plan is reviewed first, and the code that ran is kept as reusable notebooks.
 
 ## How It Works
@@ -36,7 +36,7 @@ The scores go here once more datasets are in the release set.
 
 Solantis is live in production as an MVP, free to use, and in active development. It is also a research project for self-improving agents: agents that learn from human feedback and from how their past work scored.
 
-If you find Solantis adds value to your work, or would like to request a change or new features, please get in touch. It’s my key priority to convert Solantis into a tool that makes your workflows to achieve high data quality for AI or analytics more efficient!
+If you find Solantis adds value to your work, or would like to request a change or new features, please get in touch. It’s my key priority to turn Solantis into a tool that makes your workflows for high-quality AI and analytics data more efficient!
 
 ## Architecture
 
