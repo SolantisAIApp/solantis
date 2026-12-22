@@ -1,3 +1,4 @@
+<!-- Copied from global/templates/pull_request_template.md in solantis-engineering-playbook. Change it there, not here. -->
 ### Problem
 
 <!-- One or two sentences: what was wrong or missing, for whom. Then say when the owner approved the
