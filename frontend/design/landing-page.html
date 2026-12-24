@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Solantis landing page, mockup</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --background: oklch(0.16 0.025 280);
+        --foreground: oklch(0.93 0.01 270);
+        --card: oklch(0.21 0.03 280);
+        --muted: oklch(0.25 0.02 280);
+        --muted-foreground: oklch(0.65 0.025 280);
+        --border: oklch(1 0 0 / 10%);
+        --input: oklch(1 0 0 / 15%);
+        --primary: oklch(0.685 0.11 273.91);
+        --primary-foreground: oklch(0.98 0.005 280);
+        --brand-1: #c2b2f4;
+        --brand-2: #9fb9f8;
+        --brand-3: #7fc3f4;
+        --brand-4: #92dbe9;
+        --brand-1-strong: #a08ef0;
+        --brand-2-strong: #7a9ef4;
+        --brand-3-strong: #5fb3ef;
+        --brand-4-strong: #5ccbdf;
+        --success: #4fd1a5;
+        --warning: #f2bb55;
+        --destructive: #f27d85;
+        /* proposed: a solid primary with white text that reads as active (contrast about 5:1) */
+        --primary-solid: #5172cd;
+        --primary-solid-hover: #6582d2;
+        --on-primary: #fff;
+        --accent-text: #9fb9f8;
+        --accent-light: #4165c8;
+        --ui: 'Geist';
+        --head: 'Geist';
+        --strong: #fff;
+        --line-strong: oklch(1 0 0 / 22%);
+        --line-mid: oklch(1 0 0 / 35%);
+        --step-ring: oklch(1 0 0 / 55%);
+        --tint: oklch(1 0 0 / 3%);
+        --off-bg: oklch(0.3 0.02 280);
+        --off-fg: oklch(0.6 0.02 280);
+        --track: oklch(0.32 0.03 280);
+      }
+      /* the light theme, from frontend/src/app/globals.css */
+      html.light {
+        --background: oklch(0.945 0.025 288);
+        --foreground: oklch(0.2 0.035 280);
+        --card: oklch(0.985 0.008 290);
+        --muted: oklch(0.93 0.018 290);
+        --muted-foreground: oklch(0.5 0.035 288);
+        --border: oklch(0.88 0.022 290);
+        --input: oklch(0.85 0.022 290);
+        --primary: oklch(0.6388 0.17 273.91);
+        --primary-foreground: oklch(0.98 0.005 280);
+        --success: #157958;
+        --warning: #92610c;
+        --destructive: #cc3e47;
+        --strong: oklch(0.18 0.03 280);
+        --line-strong: oklch(0.8 0.02 290);
+        --line-mid: oklch(0.82 0.02 290);
+        --step-ring: oklch(0.6 0.03 290);
+        --tint: oklch(0.97 0.01 290);
+        --off-bg: oklch(0.9 0.01 290);
+        --off-fg: oklch(0.6 0.02 290);
+        --track: oklch(0.88 0.01 290);
+        --accent-text: var(--accent-light, #4974ca);
+        /* proposed motion scale: one easing, three speeds */
+        --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+        --fast: 150ms;
+        --base: 250ms;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background: var(--background);
+        color: var(--strong);
+        font-family: var(--ui), system-ui, sans-serif;
+        font-size: 16px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: var(--accent-text);
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      ol,
+      ul,
+      dl,
+      dd,
+      figure {
+        margin: 0;
+        padding: 0;
+      }
+      h1 {
+        font-size: 40px;
+        font-weight: 600;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      h2 {
+        font-size: 28px;
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: -0.015em;
+      }
+      h3 {
+        font-size: 16px;
+        font-weight: 600;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent-text);
+        outline-offset: 3px;
+      }
+
+      /* frame */
+      .wrap {
+        width: 100%;
+        max-width: 944px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+      section {
+        padding: 64px 0;
+        scroll-margin-top: 56px;
+      }
+      .lead {
+        margin-top: 8px;
+        max-width: 68ch;
+      }
+      .centered {
+        text-align: center;
+      }
+      .centered .lead {
+        margin-left: auto;
+        margin-right: auto;
+      }
+
+      /* navbar */
+      .nav {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: var(--background);
+        border-bottom: 1px solid var(--border);
+      }
+      .nav .wrap {
+        height: 56px;
+        display: flex;
+        align-items: center;
+        gap: 24px;
+      }
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-right: auto;
+        font-size: 17px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      .nav a {
+        color: var(--strong);
+        font-size: 13.5px;
+        text-decoration: none;
+      }
+      .nav a:hover {
+        color: var(--accent-text);
+      }
+      .theme {
+        width: 40px;
+        height: 40px;
+        display: grid;
+        place-items: center;
+        border: 0;
+        background: none;
+        color: var(--strong);
+        cursor: pointer;
+      }
+
+      /* buttons */
+      .buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 24px;
+      }
+      .centered .buttons {
+        justify-content: center;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 132px;
+        padding: 11px 22px;
+        border: 1px solid var(--primary-solid);
+        border-radius: 10px;
+        background: var(--primary-solid);
+        color: var(--on-primary);
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.4;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background var(--fast, 150ms) ease;
+      }
+      .btn:hover {
+        background: var(--primary-solid-hover);
+      }
+      .btn.ghost {
+        background: transparent;
+        border-color: var(--line-strong);
+        color: var(--strong);
+      }
+      .btn.ghost:hover {
+        background: var(--tint);
+      }
+
+      /* the one visible mark of everything that isn't final */
+      [data-placeholder] {
+        position: relative;
+        outline: 1.5px dashed var(--warning);
+        outline-offset: 3px;
+      }
+      [data-placeholder]::after {
+        content: 'Placeholder';
+        position: absolute;
+        top: -14px;
+        right: 12px;
+        z-index: 2;
+        padding: 0 8px;
+        border-radius: 6px;
+        background: var(--warning);
+        color: var(--background);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 20px;
+      }
+      .btn[data-placeholder]::after {
+        top: auto;
+        bottom: -18px;
+        right: 50%;
+        transform: translateX(50%);
+      }
+
+      /* surfaces */
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px;
+        text-align: left;
+      }
+      .glow {
+        box-shadow: 0 0 60px -12px
+          color-mix(in srgb, var(--brand-2) 35%, transparent);
+      }
+      html.light .glow {
+        box-shadow:
+          -30px 10px 90px -20px
+            color-mix(in srgb, var(--brand-1) 85%, transparent),
+          30px 20px 90px -20px
+            color-mix(in srgb, var(--brand-4) 80%, transparent);
+      }
+
+      /* video and transcript */
+      .video {
+        aspect-ratio: 16 / 9;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: linear-gradient(
+          135deg,
+          color-mix(in srgb, var(--brand-1) 30%, var(--card)),
+          color-mix(in srgb, var(--brand-4) 30%, var(--card))
+        );
+      }
+      .play {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 24px 12px 16px;
+        border: 0;
+        border-radius: 40px;
+        background: var(--primary-solid);
+        color: var(--on-primary);
+        font:
+          600 15px var(--ui),
+          sans-serif;
+        cursor: pointer;
+      }
+      details {
+        border-bottom: 1px solid var(--border);
+      }
+      summary {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 16px 0;
+        font-weight: 600;
+        cursor: pointer;
+        list-style: none;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::before {
+        content: '';
+        flex: none;
+        width: 7px;
+        height: 7px;
+        margin: 0 4px;
+        border-right: 2px solid var(--accent-text);
+        border-bottom: 2px solid var(--accent-text);
+        transform: rotate(-45deg);
+        transition: transform var(--base, 250ms) ease;
+      }
+      details[open] > summary::before {
+        transform: rotate(45deg);
+      }
+      details > div {
+        padding: 0 0 24px 27px;
+        max-width: 72ch;
+      }
+      .transcript {
+        margin-top: 24px;
+        text-align: left;
+      }
+
+      /* how it works */
+      .steps {
+        list-style: none;
+        margin-top: 40px;
+      }
+      .num {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        border: 1.5px solid var(--step);
+        background: color-mix(in srgb, var(--step) 22%, transparent);
+        font-size: 13.5px;
+        font-weight: 700;
+      }
+      .steps li:nth-child(1) {
+        --step: var(--brand-1-strong);
+      }
+      .steps li:nth-child(2) {
+        --step: var(--brand-2-strong);
+      }
+      .steps li:nth-child(3) {
+        --step: var(--brand-3-strong);
+      }
+      .steps li:nth-child(4) {
+        --step: var(--brand-4-strong);
+      }
+      .steps h3 {
+        margin-bottom: 4px;
+      }
+      .stacked li {
+        display: grid;
+        grid-template-columns: 28px 260px 1fr;
+        gap: 16px;
+        align-items: start;
+        padding: 24px 0;
+      }
+
+      /* sketches of the app's screens */
+      .screen {
+        padding: 16px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--card);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .screen b {
+        display: block;
+        margin-bottom: 8px;
+        font-size: 13.5px;
+      }
+      .drop {
+        padding: 12px;
+        border: 1.5px dashed var(--line-strong);
+        border-radius: 10px;
+      }
+      .drop + .drop {
+        margin-top: 8px;
+      }
+      .line {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 0;
+        border-top: 1px solid var(--border);
+      }
+      .track {
+        height: 6px;
+        margin: 4px 0 8px;
+        border-radius: 3px;
+        background: var(--track);
+      }
+      .track i {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+        background: var(--primary-solid);
+      }
+      .data {
+        width: 100%;
+        border-collapse: collapse;
+        font-family: 'Geist Mono', monospace;
+        font-size: 13px;
+      }
+      .data th,
+      .data td {
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        font-weight: 400;
+      }
+      .data .fill {
+        background: color-mix(in srgb, var(--brand-2) 18%, transparent);
+      }
+      .data .fill span {
+        margin-left: 8px;
+        color: var(--success);
+      }
+      .scores {
+        width: 100%;
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+      }
+      .scores th,
+      .scores td {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        vertical-align: top;
+        font-weight: 400;
+      }
+      .scores thead th,
+      .scores td {
+        font-weight: 600;
+      }
+
+      .tested {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px 24px;
+        margin: 32px 0;
+      }
+      .tested p,
+      .small .scores,
+      .runs {
+        font-size: 13.5px;
+      }
+      .small {
+        padding: 8px 16px 16px;
+      }
+      .small .scores th,
+      .small .scores td {
+        padding: 6px 8px;
+      }
+      .runs {
+        margin-top: 12px;
+      }
+
+      /* the first screen of each design */
+      .hero {
+        padding: 48px 0 64px;
+      }
+      .hero .video {
+        margin-top: 40px;
+      }
+      .faq {
+        margin-top: 24px;
+      }
+      footer {
+        padding: 24px 0 48px;
+        border-top: 1px solid var(--border);
+        font-size: 13.5px;
+      }
+      footer .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 24px;
+      }
+
+      @media (max-width: 760px) {
+        body {
+          font-size: 15px;
+        }
+        h1 {
+          font-size: 28px;
+        }
+        h2 {
+          font-size: 22px;
+        }
+        .wrap {
+          padding: 0 16px;
+        }
+        section {
+          padding: 48px 0;
+        }
+        .hero {
+          padding: 24px 0 48px;
+        }
+        .nav a {
+          display: none;
+        }
+        .card {
+          padding: 16px;
+        }
+        .btn {
+          flex: 1;
+          min-width: 0;
+          padding: 11px 12px;
+        }
+        .tested {
+          grid-template-columns: 1fr;
+        }
+        .stacked li {
+          grid-template-columns: 28px 1fr;
+        }
+        .stacked .screen {
+          grid-column: 1 / -1;
+        }
+        .scores th,
+        .scores td {
+          padding: 8px 4px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="narrow">
+    <header class="nav">
+      <div class="wrap">
+        <div class="logo">
+          <svg width="26" height="26" viewBox="0 0 100 100" aria-hidden="true">
+            <defs>
+              <linearGradient id="sun" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" style="stop-color: var(--brand-1)" />
+                <stop offset=".5" style="stop-color: var(--brand-2)" />
+                <stop offset="1" style="stop-color: var(--brand-4)" />
+              </linearGradient>
+            </defs>
+            <path d="M8 62 A42 42 0 0 1 92 62 Z" fill="url(#sun)" />
+            <g style="fill: var(--primary-solid)">
+              <rect y="70" width="100" height="10" rx="5" />
+              <rect x="16" y="86" width="68" height="8" rx="4" opacity=".6" />
+            </g></svg
+          >Solantis
+        </div>
+        <a href="#how">How it works</a><a href="#results">Results</a
+        ><a href="#faq">Questions</a>
+        <button
+          class="theme"
+          type="button"
+          aria-label="Switch between light and dark"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <div class="hero">
+        <div class="wrap">
+          <div class="centered">
+            <h1>Fill the gaps in your data without guessing</h1>
+            <p class="lead">
+              Your agent can’t act on an empty cell, and a guess leads it to the
+              wrong action. Solantis fills the gaps with actual values from your
+              other files, the table itself or the web.
+            </p>
+            <div class="buttons">
+              <a class="btn" href="/app">Fill my dataset</a>
+              <a class="btn ghost" href="#call" data-placeholder="booking-link"
+                >Book a call</a
+              >
+            </div>
+          </div>
+          <div class="video glow" data-placeholder="video">
+            <button class="play" type="button">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M7 4v16l13-8z" />
+              </svg>
+              Watch the demo
+            </button>
+          </div>
+          <details class="transcript">
+            <summary>Read the transcript</summary>
+            <div id="transcript">
+              <p style="margin-bottom: 12px">
+                You or your agent are about to make a decision and the number
+                you need is missing in your data? Leave a price empty and you
+                don’t know what you own. Guess it and you trade on a made-up
+                number. Solantis finds the actual value for you in your other
+                files, in the table itself, or on the web.
+              </p>
+              <p style="margin-bottom: 12px">
+                Upload your table. If the missing values might be found in
+                another file of yours, add that too. This portfolio has about
+                thirteen thousand missing values. Nobody wants to look those up
+                by hand, and estimating position prices is not an option.
+              </p>
+              <p style="margin-bottom: 12px">
+                Before anything changes, you see the plan. It shows you how many
+                gaps can be filled, where the values come from, and what will
+                stay empty. You stay in control of how your data is filled.
+                Nothing is filled until you approve.
+              </p>
+              <p style="margin-bottom: 12px">
+                Then Solantis executes the plan, and you watch your table fill
+                in.
+              </p>
+              <p style="margin-bottom: 12px">
+                Now 12,423 gaps are filled. What can’t be filled stays empty,
+                and all filled values are annotated with where they came from
+                and the confidence of them being correct.
+              </p>
+              <p style="margin-bottom: 12px">
+                Download your table and put it to work. Solantis is free to use.
+                Upload your dataset and see how many gaps it can fill.
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+      <section id="how">
+        <div class="wrap">
+          <div class="centered">
+            <h2>How it works</h2>
+            <p class="lead">Nothing is filled until you approve.</p>
+          </div>
+          <ol class="steps stacked">
+            <li>
+              <span class="num">1</span>
+              <div>
+                <h3>Upload your table</h3>
+                <p>Add other files that may hold the missing values.</p>
+              </div>
+              <div class="screen" data-placeholder="screenshot-upload">
+                <b>Fill the missing values in your dataset</b>
+                <div class="drop">positions.csv</div>
+                <div class="drop">transactions.csv</div>
+              </div>
+            </li>
+            <li>
+              <span class="num">2</span>
+              <div>
+                <h3>Approve the plan</h3>
+                <p>See what can be filled, from where, and what stays empty.</p>
+              </div>
+              <div class="screen" data-placeholder="screenshot-plan">
+                <b>I’ll fill 12,423 of the 12,823 missing values</b>
+                <div class="line">
+                  <span>Copy from related rows</span><span>ticker</span>
+                </div>
+                <div class="line">
+                  <span>Match to transactions.csv</span><span>quantity</span>
+                </div>
+                <div class="line">
+                  <span>Look up on the web</span><span>hq_city</span>
+                </div>
+              </div>
+            </li>
+            <li>
+              <span class="num">3</span>
+              <div>
+                <h3>Watch it fill</h3>
+                <p>Agents write, run and check the code for you.</p>
+              </div>
+              <div class="screen" data-placeholder="screenshot-fill">
+                <b>Filling your dataset</b>
+                quantity
+                <div class="track"><i style="width: 100%"></i></div>
+                market_value
+                <div class="track"><i style="width: 64%"></i></div>
+                hq_city
+                <div class="track"><i style="width: 38%"></i></div>
+              </div>
+            </li>
+            <li>
+              <span class="num">4</span>
+              <div>
+                <h3>Check and download</h3>
+                <p>Each filled value shows its source and confidence.</p>
+              </div>
+              <div class="screen" data-placeholder="screenshot-result">
+                <b>12,423 values filled, 400 stay empty</b>
+                <table class="data">
+                  <tr>
+                    <th>ticker</th>
+                    <th>unit_price</th>
+                  </tr>
+                  <tr>
+                    <td>AMGN</td>
+                    <td class="fill">274.71<span>90%</span></td>
+                  </tr>
+                  <tr>
+                    <td>HPQ</td>
+                    <td class="fill">28.37<span>90%</span></td>
+                  </tr>
+                </table>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+      <section id="results">
+        <div class="wrap">
+          <div class="centered">
+            <h2>Evaluation results</h2>
+            <p class="lead">
+              Three test datasets where the right answer for every cell is
+              known.
+            </p>
+          </div>
+          <div class="tested">
+            <div>
+              <h3>Stock positions</h3>
+              <p>
+                10,000 rows. Needs files, related rows, formulas and the web.
+              </p>
+            </div>
+            <div>
+              <h3>Customer accounts</h3>
+              <p>5,040 rows. Has conflicting sources and duplicates.</p>
+            </div>
+            <div>
+              <h3>Rental listings</h3>
+              <p>208 rows. Needs a second file and related rows.</p>
+            </div>
+          </div>
+          <div class="card small" data-placeholder="results">
+            <table class="scores">
+              <thead>
+                <tr>
+                  <td></td>
+                  <th scope="col">Stock positions</th>
+                  <th scope="col">Customer accounts</th>
+                  <th scope="col">Rental listings</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Missing values</th>
+                  <td>12,823</td>
+                  <td>2,077</td>
+                  <td>4</td>
+                </tr>
+                <tr>
+                  <th scope="row">Filled correctly</th>
+                  <td>12,423</td>
+                  <td>1,913</td>
+                  <td>4</td>
+                </tr>
+                <tr>
+                  <th scope="row">Correct fills</th>
+                  <td>100%</td>
+                  <td>100%</td>
+                  <td>100%</td>
+                </tr>
+                <tr>
+                  <th scope="row">Fillable cells filled</th>
+                  <td>100%</td>
+                  <td>99.2%</td>
+                  <td>100%</td>
+                </tr>
+                <tr>
+                  <th scope="row">Rightly left empty</th>
+                  <td>400 of 400</td>
+                  <td>148 of 148</td>
+                  <td>None</td>
+                </tr>
+                <tr>
+                  <th scope="row">Invented values</th>
+                  <td>0</td>
+                  <td>0</td>
+                  <td>0</td>
+                </tr>
+                <tr>
+                  <th scope="row">Original values changed</th>
+                  <td>0</td>
+                  <td>0</td>
+                  <td>0</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="runs">
+              Stock positions and customer accounts ran once, rental listings
+              three times.
+            </p>
+          </div>
+        </div>
+      </section>
+      <section id="faq">
+        <div class="wrap">
+          <div class="centered"><h2>Questions</h2></div>
+          <div class="faq">
+            <details>
+              <summary>What does Solantis do?</summary>
+              <div>
+                <p>
+                  It fills the missing values in your dataset with actual
+                  values, and shows the source and confidence of each one.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary>Who is it for?</summary>
+              <div>
+                <p>
+                  Anyone whose agents or decisions depend on single rows of a
+                  table, such as people who build AI agents and teams in data,
+                  operations and finance. You need no code.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary data-copy-exception="imputation">
+                How is this different from imputation?
+              </summary>
+              <div>
+                <p>
+                  It doesn’t estimate. Solantis looks for the value that exists,
+                  and leaves the cell empty when it can’t find it.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary>Where do the values come from?</summary>
+              <div>
+                <p>
+                  Your own files first, then related rows and formulas in the
+                  same table. The web fills only what is left.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary>What happens to cells it can’t fill?</summary>
+              <div><p>They stay empty, and Solantis tells you why.</p></div>
+            </details>
+            <details>
+              <summary>How do I check a fill?</summary>
+              <div>
+                <p>
+                  Click a filled value to see its source. You can keep only the
+                  values above a confidence you choose.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary>What does it cost?</summary>
+              <div><p>It is free to use. Runs per day are limited.</p></div>
+            </details>
+            <details>
+              <summary>What happens to the data I upload?</summary>
+              <div>
+                <p>
+                  It is sent to Anthropic’s AI models, and parts of it can go
+                  into web searches. Files and results are kept for up to 2
+                  years to improve Solantis, and never sold. You can ask for
+                  them to be deleted at any time.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary>Which files does it take?</summary>
+              <div>
+                <p>
+                  CSV and Parquet, up to 200 MB each. One table to fill and up
+                  to three source files.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary>Who builds it?</summary>
+              <div><p>Alexandra Hepburn. The code is public on GitHub.</p></div>
+            </details>
+          </div>
+        </div>
+      </section>
+      <section id="call">
+        <div class="wrap centered">
+          <h2>Talk to me about your data</h2>
+          <p class="lead">
+            I’m Alexandra Hepburn, and I build Solantis. Tell me what is missing
+            in your data, or which agents you want to build.
+          </p>
+          <div class="buttons">
+            <a class="btn" href="/app">Fill my dataset</a>
+            <a class="btn ghost" href="#" data-placeholder="booking-link"
+              >Book a call</a
+            >
+          </div>
+        </div>
+      </section>
+      <footer>
+        <div class="wrap">
+          <span style="margin-right: auto">Solantis</span>
+          <a href="https://github.com/SolantisAIApp/solantis">GitHub</a>
+          <a href="/privacy-policy">Privacy policy</a
+          ><a href="/cookie-policy">Cookie policy</a>
+        </div>
+      </footer>
+    </main>
+    <script>
+      document.querySelector('.theme').addEventListener('click', () => {
+        document.documentElement.classList.toggle('light');
+      });
+    </script>
+  </body>
+</html>

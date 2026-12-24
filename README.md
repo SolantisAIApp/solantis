@@ -52,7 +52,7 @@ If you find Solantis adds value to your work, or would like to request a change 
 
 - **[backend/](./backend)**: the API, the workers and the agent graph (Python)
 - **[frontend/](./frontend)**: the web app (Next.js)
-- **[frontend/design/](./frontend/design)**: the design system and motion references
+- **[frontend/design/](./frontend/design)**: the design system and motion references, and the landing page mockup
 - **[.github/workflows/](./.github/workflows)**: CI and deployment
 
 ## Running Locally
