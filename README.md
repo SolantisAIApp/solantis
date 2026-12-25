@@ -31,7 +31,7 @@ A release that changes the agent graph or backend code that the graph uses is ch
 - **Configure:** the test datasets, the runs per dataset and the score thresholds live in `backend/evals/config.yaml`, and the release check's own thresholds in `backend/evals/release_thresholds.yaml`.
 - **Run:** from `backend/`, `poetry run python evals/run_evaluation.py`, with `--release` for the GO or NO-GO. See [Running the evals](./backend/README.md#running-the-evals).
 
-The results on three test datasets are on the [landing page](https://www.solantis.app/#results).
+You can see the latest results on the [landing page](https://www.solantis.app/#results).
 
 ## Status
 
