@@ -264,8 +264,10 @@ PYTHONPATH=src poetry run python evals/score_saved_runs.py <evaluation_id>
 
 ### The release check
 
-Every release is checked with one command, after the owner's yes on its cost
-of about $2.50 for each dataset in `evals/config.yaml`:
+A release is checked with one command when it changes code that a run executes:
+`worker/`, `config.py`, `constants.py`, `helpers/`, `redis/` or `schemas/` of
+`src/solantis_mvp/`, `src/solantis_operators/`, or the dependencies. It needs the
+owner's yes on its cost, about $1.35 with `rental_listings` alone:
 
 ```bash
 poetry run python evals/run_evaluation.py --release

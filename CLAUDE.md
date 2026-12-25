@@ -107,5 +107,9 @@ first with the reason and the estimated cost.
 - Evals run on release PRs only, after the owner's yes on the cost.
 - Release check: `poetry run python evals/run_evaluation.py --release`, from `backend/`. It
   runs every dataset of `backend/evals/config.yaml` 3 times and says GO or NO-GO.
-  `/check-plan` runs it locally after the owner's yes on the cost, about $7.50. The verdict, the
+  `/check-plan` runs it locally after the owner's yes on the cost, about $1.35. The verdict, the
   scores, the cost and the links to LangSmith and S3 go into the release PR.
+- The release check runs only when the release changes code that a run executes: `worker/`,
+  `config.py`, `constants.py`, `helpers/`, `redis/` or `schemas/` of `backend/src/solantis_mvp/`,
+  `backend/src/solantis_operators/`, or the backend's dependencies. For any other release, the
+  release PR says that the check was not needed.
