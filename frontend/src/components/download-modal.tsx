@@ -2,9 +2,10 @@
 
 /*
   DownloadModal — the format dialog of "Accept and download": Parquet or
-  CSV, then Download. A download still running after 2 seconds fills the
-  button from left to right with its percent; when it ends, the button
-  says "Downloaded" and the caller shows the download page.
+  CSV, then Download. With a confidence above 0 it first asks the API for a
+  file without the fills below it. A download still running after 2 seconds
+  fills the button from left to right with its percent; when it ends, the
+  button says "Downloaded" and the caller shows the download page.
 */
 
 import { useEffect, useRef, useState } from 'react';
@@ -20,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { downloadFile, type DownloadProgress } from '@/lib/api/download-file';
 import { postFeedback } from '@/lib/api/post-feedback';
+import { requestDownload } from '@/lib/api/request-download';
 import { track } from '@/lib/analytics/track';
 import { cn } from '@/lib/utils';
 
@@ -30,6 +32,7 @@ export interface DownloadedFile {
   format: DownloadFormat;
   fileName: string;
   sizeBytes: number;
+  filledCount: number;
 }
 
 // a faster download shows no count, so the button doesn't flash
@@ -68,6 +71,8 @@ interface DownloadModalProps {
   runId: string;
   taskId: string;
   confidenceThreshold: number;
+  // the filled values of the whole dataset, before any filter
+  totalFilled: number;
 }
 
 function readButtonLabel(
@@ -100,6 +105,7 @@ export default function DownloadModal({
   runId,
   taskId,
   confidenceThreshold,
+  totalFilled,
 }: DownloadModalProps) {
   const [format, setFormat] = useState<DownloadFormat>('parquet');
   const [state, setState] = useState<DownloadState>('choose');
@@ -116,16 +122,19 @@ export default function DownloadModal({
   const isBusy = state === 'downloading' || state === 'downloaded';
 
   const startDownload = async () => {
-    const url = format === 'csv' ? csvUrl : parquetUrl;
-    if (!url) {
+    const isFiltered = confidenceThreshold > 0;
+    let url = format === 'csv' ? csvUrl : parquetUrl;
+    if (!isFiltered && !url) {
       track('Download Failed', { run_id: runId, format });
       setErrorMessage('The download link is missing for this run.');
       setState('error');
       return;
     }
     const fileName = `filled_dataset.${format}`;
+    let filledCount = totalFilled;
     setErrorMessage(null);
-    setProgress(0);
+    // no percent while the filtered file is being prepared
+    setProgress(isFiltered ? null : 0);
     setIsCounting(false);
     setState('downloading');
     const countTimer = window.setTimeout(
@@ -135,7 +144,15 @@ export default function DownloadModal({
     timersRef.current.push(countTimer);
 
     try {
-      const sizeBytes = await downloadFile(url, fileName, setProgress);
+      if (isFiltered) {
+        const reply = await requestDownload(runId, {
+          min_confidence: confidenceThreshold,
+          format,
+        });
+        url = reply.download_url;
+        filledCount = reply.filled_count;
+      }
+      const sizeBytes = await downloadFile(url!, fileName, setProgress);
       window.clearTimeout(countTimer);
       track('Dataset Downloaded', {
         run_id: runId,
@@ -155,7 +172,7 @@ export default function DownloadModal({
       setState('downloaded');
       timersRef.current.push(
         window.setTimeout(
-          () => onDownloaded({ format, fileName, sizeBytes }),
+          () => onDownloaded({ format, fileName, sizeBytes, filledCount }),
           DOWNLOADED_HOLD_MS
         )
       );

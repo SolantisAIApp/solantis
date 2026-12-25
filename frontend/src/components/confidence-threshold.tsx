@@ -43,7 +43,7 @@ const ConfidenceThreshold = ({
       />
       <p className='mt-2 text-xs text-muted-foreground sm:text-[13px]'>
         {formatCount(activeCount)} of {formatCount(filledCount)} filled values
-        kept · the rest show as empty in this preview
+        kept in the preview · the rest stay empty in your download
       </p>
     </div>
   );

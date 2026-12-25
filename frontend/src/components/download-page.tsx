@@ -17,10 +17,9 @@ const FORMAT_NAMES = { parquet: 'Parquet', csv: 'CSV' } as const;
 
 interface DownloadPageProps {
   file: DownloadedFile;
-  filledCount: number;
 }
 
-export function DownloadPage({ file, filledCount }: DownloadPageProps) {
+export function DownloadPage({ file }: DownloadPageProps) {
   return (
     <PageFrame
       title='Your filled dataset'
@@ -35,7 +34,7 @@ export function DownloadPage({ file, filledCount }: DownloadPageProps) {
             {file.fileName}
           </p>
           <p className='text-[13px] text-muted-foreground'>
-            {formatCount(filledCount)} values filled ·{' '}
+            {formatCount(file.filledCount)} values filled ·{' '}
             {formatFileSize(file.sizeBytes)}
           </p>
         </div>

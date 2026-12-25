@@ -83,10 +83,10 @@ export function ResultsContent({
     result.run_stats?.recovery_stats.recovered_cells_count ?? filledCount;
 
   if (downloadedFile) {
-    return <DownloadPage file={downloadedFile} filledCount={totalFilled} />;
+    return <DownloadPage file={downloadedFile} />;
   }
 
-  // the slider filters only the preview rows, so the note counts those
+  // the page has only the preview rows, so the note counts those
   const keptNote = result.preview
     ? `${formatCount(activeCount)} of ${formatCount(filledCount)} filled values kept in the preview`
     : undefined;
@@ -114,8 +114,6 @@ export function ResultsContent({
             )}
           </AnalyticsMask>
         </div>
-        {/* TODO(#546): send the threshold in the gate reply on Accept so the
-            graph filters the download; for now it only filters the preview */}
         {result.preview && (
           <TableDisplay
             preview={result.preview}
@@ -150,8 +148,6 @@ export function ResultsContent({
         >
           Reject
         </Button>
-        {/* TODO(#546): send the gate reply (decision, threshold, format)
-            via respondToGate() and download the one URL it returns */}
         <Button
           size='lg'
           className='text-[15px]'
@@ -190,6 +186,7 @@ export function ResultsContent({
           runId={taskResult.run_id}
           taskId={taskId}
           confidenceThreshold={threshold}
+          totalFilled={totalFilled}
         />
       )}
     </PageFrame>
