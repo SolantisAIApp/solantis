@@ -1,0 +1,49 @@
+name: CI Frontend
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      # the browser tests upload a dataset of the backend tests
+      - 'backend/tests/data/**'
+      - '.github/workflows/ci-frontend.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-frontend-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ci-frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install the dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Install the browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      # the build that the tests start also checks the types
+      - name: Run the browser tests on the production build
+        run: pnpm exec playwright test
