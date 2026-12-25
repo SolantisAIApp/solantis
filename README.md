@@ -2,7 +2,7 @@
 
 Solantis fills the missing values in a dataset with real values. A multi-agent system recovers them from your other datasets, from related rows and columns of the same dataset, or from the web. It does not estimate — a cell it cannot back with a source stays empty and it gives the reason why. Every filled value comes with a confidence score and annotation where it came from.
 
-Live at [solantis.app](https://www.solantis.app/).
+Live at [solantis.app](https://www.solantis.app/). See it work in the [demo video](https://www.youtube.com/watch?v=jcfmPSpqkKI).
 
 ## Why Solantis?
 
@@ -25,12 +25,12 @@ A mean, a median or a model's prediction is a fine stand-in for a missing value 
 
 ## Evaluation
 
-Every release runs each test dataset 3 times through [solantis-evals](https://github.com/SolantisAIApp/solantis-evals), which compares a filled table with checked ground truth cell by cell. The release check then says GO or NO-GO from fixed thresholds, in every column of every run. Metrics being checked before release are no invented values, no original value changed, at least 85% of fills correct and at least 70% of fillable cells filled correctly and run costs at most $2 and no more than the previous version.
+A release that changes the code of a run is checked first: each dataset of the release set runs 3 times through [solantis-evals](https://github.com/SolantisAIApp/solantis-evals), which compares a filled table with checked ground truth cell by cell. The release check then says GO or NO-GO from fixed thresholds, in every column of every run. Metrics being checked before release are no invented values, no original value changed, at least 85% of fills correct and at least 70% of fillable cells filled correctly and run costs at most $2 and no more than the previous version.
 
 - **Configure:** the test datasets, the runs per dataset and the score thresholds live in `backend/evals/config.yaml`, and the release check's own thresholds in `backend/evals/release_thresholds.yaml`.
 - **Run:** from `backend/`, `poetry run python evals/run_evaluation.py`, with `--release` for the GO or NO-GO. See [Running the evals](./backend/README.md#running-the-evals).
 
-The scores go here once more datasets are in the release set.
+The results on three test datasets are on the [landing page](https://www.solantis.app/#results).
 
 ## Status
 
