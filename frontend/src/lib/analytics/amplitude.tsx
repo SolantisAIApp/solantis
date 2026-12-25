@@ -11,7 +11,6 @@ import * as CookieConsent from 'vanilla-cookieconsent';
 import { readCookie } from '@/lib/cookies';
 import { setAmplitudeReady, track } from '@/lib/analytics/track';
 
-const APP_LOADED_GUARD_KEY = 'solantis_app_loaded_fired';
 const USER_INTERACTED_GUARD_KEY = 'solantis_user_interacted_fired';
 // a person taps, types or scrolls; a bot that only loads the page does not
 const INTERACTION_EVENTS = ['pointerdown', 'keydown', 'scroll'];
@@ -31,7 +30,9 @@ function recordUserInteraction(): void {
   // remember the event is sent, so a page reload doesn't send it again
   sessionStorage.setItem(USER_INTERACTED_GUARD_KEY, '1');
   // track the interaction in Amplitude, for analytics only
-  track('User Interacted');
+  track('User Interacted', {
+    page: window.location.pathname === '/' ? 'landing' : 'app',
+  });
 }
 
 // for analytics only, waits for the user's first interaction and then runs
@@ -94,11 +95,6 @@ export async function syncAmplitudeConsent(): Promise<void> {
     }
     setAmplitudeReady(true);
 
-    // fire App Loaded once per browser session
-    if (!sessionStorage.getItem(APP_LOADED_GUARD_KEY)) {
-      sessionStorage.setItem(APP_LOADED_GUARD_KEY, '1');
-      track('App Loaded');
-    }
     listenForFirstInteraction();
     return;
   }
