@@ -8,10 +8,10 @@
   a button to start a new run.
 */
 
-import Link from 'next/link';
 import type { GateKind, GatePayload } from '@/lib/types/task-result';
 import type { GateReplyError } from '@/lib/api/respond-to-gate';
-import { Button } from '@/components/ui/button';
+import { AnalyticsMask } from '@/components/analytics/analytics-mask';
+import { NewRunButton } from '@/components/new-run-button';
 import { ErrorCard } from '@/components/ui/error-card';
 import { GlowCard } from '@/components/ui/glow-card';
 import {
@@ -67,9 +67,7 @@ export function GatePage({
           Start a new run to fill your dataset.
         </ErrorCard>
         <PageActions>
-          <Button asChild size='lg' className='text-[15px]'>
-            <Link href='/'>Fill another dataset</Link>
-          </Button>
+          <NewRunButton from='gate' size='lg' className='text-[15px]' />
         </PageActions>
       </PageFrame>
     );
@@ -82,7 +80,11 @@ export function GatePage({
       description={GATE_DESCRIPTIONS[gate.gate_kind]}
     >
       <GlowCard className='mt-6'>
-        {gate.gate_kind === 'plan_approval' && <PlanView plan={gate.data} />}
+        {gate.gate_kind === 'plan_approval' && (
+          <AnalyticsMask>
+            <PlanView plan={gate.data} />
+          </AnalyticsMask>
+        )}
       </GlowCard>
       {replyError === 'retry' && (
         <p role='alert' className='mt-4 text-sm text-destructive sm:text-right'>

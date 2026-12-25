@@ -1,22 +1,16 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { STEP_LABELS, useStep } from '@/components/providers/step-provider';
 import HeaderMenu from '@/components/header-menu';
+import { Logo } from '@/components/logo';
 import { StatusDot } from '@/components/ui/status-dot';
+import { isRunPage } from '@/lib/routes';
 import { cn } from '@/lib/utils';
 
 type StepStatus = 'done' | 'current' | 'upcoming';
-
-// only the pages of a run show where the run is; the policy pages and the
-// 404 have no step
-function isRunPage(pathname: string): boolean {
-  const runPage = pathname === '/' || pathname.startsWith('/results/');
-  return runPage;
-}
 
 function readStepStatus(index: number, step: number): StepStatus {
   const status =
@@ -124,19 +118,11 @@ const Navbar = () => {
           aria-label='Solantis home'
           className='flex items-center gap-2.5 transition-opacity duration-(--duration-fast) hover:opacity-80'
         >
-          <Image
-            src='/icon.png'
-            alt='Solantis'
-            width={28}
-            height={28}
-            className='h-7 w-7 sm:h-8 sm:w-8'
-          />
-          <span className='font-heading text-base font-bold text-foreground sm:text-[17px]'>
-            Solantis
-          </span>
+          <Logo />
         </Link>
 
         <div className='ml-auto lg:mx-auto'>
+          {/* only the pages of a run show where the run is */}
           {isRunPage(pathname) && <RunStepper step={step} />}
         </div>
 

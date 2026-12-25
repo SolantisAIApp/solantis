@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import { AnalyticsMask } from '@/components/analytics/analytics-mask';
 import { Badge } from '@/components/ui/badge';
 import {
   Popover,
@@ -33,6 +34,8 @@ interface TableDisplayProps {
   threshold: number;
   // the control at the start of the toolbar, left of the row filter
   toolbarStart?: React.ReactNode;
+  // called when the user opens the source of a filled value
+  onSourceOpened: () => void;
 }
 
 const TableDisplay = ({
@@ -40,6 +43,7 @@ const TableDisplay = ({
   cellMeta,
   threshold,
   toolbarStart,
+  onSourceOpened,
 }: TableDisplayProps) => {
   const [filter, setFilter] = useState<'all' | 'filled'>('all');
 
@@ -112,85 +116,93 @@ const TableDisplay = ({
         aria-label='Preview of your filled dataset'
         className='mt-3.5 max-h-[45vh] min-h-[200px] overflow-y-auto rounded-lg border border-border'
       >
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {columns.map((col) => (
-                <TableHead key={col}>{col}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredRows.map(({ row, originalIndex }, rowIdx) => {
-              const rowMeta = cellMeta[String(originalIndex)];
+        <AnalyticsMask>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {columns.map((col) => (
+                  <TableHead key={col}>{col}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredRows.map(({ row, originalIndex }, rowIdx) => {
+                const rowMeta = cellMeta[String(originalIndex)];
 
-              return (
-                <TableRow
-                  key={rowIdx}
-                  className={rowIdx % 2 !== 0 ? 'bg-muted/30' : undefined}
-                >
-                  {row.map((cell, colIdx) => {
-                    const colName = columns[colIdx];
-                    const meta = rowMeta?.[colName];
-                    const isFilled = !!meta;
-                    const isAboveThreshold =
-                      isFilled && meta.confidence_score >= threshold;
-                    const isNull = cell === null || cell === undefined;
-                    // a fill below the threshold shows as the empty cell
-                    // it stays in the download
-                    const cellText =
-                      (isFilled && !isAboveThreshold) || isNull
-                        ? 'null'
-                        : String(cell);
+                return (
+                  <TableRow
+                    key={rowIdx}
+                    className={rowIdx % 2 !== 0 ? 'bg-muted/30' : undefined}
+                  >
+                    {row.map((cell, colIdx) => {
+                      const colName = columns[colIdx];
+                      const meta = rowMeta?.[colName];
+                      const isFilled = !!meta;
+                      const isAboveThreshold =
+                        isFilled && meta.confidence_score >= threshold;
+                      const isNull = cell === null || cell === undefined;
+                      // a fill below the threshold shows as the empty cell
+                      // it stays in the download
+                      const cellText =
+                        (isFilled && !isAboveThreshold) || isNull
+                          ? 'null'
+                          : String(cell);
 
-                    return (
-                      <TableCell
-                        key={colIdx}
-                        className={
-                          isAboveThreshold
-                            ? 'border-l-2 border-l-primary/25 bg-primary/10 p-0'
-                            : isFilled
-                              ? 'border-l-2 border-l-transparent text-muted-foreground'
-                              : `border-l-2 border-l-transparent ${isNull ? 'text-muted-foreground/50 italic' : ''}`
-                        }
-                      >
-                        {isAboveThreshold && meta ? (
-                          // a click on a kept fill shows where it came from
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <button
-                                type='button'
-                                className='flex w-full items-center px-3.5 py-2 text-left whitespace-nowrap text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
-                              >
-                                {cellText}
-                                <Badge
-                                  variant='outline'
-                                  className={`ml-3 rounded px-1 py-0 font-mono text-[10px] font-bold sm:text-[13px] ${confidenceBadgeClass(meta.confidence_score)}`}
+                      return (
+                        <TableCell
+                          key={colIdx}
+                          className={
+                            isAboveThreshold
+                              ? 'border-l-2 border-l-primary/25 bg-primary/10 p-0'
+                              : isFilled
+                                ? 'border-l-2 border-l-transparent text-muted-foreground'
+                                : `border-l-2 border-l-transparent ${isNull ? 'text-muted-foreground/50 italic' : ''}`
+                          }
+                        >
+                          {isAboveThreshold && meta ? (
+                            // a click on a kept fill shows where it came from
+                            <Popover
+                              onOpenChange={(isOpen) => {
+                                if (isOpen) onSourceOpened();
+                              }}
+                            >
+                              <PopoverTrigger asChild>
+                                <button
+                                  type='button'
+                                  className='flex w-full items-center px-3.5 py-2 text-left whitespace-nowrap text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
                                 >
-                                  {Math.round(meta.confidence_score * 100)}%
-                                </Badge>
-                              </button>
-                            </PopoverTrigger>
-                            <PopoverContent>
-                              <div className='text-[11px] font-semibold text-muted-foreground sm:text-[13px]'>
-                                Source
-                              </div>
-                              <div className='mt-1 text-xs sm:text-sm'>
-                                {meta.provenance}
-                              </div>
-                            </PopoverContent>
-                          </Popover>
-                        ) : (
-                          cellText
-                        )}
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+                                  {cellText}
+                                  <Badge
+                                    variant='outline'
+                                    className={`ml-3 rounded px-1 py-0 font-mono text-[10px] font-bold sm:text-[13px] ${confidenceBadgeClass(meta.confidence_score)}`}
+                                  >
+                                    {Math.round(meta.confidence_score * 100)}%
+                                  </Badge>
+                                </button>
+                              </PopoverTrigger>
+                              <PopoverContent>
+                                <div className='text-[11px] font-semibold text-muted-foreground sm:text-[13px]'>
+                                  Source
+                                </div>
+                                <AnalyticsMask>
+                                  <div className='mt-1 text-xs sm:text-sm'>
+                                    {meta.provenance}
+                                  </div>
+                                </AnalyticsMask>
+                              </PopoverContent>
+                            </Popover>
+                          ) : (
+                            cellText
+                          )}
+                        </TableCell>
+                      );
+                    })}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </AnalyticsMask>
       </ScrollFade>
 
       <p className='mt-3 text-[12.5px] text-muted-foreground sm:text-sm'>

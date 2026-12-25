@@ -5,6 +5,10 @@ import { defineConfig, devices } from '@playwright/test';
 // reaching a real backend
 export const FAKE_API_URL = 'http://api.solantis.test';
 const PORT = 3100;
+const DESKTOP = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1440, height: 900 },
+};
 
 export default defineConfig({
   // the folder of the tests to run, e.g. a branch's spec tests
@@ -27,11 +31,11 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-dark',
-      use: { ...devices['Desktop Chrome'], colorScheme: 'dark' },
+      use: { ...DESKTOP, colorScheme: 'dark' },
     },
     {
       name: 'desktop-light',
-      use: { ...devices['Desktop Chrome'], colorScheme: 'light' },
+      use: { ...DESKTOP, colorScheme: 'light' },
     },
     {
       name: 'phone-dark',

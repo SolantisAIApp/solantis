@@ -6,9 +6,8 @@
   the way to a new run. It never leaves the page on its own.
 */
 
-import Link from 'next/link';
 import { Check } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { NewRunButton } from '@/components/new-run-button';
 import { GlowCard } from '@/components/ui/glow-card';
 import { PageActions, PageFrame } from '@/components/ui/page-frame';
 import type { DownloadedFile } from '@/components/download-modal';
@@ -42,9 +41,7 @@ export function DownloadPage({ file, filledCount }: DownloadPageProps) {
         </div>
       </GlowCard>
       <PageActions>
-        <Button asChild size='lg' className='text-[15px]'>
-          <Link href='/'>Fill another dataset</Link>
-        </Button>
+        <NewRunButton from='download' size='lg' className='text-[15px]' />
       </PageActions>
     </PageFrame>
   );

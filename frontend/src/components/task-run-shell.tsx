@@ -16,9 +16,10 @@ import { useEffect, useRef } from 'react';
 import { useTaskResult } from '@/hooks/use-task-result';
 import { STEPS, useStep } from '@/components/providers/step-provider';
 import { TaskResultResponse } from '@/lib/types/task-result';
-import { track } from '@/lib/analytics/track';
+import { track, whenTrackingStarts } from '@/lib/analytics/track';
+import { AnalyticsMask } from '@/components/analytics/analytics-mask';
+import { NewRunButton } from '@/components/new-run-button';
 import { ProcessingView } from '@/components/processing-view';
-import { Button } from '@/components/ui/button';
 import { ErrorCard } from '@/components/ui/error-card';
 import { PageActions, PageFrame } from '@/components/ui/page-frame';
 
@@ -47,11 +48,9 @@ function readRunFailureReason(
 function RunStoppedPage({
   heading,
   message,
-  onReset,
 }: {
   heading: string;
   message: string;
-  onReset: () => void;
 }) {
   return (
     <PageFrame
@@ -59,12 +58,11 @@ function RunStoppedPage({
       description='Something went wrong while filling your dataset. Your file was not changed.'
     >
       <ErrorCard className='mt-6' heading={heading}>
-        {message}
+        {/* the message can name the user's columns */}
+        <AnalyticsMask>{message}</AnalyticsMask>
       </ErrorCard>
       <PageActions>
-        <Button size='lg' className='text-[15px]' onClick={onReset}>
-          Fill another dataset
-        </Button>
+        <NewRunButton from='stopped_run' size='lg' className='text-[15px]' />
       </PageActions>
     </PageFrame>
   );
@@ -73,16 +71,10 @@ function RunStoppedPage({
 interface TaskRunShellProps {
   taskId: string;
   stage: RunStage;
-  onReset: () => void;
   children?: (data: TaskResultResponse) => React.ReactNode;
 }
 
-const TaskRunShell = ({
-  taskId,
-  stage,
-  onReset,
-  children,
-}: TaskRunShellProps) => {
+const TaskRunShell = ({ taskId, stage, children }: TaskRunShellProps) => {
   const { data, isLoading, isError, error } = useTaskResult(taskId);
   const { setStep } = useStep();
   // ref persists across re-renders without triggering one;
@@ -105,7 +97,8 @@ const TaskRunShell = ({
       data.result?.gate?.gate_kind === 'plan_approval'
     ) {
       planReached.current = true;
-      track('Plan Reached', { run_id: data.result.run_id });
+      const planRunId = data.result.run_id;
+      whenTrackingStarts(() => track('Plan Reached', { run_id: planRunId }));
     }
     // graph-level errors come back as Celery SUCCESS, so gate the
     // event on an empty errors array — only true completions count
@@ -115,7 +108,13 @@ const TaskRunShell = ({
     // a gate is no result yet, so only a final response counts
     if (!fullDatasetResultReached.current && finalResponse && noErrors) {
       fullDatasetResultReached.current = true;
-      track('Result Reached');
+      const recoveryStats = finalResponse.run_stats?.recovery_stats;
+      const resultProps = {
+        run_id: data.result?.run_id,
+        filled_count: recoveryStats?.recovered_cells_count,
+        missing_count: recoveryStats?.missing_cells_before,
+      };
+      whenTrackingStarts(() => track('Result Reached', resultProps));
     }
   }, [
     data?.state,
@@ -141,11 +140,12 @@ const TaskRunShell = ({
   useEffect(() => {
     if (!failureReason || runFailed.current) return;
     runFailed.current = true;
-    track('Run Failed', {
+    const failureProps = {
       reason: failureReason,
       stage,
       run_id: data?.result?.run_id,
-    });
+    };
+    whenTrackingStarts(() => track('Run Failed', failureProps));
   }, [failureReason, stage, data?.result?.run_id]);
 
   if (isProcessing) {
@@ -157,7 +157,6 @@ const TaskRunShell = ({
       <RunStoppedPage
         heading='The run could not be read'
         message={error?.message || 'Failed to fetch task result'}
-        onReset={onReset}
       />
     );
   }
@@ -175,7 +174,6 @@ const TaskRunShell = ({
         <RunStoppedPage
           heading='The run cannot continue'
           message={errorMessage}
-          onReset={onReset}
         />
       );
     }
@@ -188,7 +186,6 @@ const TaskRunShell = ({
       <RunStoppedPage
         heading='The run cannot continue'
         message={data.error || 'An error occurred during processing'}
-        onReset={onReset}
       />
     );
   }
@@ -197,7 +194,6 @@ const TaskRunShell = ({
     <RunStoppedPage
       heading='The run is in a state the page does not know'
       message={`The run reports the state ${data.state}.`}
-      onReset={onReset}
     />
   );
 };

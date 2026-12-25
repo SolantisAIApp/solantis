@@ -20,3 +20,9 @@ backend/tests/evals/test_check_release.py
 
 # fix/submit-button-and-web-limits
 backend/tests/integration/test_web_request_limit.py
+
+# feat/landing-page-build
+frontend/e2e/landing-page-without-javascript.spec.ts
+frontend/e2e/upload-from-app.spec.ts
+frontend/e2e/video-and-booking.spec.ts
+frontend/e2e/landing-page-layout.spec.ts

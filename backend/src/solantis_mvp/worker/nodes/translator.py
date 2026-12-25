@@ -34,6 +34,7 @@ from solantis_mvp.worker.helpers.plan_review import (
     replace_source_handles,
 )
 from solantis_mvp.worker.helpers.prompt_builder import build_prompt_messages
+from solantis_mvp.worker.helpers.run_records import save_run_record
 from solantis_mvp.worker.schemas.state import (
     FillGraphState,
     GraphError,
@@ -388,19 +389,21 @@ def plan_translator(state: PipelineBuilderState) -> dict:
                 )
             )
 
-    return {
-        'user_plan': UserPlan(
-            summary=draft.summary,
-            fill_strategy_summary=draft.fill_strategy_summary,
-            fill_steps=fill_steps,
-            target_understanding=draft.target_understanding,
-            sources_provided=draft.sources_provided,
-            source_usage=source_usage,
-            notes=draft.notes,
-            left_empty=left_empty or None,
-            wording_may_be_off=wording_may_be_off,
-        )
-    }
+    user_plan = UserPlan(
+        summary=draft.summary,
+        fill_strategy_summary=draft.fill_strategy_summary,
+        fill_steps=fill_steps,
+        target_understanding=draft.target_understanding,
+        sources_provided=draft.sources_provided,
+        source_usage=source_usage,
+        notes=draft.notes,
+        left_empty=left_empty or None,
+        wording_may_be_off=wording_may_be_off,
+    )
+    # {EVAL_STORAGE_URI}/{user_id}/{run_id}/plan_shown.json in S3: the plan
+    # in the words the user read, to compare with their reaction to it
+    save_run_record(state.user_id, state.run_id, 'plan_shown.json', user_plan)
+    return {'user_plan': user_plan}
 
 
 @measure_node_runtime('result_translator')

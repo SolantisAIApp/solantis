@@ -46,7 +46,11 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
       router.replace(`/results/${newTaskId}?stage=processing`);
     },
     // the plan shows again with the reason, and Approve works again
-    onError: () => {
+    onError: (error, reply) => {
+      track('Plan Approval Failed', {
+        run_id: reply.run_id,
+        kind: error.kind,
+      });
       replySending.current = false;
     },
   });
@@ -60,11 +64,7 @@ const ResultsPage = ({ taskId, stage }: ResultsPageProps) => {
       {replied ? (
         <ProcessingView stage='processing' />
       ) : (
-        <TaskRunShell
-          taskId={taskId}
-          stage={stage}
-          onReset={() => router.push('/')}
-        >
+        <TaskRunShell taskId={taskId} stage={stage}>
           {(data) => {
             const gate = data.result?.gate;
             // the backend response shape decides the page: GatePage for a

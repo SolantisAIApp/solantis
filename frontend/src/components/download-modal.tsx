@@ -118,6 +118,7 @@ export default function DownloadModal({
   const startDownload = async () => {
     const url = format === 'csv' ? csvUrl : parquetUrl;
     if (!url) {
+      track('Download Failed', { run_id: runId, format });
       setErrorMessage('The download link is missing for this run.');
       setState('error');
       return;
@@ -136,7 +137,11 @@ export default function DownloadModal({
     try {
       const sizeBytes = await downloadFile(url, fileName, setProgress);
       window.clearTimeout(countTimer);
-      track('Dataset Downloaded', { format });
+      track('Dataset Downloaded', {
+        run_id: runId,
+        format,
+        confidence_threshold: confidenceThreshold,
+      });
       // the download is the only sign the user accepted the result; not
       // awaited and its failure ignored, so the user never waits or sees it
       postFeedback({
@@ -156,6 +161,7 @@ export default function DownloadModal({
       );
     } catch (err) {
       window.clearTimeout(countTimer);
+      track('Download Failed', { run_id: runId, format });
       setErrorMessage((err as Error).message);
       setState('error');
     }

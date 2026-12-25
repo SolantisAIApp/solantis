@@ -16,9 +16,63 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The site has two parts, each with its own frame:
+
+- **The landing page at `/`**, in `src/app/(site)/` and `src/components/landing/`.
+- **The app**, in `src/app/(app)/`: the upload form at `/app`, the runs at `/results/{task_id}` and
+  the policies.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+
+## Landing page content
+
+- `src/lib/site/site-config.ts` holds the booking link, the GitHub link and the id of the demo
+  video.
+- `src/lib/site/content.ts` holds the questions with their answers, and the video's transcript.
+- `src/lib/site/evaluation-results.ts` holds the id and date of the evaluation behind the results table and
+  the cell counts of every run, copied from the evaluation's run files. Code builds the table's
+  rows from the counts.
+- `public/landing/` holds the app screens, each for desktop and phone in the light and the dark
+  theme. The "Filling your dataset" screen is also the video's poster.
+
+## Amplitude events
+
+`track()` in `src/lib/analytics/track.ts` sends an event only after the visitor accepted analytics
+cookies. No event holds a file name, a column name or a value of a dataset. `AnalyticsMask` hides
+the parts of a page that show them from the session replay and from the recorded clicks, so put it
+around every new part that shows the user's data.
+
+On the landing page:
+
+| Event                                                    | Fields                                                 |
+| -------------------------------------------------------- | ------------------------------------------------------ |
+| `Landing Page Opened`                                    | `referrer`, `utm_source`, `utm_medium`, `utm_campaign` |
+| `Section Viewed`                                         | `section`                                              |
+| `Demo Video Played`                                      |                                                        |
+| `Question Opened`                                        | `question`                                             |
+| `GitHub Clicked`, `Try App Clicked`, `Book Call Clicked` | `placement`                                            |
+
+In the app:
+
+| Event                                  | Fields                                           |
+| -------------------------------------- | ------------------------------------------------ |
+| `App Loaded`, once per browser session |                                                  |
+| `File Selected`                        | `field`                                          |
+| `Dataset Uploaded`                     | `run_id`, `source_count`, `file_type`, `size_mb` |
+| `Upload Failed`                        | `status`                                         |
+| `Plan Reached`, `Plan Approved`        | `run_id`                                         |
+| `Plan Approval Failed`                 | `run_id`, `kind`                                 |
+| `Result Reached`                       | `run_id`, `filled_count`, `missing_count`        |
+| `Fill Source Opened`, once per run     | `run_id`                                         |
+| `Download Opened`, `Reject Opened`     | `run_id`                                         |
+| `Dataset Downloaded`                   | `run_id`, `format`, `confidence_threshold`       |
+| `Download Failed`                      | `run_id`, `format`                               |
+| `Result Rejected`                      | `run_id`, `reasons`                              |
+| `Run Failed`                           | `run_id`, `reason`, `stage`                      |
+| `New Run Clicked`                      | `from`                                           |
+
+`User Interacted` is sent on the first tap, key press or scroll of a browser session, with `page`
+(`landing` or `app`).
 
 ## Browser tests
 
@@ -33,9 +87,9 @@ Install the browsers once, from `frontend/`:
 pnpm exec playwright install chromium webkit
 ```
 
-Run the tests of a folder with `PLAYWRIGHT_TEST_DIR`. Without it, Playwright runs `e2e/`, which
-holds no tests yet. A test run rebuilds `.next` against the fake API address, so run `pnpm build`
-again before a local `pnpm start`.
+`pnpm exec playwright test` runs the tests in `e2e/`, and so does CI on every PR that changes the
+frontend. A test run rebuilds `.next` against the fake API address, so run `pnpm build` again
+before a local `pnpm start`. `PLAYWRIGHT_TEST_DIR` runs the tests of another folder:
 
 ```bash
 PLAYWRIGHT_TEST_DIR=../claude_scratchpad/<branch>/spec_tests pnpm exec playwright test --project=phone-dark

@@ -8,7 +8,8 @@
   is saved, the download page takes the result's place.
 */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { AnalyticsMask } from '@/components/analytics/analytics-mask';
 import { STEPS, useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import { GlowCard } from '@/components/ui/glow-card';
@@ -28,6 +29,7 @@ import type {
   TaskResult,
   TaskResultResponse,
 } from '@/lib/types/task-result';
+import { track } from '@/lib/analytics/track';
 import { formatCount } from '@/lib/utils';
 
 function countCells(
@@ -62,6 +64,8 @@ export function ResultsContent({
   const [downloadedFile, setDownloadedFile] = useState<DownloadedFile | null>(
     null
   );
+  // the first opened source counts once per run, not once per value
+  const sourceOpened = useRef(false);
   const taskResult = data.result as TaskResult;
   /* `final_response` is the recovery output: preview table + cell_meta, run_stats,
   optional markdown summary, and CSV/Parquet download URLs.
@@ -98,15 +102,17 @@ export function ResultsContent({
           <RunSummary runStats={result.run_stats} cellMeta={cellMeta} />
         )}
         <div className='mt-5'>
-          {result.text_summary_md && (
-            <TextSummary markdown={result.text_summary_md} />
-          )}
-          {result.run_stats && result.preview && (
-            <SourceStats
-              sourceStats={result.run_stats.source_stats}
-              cellMeta={cellMeta}
-            />
-          )}
+          <AnalyticsMask>
+            {result.text_summary_md && (
+              <TextSummary markdown={result.text_summary_md} />
+            )}
+            {result.run_stats && result.preview && (
+              <SourceStats
+                sourceStats={result.run_stats.source_stats}
+                cellMeta={cellMeta}
+              />
+            )}
+          </AnalyticsMask>
         </div>
         {/* TODO(#546): send the threshold in the gate reply on Accept so the
             graph filters the download; for now it only filters the preview */}
@@ -115,6 +121,11 @@ export function ResultsContent({
             preview={result.preview}
             cellMeta={cellMeta}
             threshold={threshold}
+            onSourceOpened={() => {
+              if (sourceOpened.current) return;
+              sourceOpened.current = true;
+              track('Fill Source Opened', { run_id: taskResult.run_id });
+            }}
             toolbarStart={
               <ConfidenceThreshold
                 value={threshold}
@@ -132,7 +143,10 @@ export function ResultsContent({
           variant='outline'
           size='lg'
           className='text-[15px]'
-          onClick={() => setRejectOpen(true)}
+          onClick={() => {
+            track('Reject Opened', { run_id: taskResult.run_id });
+            setRejectOpen(true);
+          }}
         >
           Reject
         </Button>
@@ -142,6 +156,7 @@ export function ResultsContent({
           size='lg'
           className='text-[15px]'
           onClick={() => {
+            track('Download Opened', { run_id: taskResult.run_id });
             setStep(STEPS.download);
             setDownloadOpen(true);
           }}

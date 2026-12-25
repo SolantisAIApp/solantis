@@ -8,6 +8,7 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { AnalyticsMask } from '@/components/analytics/analytics-mask';
 import { PlanText } from '@/components/gate/plan-view';
 import { ExpandableSection } from '@/components/ui/expandable-section';
 import { GlowCard } from '@/components/ui/glow-card';
@@ -73,7 +74,9 @@ function FinishedRow({ text }: { text: string }) {
 function ProgressCard({ children }: { children: React.ReactNode }) {
   return (
     <GlowCard className='mt-6 py-3 sm:py-4'>
-      <ul>{children}</ul>
+      <AnalyticsMask>
+        <ul>{children}</ul>
+      </AnalyticsMask>
     </GlowCard>
   );
 }
@@ -410,29 +413,31 @@ function ExecutionContent({
     >
       {/* the table takes the card's full width, the steps sit under it */}
       <GlowCard className='mt-6 flex flex-col gap-3'>
-        {/* the table slides open when the first preview arrives */}
-        <AnimatePresence initial={false}>
-          {preview && firstPreview && (
-            <motion.div {...slideOpen} className='min-w-0 overflow-hidden'>
-              <DatasetPreview
-                preview={preview}
-                firstPreview={firstPreview}
-                previousPreview={progress.previousPreview}
-                workingColumnColors={workingColumnColors}
-                finishedColumns={finishedColumns}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-        {/* the user can fold the steps away to see only the table; open at
+        <AnalyticsMask>
+          {/* the table slides open when the first preview arrives */}
+          <AnimatePresence initial={false}>
+            {preview && firstPreview && (
+              <motion.div {...slideOpen} className='min-w-0 overflow-hidden'>
+                <DatasetPreview
+                  preview={preview}
+                  firstPreview={firstPreview}
+                  previousPreview={progress.previousPreview}
+                  workingColumnColors={workingColumnColors}
+                  finishedColumns={finishedColumns}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+          {/* the user can fold the steps away to see only the table; open at
             first */}
-        {preview && firstPreview ? (
-          <ExpandableSection title='Steps' defaultOpen>
-            {stepRows}
-          </ExpandableSection>
-        ) : (
-          stepRows
-        )}
+          {preview && firstPreview ? (
+            <ExpandableSection title='Steps' defaultOpen>
+              {stepRows}
+            </ExpandableSection>
+          ) : (
+            stepRows
+          )}
+        </AnalyticsMask>
       </GlowCard>
       {elapsed}
     </PageFrame>

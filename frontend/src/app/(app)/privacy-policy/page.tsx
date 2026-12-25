@@ -11,7 +11,7 @@ const PrivacyPolicyPage = () => {
     <PageFrame
       position='top'
       title='Privacy policy'
-      description='Last updated 19 December 2026'
+      description='Last updated 25 December 2026'
       width='text'
     >
       <div className='mt-8 space-y-6 text-[15px] leading-relaxed'>
@@ -119,6 +119,12 @@ const PrivacyPolicyPage = () => {
           <li>
             <strong className='text-foreground'>Vercel</strong> (US) — hosts the
             frontend and provides platform analytics.
+          </li>
+          <li>
+            <strong className='text-foreground'>Google</strong> (US) — hosts the
+            demo video on YouTube. Nothing is loaded from YouTube until you
+            click play. From then on YouTube receives your IP address and may
+            store cookies or similar data in your browser.
           </li>
           <li>
             <strong className='text-foreground'>AWS</strong> (US) — hosts the

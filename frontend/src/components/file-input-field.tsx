@@ -8,6 +8,7 @@
 
 import * as React from 'react';
 import { FileSpreadsheet, Upload } from 'lucide-react';
+import { AnalyticsMask } from '@/components/analytics/analytics-mask';
 import { Badge } from '@/components/ui/badge';
 import { FieldError } from '@/components/ui/field';
 import { cn, formatFileSize } from '@/lib/utils';
@@ -26,6 +27,8 @@ type FileInputFieldProps = {
   dropHint?: string;
   accept: string;
   multiple?: boolean;
+  // called when the user picks or drops files, not when they remove one
+  onFilesChosen: () => void;
 };
 
 // "812 KB" under a megabyte, "1.4 MB" from there on
@@ -38,6 +41,7 @@ const FileInputField = ({
   dropHint,
   accept,
   multiple = false,
+  onFilesChosen,
 }: FileInputFieldProps) => {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = React.useState(false);
@@ -62,6 +66,7 @@ const FileInputField = ({
     setIsDragging(false);
     const dropped = Array.from(event.dataTransfer.files);
     setFiles(multiple ? dropped : dropped.slice(0, 1));
+    if (dropped.length > 0) onFilesChosen();
     field.handleBlur();
   };
 
@@ -84,45 +89,52 @@ const FileInputField = ({
         type='file'
         multiple={multiple}
         accept={accept}
-        className='peer sr-only'
-        onChange={(event) => field.handleChange(event.target.files)}
+        // amp-block keeps the chosen file's name out of session replays
+        className='amp-block peer sr-only'
+        onChange={(event) => {
+          field.handleChange(event.target.files);
+          if (event.target.files?.length) onFilesChosen();
+        }}
         onBlur={field.handleBlur}
         aria-invalid={isInvalid}
         aria-label={label}
       />
 
       {files.length > 0 ? (
-        <ul className='flex flex-col gap-2'>
-          {files.map((file, index) => (
-            <li
-              key={`${file.name}-${file.size}-${file.lastModified}`}
-              className='flex items-center gap-3.5 rounded-xl border border-border bg-muted/40 px-4 py-3'
-            >
-              <FileSpreadsheet
-                aria-hidden
-                className='size-6 shrink-0 text-brand-2'
-              />
-              <div className='min-w-0'>
-                <p className='truncate text-sm font-semibold sm:text-base'>
-                  {file.name}
-                </p>
-                <p className='text-[12.5px] text-muted-foreground sm:text-sm'>
-                  {formatFileSize(file.size)}
-                </p>
-              </div>
-              <button
-                type='button'
-                onClick={() =>
-                  setFiles(files.filter((_, kept) => kept !== index))
-                }
-                aria-label={`Remove ${file.name}`}
-                className='ml-auto text-[13px] text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground'
+        <AnalyticsMask>
+          <ul className='flex flex-col gap-2'>
+            {files.map((file, index) => (
+              <li
+                key={`${file.name}-${file.size}-${file.lastModified}`}
+                className='flex items-center gap-3.5 rounded-xl border border-border bg-muted/40 px-4 py-3'
               >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
+                <FileSpreadsheet
+                  aria-hidden
+                  className='size-6 shrink-0 text-brand-2'
+                />
+                <div className='min-w-0'>
+                  <p className='truncate text-sm font-semibold sm:text-base'>
+                    {file.name}
+                  </p>
+                  <p className='text-[12.5px] text-muted-foreground sm:text-sm'>
+                    {formatFileSize(file.size)}
+                  </p>
+                </div>
+                <button
+                  type='button'
+                  onClick={() =>
+                    setFiles(files.filter((_, kept) => kept !== index))
+                  }
+                  className='relative ml-auto text-[13px] text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground'
+                >
+                  Remove
+                  {/* as text, because replays mask no aria-label */}
+                  <span className='sr-only'> {file.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </AnalyticsMask>
       ) : (
         <label
           htmlFor={field.name}
@@ -152,7 +164,10 @@ const FileInputField = ({
         </label>
       )}
       {isInvalid && (
-        <FieldError className='mt-2' errors={field.state.meta.errors} />
+        // the message can name the user's file
+        <AnalyticsMask>
+          <FieldError className='mt-2' errors={field.state.meta.errors} />
+        </AnalyticsMask>
       )}
     </div>
   );
