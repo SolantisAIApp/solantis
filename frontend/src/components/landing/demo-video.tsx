@@ -11,7 +11,7 @@ import { Play } from 'lucide-react';
 import { AppScreen } from '@/components/landing/app-screen';
 import { buttonVariants } from '@/components/ui/button';
 import { track } from '@/lib/analytics/track';
-import { VIDEO_ID } from '@/lib/site/site-config';
+import { VIDEO_ID, VIDEO_PLAYER_URL } from '@/lib/site/site-config';
 import { cn } from '@/lib/utils';
 
 export function DemoVideo() {
@@ -22,7 +22,7 @@ export function DemoVideo() {
     <div className='relative mx-auto mt-8 aspect-video overflow-hidden rounded-2xl border border-border bg-background shadow-card-glow sm:mt-12 sm:w-[clamp(480px,calc((65svh-145px)*16/9),768px)] sm:max-w-full'>
       {isPlaying ? (
         <iframe
-          src={`https://www.youtube-nocookie.com/embed/${VIDEO_ID}?autoplay=1&rel=0`}
+          src={`${VIDEO_PLAYER_URL}?autoplay=1&rel=0`}
           title='Solantis demo'
           allow='autoplay; encrypted-media; fullscreen; picture-in-picture'
           allowFullScreen

@@ -81,6 +81,6 @@ export function proxy(request: NextRequest) {
 export const config = {
   // Run on page navigations only; skip API routes, Next internals, and assets.
   matcher: [
-    '/((?!api|_next/static|_next/image|favicon.ico|icon.png|robots.txt|sitemap.xml).*)',
+    '/((?!api|_next/static|_next/image|favicon.ico|icon.png|opengraph-image|robots.txt|sitemap.xml|llms.txt).*)',
   ],
 };

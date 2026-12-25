@@ -1,8 +1,14 @@
 // Solantis privacy notice. Update the "Last updated" date when substance
 // of the policy changes.
 
+import type { Metadata } from 'next';
 import SolantisId from '@/components/solantis-id';
 import { PageFrame } from '@/components/ui/page-frame';
+
+export const metadata: Metadata = {
+  title: 'Privacy policy',
+  alternates: { canonical: '/privacy-policy' },
+};
 
 const PRIVACY_EMAIL = 'alex@solantis.app';
 

@@ -1,0 +1,54 @@
+# Solantis
+
+> Solantis fills the missing values in a dataset with actual values from the user's other files, from
+> the same table or from the web. It does not estimate. A cell it can't fill stays empty.
+
+- Input: one CSV or Parquet table with missing values, and up to three source files, up to 200 MB
+  each.
+- Process: AI agents write a plan and show it to the user. Nothing is filled until the user approves
+  the plan.
+- Output: the filled table, with a source and a confidence for every filled value. It can be
+  downloaded as CSV or Parquet.
+
+## Where the values come from
+
+Solantis uses the most reliable and cheapest source that has the value, in this order:
+
+1. The user's other files: it joins them to the table on a shared column, such as a customer id, and
+   copies the value.
+2. The same table, in two ways:
+   - Copy from a related row. If a customer's country is missing in one row, and other rows of the
+     same customer have it, Solantis copies it. If those rows disagree, the cell stays empty.
+   - Calculate from other columns. A missing market value is the unit price times the quantity.
+3. The web, for public facts such as the city of a company's headquarters. It searches the web, opens
+   a page or calls a public API, and a small, fast AI model reads the value from the result. The
+   source shown is the page that states it. To work on large tables:
+   - It sends one request per distinct value, not per row. If 500 rows name the same company, that is
+     one search.
+   - One page that lists many values, such as all airports, is fetched once for all of them.
+   - Requests run in parallel.
+   - It reads the short search results first, and opens the full page only if the value isn't there.
+   - The number of requests is limited to keep the cost low. Gaps beyond the limit stay empty.
+
+## Key features
+
+- Existing values are never changed. Only empty cells are filled.
+- When one missing value depends on another, they are filled in the right order.
+- The plan says how many gaps can be filled, from where, and what will stay empty and why.
+- The user watches the table fill in live.
+- Every filled value has a confidence, and a click on it shows its source.
+- The user can keep only the values above a confidence they choose.
+- No code or formulas to write. AI agents write, run and check the code.
+- Free to use, with a limit on runs per day.
+
+## Pages
+
+- [Landing page](https://www.solantis.app/): how it works, a demo video with transcript, evaluation
+  results, and questions and answers
+- [Upload a dataset](https://www.solantis.app/app): the app
+
+## More
+
+- [Source code](https://github.com/SolantisAIApp/solantis): the code and its README
+- [Demo video](https://www.youtube.com/watch?v=jcfmPSpqkKI): 79 seconds
+- Built by Alexandra Hepburn
