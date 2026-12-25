@@ -26,3 +26,6 @@ frontend/e2e/landing-page-without-javascript.spec.ts
 frontend/e2e/upload-from-app.spec.ts
 frontend/e2e/video-and-booking.spec.ts
 frontend/e2e/landing-page-layout.spec.ts
+
+# feat/landing-page-search-and-ai
+frontend/e2e/search-and-ai-files.spec.ts
