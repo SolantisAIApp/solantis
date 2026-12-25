@@ -19,7 +19,7 @@ from fastapi import (
     UploadFile,
 )
 from kombu.exceptions import OperationalError  # type: ignore[import-untyped]
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from solantis_mvp.api.config import settings as app_settings
 from solantis_mvp.api.constants import (
@@ -53,7 +53,12 @@ from solantis_mvp.constants import (
     TARGET_EXTENSIONS,
     TTL_SECONDS,
 )
-from solantis_mvp.helpers.file_storage import StorageError, upload_raw_to_s3
+from solantis_mvp.helpers.confidence_filter import write_filtered_dataset
+from solantis_mvp.helpers.file_storage import (
+    StorageError,
+    generate_presigned_get_url,
+    upload_raw_to_s3,
+)
 from solantis_mvp.redis import paused_runs, run_events, run_owners, task_runs
 from solantis_mvp.schemas.gate_reply import GateReply
 from solantis_mvp.schemas.graph_response import GraphResponse
@@ -74,6 +79,8 @@ _INTERRUPT_MISMATCH = 'This reply does not answer the question the run is on.'
 _REDIS_UNAVAILABLE = 'Service temporarily unavailable. Please try again.'
 _RESUME_NOT_QUEUED = 'The run could not be resumed. Please try again.'
 
+_DOWNLOAD_NOT_PREPARED = 'The file could not be prepared. Please try again.'
+
 
 # define response schema for enqueue endpoint
 class EnqueueResponse(BaseModel):
@@ -87,6 +94,18 @@ class ResultResponse(BaseModel):
     result: GraphResponse | None = None
     error: str | None = None
     events: list[RunEvent] = []
+
+
+class DownloadRequest(BaseModel):
+    # the lowest confidence a filled value needs to stay in the file
+    min_confidence: float = Field(ge=0, le=1)
+    format: Literal['parquet', 'csv']
+
+
+class DownloadResponse(BaseModel):
+    download_url: str
+    # the filled values left in the file
+    filled_count: int
 
 
 def _measure_ms(since: float) -> tuple[int, float]:
@@ -510,6 +529,69 @@ def get_result(
     except Exception:
         # for everything else, raise 500
         raise HTTPException(status_code=500, detail='internal error')
+
+
+@router.post(
+    '/{run_id}/download',
+    status_code=200,
+    # run before this handler and reject non-browser and too fast callers
+    dependencies=[
+        Depends(require_browser_origin),
+        Depends(require_ip_burst_limits),
+    ],
+)
+def prepare_filtered_download(
+    run_id: str,
+    body: DownloadRequest,
+    user_id: str = Depends(resolve_known_user),
+) -> DownloadResponse:
+    """Write the filled dataset without the fills below a confidence.
+
+    The new file is stored next to the run's result. Another request in
+    the same format overwrites it.
+
+    Args:
+        run_id: The run whose result the user downloads.
+        body: The lowest confidence a filled value needs to stay, and the
+            file format.
+        user_id: The caller's user id.
+
+    Returns:
+        A link to the file that works for 24 hours, and how many filled
+        values the file holds.
+
+    Raises:
+        HTTPException: 403 when another user started the run, 503 when
+            the file could not be prepared or Redis fails.
+    """
+    _require_run_owner(run_id, user_id)
+    run_uri = f's3://{app_settings.aws_data_bucket}/{user_id}/{run_id}'
+    filtered_uri = f'{run_uri}/outputs/filtered_dataset.{body.format}'
+    try:
+        filled_count = write_filtered_dataset(
+            scored_uri=f'{run_uri}/intermediary/scored_target.parquet',
+            result_uri=f'{run_uri}/outputs/result_dataset.parquet',
+            filtered_uri=filtered_uri,
+            min_confidence=body.min_confidence,
+            file_format=body.format,
+        )
+        download_url = generate_presigned_get_url(filtered_uri, TTL_SECONDS)
+    except Exception as error:
+        # only the kind of error, since its message can hold dataset values
+        logger.error(
+            f'❌ download failed run_id={run_id} format={body.format} '
+            f'min_confidence={body.min_confidence} '
+            f'error={type(error).__name__}'
+        )
+        raise HTTPException(status_code=503, detail=_DOWNLOAD_NOT_PREPARED)
+
+    logger.info(
+        f'✅ download ready run_id={run_id} format={body.format} '
+        f'min_confidence={body.min_confidence} filled_count={filled_count}'
+    )
+    return DownloadResponse(
+        download_url=download_url, filled_count=filled_count
+    )
 
 
 @router.post(
