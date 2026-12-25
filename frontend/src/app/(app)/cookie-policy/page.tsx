@@ -57,6 +57,30 @@ const cookieGroups = [
       },
     ],
   },
+  {
+    // the player sets no cookies, only browser storage
+    category: 'Demo video, only after you click play',
+    rows: [
+      {
+        name: 'yt-player-*',
+        provider: 'YouTube',
+        purpose: 'Remembers player settings, such as subtitles.',
+        expiry: 'Until you clear your browser data',
+      },
+      {
+        name: 'ytidb::*, YtIdbMeta',
+        provider: 'YouTube',
+        purpose: 'Checks which browser storage the player can use.',
+        expiry: '30 days, or until you clear your browser data',
+      },
+      {
+        name: 'yt-icons*',
+        provider: 'YouTube',
+        purpose: 'Keeps the icons of the player for faster loading.',
+        expiry: 'Until you clear your browser data',
+      },
+    ],
+  },
 ];
 
 const CookiePolicyPage = () => {
