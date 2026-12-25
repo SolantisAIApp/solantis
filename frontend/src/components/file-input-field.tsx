@@ -164,7 +164,10 @@ const FileInputField = ({
         </label>
       )}
       {isInvalid && (
-        <FieldError className='mt-2' errors={field.state.meta.errors} />
+        // the message can name the user's file
+        <AnalyticsMask>
+          <FieldError className='mt-2' errors={field.state.meta.errors} />
+        </AnalyticsMask>
       )}
     </div>
   );
