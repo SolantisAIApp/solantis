@@ -114,3 +114,6 @@ first with the reason and the estimated cost.
   `backend/src/solantis_mvp/`, `backend/src/solantis_operators/`, or the backend's dependencies.
   For any other release, such as one that changes only the frontend or the API, the release PR
   says that the check was not needed.
+- After a release, Claude checks whether the landing page needs an update: the evaluation results in
+  `frontend/src/lib/site/evaluation-results.ts`, the texts and app screens, and
+  `frontend/public/llms.txt`. Claude tells the owner what is out of date, and the owner decides.
