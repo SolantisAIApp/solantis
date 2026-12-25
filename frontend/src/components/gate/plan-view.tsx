@@ -7,15 +7,8 @@
 */
 
 import ReactMarkdown from 'react-markdown';
-import { useState } from 'react';
-import { Info } from 'lucide-react';
 import { ExpandableSection } from '@/components/ui/expandable-section';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+import { InfoTip } from '@/components/ui/info-tip';
 import type { UserPlan, UserPlanStep } from '@/lib/types/task-result';
 import { formatCount } from '@/lib/utils';
 
@@ -39,31 +32,6 @@ const WEB_LIMITS = {
     tip: 'I read at most 12 web pages per step, to keep Solantis free.',
   },
 };
-
-// an info icon that shows a short text on hover, focus or tap; a tap keeps
-// it open, since a tooltip closes on a click of its trigger, and a tap
-// anywhere else closes it
-function InfoTip({ text, className }: { text: string; className: string }) {
-  const [isOpen, setIsOpen] = useState(false);
-  return (
-    <TooltipProvider>
-      <Tooltip open={isOpen} onOpenChange={setIsOpen}>
-        <TooltipTrigger asChild>
-          <Info
-            tabIndex={0}
-            aria-label={text}
-            className={className}
-            onClick={(event) => {
-              event.preventDefault();
-              setIsOpen(true);
-            }}
-          />
-        </TooltipTrigger>
-        <TooltipContent className='max-w-60'>{text}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
 
 // steps that run together because they wait for the same earlier steps,
 // e.g. {label: 'Then', steps: [step 2, step 3]}

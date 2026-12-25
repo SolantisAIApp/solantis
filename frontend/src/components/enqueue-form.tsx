@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import { AnalyticsMask } from '@/components/analytics/analytics-mask';
 import { STEPS, useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import { ExpandableSection } from '@/components/ui/expandable-section';
@@ -17,6 +18,19 @@ import {
   enqueueFormSchema,
   MAX_SOURCE_FILES,
 } from '@/lib/validation/enqueue-form-schema';
+
+const BYTES_PER_MB = 1024 * 1024;
+
+// an upload the API answered with an error status
+class UploadError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = 'UploadError';
+  }
+}
 
 // the four steps of a run, numbered in the fill view's step colors
 const HOW_IT_WORKS = [
@@ -125,19 +139,30 @@ const EnqueueForm = () => {
         } else if (errorBody?.detail) {
           errorText = `The upload did not work. ${errorBody.detail}`;
         }
-        throw new Error(errorText);
+        throw new UploadError(errorText, response.status);
       }
 
       return response.json();
     },
-    onSuccess: (data) => {
-      track('Dataset Uploaded');
+    onSuccess: (data, formData) => {
+      const targetFile = formData.get('target_file') as File;
+      track('Dataset Uploaded', {
+        // the run gets the id of its first task
+        run_id: data.task_id,
+        source_count: formData.getAll('source_files').length,
+        file_type: targetFile.name.split('.').pop()?.toLowerCase(),
+        size_mb: Number((targetFile.size / BYTES_PER_MB).toFixed(2)),
+      });
       // open the processing view shown while the backend plans the fill;
       // it moves the nav bar to Planning once it shows
       router.push(`/results/${data.task_id}?stage=planning`);
     },
     // the button comes back, with the error under it
-    onError: () => {
+    onError: (error) => {
+      track('Upload Failed', {
+        // without an answer from the API there is no status
+        status: error instanceof UploadError ? error.status : 'network',
+      });
       uploadStarted.current = false;
       setIsUploading(false);
     },
@@ -205,6 +230,9 @@ const EnqueueForm = () => {
                 dropText='Drop a CSV or Parquet file'
                 dropHint='Up to 200 MB'
                 accept='.csv,.parquet'
+                onFilesChosen={() =>
+                  track('File Selected', { field: 'target' })
+                }
               />
             )}
           </form.Field>
@@ -218,6 +246,9 @@ const EnqueueForm = () => {
                 dropText={`Drop up to ${MAX_SOURCE_FILES} CSV or Parquet files`}
                 dropHint='Up to 200 MB each'
                 accept='.csv,.parquet'
+                onFilesChosen={() =>
+                  track('File Selected', { field: 'source' })
+                }
                 multiple
               />
             )}
@@ -246,7 +277,8 @@ const EnqueueForm = () => {
             role='alert'
             className='mt-4 rounded-xl border border-destructive/50 p-4 text-sm'
           >
-            {enqueueMutation.error.message}
+            {/* the API's message can name the user's columns */}
+            <AnalyticsMask>{enqueueMutation.error.message}</AnalyticsMask>
           </p>
         )}
       </form>

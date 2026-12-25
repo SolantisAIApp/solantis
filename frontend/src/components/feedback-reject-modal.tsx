@@ -8,8 +8,8 @@
 */
 
 import { useState } from 'react';
-import Link from 'next/link';
 import { Check } from 'lucide-react';
+import { NewRunButton } from '@/components/new-run-button';
 import {
   Dialog,
   DialogContent,
@@ -95,7 +95,7 @@ export default function FeedbackRejectModal({
         confidence_threshold: confidenceThreshold,
         timestamp: new Date().toISOString(),
       });
-      track('Result Rejected');
+      track('Result Rejected', { run_id: runId, reasons: [...selected] });
       // only advance to the thank-you state after S3 confirms write
       setState('thankyou');
     } catch {
@@ -219,9 +219,7 @@ export default function FeedbackRejectModal({
               <Button variant='outline' onClick={() => onOpenChange(false)}>
                 Close
               </Button>
-              <Button asChild>
-                <Link href='/'>Fill another dataset</Link>
-              </Button>
+              <NewRunButton from='feedback' />
             </DialogFooter>
           </>
         )}
