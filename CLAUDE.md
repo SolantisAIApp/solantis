@@ -114,6 +114,13 @@ first with the reason and the estimated cost.
   `backend/src/solantis_mvp/`, `backend/src/solantis_operators/`, or the backend's dependencies.
   For any other release, such as one that changes only the frontend or the API, the release PR
   says that the check was not needed.
-- After a release, Claude checks whether the landing page needs an update: the evaluation results in
-  `frontend/src/lib/site/evaluation-results.ts`, the texts and app screens, and
-  `frontend/public/llms.txt`. Claude tells the owner what is out of date, and the owner decides.
+- After a release, Claude checks whether the landing page needs an update, tells the owner what is out
+  of date and why, and the owner decides:
+  - **Results** (`frontend/src/lib/site/evaluation-results.ts`): out of date when the release's
+    evaluation gives other cell counts than the page for the same dataset. When the release changed
+    the agent graph but a dataset on the page wasn't run again, Claude says that its numbers are from
+    an older version.
+  - **Texts** (the landing page and `frontend/public/llms.txt`): out of date when a change in the
+    release PR makes a sentence wrong, or adds something users can do that the page should name.
+  - **App screens:** out of date when the release changed a screen that the page shows, so that the
+    photo no longer looks like the app.
