@@ -109,7 +109,8 @@ first with the reason and the estimated cost.
   runs every dataset of `backend/evals/config.yaml` 3 times and says GO or NO-GO.
   `/check-plan` runs it locally after the owner's yes on the cost, about $1.35. The verdict, the
   scores, the cost and the links to LangSmith and S3 go into the release PR.
-- The release check runs only when the release changes code that a run executes: `worker/`,
-  `config.py`, `constants.py`, `helpers/`, `redis/` or `schemas/` of `backend/src/solantis_mvp/`,
-  `backend/src/solantis_operators/`, or the backend's dependencies. For any other release, the
-  release PR says that the check was not needed.
+- The release check runs only when the release changes the agent graph or backend code that the
+  graph uses: `worker/`, `config.py`, `constants.py`, `helpers/`, `redis/` or `schemas/` of
+  `backend/src/solantis_mvp/`, `backend/src/solantis_operators/`, or the backend's dependencies.
+  For any other release, such as one that changes only the frontend or the API, the release PR
+  says that the check was not needed.
