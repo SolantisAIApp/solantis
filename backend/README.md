@@ -129,11 +129,13 @@ There is no route at `/`, so a bare host request returns 404.
 ### Recording runs for the evals
 
 Set `EVAL_STORAGE_URI` to an S3 folder, such as
-`s3://your-evals-bucket/offline/runs`, and the graph worker saves three files
+`s3://your-evals-bucket/offline/runs`, and the graph worker saves four files
 per run in `{EVAL_STORAGE_URI}/{user_id}/{run_id}/`. All runs of one user sit
 in one folder, so a user's data can be deleted in one go.
 
 - `plan.json`: the plan the planner returned
+- `plan_shown.json`: the same plan in the words the user read on the plan
+  review page, written by the `plan_translator`
 - `tool_calls.json`: every tool call of the planner in order, including the
   calls that were blocked, rejected or unreadable
 - `run_usage.json`: the run's cost, time and tokens, in total and per graph
@@ -156,7 +158,7 @@ with the differences as its comment. If everything matches, it prints nothing:
 PYTHONPATH=src poetry run python evals/compare_langsmith_with_s3.py <user_id> <run_id>
 ```
 
-It saves the comparison as `langsmith_check.json` next to the three files,
+It saves the comparison as `langsmith_check.json` next to the four files,
 which it never changes.
 
 ### Alerts for runs
