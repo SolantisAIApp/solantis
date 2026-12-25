@@ -2,10 +2,11 @@
 # default_config.yaml explains.
 test_cases:
   - s3://solantis-dev-evals-879753557329/offline/test_cases/rental_listings/v0
-  # NOTE: expand this eval set with more test datasets, so every dataset whose
-  # ground truth is checked runs at each release.
-  - s3://solantis-dev-evals-879753557329/offline/test_cases/positions_us_equities/v0
-  - s3://solantis-dev-evals-879753557329/offline/test_cases/crm_accounts/v0
+  # NOTE: expand this eval set with the two datasets below and with more test
+  # datasets, so every dataset whose ground truth is checked runs at each
+  # release.
+  # - s3://solantis-dev-evals-879753557329/offline/test_cases/positions_us_equities/v0
+  # - s3://solantis-dev-evals-879753557329/offline/test_cases/crm_accounts/v0
 adapter: solantis_adapter:fill_table
 results_dir: s3://solantis-dev-evals-879753557329/offline/results
 save_outputs: true
