@@ -383,10 +383,9 @@ Fill graph:
 - **profiler**: Builds the dataset profile and names the user's sources
 - **sampler**: Aligns dtypes and samples the dataset for the planner
 - **pipeline_builder**: The subgraph below
-- **confidence_scorer**: Scores each filled value and adds provenance. A
-  value copied, joined or calculated from the user's own files gets the
-  type check only. A web value also gets the range, known-value and length
-  checks, which lower its confidence when it is unusual for its column.
+- **confidence_scorer**: Scores each filled value and adds provenance. The
+  score depends on whether the value fits its column's data type. A web
+  value scores a little lower, because an LLM reads it from a page.
 - **result_translator**: Writes the result summary. Code counts what each
   step filled and why values stay empty, from the scored dataset and the
   run's state, and writes the whole summary. The summary LLM is called only
