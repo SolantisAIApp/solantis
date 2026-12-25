@@ -26,14 +26,28 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 ## Landing page content
 
-- `src/lib/site/site-config.ts` holds the booking link, the GitHub link and the id of the demo
-  video.
+- `src/lib/site/site-config.ts` holds the site's address and description, the booking, GitHub and
+  LinkedIn links, and the facts about the demo video.
 - `src/lib/site/content.ts` holds the questions with their answers, and the video's transcript.
 - `src/lib/site/evaluation-results.ts` holds the id and date of the evaluation behind the results table and
   the cell counts of every run, copied from the evaluation's run files. Code builds the table's
   rows from the counts.
 - `public/landing/` holds the app screens, each for desktop and phone in the light and the dark
   theme. The "Filling your dataset" screen is also the video's poster.
+
+## Search and AI engines
+
+- **Titles:** each page sets its own title and canonical address in its `page.tsx`, the cookie
+  policy in its `layout.tsx`. `src/app/layout.tsx` holds the title pattern, the description and
+  the link preview fields.
+- **Link preview image:** `src/app/opengraph-image.png`, with its alt text in
+  `opengraph-image.alt.txt`. Every page uses it.
+- **JSON-LD:** `src/components/landing/structured-data.tsx` describes the app, its author, the
+  video and the questions on `/` in the schema.org vocabulary.
+- **`/robots.txt` and `/sitemap.xml`:** `src/app/robots.ts` and `src/app/sitemap.ts`. Add every new
+  public page to the sitemap.
+- **`/llms.txt`:** `public/llms.txt`, a summary of the site for LLMs. Update it when what the app
+  takes or does changes.
 
 ## Amplitude events
 

@@ -5,6 +5,7 @@ import { Analytics } from '@vercel/analytics/next';
 import { MotionConfig } from 'framer-motion';
 import './globals.css';
 import CookieConsentBanner from '@/lib/analytics/cookie-consent';
+import { SITE_DESCRIPTION, SITE_URL } from '@/lib/site/site-config';
 
 // the design system's one family: Geist for all text, Geist Mono for the
 // user's data (design-system-reference.html)
@@ -18,12 +19,14 @@ const geistMono = Geist_Mono({
   subsets: ['latin'],
 });
 
-// NOTE: first pass at the search copy — tune the title and description
-// against real search terms and the input page positioning
+// the link preview takes each page's title, and its image from
+// opengraph-image.png; each page sets its own canonical address, because one
+// set here would name the landing page as the address of every page
 export const metadata: Metadata = {
-  title: 'Solantis - Fill Missing Values With Real Data',
-  description:
-    'Fill the gaps in your dataset. Solantis recovers real values from your sources, scores its confidence, and leaves a cell empty rather than guessing.',
+  metadataBase: new URL(SITE_URL),
+  title: { default: 'Solantis', template: '%s | Solantis' },
+  description: SITE_DESCRIPTION,
+  openGraph: { type: 'website', siteName: 'Solantis', locale: 'en_US' },
 };
 
 // cover lets the page use the safe area values of phones with a home bar

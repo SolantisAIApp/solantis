@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { CallToAction } from '@/components/landing/call-to-action';
 import { DemoVideo } from '@/components/landing/demo-video';
 import { EvaluationResults } from '@/components/landing/evaluation-results';
@@ -6,8 +7,14 @@ import { HowItWorks } from '@/components/landing/how-it-works';
 import { LandingEvents } from '@/components/landing/landing-events';
 import { Questions } from '@/components/landing/questions';
 import { COLUMN, Section } from '@/components/landing/section';
+import { StructuredData } from '@/components/landing/structured-data';
 import { TRANSCRIPT } from '@/lib/site/content';
 import { cn } from '@/lib/utils';
+
+export const metadata: Metadata = {
+  title: { absolute: 'Solantis | Fill Missing Values With Real Data' },
+  alternates: { canonical: '/' },
+};
 
 // each section's name in Amplitude by its id on the page
 const TRACKED_SECTIONS = {
@@ -20,6 +27,7 @@ const TRACKED_SECTIONS = {
 export default function LandingPage() {
   return (
     <>
+      <StructuredData />
       <LandingEvents sections={TRACKED_SECTIONS} />
       {/* the title starts at the height of the upload page's title, which
           depends on the window's height */}

@@ -1,4 +1,11 @@
+import type { Metadata } from 'next';
 import ResultsPage from '@/components/results-page';
+
+export const metadata: Metadata = {
+  title: 'Your run',
+  // the run's own address, without the stage in it
+  alternates: { canonical: './' },
+};
 
 const Page = async ({
   params,
