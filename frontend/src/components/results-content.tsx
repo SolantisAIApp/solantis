@@ -14,12 +14,18 @@ import { STEPS, useStep } from '@/components/providers/step-provider';
 import { Button } from '@/components/ui/button';
 import { GlowCard } from '@/components/ui/glow-card';
 import { FloatingActions, PageFrame } from '@/components/ui/page-frame';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import TableDisplay from '@/components/table-display';
 import RunSummary from '@/components/run-summary';
 import TextSummary from '@/components/text-summary';
 import SourceStats from '@/components/source-stats';
 import ConfidenceThreshold from '@/components/confidence-threshold';
-import FeedbackRejectModal from '@/components/feedback-reject-modal';
+import FeedbackModal from '@/components/feedback-modal';
 import DownloadModal, {
   type DownloadedFile,
 } from '@/components/download-modal';
@@ -35,16 +41,18 @@ import { formatCount } from '@/lib/utils';
 function countCells(
   cellMeta: Record<string, Record<string, CellMeta>>,
   minConfidence: number
-): { filled: number; active: number } {
+): { filled: number; active: number; highest: number } {
   let filled = 0;
   let active = 0;
+  let highest = 0;
   for (const row of Object.values(cellMeta)) {
     for (const meta of Object.values(row)) {
       filled++;
       if (meta.confidence_score >= minConfidence) active++;
+      highest = Math.max(highest, meta.confidence_score);
     }
   }
-  return { filled, active };
+  return { filled, active, highest };
 }
 
 export function ResultsContent({
@@ -61,6 +69,8 @@ export function ResultsContent({
   const { setStep } = useStep();
   const [rejectOpen, setRejectOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  // whether the tooltip says why the download is off
+  const [isReasonOpen, setIsReasonOpen] = useState(false);
   const [downloadedFile, setDownloadedFile] = useState<DownloadedFile | null>(
     null
   );
@@ -75,21 +85,42 @@ export function ResultsContent({
   // to show here
   if (!result) return null;
   const cellMeta = result.preview?.meta.cell_meta ?? {};
-  const { filled: filledCount, active: activeCount } = countCells(
-    cellMeta,
-    threshold
-  );
+  const {
+    filled: filledCount,
+    active: activeCount,
+    highest: highestInPreview,
+  } = countCells(cellMeta, threshold);
   const totalFilled =
     result.run_stats?.recovery_stats.recovered_cells_count ?? filledCount;
 
   if (downloadedFile) {
-    return <DownloadPage file={downloadedFile} filledCount={totalFilled} />;
+    return (
+      <DownloadPage
+        file={downloadedFile}
+        taskId={taskId}
+        runId={taskResult.run_id}
+        confidenceThreshold={threshold}
+      />
+    );
   }
 
-  // the slider filters only the preview rows, so the note counts those
-  const keptNote = result.preview
-    ? `${formatCount(activeCount)} of ${formatCount(filledCount)} filled values kept in the preview`
-    : undefined;
+  // the preview can miss the values with the highest confidence, so it
+  // counts only when it holds every filled value of the dataset
+  const highestConfidence =
+    result.run_stats?.recovery_stats.highest_confidence ??
+    (filledCount === totalFilled ? highestInPreview : undefined);
+  const nothingKept =
+    totalFilled > 0 &&
+    highestConfidence !== undefined &&
+    threshold > highestConfidence;
+
+  // the page has only the preview rows, so the note counts those
+  let keptNote: string | undefined;
+  if (nothingKept) {
+    keptNote = `No filled value reaches ${Math.round(threshold * 100)}% confidence`;
+  } else if (result.preview) {
+    keptNote = `${formatCount(activeCount)} of ${formatCount(filledCount)} filled values kept in the preview`;
+  }
 
   return (
     <PageFrame
@@ -114,8 +145,6 @@ export function ResultsContent({
             )}
           </AnalyticsMask>
         </div>
-        {/* TODO(#546): send the threshold in the gate reply on Accept so the
-            graph filters the download; for now it only filters the preview */}
         {result.preview && (
           <TableDisplay
             preview={result.preview}
@@ -150,23 +179,51 @@ export function ResultsContent({
         >
           Reject
         </Button>
-        {/* TODO(#546): send the gate reply (decision, threshold, format)
-            via respondToGate() and download the one URL it returns */}
-        <Button
-          size='lg'
-          className='text-[15px]'
-          onClick={() => {
-            track('Download Opened', { run_id: taskResult.run_id });
-            setStep(STEPS.download);
-            setDownloadOpen(true);
-          }}
-        >
-          Accept and download
-        </Button>
+        {nothingKept ? (
+          <TooltipProvider>
+            <Tooltip open={isReasonOpen} onOpenChange={setIsReasonOpen}>
+              {/* a disabled button gets no pointer events, so the tooltip
+                  listens on a wrapper around it; a tap opens it on a phone */}
+              <TooltipTrigger asChild>
+                <span
+                  tabIndex={0}
+                  className='inline-flex cursor-pointer rounded-lg'
+                  onClick={(event) => {
+                    event.preventDefault();
+                    setIsReasonOpen(true);
+                  }}
+                >
+                  <Button size='lg' className='w-full text-[15px]' disabled>
+                    Accept and download
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className='max-w-60'>
+                {keptNote}. Move the slider to{' '}
+                {/* rounded first, since 0.57 * 100 is just below 57 */}
+                {Math.floor(Math.round(highestConfidence * 1000) / 10)}% or
+                lower to download.
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        ) : (
+          <Button
+            size='lg'
+            className='text-[15px]'
+            onClick={() => {
+              track('Download Opened', { run_id: taskResult.run_id });
+              setStep(STEPS.download);
+              setDownloadOpen(true);
+            }}
+          >
+            Accept and download
+          </Button>
+        )}
       </FloatingActions>
 
       {rejectOpen && (
-        <FeedbackRejectModal
+        <FeedbackModal
+          kind='reject'
           open={rejectOpen}
           onOpenChange={setRejectOpen}
           taskId={taskId}
@@ -185,11 +242,10 @@ export function ResultsContent({
             setDownloadOpen(false);
             setDownloadedFile(file);
           }}
-          csvUrl={result.result_csv_url}
-          parquetUrl={result.result_parquet_url}
           runId={taskResult.run_id}
           taskId={taskId}
           confidenceThreshold={threshold}
+          totalFilled={totalFilled}
         />
       )}
     </PageFrame>

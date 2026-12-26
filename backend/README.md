@@ -264,11 +264,12 @@ PYTHONPATH=src poetry run python evals/score_saved_runs.py <evaluation_id>
 
 ### The release check
 
-A release is checked when it changes the agent graph or backend code that the
-graph uses. A release that changes only the frontend or the API needs no check.
-The code that counts is `worker/`, `config.py`, `constants.py`, `helpers/`,
-`redis/` and `schemas/` of `src/solantis_mvp/`, `src/solantis_operators/`, and
-the dependencies.
+A release is checked when it can change what the agents do or which values they
+fill: the prompts, the models and their settings, the agents' tools, the order
+or the limits of the agent graph, the fill operators in
+`src/solantis_operators/`, or a dependency that these use. Any other change,
+such as one to the frontend, the API or the confidence scores, is checked by
+tests alone.
 
 The check is one command. It needs the owner's yes on its cost, about $1.35 with
 `rental_listings` alone:
@@ -383,10 +384,9 @@ Fill graph:
 - **profiler**: Builds the dataset profile and names the user's sources
 - **sampler**: Aligns dtypes and samples the dataset for the planner
 - **pipeline_builder**: The subgraph below
-- **confidence_scorer**: Scores each filled value and adds provenance. A
-  value copied, joined or calculated from the user's own files gets the
-  type check only. A web value also gets the range, known-value and length
-  checks, which lower its confidence when it is unusual for its column.
+- **confidence_scorer**: Scores each filled value and adds provenance. The
+  score depends on whether the value fits its column's data type. A web
+  value scores a little lower, because an LLM reads it from a page.
 - **result_translator**: Writes the result summary. Code counts what each
   step filled and why values stay empty, from the scored dataset and the
   run's state, and writes the whole summary. The summary LLM is called only
@@ -411,5 +411,5 @@ Pipeline builder subgraph:
 - **Redis**: Message broker (Celery) and graph checkpointing (LangGraph)
 - **User feedback**: one file per user, `{user_id}.jsonl` in the feedback
   bucket, with one JSON line per plan approval (`gate_reply`), download
-  (`download`) and rejection (`reject`). Every line holds `type`, `run_id`,
-  `task_id`, `user_id` and `persisted_at`.
+  (`download`), rejection (`reject`) and message (`message`). Every line holds
+  `type`, `run_id`, `task_id`, `user_id` and `persisted_at`.

@@ -1,5 +1,8 @@
 import logging
 
+from solantis_mvp.helpers.confidence_filter import (
+    clear_fills_below_confidence,
+)
 from solantis_mvp.helpers.file_storage import (
     generate_run_tmp_path,
     upload_to_s3,
@@ -11,7 +14,6 @@ from solantis_mvp.worker.helpers.fill_metadata import (
     add_confidence_to_recovered,
     build_fill_metadata_dfs,
     build_signals_and_postprocess_struct,
-    clear_zero_confidence_fills,
     count_zero_confidence_cells,
 )
 from solantis_mvp.worker.helpers.sanitize import (
@@ -24,6 +26,9 @@ from solantis_mvp.worker.schemas.state import (
 )
 
 log = logging.getLogger('solantis.graph')
+
+# scores are rounded to one decimal, so this is the lowest one above zero
+LOWEST_SCORE_ABOVE_ZERO = 0.1
 
 
 @measure_node_runtime('confidence_scorer')
@@ -64,7 +69,6 @@ def confidence_scorer(state: FillGraphState) -> dict:
     # detect fill quality signals in recovered df
     signals_struct, postprocess_struct = build_signals_and_postprocess_struct(
         fill_metadata_df=fill_metadata_df,
-        target_profile=dataset_profile,
         sources_metadata=state.sources_metadata or [],
         # TODO: pass again once the source verification signal in
         # fill_metadata.build_signals_and_postprocess_struct is
@@ -104,7 +108,9 @@ def confidence_scorer(state: FillGraphState) -> dict:
 
     # empty the cells holding those values, so the dataset written below
     # carries only values a check vouches for
-    recovered_df = clear_zero_confidence_fills(recovered_df)
+    scored_lf = clear_fills_below_confidence(
+        recovered_df.lazy(), LOWEST_SCORE_ABOVE_ZERO
+    )
 
     # build standardized tmp output path for scored dataset
     output_path = generate_run_tmp_path(
@@ -115,15 +121,14 @@ def confidence_scorer(state: FillGraphState) -> dict:
     )
 
     # write scored df to the new path as parquet
-    write_dataframe_to_tmp(recovered_df.lazy(), output_path, format='parquet')
+    write_dataframe_to_tmp(scored_lf, output_path, format='parquet')
 
-    # Upload intermediary file to S3 for persistence
+    # upload the scored dataset to S3, which a filtered download reads
     upload_to_s3(
         local_path=str(output_path),
         bucket=app_settings.aws_data_bucket,
         region=app_settings.aws_region,
         folder='intermediary',
-        max_retries=1,  # No retry - intermediary is non-critical
     )
 
     return {

@@ -5,16 +5,20 @@
 
   While the task is pending / in-progress: renders ProcessingView with
   the text of the run's stage, planning or processing.
+  On a reload of a finished task: renders nothing until the answer arrives,
+  so the page doesn't jump back to processing.
   On success: renders the parent-supplied children(data) render prop.
   On error / failure: renders the run stopped page.
 
   It moves the navbar to the step of the stage while the task runs, and
-  to Plan review (gate) or Review (final response) on success.
+  to Plan review (gate) or Review (final response) on success. On success
+  it also writes the reached stage into the address for the next reload.
 */
 
 import { useEffect, useRef } from 'react';
 import { useTaskResult } from '@/hooks/use-task-result';
 import { STEPS, useStep } from '@/components/providers/step-provider';
+import type { RunStage } from '@/lib/run-stage';
 import { TaskResultResponse } from '@/lib/types/task-result';
 import { track, whenTrackingStarts } from '@/lib/analytics/track';
 import { AnalyticsMask } from '@/components/analytics/analytics-mask';
@@ -23,9 +27,13 @@ import { ProcessingView } from '@/components/processing-view';
 import { ErrorCard } from '@/components/ui/error-card';
 import { PageActions, PageFrame } from '@/components/ui/page-frame';
 
-// the phase of a running task: planning until the plan gate, processing
-// after the user approves the plan
-export type RunStage = 'planning' | 'processing';
+// the navbar step of each stage
+const STAGE_STEPS: Record<RunStage, number> = {
+  planning: STEPS.planning,
+  processing: STEPS.processing,
+  plan_review: STEPS.planReview,
+  result: STEPS.review,
+};
 
 // why the page shows an error instead of a result
 type RunFailureReason = 'result_unreadable' | 'task_failed' | 'run_error';
@@ -86,12 +94,15 @@ const TaskRunShell = ({ taskId, stage, children }: TaskRunShellProps) => {
   useEffect(() => {
     // while the task runs, the stage picks the navbar step
     if (data?.state !== 'SUCCESS') {
-      setStep(stage === 'planning' ? STEPS.planning : STEPS.processing);
+      setStep(STAGE_STEPS[stage]);
       return;
     }
     // the backend response shape decides whether the navbar shows Plan
     // review or Review
-    setStep(data.result?.gate ? STEPS.planReview : STEPS.review);
+    const reachedStage = data.result?.gate ? 'plan_review' : 'result';
+    setStep(STAGE_STEPS[reachedStage]);
+    // changes only the address, so the page stays as it is
+    window.history.replaceState(null, '', `?stage=${reachedStage}`);
     if (
       !planReached.current &&
       data.result?.gate?.gate_kind === 'plan_approval'
@@ -149,7 +160,14 @@ const TaskRunShell = ({ taskId, stage, children }: TaskRunShellProps) => {
   }, [failureReason, stage, data?.result?.run_id]);
 
   if (isProcessing) {
-    return <ProcessingView stage={stage} events={data?.events} />;
+    const hasEnded = stage === 'plan_review' || stage === 'result';
+    if (hasEnded && !data) return null;
+    return (
+      <ProcessingView
+        stage={stage === 'planning' ? 'planning' : 'processing'}
+        events={data?.events}
+      />
+    );
   }
 
   if (isError) {

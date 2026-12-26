@@ -42,6 +42,9 @@ export interface RecoveryStats {
   recovered_cells_count: number;
   recovered_cells_pct: number;
   average_confidence: number;
+  // over all filled values, not only the preview; results stored before
+  // 0.6.0 don't have it
+  highest_confidence?: number;
 }
 
 // size and missing share of the uploaded target dataset

@@ -60,12 +60,6 @@ class WorkerSettings(BaseSettings):
     # empty saves nothing
     eval_storage_uri: str = Field(default='', alias='EVAL_STORAGE_URI')
 
-    # Slack incoming webhook that gets an alert when a part of a run failed,
-    # was stopped, cost or took too much; empty sends none
-    slack_alert_webhook_url: str = Field(
-        default='', alias='SLACK_ALERT_WEBHOOK_URL'
-    )
-
     # LLM API keys - all optional, validated at usage time
     anthropic_api_key: str | None = Field(
         default=None, alias='ANTHROPIC_API_KEY'

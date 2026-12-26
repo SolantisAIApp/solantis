@@ -23,6 +23,10 @@ from solantis_mvp.worker.schemas.state import DatasetProfile
 
 log = logging.getLogger('solantis.graph')
 
+# an LLM reads a web value from a page and can misread it, which a copy, a
+# join or a formula can't. With the data type score of 0.9 it gives 80%
+WEB_SOURCE_SCORE = 0.7
+
 
 class CellSignals(TypedDict):
     """The confidence signals collected for one filled cell.
@@ -594,7 +598,6 @@ def _lookup_in_declared_columns(
 
 def build_signals_and_postprocess_struct(
     fill_metadata_df: pl.DataFrame,
-    target_profile: DatasetProfile,
     sources_metadata: list,
     lookup_columns: Optional[dict[tuple[str, str], list[str]]] = None,
 ) -> tuple[dict, dict]:
@@ -654,16 +657,6 @@ def build_signals_and_postprocess_struct(
     # (for example rules/patterns calibrated from repeated positive
     #  user feedback on similar fills).
     signal_scores: dict[str, dict[int, CellSignals]] = {}
-
-    # the handles of the target and of every uploaded file. A value taken
-    # from them by a copy, join or formula is exact, so being unusual for
-    # its column says nothing about it and the column checks below skip it
-    exact_source_handles = {TARGET_INTERNAL_HANDLE}
-    for source in sources_metadata:
-        exact_source_handles.add(source.source_handle)
-        if source.semantic_handle:
-            exact_source_handles.add(source.semantic_handle)
-    exact_source_handles.discard(PUBLIC_WEB_HANDLE)
 
     # TODO: Signal not used since misleading this way, this can not be
     # implemented correctly before we have a clear way to tell which strategy
@@ -783,6 +776,8 @@ def build_signals_and_postprocess_struct(
         cell_scores = signal_scores.setdefault(col, {}).setdefault(
             rid, {'soft': [], 'zero_confidence_reasons': []}
         )
+        if source_path == PUBLIC_WEB_HANDLE:
+            cell_scores['soft'].append(WEB_SOURCE_SCORE)
 
         # add a dtype-match soft signal for all filled cells;
         # exact_match=0.9, castable=0.8, else=0.0
@@ -856,86 +851,6 @@ def build_signals_and_postprocess_struct(
                     for existing_entry in postprocess['dtype_incompat']
                 ):
                     postprocess['dtype_incompat'].append(entry_err)
-
-        # for numeric columns additionally get a in robust range signal
-        # this is based on observed data, filled values may be out of that
-        # range and still valid fills
-        col_meta = target_profile.columns.get(col, {})
-        if source_path in exact_source_handles:
-            pass
-        elif col_meta.get('kind') == 'numeric':
-            lb = col_meta.get('lower_bound')
-            ub = col_meta.get('upper_bound')
-            if lb is not None and ub is not None:
-                try:
-                    # convert value to float for range comparison
-                    x = float(val)
-                    # check if filled value is within lower and upper bound
-                    in_range = (x >= float(lb)) and (x <= float(ub))
-                    # if out of range set 0.4 since values out of range may
-                    # still be valid fills
-                    cell_scores['soft'].append(0.9 if in_range else 0.4)
-                # the graph task's time limit ends the run
-                except SoftTimeLimitExceeded:
-                    raise
-                except Exception as range_error:
-                    # the check itself failed, so add no score at all: the
-                    # cell is judged on the signals that did run, and the
-                    # dtype signal already scores a value that is no number
-                    log.warning(
-                        '[confidence_scorer] range check failed for '
-                        f'{col}[{rid}]: {range_error}'
-                    )
-
-        # for categorical columns only perform a domain check - if filled value
-        # is in domain set score 0.9, if not in domain set score 0.4
-        elif col_meta.get('kind') == 'categorical':
-            domain_values = col_meta.get(
-                'domain'
-            )  # get domain list from profile
-            # make sure it is a list and non-empty
-            if isinstance(domain_values, list) and domain_values:
-                try:
-                    # loop through domain list and check if the filled value
-                    # matches any list item
-                    is_in_domain = any(
-                        (val == d) or (str(val).lower() == str(d).lower())
-                        for d in domain_values
-                    )
-                    cell_scores['soft'].append(0.9 if is_in_domain else 0.4)
-                # the graph task's time limit ends the run
-                except SoftTimeLimitExceeded:
-                    raise
-                except Exception as domain_error:
-                    # the check itself failed, so add no score at all and
-                    # judge the cell on the signals that did run
-                    log.warning(
-                        '[confidence_scorer] domain check failed for '
-                        f'{col}[{rid}]: {domain_error}'
-                    )
-
-        # for string columns only check length smaller equal max length
-        # is <= max_len set score 0.9, if > max_len set score 0.4
-        elif col_meta.get('kind') == 'string':
-            max_len = col_meta.get(
-                'max_length'
-            )  # get max len for column from profile
-            if max_len is not None:
-                try:
-                    if isinstance(val, str):
-                        cell_scores['soft'].append(
-                            0.9 if len(val) <= int(max_len) else 0.4
-                        )
-                # the graph task's time limit ends the run
-                except SoftTimeLimitExceeded:
-                    raise
-                except Exception as length_error:
-                    # the check itself failed, so add no score at all and
-                    # judge the cell on the signals that did run
-                    log.warning(
-                        '[confidence_scorer] length check failed for '
-                        f'{col}[{rid}]: {length_error}'
-                    )
 
     # Log signal scores summary
     total_cells = sum(len(rows) for rows in signal_scores.values())
@@ -1073,77 +988,6 @@ def count_zero_confidence_cells(
             key = (col, reasons[0])
             zero_counts[key] = zero_counts.get(key, 0) + 1
     return zero_counts
-
-
-def clear_zero_confidence_fills(scored_df: pl.DataFrame) -> pl.DataFrame:
-    """Empty every cell whose recovered value scored zero confidence.
-
-    The cell goes back to missing and loses its confidence and source
-    entries, so nothing downstream shows a value the checks refused or
-    claims where it came from.
-
-    Args:
-        scored_df: Recovered dataset carrying `confidence_evidence`,
-            and `source` when the steps annotated their fills.
-
-    Returns:
-        The dataset with those cells emptied.
-    """
-    # per row, the columns whose recovered value scored zero
-    scored_df = scored_df.with_columns(
-        pl.col('confidence_evidence')
-        .list.eval(
-            pl.element()
-            .filter(pl.element().struct.field('score') == 0.0)
-            .struct.field('column')
-        )
-        .alias('__zero_columns')
-    )
-    # only columns holding at least one such value need touching
-    cleared_columns = [
-        col
-        for col in scored_df['__zero_columns'].explode().unique().to_list()
-        if col is not None
-    ]
-    has_source = 'source' in scored_df.columns
-
-    for col in cleared_columns:
-        is_cleared = pl.col('__zero_columns').list.contains(pl.lit(col))
-        scored_df = scored_df.with_columns(
-            pl.when(is_cleared).then(None).otherwise(pl.col(col)).alias(col)
-        )
-        if has_source:
-            # the emptied cell must not keep a claim that it was filled
-            scored_df = scored_df.with_columns(
-                pl.when(is_cleared)
-                .then(
-                    pl.col('source').list.eval(
-                        pl.element().filter(
-                            pl.element().struct.field('column') != pl.lit(col)
-                        )
-                    )
-                )
-                .otherwise(pl.col('source'))
-                .alias('source')
-            )
-
-    # drop the evidence of the emptied values. an empty list is how a
-    # row holding no recovered value at all is written
-    scored_df = scored_df.with_columns(
-        pl.col('confidence_evidence')
-        .list.eval(
-            pl.element().filter(pl.element().struct.field('score') != 0.0)
-        )
-        .alias('confidence_evidence')
-    )
-    if has_source:
-        scored_df = scored_df.with_columns(
-            pl.when(pl.col('source').list.len() == 0)
-            .then(None)
-            .otherwise(pl.col('source'))
-            .alias('source')
-        )
-    return scored_df.drop('__zero_columns')
 
 
 def add_confidence_to_recovered(

@@ -14,13 +14,14 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
-import TaskRunShell, { RunStage } from '@/components/task-run-shell';
+import TaskRunShell from '@/components/task-run-shell';
 import { ResultsContent } from '@/components/results-content';
 import { GatePage } from '@/components/gate/gate-page';
 import { ProcessingView } from '@/components/processing-view';
 import { ErrorCard } from '@/components/ui/error-card';
 import { PageFrame } from '@/components/ui/page-frame';
 import { GateReplyError, respondToGate } from '@/lib/api/respond-to-gate';
+import type { RunStage } from '@/lib/run-stage';
 import type { GateReply } from '@/lib/types/task-result';
 import { track } from '@/lib/analytics/track';
 

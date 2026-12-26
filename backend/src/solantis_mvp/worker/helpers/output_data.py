@@ -330,8 +330,13 @@ def build_run_stats(
             scores.mean(),
             default=0.0,
         )
+        highest_confidence = cast_polars_scalar_to_float(
+            scores.max(),
+            default=0.0,
+        )
     else:
         average_confidence = 0.0
+        highest_confidence = 0.0
 
     # --- target stats ---
     n_rows = full_df.height
@@ -359,6 +364,7 @@ def build_run_stats(
                 'recovered_cells_count': recovered_cells_count,
                 'recovered_cells_pct': round(recovered_cells_pct, 2),
                 'average_confidence': round(average_confidence, 2),
+                'highest_confidence': highest_confidence,
             },
             'target_stats': {
                 'type': target_file_type,

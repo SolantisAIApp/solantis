@@ -711,15 +711,16 @@
         <div>
           <h3>Download</h3>
           <p>
-            A download still running after 2 seconds fills the button from left
-            to right in a lighter shade and counts with the bytes that arrive,
-            then says it's done. The fill glides to each new value, so it moves
-            steadily. A faster download shows no count, so the button doesn't
-            flash.
+            The button says "Downloading" with counting dots right on click. A
+            file that takes longer than 2 seconds to arrive fills the button
+            from left to right in a lighter shade and counts with the bytes that
+            arrive, then says it's done. The fill glides to each new value, so
+            it moves steadily. A faster download shows no count, so the button
+            doesn't flash.
           </p>
           <div class="spec">
             the fill glides to each new value over about half a second, slowing
-            as it arrives; nothing shows for the first 2 seconds (600 ms
+            as it arrives; no fill or count for the first 2 seconds (600 ms
             ease-out, shown after 2 s)
           </div>
           <div class="where">
@@ -980,12 +981,13 @@
           (h) => (h.onclick = () => h.parentElement.classList.toggle('open'))
         );
 
-      // download: bytes arrive in uneven chunks; nothing is shown for the first 2 s
+      // download: bytes arrive in uneven chunks; no fill or count for the first 2 s
       document.getElementById('dl').onclick = function () {
         const fill = this.querySelector('.fill'),
           label = this.querySelector('span');
         const start = performance.now();
         let shown = 0;
+        label.innerHTML = 'Downloading<span class="dots"></span>';
         const tick = () => {
           const t = performance.now() - start;
           const p = Math.min(

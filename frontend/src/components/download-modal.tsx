@@ -2,9 +2,11 @@
 
 /*
   DownloadModal — the format dialog of "Accept and download": Parquet or
-  CSV, then Download. A download still running after 2 seconds fills the
-  button from left to right with its percent; when it ends, the button
-  says "Downloaded" and the caller shows the download page.
+  CSV, then Download. It asks the API for a new link to the file, without
+  the fills below the chosen confidence. The button says "Downloading" with
+  counting dots on click. A file that takes longer than 2 seconds to arrive
+  fills the button from left to right with its percent. When it ends, the
+  button says "Downloaded" and the caller shows the download page.
 */
 
 import { useEffect, useRef, useState } from 'react';
@@ -20,6 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { downloadFile, type DownloadProgress } from '@/lib/api/download-file';
 import { postFeedback } from '@/lib/api/post-feedback';
+import { requestDownload } from '@/lib/api/request-download';
 import { track } from '@/lib/analytics/track';
 import { cn } from '@/lib/utils';
 
@@ -30,9 +33,10 @@ export interface DownloadedFile {
   format: DownloadFormat;
   fileName: string;
   sizeBytes: number;
+  filledCount: number;
 }
 
-// a faster download shows no count, so the button doesn't flash
+// a faster download shows no percent, so the button doesn't flash
 const COUNT_AFTER_MS = 2000;
 // how long the button says "Downloaded" before the download page shows
 const DOWNLOADED_HOLD_MS = 800;
@@ -63,11 +67,11 @@ interface DownloadModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDownloaded: (file: DownloadedFile) => void;
-  csvUrl: string | null;
-  parquetUrl: string | null;
   runId: string;
   taskId: string;
   confidenceThreshold: number;
+  // the filled values of the whole dataset, before any filter
+  totalFilled: number;
 }
 
 function readButtonLabel(
@@ -82,11 +86,13 @@ function readButtonLabel(
         Downloaded <Check aria-hidden className='size-4' />
       </>
     );
-  } else if (state === 'downloading' && isCounting) {
+  } else if (state === 'downloading') {
     label =
-      progress === null
-        ? 'Downloading'
-        : `Downloading ${Math.round(progress * 100)}%`;
+      isCounting && progress !== null ? (
+        `Downloading ${Math.round(progress * 100)}%`
+      ) : (
+        <span className='counting-dots'>Downloading</span>
+      );
   }
   return label;
 }
@@ -95,11 +101,10 @@ export default function DownloadModal({
   open,
   onOpenChange,
   onDownloaded,
-  csvUrl,
-  parquetUrl,
   runId,
   taskId,
   confidenceThreshold,
+  totalFilled,
 }: DownloadModalProps) {
   const [format, setFormat] = useState<DownloadFormat>('parquet');
   const [state, setState] = useState<DownloadState>('choose');
@@ -116,26 +121,36 @@ export default function DownloadModal({
   const isBusy = state === 'downloading' || state === 'downloaded';
 
   const startDownload = async () => {
-    const url = format === 'csv' ? csvUrl : parquetUrl;
-    if (!url) {
-      track('Download Failed', { run_id: runId, format });
-      setErrorMessage('The download link is missing for this run.');
-      setState('error');
-      return;
-    }
     const fileName = `filled_dataset.${format}`;
     setErrorMessage(null);
-    setProgress(0);
+    // no percent while the API prepares the file
+    setProgress(null);
     setIsCounting(false);
     setState('downloading');
-    const countTimer = window.setTimeout(
-      () => setIsCounting(true),
-      COUNT_AFTER_MS
-    );
-    timersRef.current.push(countTimer);
+    let countTimer: number | undefined;
 
     try {
-      const sizeBytes = await downloadFile(url, fileName, setProgress);
+      const reply = await requestDownload(runId, {
+        min_confidence: confidenceThreshold,
+        format,
+      });
+      const filledCount = reply.filled_count ?? totalFilled;
+      // a file without any filled value is never saved
+      if (filledCount === 0 && totalFilled > 0) {
+        const percent = Math.round(confidenceThreshold * 100);
+        throw new Error(
+          `No filled value reaches ${percent}% confidence. Move the slider to a lower value to download.`
+        );
+      }
+      // starts with the file and not on click, so a small file that took
+      // long to prepare doesn't flash its percent at the end
+      countTimer = window.setTimeout(() => setIsCounting(true), COUNT_AFTER_MS);
+      timersRef.current.push(countTimer);
+      const sizeBytes = await downloadFile(
+        reply.download_url,
+        fileName,
+        setProgress
+      );
       window.clearTimeout(countTimer);
       track('Dataset Downloaded', {
         run_id: runId,
@@ -155,7 +170,7 @@ export default function DownloadModal({
       setState('downloaded');
       timersRef.current.push(
         window.setTimeout(
-          () => onDownloaded({ format, fileName, sizeBytes }),
+          () => onDownloaded({ format, fileName, sizeBytes, filledCount }),
           DOWNLOADED_HOLD_MS
         )
       );
