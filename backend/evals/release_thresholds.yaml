@@ -4,6 +4,11 @@
 # the most one run may cost, without the judges
 max_run_cost_usd: 2.0
 
+# How far cost and time may be above the last GO's worst run, 0.25 = 25%.
+# The LLM's speed and text length vary, so even with the same code, new runs
+# can be over 20% above it. A lower threshold would block releases by chance.
+cost_and_time_tolerance: 0.25
+
 # What happens when the middle run of a dataset is worse than the last GO's
 # worst run: no_go blocks the release, warning only shows. Why the worst run
 # and not the middle run: backend/README.md, "The release check".
