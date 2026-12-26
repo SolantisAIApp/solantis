@@ -86,10 +86,21 @@ export function ResultsContent({
     return <DownloadPage file={downloadedFile} />;
   }
 
+  // the preview can miss the values with the highest confidence, so this
+  // compares with the highest one of the whole dataset
+  const highestConfidence = result.run_stats?.recovery_stats.highest_confidence;
+  const nothingKept =
+    totalFilled > 0 &&
+    highestConfidence !== undefined &&
+    threshold > highestConfidence;
+
   // the page has only the preview rows, so the note counts those
-  const keptNote = result.preview
-    ? `${formatCount(activeCount)} of ${formatCount(filledCount)} filled values kept in the preview`
-    : undefined;
+  let keptNote: string | undefined;
+  if (nothingKept) {
+    keptNote = `No filled value reaches ${Math.round(threshold * 100)}% confidence`;
+  } else if (result.preview) {
+    keptNote = `${formatCount(activeCount)} of ${formatCount(filledCount)} filled values kept in the preview`;
+  }
 
   return (
     <PageFrame
@@ -151,6 +162,7 @@ export function ResultsContent({
         <Button
           size='lg'
           className='text-[15px]'
+          disabled={nothingKept}
           onClick={() => {
             track('Download Opened', { run_id: taskResult.run_id });
             setStep(STEPS.download);
