@@ -3,10 +3,10 @@
 /*
   DownloadModal — the format dialog of "Accept and download": Parquet or
   CSV, then Download. It asks the API for a new link to the file, without
-  the fills below the chosen confidence. The button says "Downloading" on
-  click, and a download still running after 2 seconds fills it from left to
-  right with its percent. When it ends, the button says "Downloaded" and the
-  caller shows the download page.
+  the fills below the chosen confidence. The button says "Downloading" with
+  counting dots on click. A file that takes longer than 2 seconds to arrive
+  fills the button from left to right with its percent. When it ends, the
+  button says "Downloaded" and the caller shows the download page.
 */
 
 import { useEffect, useRef, useState } from 'react';
@@ -88,9 +88,11 @@ function readButtonLabel(
     );
   } else if (state === 'downloading') {
     label =
-      isCounting && progress !== null
-        ? `Downloading ${Math.round(progress * 100)}%`
-        : 'Downloading';
+      isCounting && progress !== null ? (
+        `Downloading ${Math.round(progress * 100)}%`
+      ) : (
+        <span className='counting-dots'>Downloading</span>
+      );
   }
   return label;
 }
@@ -125,11 +127,7 @@ export default function DownloadModal({
     setProgress(null);
     setIsCounting(false);
     setState('downloading');
-    const countTimer = window.setTimeout(
-      () => setIsCounting(true),
-      COUNT_AFTER_MS
-    );
-    timersRef.current.push(countTimer);
+    let countTimer: number | undefined;
 
     try {
       const reply = await requestDownload(runId, {
@@ -137,6 +135,10 @@ export default function DownloadModal({
         format,
       });
       const filledCount = reply.filled_count ?? totalFilled;
+      // starts with the file and not on click, so a small file that took
+      // long to prepare doesn't flash its percent at the end
+      countTimer = window.setTimeout(() => setIsCounting(true), COUNT_AFTER_MS);
+      timersRef.current.push(countTimer);
       const sizeBytes = await downloadFile(
         reply.download_url,
         fileName,

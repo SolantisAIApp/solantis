@@ -711,11 +711,12 @@
         <div>
           <h3>Download</h3>
           <p>
-            The button says "Downloading" right on click. A download still
-            running after 2 seconds fills the button from left to right in a
-            lighter shade and counts with the bytes that arrive, then says it's
-            done. The fill glides to each new value, so it moves steadily. A
-            faster download shows no count, so the button doesn't flash.
+            The button says "Downloading" with counting dots right on click. A
+            file that takes longer than 2 seconds to arrive fills the button
+            from left to right in a lighter shade and counts with the bytes that
+            arrive, then says it's done. The fill glides to each new value, so
+            it moves steadily. A faster download shows no count, so the button
+            doesn't flash.
           </p>
           <div class="spec">
             the fill glides to each new value over about half a second, slowing
@@ -986,7 +987,7 @@
           label = this.querySelector('span');
         const start = performance.now();
         let shown = 0;
-        label.textContent = 'Downloading';
+        label.innerHTML = 'Downloading<span class="dots"></span>';
         const tick = () => {
           const t = performance.now() - start;
           const p = Math.min(
