@@ -1,9 +1,9 @@
 name: Worker CI
 
+# main requires this job, so it runs on every PR. One that changes no
+# backend code passes without running the steps.
 on:
   pull_request:
-    paths-ignore:
-      - '**.md'
 
 jobs:
   ci-worker:
@@ -26,17 +26,33 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          # the PR merged into main, and main itself to compare with
+          fetch-depth: 2
+
+      - name: Find changes that need this check
+        id: changes
+        working-directory: .
+        run: >-
+          bash .github/scripts/find-relevant-changes.sh
+          backend
+          ':(exclude)backend/**.md'
+          .github/workflows/ci-worker.yml
 
       - uses: actions/setup-python@v5
+        if: steps.changes.outputs.needed == 'true'
         with: { python-version: '3.13' }
 
       - uses: abatilo/actions-poetry@v2
+        if: steps.changes.outputs.needed == 'true'
         with: { poetry-version: '2.0.0' }
 
       - name: Install dependencies
+        if: steps.changes.outputs.needed == 'true'
         run: poetry install --no-interaction --no-root --only main
 
       - name: Verify Celery app imports
+        if: steps.changes.outputs.needed == 'true'
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
           APP_VERSION: "0.4.2"
@@ -44,6 +60,7 @@ jobs:
           poetry run python -c "from solantis_mvp.worker.celery_app import app; print(f'✅ Celery app loaded: {app}')"
 
       - name: Start Celery workers
+        if: steps.changes.outputs.needed == 'true'
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src:${{ github.workspace }}/backend
           REDIS_BROKER_URL: redis://localhost:6379/0
@@ -69,6 +86,7 @@ jobs:
           exit 1
 
       - name: Run integration tests
+        if: steps.changes.outputs.needed == 'true'
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
           REDIS_BROKER_URL: redis://localhost:6379/0
@@ -80,11 +98,11 @@ jobs:
           poetry run python tests/integration/test_run_records.py
 
       - name: Show the worker logs
-        if: always()
+        if: always() && steps.changes.outputs.needed == 'true'
         run: tail -n 100 graph_worker.log notebook_worker.log || true
 
       - name: Stop workers
-        if: always()
+        if: always() && steps.changes.outputs.needed == 'true'
         run: |
           if [ ! -z "$WORKER_PID" ]; then
             kill $WORKER_PID || true

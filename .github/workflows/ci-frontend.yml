@@ -30,21 +30,11 @@ jobs:
       - name: Find changes that need the browser tests
         id: changes
         working-directory: .
-        run: |
-          paths=(
-            frontend
-            backend/tests/data
-            .github/workflows/ci-frontend.yml
-          )
-          files=$(git diff --name-only HEAD^1 HEAD -- "${paths[@]}")
-          if [ -n "$files" ]; then
-            echo "These changed files need the browser tests:"
-            echo "$files"
-            echo "needed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No changed file needs the browser tests, so they are skipped."
-            echo "needed=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: >-
+          bash .github/scripts/find-relevant-changes.sh
+          frontend
+          backend/tests/data
+          .github/workflows/ci-frontend.yml
 
       - uses: pnpm/action-setup@v4
         if: steps.changes.outputs.needed == 'true'
