@@ -135,6 +135,13 @@ export default function DownloadModal({
         format,
       });
       const filledCount = reply.filled_count ?? totalFilled;
+      // a file without any filled value is never saved
+      if (filledCount === 0 && totalFilled > 0) {
+        const percent = Math.round(confidenceThreshold * 100);
+        throw new Error(
+          `No filled value reaches ${percent}% confidence. Move the slider to a lower value to download.`
+        );
+      }
       // starts with the file and not on click, so a small file that took
       // long to prepare doesn't flash its percent at the end
       countTimer = window.setTimeout(() => setIsCounting(true), COUNT_AFTER_MS);

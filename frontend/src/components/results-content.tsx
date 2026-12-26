@@ -41,16 +41,18 @@ import { formatCount } from '@/lib/utils';
 function countCells(
   cellMeta: Record<string, Record<string, CellMeta>>,
   minConfidence: number
-): { filled: number; active: number } {
+): { filled: number; active: number; highest: number } {
   let filled = 0;
   let active = 0;
+  let highest = 0;
   for (const row of Object.values(cellMeta)) {
     for (const meta of Object.values(row)) {
       filled++;
       if (meta.confidence_score >= minConfidence) active++;
+      highest = Math.max(highest, meta.confidence_score);
     }
   }
-  return { filled, active };
+  return { filled, active, highest };
 }
 
 export function ResultsContent({
@@ -83,10 +85,11 @@ export function ResultsContent({
   // to show here
   if (!result) return null;
   const cellMeta = result.preview?.meta.cell_meta ?? {};
-  const { filled: filledCount, active: activeCount } = countCells(
-    cellMeta,
-    threshold
-  );
+  const {
+    filled: filledCount,
+    active: activeCount,
+    highest: highestInPreview,
+  } = countCells(cellMeta, threshold);
   const totalFilled =
     result.run_stats?.recovery_stats.recovered_cells_count ?? filledCount;
 
@@ -101,9 +104,11 @@ export function ResultsContent({
     );
   }
 
-  // the preview can miss the values with the highest confidence, so this
-  // compares with the highest one of the whole dataset
-  const highestConfidence = result.run_stats?.recovery_stats.highest_confidence;
+  // the preview can miss the values with the highest confidence, so it
+  // counts only when it holds every filled value of the dataset
+  const highestConfidence =
+    result.run_stats?.recovery_stats.highest_confidence ??
+    (filledCount === totalFilled ? highestInPreview : undefined);
   const nothingKept =
     totalFilled > 0 &&
     highestConfidence !== undefined &&
