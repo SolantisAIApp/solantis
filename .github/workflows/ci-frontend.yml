@@ -1,11 +1,9 @@
 name: CI Frontend
+
+# main requires this job, so it runs on every PR. One that changes nothing
+# the browser tests use passes without running them.
 on:
   pull_request:
-    paths:
-      - 'frontend/**'
-      # the browser tests upload a dataset of the backend tests
-      - 'backend/tests/data/**'
-      - '.github/workflows/ci-frontend.yml'
 
 permissions:
   contents: read
@@ -25,25 +23,53 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # the PR merged into main, and main itself to compare with
+          fetch-depth: 2
+
+      # the browser tests upload a dataset of the backend tests
+      - name: Find changes that need the browser tests
+        id: changes
+        working-directory: .
+        run: |
+          paths=(
+            frontend
+            backend/tests/data
+            .github/workflows/ci-frontend.yml
+          )
+          files=$(git diff --name-only HEAD^1 HEAD -- "${paths[@]}")
+          if [ -n "$files" ]; then
+            echo "These changed files need the browser tests:"
+            echo "$files"
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No changed file needs the browser tests, so they are skipped."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: pnpm/action-setup@v4
+        if: steps.changes.outputs.needed == 'true'
         with: { version: 10 }
 
       - uses: actions/setup-node@v4
+        if: steps.changes.outputs.needed == 'true'
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install the dependencies
+        if: steps.changes.outputs.needed == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Lint
+        if: steps.changes.outputs.needed == 'true'
         run: pnpm lint
 
       - name: Install the browsers
+        if: steps.changes.outputs.needed == 'true'
         run: pnpm exec playwright install --with-deps chromium webkit
 
       # the build that the tests start also checks the types
       - name: Run the browser tests on the production build
+        if: steps.changes.outputs.needed == 'true'
         run: pnpm exec playwright test
