@@ -149,7 +149,13 @@ def read_evaluation(commit: str) -> ReleaseEvaluation | None:
     with urllib.request.urlopen(
         request, timeout=LANGSMITH_TIMEOUT_SECONDS, context=context
     ) as response:
-        found = json.load(response)
+        answer = json.load(response)
+    # a GO of another commit must never count, however LangSmith filters
+    found = [
+        one
+        for one in answer
+        if one['extra']['metadata'].get('release_commit') == commit
+    ]
     if not found:
         return None
     newest = max(found, key=lambda one: one['start_time'])
