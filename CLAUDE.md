@@ -77,9 +77,8 @@ first with the reason and the estimated cost.
 - Lazy Polars by default: scan and sink, only the needed columns, `_lf` for lazy frames and
   `_df` for eager ones, no `map_elements`, no Python loops over rows.
 - Tested prompts live as version files in `backend/src/solantis_mvp/worker/prompts/`, are
-  registered in the templates module, and are selected by `*_PROMPT_VERSION` env vars. A new
-  version updates `.env.example`, `ci-worker.yml` and the ECS task definitions, which the owner
-  updates.
+  registered in the templates module, and are selected by the `*_prompt_version` constants in
+  `backend/src/solantis_mvp/worker/config.py`. No environment variable can change them.
 - Prompt and code names stay task-neutral (fill, step, operator), not tied to one dataset.
 - Logs: one emoji per node, with a tick or cross for the outcome. Never log dataset rows.
 - The review checks every new or renamed env var: it is in `.env.example` and in each CI job that
@@ -104,17 +103,22 @@ first with the reason and the estimated cost.
   the release PR does. The owner can start a staging deploy by hand. Prod deploys and the Vercel
   production promotion are run by the owner only. Claude may trigger a staging deploy only when
   the owner asks in chat.
-- Evals run on release PRs only, after the owner's yes on the cost.
+- A release needs the evals when it changes a node of the agent graph or anything a node uses. In
+  files, that is `backend/src/` without `solantis_mvp/api/`, and `backend/poetry.lock`.
+  `backend/evals/check_evals_needed.py` decides it, never Claude.
 - Release check: `poetry run python evals/run_evaluation.py --release`, from `backend/`. It
-  runs every dataset of `backend/evals/config.yaml` 3 times and says GO or NO-GO.
-  `/check-plan` runs it locally after the owner's yes on the cost, about $1.35. The verdict, the
-  scores, the cost and the links to LangSmith and S3 go into the release PR.
-- The release check runs only when the release can change what the agents do or which values they
-  fill: the prompts, the models and their settings, the agents' tools, the order or the limits of the
-  agent graph, the fill operators in `backend/src/solantis_operators/`, or a dependency that these
-  use. Any other change, also one in `worker/` such as a confidence score, a log line or a saved
-  file, is checked by tests. The release PR then says why the check was not needed. When it isn't
-  clear, Claude asks the owner.
+  runs every dataset of `backend/evals/config.yaml` 3 times, says GO or NO-GO and attaches the
+  verdict to the tested commit on GitHub, as the status `release-check`. Claude runs it locally
+  after the owner's yes on the cost, about $1.35. The verdict, the scores, the cost and the links to
+  LangSmith and S3 go into the release PR.
+- The evals run before the release PR opens: Claude changes the version on the release branch,
+  pushes it, runs the release check, and opens the PR after a GO. A hook blocks `gh pr create`
+  until then.
+- When a later commit on the open release PR changes such a file, the job `evals-decision` waits for
+  the owner. Approve means no other run. Reject means that Claude runs the release check again,
+  which also restarts the job.
+- Only the owner answers `evals-decision` and sets the status by hand. Claude never does either, and
+  never opens a release PR in a way that avoids the hook.
 - After a release, Claude checks whether the landing page needs an update and tells the owner. It does
   when the release's evaluation results differ from the ones on the page, or when the release makes a
   text or an app screen on the page wrong.

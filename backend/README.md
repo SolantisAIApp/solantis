@@ -251,8 +251,9 @@ accuracy and recall among its columns.
 The same scores go to LangSmith as one experiment in the dataset
 `solantis-evals`, rounded to 4 decimals, with the judge's reasons as comments
 and each run's planning and execution trace links in its outputs. Its metadata
-holds the app version, the planner prompt version, the commit, and the judge's
-model and prompt version.
+holds the app version, the commit, the version of every prompt, the model of the
+planner, the engineer, the profiler, the summary, the translator and the web
+value extraction, and the judge's model and prompt version.
 
 To score the tool calls of an evaluation that already ran, for example after a
 change to the judge's prompt, run the judge alone. It costs only the judge's
@@ -264,15 +265,30 @@ PYTHONPATH=src poetry run python evals/score_saved_runs.py <evaluation_id>
 
 ### The release check
 
-A release is checked when it can change what the agents do or which values they
-fill: the prompts, the models and their settings, the agents' tools, the order
-or the limits of the agent graph, the fill operators in
-`src/solantis_operators/`, or a dependency that these use. Any other change,
-such as one to the frontend, the API or the confidence scores, is checked by
-tests alone.
+A release is checked when it changes a node of the agent graph or anything a
+node uses. In files, that is `src/` without `src/solantis_mvp/api/`, and
+`poetry.lock`. Any other change, such as one to the frontend, the API, the docs
+or the tests, is checked by tests alone. A release PR is one that changes the
+version, and no other PR is asked for the evals.
 
-The check is one command. It needs the owner's yes on its cost, about $1.35 with
-`rental_listings` alone:
+`evals/check_evals_needed.py` lists the changed files since the last production
+release, which is the newest `backend-v{version}` tag. After a GO, or after the
+owner's decision to go on without another run, it compares with that commit
+instead. It runs in two places:
+
+- **Before the release PR opens,** a Claude Code hook in `.claude/settings.json`
+  blocks `gh pr create` until the check below said GO for this code.
+- **On every commit of an open release PR,** the workflow
+  `ci-release-evals.yml` shows the changed lines, and its job `evals-decision`
+  waits for the owner. Approve means that no other run is needed. Reject means
+  that the check runs again.
+
+The workflow needs a GitHub environment named `release-evals` with a required
+reviewer, and rules for `main` that require the jobs `evals-check` and
+`evals-decision`.
+
+The check is one command, run on a pushed commit. It needs the owner's yes on
+its cost, about $1.35 with `rental_listings` alone:
 
 ```bash
 poetry run python evals/run_evaluation.py --release
@@ -290,6 +306,12 @@ it by its evaluation id, which is also the name of its LangSmith experiment
 and its results folder. The check saves its result as `release_check.json`
 in the evaluation's folder. The exit code is 0 for GO, 1 for NO-GO and 2 when
 the check could not start.
+
+`evals/release_status.py` then attaches the verdict to the tested commit on
+GitHub through the `gh` command, as the commit status `release-check` with the
+link to the LangSmith experiment. When a PR with this commit is open, it also
+restarts the PR's check, because the evals add no commit that would start it.
+When GitHub doesn't answer, it prints the command to run by hand.
 
 There are two kinds of thresholds:
 
