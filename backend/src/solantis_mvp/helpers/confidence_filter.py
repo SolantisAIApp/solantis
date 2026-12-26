@@ -2,7 +2,14 @@
 
 from typing import Literal
 
+import fsspec  # type: ignore[import-untyped]
 import polars as pl
+
+# how many cells of a CSV are in memory at a time, about 50,000 rows of a
+# table with 20 columns
+CSV_CELLS_PER_PIECE = 1_000_000
+# S3 gets the CSV in uploads of this size; 5 MB is the least it accepts
+CSV_UPLOAD_BYTES = 8 * 1024 * 1024
 
 
 def clear_fills_below_confidence(
@@ -36,7 +43,7 @@ def clear_fills_below_confidence(
         .explode('column', empty_as_null=False)
         .drop_nulls()
         .unique()
-        .collect()['column']
+        .collect(engine='streaming')['column']
         .to_list()
     )
     has_source = 'source' in scored_lf.collect_schema()
@@ -82,6 +89,30 @@ def clear_fills_below_confidence(
     return filtered_lf.drop('__cleared_columns')
 
 
+def write_csv_in_pieces(dataset_lf: pl.LazyFrame, csv_uri: str) -> None:
+    """Write a dataset as one CSV file, a piece of its rows at a time.
+
+    Each piece is sent before the next one is read. Polars' own CSV
+    writer ran out of memory at 512 MB with a file of 238 MB.
+
+    Args:
+        dataset_lf: The dataset to write.
+        csv_uri: Where the CSV file is written.
+    """
+    column_count = len(dataset_lf.collect_schema())
+    rows_per_piece = max(1, CSV_CELLS_PER_PIECE // column_count)
+    row_count = dataset_lf.select(pl.len()).collect(engine='streaming').item()
+    with fsspec.open(
+        csv_uri, 'wb', default_block_size=CSV_UPLOAD_BYTES, max_concurrency=1
+    ) as csv_file:
+        # a dataset without rows still gets its header
+        for first_row in range(0, max(row_count, 1), rows_per_piece):
+            piece_df = dataset_lf.slice(first_row, rows_per_piece).collect(
+                engine='streaming'
+            )
+            piece_df.write_csv(csv_file, include_header=first_row == 0)
+
+
 def write_filtered_dataset(
     scored_uri: str,
     result_uri: str,
@@ -112,7 +143,7 @@ def write_filtered_dataset(
     )
     filled_count = (
         filtered_lf.select(pl.col('confidence_evidence').list.len().sum())
-        .collect()
+        .collect(engine='streaming')
         .item()
     )
 
@@ -125,5 +156,5 @@ def write_filtered_dataset(
     if file_format == 'parquet':
         user_lf.sink_parquet(filtered_uri)
     else:
-        user_lf.sink_csv(filtered_uri)
+        write_csv_in_pieces(user_lf, filtered_uri)
     return filled_count
