@@ -1,8 +1,9 @@
 name: Backend CI
+
+# main requires this job, so it runs on every PR. One that changes no
+# backend code passes without running the steps.
 on:
   pull_request:
-    paths-ignore:
-      - '**.md'
 
 jobs:
   ci-backend:
@@ -12,36 +13,57 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v6
+        with:
+          # the PR merged into main, and main itself to compare with
+          fetch-depth: 2
+
+      - name: Find changes that need this check
+        id: changes
+        working-directory: .
+        run: >-
+          bash .github/scripts/find-relevant-changes.sh
+          backend
+          ':(exclude)backend/**.md'
+          .github/workflows/ci-backend.yml
 
       - uses: actions/setup-python@v5
+        if: steps.changes.outputs.needed == 'true'
         with: { python-version: '3.13' }
 
       - uses: abatilo/actions-poetry@v2
+        if: steps.changes.outputs.needed == 'true'
         with: { poetry-version: '2.0.0' }
 
       - name: Install dependencies (incl. dev tools and evals)
+        if: steps.changes.outputs.needed == 'true'
         run: poetry install --no-interaction --no-root --with dev,evals
 
       - name: Check formatting
+        if: steps.changes.outputs.needed == 'true'
         run: poetry run ruff format --check src
 
       - name: Lint
+        if: steps.changes.outputs.needed == 'true'
         run: poetry run ruff check .
 
       - name: Type-check
+        if: steps.changes.outputs.needed == 'true'
         run: poetry run mypy src
 
       - name: Test an evaluation against a fake API
+        if: steps.changes.outputs.needed == 'true'
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
         run: poetry run python tests/evals/test_solantis_adapter.py
 
       - name: Test the tool call scores with a fixed judge reply
+        if: steps.changes.outputs.needed == 'true'
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
         run: poetry run python tests/evals/test_tool_call_scores.py
 
       - name: Test the release check's verdict on fixed example results
+        if: steps.changes.outputs.needed == 'true'
         env:
           PYTHONPATH: ${{ github.workspace }}/backend/src
         run: poetry run python tests/evals/test_check_release.py
