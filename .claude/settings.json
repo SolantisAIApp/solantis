@@ -55,7 +55,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/backend/evals/check_evals_needed.py\" --hook",
+            "command": "script=\"$CLAUDE_PROJECT_DIR/backend/evals/check_evals_needed.py\"; [ ! -f \"$script\" ] || python3 \"$script\" --hook",
             "timeout": 60
           }
         ]

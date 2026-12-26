@@ -113,7 +113,8 @@ first with the reason and the estimated cost.
   LangSmith and S3 go into the release PR.
 - The evals run before the release PR opens: Claude changes the version on the release branch,
   pushes it, runs the release check, and opens the PR after a GO. A hook blocks `gh pr create`
-  until then.
+  until then. It checks the commit that exists before the command runs, so `gh pr create` is always
+  its own command, never chained after a commit or a push.
 - When a later commit on the open release PR changes such a file, the job `evals-decision` waits for
   the owner. Approve means no other run. Reject means that Claude runs the release check again,
   which also restarts the job.

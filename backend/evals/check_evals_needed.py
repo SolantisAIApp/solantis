@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -33,8 +34,6 @@ OPEN_PR_PATTERN = re.compile(
     r'(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*gh\s+(?:(?:-R|--repo)[\s=]\S+\s+)?'
     r'pr\s+(?:create|new)\b'
 )
-# the branch such a command names, e.g. '--head chore/release-0.6.0'
-HEAD_PATTERN = re.compile(r'\s(?:--head|-H)[\s=]+[\'"]?([^\s\'"]+)')
 
 
 @dataclass(frozen=True)
@@ -325,6 +324,43 @@ def has_reviewer() -> bool:
     return has_one
 
 
+def find_pr_head(options: str) -> str:
+    """Find the branch that a command opens a pull request for.
+
+    Args:
+        options: The command's text after 'gh pr create'.
+
+    Returns:
+        The branch that --head names, as it is on GitHub or else as it is
+        here; 'HEAD' when the command names none.
+    """
+    try:
+        # a quoted text, such as the PR's description, stays one part
+        parts = shlex.split(options)
+    except ValueError:
+        # a quote is not closed, as in some multi-line descriptions
+        return 'HEAD'
+    branch = None
+    for position, part in enumerate(parts):
+        # the next command starts here
+        if part in ('&&', '||', ';', '|'):
+            break
+        if part in ('--head', '-H') and position + 1 < len(parts):
+            branch = parts[position + 1]
+        elif part.startswith('--head='):
+            branch = part.removeprefix('--head=')
+    if branch is None:
+        return 'HEAD'
+    # a branch of a fork is named {owner}:{branch}
+    branch = branch.split(':')[-1]
+    pushed_branch = f'origin/{branch}'
+    is_pushed = run_command(
+        'git', 'branch', '--remotes', '--list', pushed_branch
+    )
+    head = pushed_branch if is_pushed else branch
+    return head
+
+
 def answer_hook(hook_input: str) -> str | None:
     """Decide whether Claude may run a command that opens a pull request.
 
@@ -336,7 +372,8 @@ def answer_hook(hook_input: str) -> str | None:
     """
     call = json.loads(hook_input)
     command = call['tool_input']['command']
-    if not OPEN_PR_PATTERN.search(command):
+    opens_pr = OPEN_PR_PATTERN.search(command)
+    if opens_pr is None:
         return None
     try:
         os.chdir(call['cwd'])
@@ -346,14 +383,7 @@ def answer_hook(hook_input: str) -> str | None:
             return None
         # the newest release tag and main as they are on GitHub
         run_command('git', 'fetch', '--quiet', '--tags', 'origin')
-        named_head = HEAD_PATTERN.search(command)
-        # a branch of a fork is named {owner}:{branch}
-        head = (
-            f'origin/{named_head.group(1).split(":")[-1]}'
-            if named_head
-            else 'HEAD'
-        )
-        check = check_commit(head)
+        check = check_commit(find_pr_head(command[opens_pr.end() :]))
     except (subprocess.CalledProcessError, OSError, ValueError) as error:
         details = getattr(error, 'stderr', None) or ''
         return (
