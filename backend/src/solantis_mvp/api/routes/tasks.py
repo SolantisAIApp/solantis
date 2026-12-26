@@ -57,6 +57,8 @@ from solantis_mvp.helpers.confidence_filter import write_filtered_dataset
 from solantis_mvp.helpers.file_storage import (
     StorageError,
     generate_presigned_get_url,
+    s3,
+    s3_uri_to_key,
     upload_raw_to_s3,
 )
 from solantis_mvp.redis import paused_runs, run_events, run_owners, task_runs
@@ -104,8 +106,9 @@ class DownloadRequest(BaseModel):
 
 class DownloadResponse(BaseModel):
     download_url: str
-    # the filled values left in the file
-    filled_count: int
+    # the filled values left in the file; None for the finished file, which
+    # holds every fill
+    filled_count: int | None
 
 
 def _measure_ms(since: float) -> tuple[int, float]:
@@ -540,15 +543,17 @@ def get_result(
         Depends(require_ip_burst_limits),
     ],
 )
-def prepare_filtered_download(
+def prepare_download(
     run_id: str,
     body: DownloadRequest,
     user_id: str = Depends(resolve_known_user),
 ) -> DownloadResponse:
-    """Write the filled dataset without the fills below a confidence.
+    """Make a new link to the filled dataset, filtered by confidence.
 
-    The new file is stored next to the run's result. Another request in
-    the same format overwrites it.
+    A confidence of 0 keeps every fill, so the link is to the run's
+    finished file. Above 0, a file without the fills below it is stored
+    next to the finished one. Another such request in the same format
+    overwrites it.
 
     Args:
         run_id: The run whose result the user downloads.
@@ -557,8 +562,9 @@ def prepare_filtered_download(
         user_id: The caller's user id.
 
     Returns:
-        A link to the file that works for 24 hours, and how many filled
-        values the file holds.
+        A link to the file, to be used right away because it stops working
+        when the API's AWS login expires, and how many filled values a
+        filtered file holds.
 
     Raises:
         HTTPException: 403 when another user started the run, 503 when
@@ -566,16 +572,26 @@ def prepare_filtered_download(
     """
     _require_run_owner(run_id, user_id)
     run_uri = f's3://{app_settings.aws_data_bucket}/{user_id}/{run_id}'
-    filtered_uri = f'{run_uri}/outputs/filtered_dataset.{body.format}'
+    filled_count = None
     try:
-        filled_count = write_filtered_dataset(
-            scored_uri=f'{run_uri}/intermediary/scored_target.parquet',
-            result_uri=f'{run_uri}/outputs/result_dataset.parquet',
-            filtered_uri=filtered_uri,
-            min_confidence=body.min_confidence,
-            file_format=body.format,
-        )
-        download_url = generate_presigned_get_url(filtered_uri, TTL_SECONDS)
+        if body.min_confidence == 0:
+            file_uri = f'{run_uri}/outputs/result_dataset.{body.format}'
+            # raises when the file is missing, since a link to it would
+            # only fail in the browser
+            s3.head_object(
+                Bucket=app_settings.aws_data_bucket,
+                Key=s3_uri_to_key(file_uri),
+            )
+        else:
+            file_uri = f'{run_uri}/outputs/filtered_dataset.{body.format}'
+            filled_count = write_filtered_dataset(
+                scored_uri=f'{run_uri}/intermediary/scored_target.parquet',
+                result_uri=f'{run_uri}/outputs/result_dataset.parquet',
+                filtered_uri=file_uri,
+                min_confidence=body.min_confidence,
+                file_format=body.format,
+            )
+        download_url = generate_presigned_get_url(file_uri, TTL_SECONDS)
     except Exception as error:
         # only the kind of error, since its message can hold dataset values
         logger.error(

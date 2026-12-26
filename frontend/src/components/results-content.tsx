@@ -201,8 +201,6 @@ export function ResultsContent({
             setDownloadOpen(false);
             setDownloadedFile(file);
           }}
-          csvUrl={result.result_csv_url}
-          parquetUrl={result.result_parquet_url}
           runId={taskResult.run_id}
           taskId={taskId}
           confidenceThreshold={threshold}
