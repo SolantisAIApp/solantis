@@ -14,6 +14,9 @@ export default defineConfig({
   // the folder of the tests to run, e.g. a branch's spec tests
   testDir: process.env.PLAYWRIGHT_TEST_DIR ?? './e2e',
   fullyParallel: true,
+  // one browser at a time on a developer's computer, since each one needs a
+  // lot of memory; CI picks the number from its CPUs
+  workers: process.env.CI ? undefined : 1,
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${PORT}`,
