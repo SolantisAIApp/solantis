@@ -178,9 +178,9 @@ def build_graph_and_config(
     # state; built once per worker process, later calls reuse it
     graph = build_fill_graph(checkpoint_redis_settings)
 
-    # the worker settings hold one field per prompt, read from its
-    # *_PROMPT_VERSION env var, e.g. planner_system_prompt_version='13';
-    # these are the versions the nodes load their prompts by
+    # the worker settings hold one constant per prompt, e.g.
+    # planner_system_prompt_version='13'; these are the versions the nodes
+    # load their prompts by
     prompt_versions = worker_settings.prompt_versions
 
     cfg: RunnableConfig = {

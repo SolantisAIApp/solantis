@@ -1,0 +1,31 @@
+name: Release evals
+
+# Turns red when an open release PR changes code that a node uses and the
+# evals did not say GO for it. main requires this job, so it runs on every
+# PR; one that keeps the version passes without asking LangSmith.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-evals-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evals-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # the PR's own commit, because the evaluation names it
+          ref: ${{ github.event.pull_request.head.sha }}
+          # all commits and tags, to compare with the last release
+          fetch-depth: 0
+
+      - name: Find changes that need the evals
+        env:
+          LANGSMITH_ENDPOINT: https://api.smith.langchain.com
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+        run: python3 backend/evals/check_evals_needed.py

@@ -3,8 +3,8 @@
 To add a prompt version, copy the prompt file in prompts/<node>/ to the
 next version (e.g. v10_planner_system.md to v11_planner_system.md), edit
 the copy, add its entry to PROMPT_TEMPLATES (the key is the file name
-without .md) and set the version in the env, e.g.
-PLANNER_SYSTEM_PROMPT_VERSION=11. Literal braces in a prompt file are
+without .md) and set the version in worker/config.py, e.g.
+planner_system_prompt_version = '11'. Literal braces in a prompt file are
 doubled, {{ and }}.
 """
 

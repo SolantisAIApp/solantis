@@ -13,6 +13,7 @@ from uuid import NAMESPACE_URL, uuid5
 import httpx
 import polars as pl
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
+from check_evals_needed import MIN_RELEASE_RUNS
 from check_release import (
     RunSpending,
     Spending,
@@ -32,6 +33,13 @@ from compare_langsmith_with_s3 import (
 from dotenv import load_dotenv
 from langsmith import Client
 from pydantic import ValidationError
+from release_status import (
+    build_release_label,
+    is_on_github,
+    restart_release_check,
+    send_verdict,
+    wait_for_evaluation,
+)
 from solantis_adapter import (
     SolantisRunError,
     read_run_usage,
@@ -62,14 +70,20 @@ from tool_call_scores import (
 )
 
 from solantis_mvp.worker.config import settings
-from solantis_mvp.worker.helpers.llm_config import get_judge_llm
+from solantis_mvp.worker.helpers.llm_config import (
+    get_engineer_llm,
+    get_judge_llm,
+    get_planner_llm,
+    get_profiler_llm,
+    get_summary_llm,
+    get_translator_llm,
+)
 from solantis_mvp.worker.helpers.run_records import read_tracing_project
+from solantis_operators.web_lookup.extract import EXTRACT_MODEL
 
 BACKEND_DIR = Path(__file__).parents[1]
 CONFIG_PATH = Path(__file__).with_name('config.yaml')
 RELEASE_THRESHOLDS_PATH = Path(__file__).with_name('release_thresholds.yaml')
-# the middle of fewer runs says nothing about how far runs are apart
-MIN_RELEASE_RUNS = 3
 # the LangSmith dataset that groups all evaluations, so they can be compared
 LANGSMITH_DATASET = 'solantis-evals'
 # LangSmith rejects scores with more decimals
@@ -631,6 +645,35 @@ def run_git(*arguments: str) -> str:
     return output
 
 
+def build_label(commit: str, judge_prompt_version: str) -> dict[str, str]:
+    """Name the versions, prompts and models that an evaluation runs.
+
+    Args:
+        commit: The evaluated commit's short SHA.
+        judge_prompt_version: The version of the judge's prompt, e.g. '0'.
+
+    Returns:
+        The names and their values, e.g. {'commit': '18df5ca',
+        'planner_model': '...'}.
+    """
+    label = {
+        'app_version': settings.app_version,
+        'planner_prompt_version': settings.planner_system_prompt_version,
+        'commit': commit,
+        # only evaluations scored by the same judge can be compared
+        'judge_model': get_judge_llm().model,
+        'judge_prompt_version': judge_prompt_version,
+        'planner_model': get_planner_llm().model,
+        'engineer_model': get_engineer_llm().model,
+        'profiler_model': get_profiler_llm().model,
+        'summary_model': get_summary_llm().model,
+        'translator_model': get_translator_llm().model,
+        'web_value_extraction_model': EXTRACT_MODEL,
+        **settings.prompt_versions,
+    }
+    return label
+
+
 def main() -> None:
     """Run one evaluation from the command line and show its results.
 
@@ -659,15 +702,23 @@ def main() -> None:
         print(f'Set in backend/.env first: {", ".join(missing_settings)}')
         sys.exit(2)
 
+    # read before the runs, since the branch may get new commits meanwhile
+    commit = run_git('rev-parse', 'HEAD')
+    if arguments.release:
+        try:
+            commit_is_on_github = is_on_github(commit)
+        except (subprocess.CalledProcessError, OSError) as error:
+            print(f'GitHub could not be asked for commit {commit}: {error}')
+            sys.exit(2)
+        if not commit_is_on_github:
+            print(
+                f'Push commit {commit} first, so the verdict can be attached '
+                'to it on GitHub'
+            )
+            sys.exit(2)
+
     prompt_version = eval_settings.eval_judge_prompt_version
-    label = {
-        'app_version': settings.app_version,
-        'planner_prompt_version': settings.planner_system_prompt_version,
-        'commit': run_git('rev-parse', '--short', 'HEAD'),
-        # only evaluations scored by the same judge can be compared
-        'judge_model': get_judge_llm().model,
-        'judge_prompt_version': prompt_version,
-    }
+    label = build_label(run_git('rev-parse', '--short', 'HEAD'), prompt_version)
     try:
         config = load_config(CONFIG_PATH)
         changed_settings: dict[str, Any] = {
@@ -731,19 +782,6 @@ def main() -> None:
             )
             for warning in list_warnings(check):
                 print(warning)
-    try:
-        experiment_url = upload_experiment(
-            build_experiment(
-                result,
-                spending,
-                label,
-                all_tool_call_scores,
-                find_trace_urls(spending),
-            )
-        )
-        print(f'\nLangSmith: {experiment_url}')
-    except (httpx.HTTPError, *LANGSMITH_ERRORS) as error:
-        print(f'⚠️  The scores were not uploaded to LangSmith: {error}')
 
     print_test_cases(result)
     print_failed_checks(result, config.thresholds)
@@ -758,20 +796,61 @@ def main() -> None:
         )
     print(f'Total cost: ${spending.total_cost_usd:.4f}')
 
-    if not arguments.release:
+    verdict = None
+    if arguments.release:
+        verdict = run_release_check(
+            result.evaluation_dir,
+            str(config.results_dir),
+            config.thresholds,
+            release_thresholds,
+        ).verdict
+        label |= build_release_label(verdict, config.test_cases, commit)
+    else:
         print_run_spread(
             build_run_spread(
                 read_evaluation_results(result.evaluation_dir), None
             )
         )
+
+    # uploaded last, so that the evaluation in LangSmith names the verdict
+    experiment_url = None
+    try:
+        experiment_url = upload_experiment(
+            build_experiment(
+                result,
+                spending,
+                label,
+                all_tool_call_scores,
+                find_trace_urls(spending),
+            )
+        )
+        print(f'\nLangSmith: {experiment_url}')
+    except (httpx.HTTPError, *LANGSMITH_ERRORS) as error:
+        print(f'⚠️  The scores were not uploaded to LangSmith: {error}')
+
+    if verdict is None:
         sys.exit(0 if result.passed else 1)
-    check = run_release_check(
-        result.evaluation_dir,
-        str(config.results_dir),
-        config.thresholds,
-        release_thresholds,
+    if experiment_url is None:
+        print(
+            'The verdict does not count without the upload. Upload it again, '
+            'without new runs: poetry run python evals/run_evaluation.py '
+            f'--release --resume {result.evaluation_dir}'
+        )
+        sys.exit(1)
+    send_verdict(
+        verdict,
+        config.test_cases,
+        config.runs_per_test_case,
+        commit,
+        experiment_url,
     )
-    sys.exit(0 if check.verdict == 'GO' else 1)
+    try:
+        if not wait_for_evaluation(commit, result.evaluation_id):
+            print('⚠️  LangSmith has not counted all runs yet')
+    except (OSError, ValueError) as error:
+        print(f'⚠️  LangSmith could not be asked for the runs: {error}')
+    restart_release_check(commit)
+    sys.exit(0 if verdict == 'GO' else 1)
 
 
 if __name__ == '__main__':
