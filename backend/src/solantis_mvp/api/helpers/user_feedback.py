@@ -61,8 +61,8 @@ class MessageFeedback(UserFeedback):
     type: Literal['message']
     # only a UUID, since the id goes into the Slack note
     run_id: str = Field(pattern=r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
-    # max_length matches the frontend Textarea cap
-    text: str = Field(min_length=1, max_length=2000)
+    # both limits match the ones of the form
+    text: str = Field(min_length=3, max_length=2000)
     # only when the user wants a reply; the pattern asks for something
     # before and after an @, and a dot after it
     email: str | None = Field(
