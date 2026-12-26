@@ -264,11 +264,12 @@ PYTHONPATH=src poetry run python evals/score_saved_runs.py <evaluation_id>
 
 ### The release check
 
-A release is checked when it changes the agent graph or backend code that the
-graph uses. A release that changes only the frontend or the API needs no check.
-The code that counts is `worker/`, `config.py`, `constants.py`, `helpers/`,
-`redis/` and `schemas/` of `src/solantis_mvp/`, `src/solantis_operators/`, and
-the dependencies.
+A release is checked when it can change what the agents do or which values they
+fill: the prompts, the models and their settings, the agents' tools, the order
+or the limits of the agent graph, the fill operators in
+`src/solantis_operators/`, or a dependency that these use. Any other change,
+such as one to the frontend, the API or the confidence scores, is checked by
+tests alone.
 
 The check is one command. It needs the owner's yes on its cost, about $1.35 with
 `rental_listings` alone:
