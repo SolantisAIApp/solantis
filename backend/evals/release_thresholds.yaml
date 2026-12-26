@@ -4,14 +4,20 @@
 # the most one run may cost, without the judges
 max_run_cost_usd: 2.0
 
-# What happens when the middle run of a dataset is worse than the last GO's
-# worst run: no_go blocks the release, warning only shows. Why the worst run
-# and not the middle run: backend/README.md, "The release check".
+# How far cost and time may be above the last GO's worst run, 0.25 = 25%.
+# The LLM's speed and text length vary, so even with the same code, new runs
+# can be over 20% above it. A lower threshold would block releases by chance.
+cost_and_time_tolerance: 0.25
+
+# What happens when the middle run of a dataset is beyond its limit from the
+# last GO's worst run: no_go blocks the release, warning only shows. Why the
+# worst run and not the middle run: backend/README.md, "The release check".
 compared_with_last_go:
   # the middle run not below the lowest run of the last GO, per column
   accuracy: no_go
   recall: no_go
-  # the middle run not above the highest run of the last GO, per dataset
+  # the middle run at most cost_and_time_tolerance above the highest run of
+  # the last GO, per dataset
   planning_cost_usd: no_go
   execution_cost_usd: no_go
   planning_seconds: no_go

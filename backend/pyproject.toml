@@ -1,6 +1,6 @@
 [project]
 name = 'solantis-mvp'
-version = '0.5.0'
+version = '0.6.0'
 description = ''
 authors = [{name = 'alexahepburn'}]
 readme = 'README.md'

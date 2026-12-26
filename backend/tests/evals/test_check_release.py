@@ -232,7 +232,8 @@ def test_each_fixed_threshold_missed_on_its_own_gets_no_go() -> None:
 
 
 def test_the_middle_run_worse_than_the_last_go_gets_no_go() -> None:
-    """Two runs worse than the last GO's worst run move the middle run."""
+    """Two worse runs move the middle run: any lower score blocks, and a cost
+    30% above the last GO's worst run does."""
     cases = []
 
     new = build_evaluation('new', DATASETS)
@@ -247,12 +248,12 @@ def test_the_middle_run_worse_than_the_last_go_gets_no_go() -> None:
 
     new = build_evaluation('new', DATASETS)
     for run_number in (1, 2):
-        find_run(new, run_number).planning_cost_usd = 0.31
+        find_run(new, run_number).planning_cost_usd = 0.39
     cases.append((new, 'planning_cost_usd_against_last_go'))
 
     new = build_evaluation('new', DATASETS)
     for run_number in (1, 2):
-        find_run(new, run_number).execution_cost_usd = 0.21
+        find_run(new, run_number).execution_cost_usd = 0.26
     cases.append((new, 'execution_cost_usd_against_last_go'))
 
     for new, threshold in cases:
@@ -275,7 +276,7 @@ def test_one_outlier_run_does_not_move_the_middle_run() -> None:
     assert_verdict(check, 'GO', [])
 
     # the middle of 0.28, 0.29 and 0.90 is 0.29; their average, 0.49, would
-    # be above the last GO's most expensive run, 0.30
+    # be above the limit, 25% over the last GO's most expensive run, 0.30
     new = build_evaluation('new', DATASETS)
     for run_number, cost in ((1, 0.28), (2, 0.29), (3, 0.90)):
         find_run(new, run_number).planning_cost_usd = cost
@@ -290,11 +291,30 @@ def test_one_outlier_run_does_not_move_the_middle_run() -> None:
     assert spread.last_go_highest == 0.3, spread
 
 
+def test_costs_and_times_block_only_beyond_the_tolerance() -> None:
+    """20% above the last GO's worst run is chance, 30% is a regression."""
+    metrics = (
+        'planning_cost_usd',
+        'execution_cost_usd',
+        'planning_seconds',
+        'execution_seconds',
+    )
+    for metric in metrics:
+        for factor, verdict in ((1.2, 'GO'), (1.3, 'NO-GO')):
+            new = build_evaluation('new', DATASETS)
+            for run_number in (1, 2):
+                run = find_run(new, run_number)
+                setattr(run, metric, getattr(run, metric) * factor)
+            check = run_check(new, build_evaluation('last_go', DATASETS))
+            not_met = [] if verdict == 'GO' else [f'{metric}_against_last_go']
+            assert_verdict(check, verdict, not_met)
+
+
 def test_a_slower_middle_run_blocks_unless_set_to_warning() -> None:
     """Times block by default; the thresholds file can make them only warn."""
     new = build_evaluation('new', DATASETS)
     for run_number in (1, 2):
-        find_run(new, run_number).planning_seconds = 81.0
+        find_run(new, run_number).planning_seconds = 104.0
     check = run_check(new, build_evaluation('last_go', DATASETS))
     assert_verdict(check, 'NO-GO', ['planning_seconds_against_last_go'])
     outcome = next(
@@ -363,6 +383,8 @@ if __name__ == '__main__':
     print('✅ The middle run worse than the last GO gets NO-GO')
     test_one_outlier_run_does_not_move_the_middle_run()
     print('✅ One outlier run does not move the middle run')
+    test_costs_and_times_block_only_beyond_the_tolerance()
+    print('✅ Costs and times block only beyond the tolerance')
     test_a_slower_middle_run_blocks_unless_set_to_warning()
     print('✅ A slower middle run blocks unless set to warning')
     test_a_higher_cost_threshold_in_the_file_changes_the_verdict()

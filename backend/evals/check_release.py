@@ -53,13 +53,22 @@ SCORE_LABELS = {
     'accuracy': ('Correct fills', 'Correct fills'),
     'recall': ('Fillable cells filled', 'Fillable cells filled'),
 }
+# {tolerance} is a percentage, e.g. '25%'
 COMPARISON_LABELS = {
     'accuracy': 'Correct fills no worse than the last release',
     'recall': 'Fillable cells filled no worse than the last release',
-    'planning_cost_usd': 'Planning no more expensive than the last release',
-    'execution_cost_usd': 'Filling no more expensive than the last release',
-    'planning_seconds': 'Planning no slower than the last release',
-    'execution_seconds': 'Filling no slower than the last release',
+    'planning_cost_usd': (
+        'Planning at most {tolerance} more expensive than the last release'
+    ),
+    'execution_cost_usd': (
+        'Filling at most {tolerance} more expensive than the last release'
+    ),
+    'planning_seconds': (
+        'Planning at most {tolerance} slower than the last release'
+    ),
+    'execution_seconds': (
+        'Filling at most {tolerance} slower than the last release'
+    ),
 }
 
 Severity = Literal['no_go', 'warning']
@@ -93,8 +102,8 @@ class Spending(BaseModel):
 
 
 class LastGoComparisons(BaseModel):
-    """Per metric, what a middle run worse than the last GO's worst run
-    means for the release."""
+    """Per metric, what a middle run beyond the limit from the last GO's
+    worst run means for the release."""
 
     model_config = ConfigDict(extra='forbid')
 
@@ -112,6 +121,8 @@ class ReleaseThresholds(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     max_run_cost_usd: float = Field(gt=0)
+    # how far a cost or time may be above the last GO's worst run, 0.25 = 25%
+    cost_and_time_tolerance: float = Field(ge=0)
     compared_with_last_go: LastGoComparisons
 
 
@@ -160,7 +171,8 @@ class NotMetResult(BaseModel):
     # None for a threshold on the whole run
     column: str | None
     value: float | None
-    # the threshold, or the last GO's worst run in a comparison
+    # the threshold; in a comparison the last GO's worst run, for costs and
+    # times with the tolerance added
     threshold_value: float | None
     # in a comparison: the new runs' and the last GO's values, lowest first,
     # and how many new runs failed and have no value
@@ -502,23 +514,28 @@ def compare_with_last_go(
     last_go_groups: dict[str, list[RunResult]] | None,
     metric: str,
     severity: Severity,
+    tolerance: float,
 ) -> ThresholdOutcome:
     """Compare each dataset's middle run with the last GO's worst run.
 
-    Scores are compared per column, costs and times per dataset. A
-    comparison is skipped where either side has no value.
+    Scores are compared per column and may not be lower. Costs and times are
+    compared per dataset and may be higher by the tolerance. A comparison is
+    skipped where either side has no value.
 
     Args:
         new_groups: Per dataset the new runs.
         last_go_groups: Per dataset the last GO's runs; None without one.
         metric: A score of columns.parquet or a metric of run.parquet.
         severity: What a worse middle run means for the release.
+        tolerance: How far a cost or time may be above the last GO's worst
+            run, e.g. 0.25 for 25%.
 
     Returns:
         The comparison's outcome.
     """
     name = f'{metric}_against_last_go'
-    description = f'{COMPARISON_LABELS[metric]} ({metric})'
+    label = COMPARISON_LABELS[metric].format(tolerance=f'{tolerance:.0%}')
+    description = f'{label} ({metric})'
     if last_go_groups is None:
         return ThresholdOutcome(
             threshold=name,
@@ -554,10 +571,12 @@ def compare_with_last_go(
             if not new_values or not last_go_values:
                 continue
             middle = pick_middle(new_values, higher_is_better)
-            worst = (
-                min(last_go_values) if higher_is_better else max(last_go_values)
+            limit = (
+                min(last_go_values)
+                if higher_is_better
+                else max(last_go_values) * (1 + tolerance)
             )
-            is_worse = middle < worst if higher_is_better else middle > worst
+            is_worse = middle < limit if higher_is_better else middle > limit
             if is_worse:
                 missed.append(
                     NotMetResult(
@@ -565,7 +584,7 @@ def compare_with_last_go(
                         run_number=None,
                         column=column,
                         value=middle,
-                        threshold_value=worst,
+                        threshold_value=limit,
                         values=sorted(new_values),
                         failed_runs=sum(1 for run in runs if run.errors),
                         last_go_values=sorted(last_go_values),
@@ -687,6 +706,7 @@ def check_release(
     last_go_groups = group_runs(last_go) if last_go is not None else None
     comparisons = release_thresholds.compared_with_last_go
     max_cost = release_thresholds.max_run_cost_usd
+    tolerance = release_thresholds.cost_and_time_tolerance
     expensive_runs = [
         NotMetResult(
             test_case=run.test_case,
@@ -721,11 +741,15 @@ def check_release(
         check_fixed_score(
             evaluation, 'recall', score_thresholds.min_recall, True
         ),
-        compare_with_last_go(
-            new_groups, last_go_groups, 'accuracy', comparisons.accuracy
-        ),
-        compare_with_last_go(
-            new_groups, last_go_groups, 'recall', comparisons.recall
+        *(
+            compare_with_last_go(
+                new_groups,
+                last_go_groups,
+                score,
+                getattr(comparisons, score),
+                tolerance,
+            )
+            for score in SCORE_COMPARISONS
         ),
         ThresholdOutcome(
             threshold='max_run_cost_usd',
@@ -743,6 +767,7 @@ def check_release(
                 last_go_groups,
                 metric,
                 getattr(comparisons, metric),
+                tolerance,
             )
             for metric in RUN_COMPARISONS
         ),
@@ -846,8 +871,8 @@ def describe_not_met(outcome: ThresholdOutcome, result: NotMetResult) -> str:
 
     Returns:
         E.g. 'positions_us_equities/v0 run 1, unit_price: 0.0', or for a
-        comparison 'crm_accounts/v0, country: 0.88, 0.90, 0.98, last
-        release 0.94, 0.96, 0.99'.
+        comparison 'crm_accounts/v0: 98 s, 104 s, 110 s, last release 68 s,
+        77 s, 77 s, limit 97 s'.
     """
     metric = outcome.threshold.removesuffix('_against_last_go')
     metric = (
@@ -880,7 +905,8 @@ def describe_not_met(outcome: ThresholdOutcome, result: NotMetResult) -> str:
         ]
         line = (
             f'{where}: {", ".join(new_values)}, '
-            f'last release {", ".join(last_go_values)}'
+            f'last release {", ".join(last_go_values)}, '
+            f'limit {format_value(result.threshold_value, unit)}'
         )
         return line
     line = f'{where}: {format_value(result.value, unit)}'

@@ -330,11 +330,12 @@ There are two kinds of thresholds:
   failed, or whose full cost is not known, is a NO-GO.
 - **Thresholds from the last GO,** the newest earlier evaluation whose
   `release_check.json` says GO and has the same `schema_version`. Per dataset,
-  the middle run of the new runs must not be worse than the last GO's worst
-  run: accuracy and recall per column, planning and filling cost and time per
-  dataset. `compared_with_last_go` in `evals/release_thresholds.yaml` says
-  whether a worse middle run is a NO-GO or only a warning; all six are NO-GO
-  by default. Without a last GO,
+  the middle run of the new runs is compared with the last GO's worst run.
+  Accuracy and recall, per column, must not be lower. Planning and filling
+  cost and time, per dataset, may be at most 25% higher, which is
+  `cost_and_time_tolerance` in `evals/release_thresholds.yaml`.
+  `compared_with_last_go` in the same file says whether a worse middle run is
+  a NO-GO or only a warning; all six are NO-GO by default. Without a last GO,
   or for a dataset it doesn't hold, only the fixed thresholds are checked.
 
 A score with nothing to measure, such as accuracy in a column where no cell
@@ -365,9 +366,10 @@ runs' range passes, because 3 runs can't tell it from chance. The spread
 table shows the last GO's middle run next to the new one, so such a drift is
 still visible.
 
-1 in 5 is still strict when many comparisons block a release, so the rule is
-reviewed on the first real evaluations with 3 runs, for example with a
-tolerance in `evals/release_thresholds.yaml`.
+Costs and times may be 25% above the last GO's worst run, because they vary a
+lot even when the code is the same. The agents decide in each run how many
+tools they call and how much they write, and the LLM API doesn't always answer
+at the same speed.
 
 ## Development
 
