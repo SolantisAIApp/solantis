@@ -7,25 +7,29 @@ import json
 import os
 import re
 import shlex
+import ssl
 import subprocess
 import sys
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-# the commit status that holds the verdict of the evals or the owner's
-# decision to go on without them
-STATUS_CONTEXT = 'release-check'
-# the GitHub environment whose required reviewer decides about another run
-ENVIRONMENT = 'release-evals'
 MAIN_BRANCH = 'origin/main'
 RELEASE_TAGS = 'backend-v*'
 VERSION_FILE = 'backend/pyproject.toml'
+ENV_FILE = 'backend/.env'
 # every node and everything a node uses
 CHECKED_PATHS = (
     'backend/src',
     ':(exclude)backend/src/solantis_mvp/api',
     'backend/poetry.lock',
 )
+# the middle of fewer runs says nothing about how far runs are apart
+MIN_RELEASE_RUNS = 3
+LANGSMITH_TIMEOUT_SECONDS = 20
+# the certificates of macOS; Python from python.org brings none
+SYSTEM_CERTIFICATES = Path('/etc/ssl/cert.pem')
 # GitHub refuses a summary of more than 1 MiB
 MAX_SUMMARY_CHARACTERS = 200_000
 # a command that opens a pull request, at the start of a line or after
@@ -37,13 +41,26 @@ OPEN_PR_PATTERN = re.compile(
 
 
 @dataclass(frozen=True)
-class Verdict:
-    """What the commit status of one commit says."""
+class ReleaseEvaluation:
+    """What LangSmith knows about the release check of one commit."""
 
     commit: str
-    is_go: bool
-    description: str
-    url: str | None
+    name: str
+    verdict: str
+    finished_runs: int
+    # the runs that all its datasets need together
+    needed_runs: int
+    url: str
+
+    @property
+    def is_complete(self) -> bool:
+        """Whether LangSmith holds every run that the verdict needs."""
+        return self.finished_runs >= self.needed_runs
+
+    @property
+    def is_go(self) -> bool:
+        """Whether the evals ran in full and said GO."""
+        return self.verdict == 'GO' and self.is_complete
 
 
 @dataclass(frozen=True)
@@ -57,7 +74,7 @@ class EvalsCheck:
     compared_with: str | None
     changed_files: list[str]
     changed_lines: str
-    newest_verdict: Verdict | None
+    newest_evaluation: ReleaseEvaluation | None
 
 
 def run_command(*command: str) -> str:
@@ -78,49 +95,79 @@ def run_command(*command: str) -> str:
     return output
 
 
-def call_github(path: str, *options: str) -> str:
-    """Call GitHub's API for this repo.
+def read_setting(name: str) -> str:
+    """Read a setting from the environment, or else from the .env file.
 
     Args:
-        path: The path after the repo's own, e.g. 'commits/{sha}/status'.
-        options: Further options of the gh command, e.g. '--method', 'POST'.
+        name: The setting's name, e.g. 'LANGSMITH_ENDPOINT'.
 
     Returns:
-        GitHub's answer as JSON text.
+        The setting's value.
 
     Raises:
-        subprocess.CalledProcessError: GitHub refused the call or did not
-            answer.
+        ValueError: The setting is missing in both.
     """
-    answer = run_command(*build_github_command(path, *options))
-    return answer
+    value = os.environ.get(name, '')
+    env_file = Path(ENV_FILE)
+    if not value and env_file.exists():
+        for line in env_file.read_text().splitlines():
+            key, _, text = line.strip().removeprefix('export ').partition('=')
+            if key.strip() == name:
+                value = text.strip().strip('\'"')
+    if not value:
+        raise ValueError(f'{name} is not set')
+    return value
 
 
-def build_github_command(path: str, *options: str) -> list[str]:
-    """Build the gh command that calls GitHub's API for this repo.
+def read_evaluation(commit: str) -> ReleaseEvaluation | None:
+    """Read the newest release check of a commit from LangSmith.
 
     Args:
-        path: The path after the repo's own, e.g. 'commits/{sha}/status'.
-        options: Further options of the gh command, e.g. '--method', 'POST'.
+        commit: The commit's full SHA.
 
     Returns:
-        The command's parts. gh itself fills in the owner and the repo.
+        The evaluation, or None when no release check ran on this commit.
+
+    Raises:
+        OSError: LangSmith refused the call or did not answer.
+        ValueError: A LangSmith setting is missing.
     """
-    command = ['gh', 'api', *options, f'repos/{{owner}}/{{repo}}/{path}']
-    return command
-
-
-def is_unknown_commit(error: subprocess.CalledProcessError) -> bool:
-    """Tell a commit that GitHub doesn't have from any other error.
-
-    Args:
-        error: The error of a call about one commit.
-
-    Returns:
-        True when the commit is not on GitHub.
-    """
-    is_unknown = 'HTTP 422' in error.stderr or 'HTTP 404' in error.stderr
-    return is_unknown
+    endpoint = read_setting('LANGSMITH_ENDPOINT')
+    query = urllib.parse.urlencode(
+        {
+            'metadata': json.dumps({'release_commit': commit}),
+            'include_stats': 'true',
+        }
+    )
+    request = urllib.request.Request(
+        f'{endpoint}/api/v1/sessions?{query}',
+        headers={'x-api-key': read_setting('LANGSMITH_API_KEY')},
+    )
+    context = ssl.create_default_context()
+    if SYSTEM_CERTIFICATES.exists():
+        context.load_verify_locations(SYSTEM_CERTIFICATES)
+    with urllib.request.urlopen(
+        request, timeout=LANGSMITH_TIMEOUT_SECONDS, context=context
+    ) as response:
+        found = json.load(response)
+    if not found:
+        return None
+    newest = max(found, key=lambda one: one['start_time'])
+    metadata = newest['extra']['metadata']
+    # every finished run has the score 'passed', 1 or 0
+    scores = (newest['feedback_stats'] or {}).get('passed') or {'n': 0}
+    datasets = metadata['release_datasets'].split(', ')
+    # the site has the address of the API without 'api.'
+    site = endpoint.replace('api.', '', 1)
+    evaluation = ReleaseEvaluation(
+        commit=commit,
+        name=newest['name'],
+        verdict=metadata['release_verdict'],
+        finished_runs=min(newest['run_count'] or 0, scores['n']),
+        needed_runs=MIN_RELEASE_RUNS * len(datasets),
+        url=f'{site}/o/{newest["tenant_id"]}/projects/p/{newest["id"]}',
+    )
+    return evaluation
 
 
 def read_version(commit: str) -> str:
@@ -159,41 +206,30 @@ def find_newest_tag() -> str:
     return tags[0]
 
 
-def read_verdicts(main_commit: str, head: str) -> list[Verdict]:
-    """Read what the evals or the owner said about a branch's commits.
+def read_evaluations(main_commit: str, head: str) -> list[ReleaseEvaluation]:
+    """Read the release checks of a branch's commits.
 
     Args:
         main_commit: The commit of main that the branch starts from.
         head: The branch's newest commit.
 
     Returns:
-        The verdicts, newest commit first, up to and including the first GO.
+        The evaluations, newest commit first, up to and including the first
+        GO.
     """
     commits = run_command(
         'git', 'rev-list', '--topo-order', f'{main_commit}..{head}'
     ).splitlines()
-    verdicts = []
+    evaluations = []
     # the evals may have run on main, before the version was changed
     for commit in [*commits, main_commit]:
-        try:
-            answer = call_github(f'commits/{commit}/status?per_page=100')
-        except subprocess.CalledProcessError as error:
-            if is_unknown_commit(error):
-                continue
-            raise
-        for status in json.loads(answer)['statuses']:
-            if status['context'] == STATUS_CONTEXT:
-                verdicts.append(
-                    Verdict(
-                        commit=commit,
-                        is_go=status['state'] == 'success',
-                        description=status['description'] or '',
-                        url=status.get('target_url'),
-                    )
-                )
-        if verdicts and verdicts[-1].is_go:
+        evaluation = read_evaluation(commit)
+        if evaluation is None:
+            continue
+        evaluations.append(evaluation)
+        if evaluation.is_go:
             break
-    return verdicts
+    return evaluations
 
 
 def check_commit(head: str) -> EvalsCheck:
@@ -203,8 +239,8 @@ def check_commit(head: str) -> EvalsCheck:
         head: The commit or branch.
 
     Returns:
-        The result, with what changed since the last GO, the owner's last
-        approval or the last production release.
+        The result, with what changed since the last GO or else since the
+        last production release.
     """
     main_commit = run_command('git', 'merge-base', MAIN_BRANCH, head)
     if read_version(main_commit) == read_version(head):
@@ -214,26 +250,28 @@ def check_commit(head: str) -> EvalsCheck:
             compared_with=None,
             changed_files=[],
             changed_lines='',
-            newest_verdict=None,
+            newest_evaluation=None,
         )
-    verdicts = read_verdicts(main_commit, head)
-    newest_verdict = verdicts[0] if verdicts else None
-    if verdicts and verdicts[-1].is_go:
-        compared_with = verdicts[-1].commit
+    evaluations = read_evaluations(main_commit, head)
+    newest_evaluation = evaluations[0] if evaluations else None
+    if evaluations and evaluations[-1].is_go:
+        compared_with = evaluations[-1].commit
     else:
         compared_with = find_newest_tag()
     # a renamed file counts as a deleted and a new one
     diff = ('git', 'diff', '--no-renames', '--no-ext-diff', '--no-color')
     paths = (compared_with, head, '--', *CHECKED_PATHS)
     changed_files = run_command(*diff, '--name-only', *paths).splitlines()
-    says_no_go = newest_verdict is not None and not newest_verdict.is_go
+    newest_is_no_go = (
+        newest_evaluation is not None and not newest_evaluation.is_go
+    )
     check = EvalsCheck(
         is_release=True,
-        needs_evals=bool(changed_files) or says_no_go,
+        needs_evals=bool(changed_files) or newest_is_no_go,
         compared_with=compared_with,
         changed_files=changed_files,
         changed_lines=run_command(*diff, *paths),
-        newest_verdict=newest_verdict,
+        newest_evaluation=newest_evaluation,
     )
     return check
 
@@ -250,11 +288,12 @@ def describe_check(check: EvalsCheck) -> str:
     if not check.is_release:
         return 'No evals needed: this change keeps the version.'
     lines = []
-    if check.newest_verdict is not None:
-        verdict = check.newest_verdict
+    evaluation = check.newest_evaluation
+    if evaluation is not None:
         lines.append(
-            f'Newest verdict: {verdict.description} ({verdict.commit[:7]}'
-            f'{", " + verdict.url if verdict.url else ""})'
+            f'Newest evaluation: {evaluation.verdict}, '
+            f'{evaluation.finished_runs} of {evaluation.needed_runs} runs '
+            f'finished, commit {evaluation.commit[:7]}, {evaluation.url}'
         )
     if check.changed_files:
         lines.append(
@@ -263,7 +302,7 @@ def describe_check(check: EvalsCheck) -> str:
         )
         lines += [f'- {path}' for path in check.changed_files]
     elif check.needs_evals:
-        lines.append('The evals are needed, because they said NO-GO.')
+        lines.append('The evals are needed: the newest evaluation is no GO.')
     else:
         lines.append(
             'No evals needed: no file a node uses has changed since '
@@ -273,11 +312,12 @@ def describe_check(check: EvalsCheck) -> str:
     return description
 
 
-def write_summary(check: EvalsCheck) -> None:
-    """Write the result to the page of the GitHub run and to its outputs.
+def write_summary(check: EvalsCheck, path: Path) -> None:
+    """Write the result to the page of the GitHub run.
 
     Args:
         check: The result.
+        path: The file that GitHub shows on the page.
 
     Returns:
         None.
@@ -286,8 +326,10 @@ def write_summary(check: EvalsCheck) -> None:
     if check.needs_evals:
         summary = (
             '## Do you want to run the evals again?\n\n'
-            '- **Approve** means no, and this PR can be merged.\n'
-            '- **Reject** means yes. Tell Claude to run them.\n\n'
+            '- **No:** merge this PR anyway, by bypassing the rules of '
+            'main.\n'
+            '- **Yes:** tell Claude to run them. After a GO, this check '
+            'turns green.\n\n'
             f'{summary}\n'
         )
     if check.changed_lines:
@@ -300,28 +342,8 @@ def write_summary(check: EvalsCheck) -> None:
         # more backticks than any prompt file has in a row
         fence = '`' * 10
         summary += f'\n{fence}diff\n{changed_lines}\n{fence}\n'
-    with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as file:
+    with path.open('a') as file:
         file.write(summary)
-    with Path(os.environ['GITHUB_OUTPUT']).open('a') as file:
-        file.write(f'evals_needed={str(check.needs_evals).lower()}\n')
-
-
-def has_reviewer() -> bool:
-    """Check that GitHub stops and asks somebody before it goes on.
-
-    Returns:
-        True when the environment has a required reviewer.
-
-    Raises:
-        subprocess.CalledProcessError: The environment doesn't exist, or
-            GitHub did not answer.
-    """
-    environment = json.loads(call_github(f'environments/{ENVIRONMENT}'))
-    has_one = any(
-        rule['type'] == 'required_reviewers' and rule['reviewers']
-        for rule in environment['protection_rules']
-    )
-    return has_one
 
 
 def find_pr_head(options: str) -> str:
@@ -384,11 +406,16 @@ def answer_hook(hook_input: str) -> str | None:
         # the newest release tag and main as they are on GitHub
         run_command('git', 'fetch', '--quiet', '--tags', 'origin')
         check = check_commit(find_pr_head(command[opens_pr.end() :]))
-    except (subprocess.CalledProcessError, OSError, ValueError) as error:
+    except (
+        subprocess.CalledProcessError,
+        OSError,
+        ValueError,
+        KeyError,
+    ) as error:
         details = getattr(error, 'stderr', None) or ''
         return (
             'The check whether this release needs the evals failed, so the '
-            f'PR stays closed: {error} {details}'.strip()
+            f'PR stays closed: {error!r} {details}'.strip()
         )
     reason = None
     if check.needs_evals:
@@ -405,17 +432,10 @@ def main() -> None:
     """Check the current commit, or answer Claude Code's hook.
 
     Returns:
-        None; the exit code is 1 when nobody would be asked about a release
-        that needs the evals.
+        None; the exit code is 1 when the current commit needs the evals.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument(
-        '--ci',
-        action='store_true',
-        help='write the result to the page of the GitHub run',
-    )
-    modes.add_argument(
+    parser.add_argument(
         '--hook',
         action='store_true',
         help="answer Claude Code's hook, which sends the command on stdin",
@@ -435,14 +455,10 @@ def main() -> None:
     os.chdir(run_command('git', 'rev-parse', '--show-toplevel'))
     check = check_commit('HEAD')
     print(describe_check(check))
-    if arguments.ci:
-        write_summary(check)
-        if check.needs_evals and not has_reviewer():
-            print(
-                f'The GitHub environment {ENVIRONMENT} has no required '
-                'reviewer, so nobody would be asked.'
-            )
-            sys.exit(1)
+    summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary_path:
+        write_summary(check, Path(summary_path))
+    sys.exit(1 if check.needs_evals else 0)
 
 
 if __name__ == '__main__':

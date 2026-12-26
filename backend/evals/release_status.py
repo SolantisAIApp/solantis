@@ -1,22 +1,67 @@
-"""The release check's verdict on GitHub, as a status of the tested commit."""
+"""The release check's verdict in LangSmith and on GitHub."""
 
 import json
 import shlex
 import subprocess
 import time
 
-from check_evals_needed import (
-    STATUS_CONTEXT,
-    build_github_command,
-    call_github,
-    is_unknown_commit,
-    run_command,
-)
+from check_evals_needed import read_evaluation, run_command
 
+# the commit status that shows the verdict to people; no check reads it
+STATUS_CONTEXT = 'release-check'
 WORKFLOW_FILE = 'ci-release-evals.yml'
-# how long GitHub may take to cancel a run
-MAX_CANCEL_SECONDS = 60
-CANCEL_CHECK_SECONDS = 2
+# how long LangSmith may take to count the runs of a new evaluation
+MAX_COUNT_SECONDS = 120
+COUNT_CHECK_SECONDS = 5
+
+
+def build_github_command(path: str, *options: str) -> list[str]:
+    """Build the gh command that calls GitHub's API for this repo.
+
+    Args:
+        path: The path after the repo's own, e.g. 'commits/{sha}/pulls'.
+        options: Further options of the gh command, e.g. '--method', 'POST'.
+
+    Returns:
+        The command's parts. gh itself fills in the owner and the repo.
+    """
+    command = ['gh', 'api', *options, f'repos/{{owner}}/{{repo}}/{path}']
+    return command
+
+
+def list_dataset_names(test_cases: list[str]) -> str:
+    """List the names of datasets.
+
+    Args:
+        test_cases: The folders of the datasets, e.g.
+            's3://{bucket}/offline/test_cases/rental_listings/v0'.
+
+    Returns:
+        The names in one text, e.g. 'rental_listings, crm_accounts'.
+    """
+    names = ', '.join(path.rstrip('/').split('/')[-2] for path in test_cases)
+    return names
+
+
+def build_release_label(
+    verdict: str, test_cases: list[str], commit: str
+) -> dict[str, str]:
+    """Build what proves in LangSmith that the release check ran.
+
+    Args:
+        verdict: 'GO' or 'NO-GO'.
+        test_cases: The folders of the datasets that ran.
+        commit: The tested commit's full SHA.
+
+    Returns:
+        The fields for the evaluation's metadata.
+    """
+    label = {
+        'release_verdict': verdict,
+        'release_commit': commit,
+        'release_datasets': list_dataset_names(test_cases),
+    }
+    return label
 
 
 def is_on_github(commit: str) -> bool:
@@ -32,12 +77,38 @@ def is_on_github(commit: str) -> bool:
         subprocess.CalledProcessError: GitHub did not answer.
     """
     try:
-        call_github(f'commits/{commit}')
+        run_command(*build_github_command(f'commits/{commit}'))
     except subprocess.CalledProcessError as error:
-        if is_unknown_commit(error):
+        if 'HTTP 422' in error.stderr or 'HTTP 404' in error.stderr:
             return False
         raise
     return True
+
+
+def wait_for_evaluation(commit: str, evaluation_id: str) -> bool:
+    """Wait until LangSmith has counted the runs of a new evaluation.
+
+    Args:
+        commit: The tested commit's full SHA.
+        evaluation_id: The evaluation's id, which is its name in LangSmith.
+
+    Returns:
+        False when LangSmith took too long.
+
+    Raises:
+        OSError: LangSmith did not answer.
+    """
+    deadline = time.monotonic() + MAX_COUNT_SECONDS
+    while True:
+        evaluation = read_evaluation(commit)
+        is_counted = (
+            evaluation is not None
+            and evaluation.name == evaluation_id
+            and evaluation.is_complete
+        )
+        if is_counted or time.monotonic() > deadline:
+            return is_counted
+        time.sleep(COUNT_CHECK_SECONDS)
 
 
 def send_verdict(
@@ -45,33 +116,31 @@ def send_verdict(
     test_cases: list[str],
     runs_per_test_case: int,
     commit: str,
-    experiment_url: str | None,
+    experiment_url: str,
 ) -> bool:
     """Attach the release check's verdict to the tested commit.
 
     Args:
         verdict: 'GO' or 'NO-GO'.
-        test_cases: The folders of the datasets that ran, e.g.
-            's3://{bucket}/offline/test_cases/rental_listings/v0'.
+        test_cases: The folders of the datasets that ran.
         runs_per_test_case: How often each dataset ran.
         commit: The tested commit's full SHA.
-        experiment_url: The evaluation's address in LangSmith, or None when
-            the upload failed.
+        experiment_url: The evaluation's address in LangSmith.
 
     Returns:
         False when GitHub did not take it; the command that sends it again
         is then printed.
     """
-    datasets = [path.rstrip('/').split('/')[-2] for path in test_cases]
+    description = (
+        f'{verdict}, {list_dataset_names(test_cases)}, '
+        f'{runs_per_test_case} runs'
+    )
     fields = {
         'state': 'success' if verdict == 'GO' else 'failure',
         'context': STATUS_CONTEXT,
-        'description': (
-            f'{verdict}, {", ".join(datasets)}, {runs_per_test_case} runs'
-        ),
+        'description': description,
+        'target_url': experiment_url,
     }
-    if experiment_url is not None:
-        fields['target_url'] = experiment_url
     options = ['--method', 'POST']
     for name, value in fields.items():
         options += ['-f', f'{name}={value}']
@@ -81,11 +150,10 @@ def send_verdict(
     except (subprocess.CalledProcessError, OSError) as error:
         print(
             f'⚠️  GitHub did not get the verdict: {error}\n'
-            f'Send it again with:\n{shlex.join(command)}\n'
-            'If the release PR is open, restart its check afterwards.'
+            f'Send it again with:\n{shlex.join(command)}'
         )
         return False
-    print(f'GitHub: {fields["description"]}')
+    print(f'GitHub: {description}')
     return True
 
 
@@ -101,52 +169,29 @@ def restart_release_check(commit: str) -> None:
     Returns:
         None.
     """
-    run_id = None
+    run_id = '<run id>'
     try:
-        pulls = json.loads(call_github(f'commits/{commit}/pulls'))
+        pulls = json.loads(
+            run_command(*build_github_command(f'commits/{commit}/pulls'))
+        )
         for pull in pulls:
             if pull['state'] != 'open':
                 continue
-            runs = json.loads(
-                call_github(
-                    f'actions/workflows/{WORKFLOW_FILE}/runs'
-                    f'?head_sha={pull["head"]["sha"]}&per_page=1'
+            path = (
+                f'actions/workflows/{WORKFLOW_FILE}/runs'
+                f'?head_sha={pull["head"]["sha"]}&per_page=1'
+            )
+            runs = json.loads(run_command(*build_github_command(path)))
+            for run in runs['workflow_runs']:
+                run_id = str(run['id'])
+                run_command(
+                    *build_github_command(
+                        f'actions/runs/{run_id}/rerun', '--method', 'POST'
+                    )
                 )
-            )['workflow_runs']
-            if not runs:
-                continue
-            run_id = runs[0]['id']
-            if runs[0]['status'] != 'completed':
-                cancel_run(run_id)
-            call_github(f'actions/runs/{run_id}/rerun', '--method', 'POST')
-            print(f'Restarted the check of PR #{pull["number"]}')
-    except (subprocess.CalledProcessError, OSError, TimeoutError) as error:
-        run = '<run id>' if run_id is None else run_id
+                print(f'Restarted the check of PR #{pull["number"]}')
+    except (subprocess.CalledProcessError, OSError) as error:
         print(
             f'⚠️  The check on GitHub was not restarted: {error}\n'
-            f'Restart it with: gh run rerun {run}\n'
-            f'If it still waits for an answer, first: gh run cancel {run}'
+            f'Restart it with: gh run rerun {run_id}'
         )
-
-
-def cancel_run(run_id: int) -> None:
-    """Cancel a run that waits for the owner's answer, and wait for its end.
-
-    Args:
-        run_id: The run's id.
-
-    Returns:
-        None.
-
-    Raises:
-        TimeoutError: GitHub took too long to cancel it.
-    """
-    call_github(f'actions/runs/{run_id}/cancel', '--method', 'POST')
-    deadline = time.monotonic() + MAX_CANCEL_SECONDS
-    # GitHub restarts only a run that has ended
-    while json.loads(call_github(f'actions/runs/{run_id}'))['status'] != (
-        'completed'
-    ):
-        if time.monotonic() > deadline:
-            raise TimeoutError(f'run {run_id} was not cancelled in time')
-        time.sleep(CANCEL_CHECK_SECONDS)

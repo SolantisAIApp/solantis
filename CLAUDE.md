@@ -115,11 +115,13 @@ first with the reason and the estimated cost.
   pushes it, runs the release check, and opens the PR after a GO. A hook blocks `gh pr create`
   until then. It checks the commit that exists before the command runs, so `gh pr create` is always
   its own command, never chained after a commit or a push.
-- When a later commit on the open release PR changes such a file, the job `evals-decision` waits for
-  the owner. Approve means no other run. Reject means that Claude runs the release check again,
-  which also restarts the job.
-- Only the owner answers `evals-decision` and sets the status by hand. Claude never does either, and
-  never opens a release PR in a way that avoids the hook.
+- A GO counts only when LangSmith holds the evaluation of the tested commit with all its runs. The
+  status `release-check` is a label for people, and no check reads it.
+- When a later commit on the open release PR changes such a file, the check `evals-check` turns red
+  and shows the changed lines. The owner merges anyway, by bypassing the rules of `main`, or tells
+  Claude to run the release check again, which also restarts `evals-check`.
+- Claude never bypasses the rules of `main`, never sets the status by hand, and never opens a
+  release PR in a way that avoids the hook.
 - After a release, Claude checks whether the landing page needs an update and tells the owner. It does
   when the release's evaluation results differ from the ones on the page, or when the release makes a
   text or an app screen on the page wrong.

@@ -13,6 +13,7 @@ from uuid import NAMESPACE_URL, uuid5
 import httpx
 import polars as pl
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
+from check_evals_needed import MIN_RELEASE_RUNS
 from check_release import (
     RunSpending,
     Spending,
@@ -33,9 +34,11 @@ from dotenv import load_dotenv
 from langsmith import Client
 from pydantic import ValidationError
 from release_status import (
+    build_release_label,
     is_on_github,
     restart_release_check,
     send_verdict,
+    wait_for_evaluation,
 )
 from solantis_adapter import (
     SolantisRunError,
@@ -81,8 +84,6 @@ from solantis_operators.web_lookup.extract import EXTRACT_MODEL
 BACKEND_DIR = Path(__file__).parents[1]
 CONFIG_PATH = Path(__file__).with_name('config.yaml')
 RELEASE_THRESHOLDS_PATH = Path(__file__).with_name('release_thresholds.yaml')
-# the middle of fewer runs says nothing about how far runs are apart
-MIN_RELEASE_RUNS = 3
 # the LangSmith dataset that groups all evaluations, so they can be compared
 LANGSMITH_DATASET = 'solantis-evals'
 # LangSmith rejects scores with more decimals
@@ -781,6 +782,37 @@ def main() -> None:
             )
             for warning in list_warnings(check):
                 print(warning)
+
+    print_test_cases(result)
+    print_failed_checks(result, config.thresholds)
+    print_runs(result, spending)
+    print_tool_call_scores(result, all_tool_call_scores)
+    print_verdict(result, config.min_generalization_rate)
+    incomplete_runs = [run for run in spending.runs if not run.cost_is_complete]
+    if incomplete_runs:
+        print(
+            f'⚠️  The full cost of {len(incomplete_runs)} runs is not known, '
+            'so the total is higher'
+        )
+    print(f'Total cost: ${spending.total_cost_usd:.4f}')
+
+    verdict = None
+    if arguments.release:
+        verdict = run_release_check(
+            result.evaluation_dir,
+            str(config.results_dir),
+            config.thresholds,
+            release_thresholds,
+        ).verdict
+        label |= build_release_label(verdict, config.test_cases, commit)
+    else:
+        print_run_spread(
+            build_run_spread(
+                read_evaluation_results(result.evaluation_dir), None
+            )
+        )
+
+    # uploaded last, so that the evaluation in LangSmith names the verdict
     experiment_url = None
     try:
         experiment_url = upload_experiment(
@@ -796,42 +828,29 @@ def main() -> None:
     except (httpx.HTTPError, *LANGSMITH_ERRORS) as error:
         print(f'⚠️  The scores were not uploaded to LangSmith: {error}')
 
-    print_test_cases(result)
-    print_failed_checks(result, config.thresholds)
-    print_runs(result, spending)
-    print_tool_call_scores(result, all_tool_call_scores)
-    print_verdict(result, config.min_generalization_rate)
-    incomplete_runs = [run for run in spending.runs if not run.cost_is_complete]
-    if incomplete_runs:
-        print(
-            f'⚠️  The full cost of {len(incomplete_runs)} runs is not known, '
-            'so the total is higher'
-        )
-    print(f'Total cost: ${spending.total_cost_usd:.4f}')
-
-    if not arguments.release:
-        print_run_spread(
-            build_run_spread(
-                read_evaluation_results(result.evaluation_dir), None
-            )
-        )
+    if verdict is None:
         sys.exit(0 if result.passed else 1)
-    check = run_release_check(
-        result.evaluation_dir,
-        str(config.results_dir),
-        config.thresholds,
-        release_thresholds,
-    )
-    verdict_was_sent = send_verdict(
-        check.verdict,
+    if experiment_url is None:
+        print(
+            'The verdict does not count without the upload. Upload it again, '
+            'without new runs: poetry run python evals/run_evaluation.py '
+            f'--release --resume {result.evaluation_dir}'
+        )
+        sys.exit(1)
+    send_verdict(
+        verdict,
         config.test_cases,
         config.runs_per_test_case,
         commit,
         experiment_url,
     )
-    if verdict_was_sent:
-        restart_release_check(commit)
-    sys.exit(0 if check.verdict == 'GO' else 1)
+    try:
+        if not wait_for_evaluation(commit, result.evaluation_id):
+            print('⚠️  LangSmith has not counted all runs yet')
+    except (OSError, ValueError) as error:
+        print(f'⚠️  LangSmith could not be asked for the runs: {error}')
+    restart_release_check(commit)
+    sys.exit(0 if verdict == 'GO' else 1)
 
 
 if __name__ == '__main__':

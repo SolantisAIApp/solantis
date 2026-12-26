@@ -272,20 +272,22 @@ or the tests, is checked by tests alone. A release PR is one that changes the
 version, and no other PR is asked for the evals.
 
 `evals/check_evals_needed.py` lists the changed files since the last production
-release, which is the newest `backend-v{version}` tag. After a GO, or after the
-owner's decision to go on without another run, it compares with that commit
-instead. It runs in two places:
+release, which is the newest `backend-v{version}` tag. After a GO, it compares
+with the tested commit instead. A GO counts only when LangSmith holds the
+evaluation of exactly this commit, with the verdict GO and at least 3 finished
+runs per dataset. The script runs in two places:
 
 - **Before the release PR opens,** a Claude Code hook in `.claude/settings.json`
   blocks `gh pr create` until the check below said GO for this code.
-- **On every commit of an open release PR,** the workflow
-  `ci-release-evals.yml` shows the changed lines, and its job `evals-decision`
-  waits for the owner. Approve means that no other run is needed. Reject means
-  that the check runs again.
+- **On every commit of an open release PR,** the job `evals-check` of the
+  workflow `ci-release-evals.yml` turns red when such a file changed without a
+  GO, and shows the changed lines. The owner merges anyway, or has the check
+  below run again.
 
-The workflow needs a GitHub environment named `release-evals` with a required
-reviewer, and rules for `main` that require the jobs `evals-check` and
-`evals-decision`.
+The workflow needs the GitHub secret `LANGSMITH_API_KEY`, and rules for `main`
+that require the job `evals-check` and let the owner bypass them for pull
+requests. When LangSmith doesn't answer or the key is missing, a release PR
+stays blocked.
 
 The check is one command, run on a pushed commit. It needs the owner's yes on
 its cost, about $1.35 with `rental_listings` alone:
@@ -307,11 +309,17 @@ and its results folder. The check saves its result as `release_check.json`
 in the evaluation's folder. The exit code is 0 for GO, 1 for NO-GO and 2 when
 the check could not start.
 
-`evals/release_status.py` then attaches the verdict to the tested commit on
-GitHub through the `gh` command, as the commit status `release-check` with the
-link to the LangSmith experiment. When a PR with this commit is open, it also
-restarts the PR's check, because the evals add no commit that would start it.
-When GitHub doesn't answer, it prints the command to run by hand.
+The evaluation is then uploaded to LangSmith. Its metadata also holds
+`release_verdict`, `release_commit` and `release_datasets`, which prove that the
+evals ran. If the upload fails, the verdict doesn't count, and the output shows
+the `--resume` command that uploads it again without new Solantis runs.
+
+After the upload, `evals/release_status.py` attaches the verdict to the tested
+commit on GitHub through the `gh` command, as the commit status `release-check`
+with the link to the LangSmith experiment. The status is a label for people, and
+no check reads it. When a PR with this commit is open, the script also restarts
+the PR's check, because the evals add no commit that would start it. When GitHub
+doesn't answer, it prints the command to run by hand.
 
 There are two kinds of thresholds:
 
