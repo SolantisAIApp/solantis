@@ -1,0 +1,57 @@
+name: Release evals
+
+# Asks the owner about another run of the evals when an open release PR
+# changes code that a node uses. main requires both jobs, so this runs on
+# every PR; one that keeps the version passes without a question.
+on:
+  pull_request:
+
+# a new commit replaces the question about the commit before it
+concurrency:
+  group: release-evals-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evals-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: read
+      # to read the environment's reviewer
+      actions: read
+    outputs:
+      evals_needed: ${{ steps.check.outputs.evals_needed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # the PR's own commit, because the verdict is attached to it
+          ref: ${{ github.event.pull_request.head.sha }}
+          # all commits and tags, to compare with the last release
+          fetch-depth: 0
+
+      - name: Find changes that need the evals
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 backend/evals/check_evals_needed.py --ci
+
+  evals-decision:
+    needs: evals-check
+    if: needs.evals-check.outputs.evals_needed == 'true'
+    runs-on: ubuntu-latest
+    # GitHub waits here until the environment's reviewer approves or rejects
+    environment: release-evals
+    permissions:
+      statuses: write
+    steps:
+      - name: Save the owner's approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api --method POST "repos/${{ github.repository }}/statuses/$COMMIT" \
+            -f state=success \
+            -f context=release-check \
+            -f description="No evals needed, decided by the owner" \
+            -f target_url="$RUN_URL"

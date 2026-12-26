@@ -47,5 +47,19 @@
       "Bash(gh workflow run deploy-api-production.yml:*)",
       "Bash(gh workflow run deploy-worker-production.yml:*)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/backend/evals/check_evals_needed.py\" --hook",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
   }
 }
