@@ -32,6 +32,11 @@ from compare_langsmith_with_s3 import (
 from dotenv import load_dotenv
 from langsmith import Client
 from pydantic import ValidationError
+from release_status import (
+    is_on_github,
+    restart_release_check,
+    send_verdict,
+)
 from solantis_adapter import (
     SolantisRunError,
     read_run_usage,
@@ -62,8 +67,16 @@ from tool_call_scores import (
 )
 
 from solantis_mvp.worker.config import settings
-from solantis_mvp.worker.helpers.llm_config import get_judge_llm
+from solantis_mvp.worker.helpers.llm_config import (
+    get_engineer_llm,
+    get_judge_llm,
+    get_planner_llm,
+    get_profiler_llm,
+    get_summary_llm,
+    get_translator_llm,
+)
 from solantis_mvp.worker.helpers.run_records import read_tracing_project
+from solantis_operators.web_lookup.extract import EXTRACT_MODEL
 
 BACKEND_DIR = Path(__file__).parents[1]
 CONFIG_PATH = Path(__file__).with_name('config.yaml')
@@ -631,6 +644,35 @@ def run_git(*arguments: str) -> str:
     return output
 
 
+def build_label(commit: str, judge_prompt_version: str) -> dict[str, str]:
+    """Name the versions, prompts and models that an evaluation runs.
+
+    Args:
+        commit: The evaluated commit's short SHA.
+        judge_prompt_version: The version of the judge's prompt, e.g. '0'.
+
+    Returns:
+        The names and their values, e.g. {'commit': '18df5ca',
+        'planner_model': '...'}.
+    """
+    label = {
+        'app_version': settings.app_version,
+        'planner_prompt_version': settings.planner_system_prompt_version,
+        'commit': commit,
+        # only evaluations scored by the same judge can be compared
+        'judge_model': get_judge_llm().model,
+        'judge_prompt_version': judge_prompt_version,
+        'planner_model': get_planner_llm().model,
+        'engineer_model': get_engineer_llm().model,
+        'profiler_model': get_profiler_llm().model,
+        'summary_model': get_summary_llm().model,
+        'translator_model': get_translator_llm().model,
+        'web_value_extraction_model': EXTRACT_MODEL,
+        **settings.prompt_versions,
+    }
+    return label
+
+
 def main() -> None:
     """Run one evaluation from the command line and show its results.
 
@@ -659,15 +701,23 @@ def main() -> None:
         print(f'Set in backend/.env first: {", ".join(missing_settings)}')
         sys.exit(2)
 
+    # read before the runs, since the branch may get new commits meanwhile
+    commit = run_git('rev-parse', 'HEAD')
+    if arguments.release:
+        try:
+            commit_is_on_github = is_on_github(commit)
+        except (subprocess.CalledProcessError, OSError) as error:
+            print(f'GitHub could not be asked for commit {commit}: {error}')
+            sys.exit(2)
+        if not commit_is_on_github:
+            print(
+                f'Push commit {commit} first, so the verdict can be attached '
+                'to it on GitHub'
+            )
+            sys.exit(2)
+
     prompt_version = eval_settings.eval_judge_prompt_version
-    label = {
-        'app_version': settings.app_version,
-        'planner_prompt_version': settings.planner_system_prompt_version,
-        'commit': run_git('rev-parse', '--short', 'HEAD'),
-        # only evaluations scored by the same judge can be compared
-        'judge_model': get_judge_llm().model,
-        'judge_prompt_version': prompt_version,
-    }
+    label = build_label(run_git('rev-parse', '--short', 'HEAD'), prompt_version)
     try:
         config = load_config(CONFIG_PATH)
         changed_settings: dict[str, Any] = {
@@ -731,6 +781,7 @@ def main() -> None:
             )
             for warning in list_warnings(check):
                 print(warning)
+    experiment_url = None
     try:
         experiment_url = upload_experiment(
             build_experiment(
@@ -771,6 +822,15 @@ def main() -> None:
         config.thresholds,
         release_thresholds,
     )
+    verdict_was_sent = send_verdict(
+        check.verdict,
+        config.test_cases,
+        config.runs_per_test_case,
+        commit,
+        experiment_url,
+    )
+    if verdict_was_sent:
+        restart_release_check(commit)
     sys.exit(0 if check.verdict == 'GO' else 1)
 
 
