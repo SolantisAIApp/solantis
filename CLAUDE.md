@@ -97,6 +97,9 @@ first with the reason and the estimated cost.
 
 ## Release
 
+- When the PR of a plan's last step is ready for review, Claude ends its message with: "This was the
+  last step. After you merge it, type `/clear`, then `/plan-work`, which runs the final check and
+  prepares the release."
 - Frontend and backend share one version (`backend/pyproject.toml` and
   `frontend/package.json`).
 - A merge to `main` deploys the backend to staging only when it changes the version, which only
