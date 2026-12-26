@@ -33,6 +33,12 @@ class Settings(BaseSettings):
         alias='REDIS_CHECKPOINT_URL',
     )
 
+    # Slack incoming webhook that gets the alerts about runs and a note when
+    # a user sends a message; empty sends none
+    slack_alert_webhook_url: str = Field(
+        default='', alias='SLACK_ALERT_WEBHOOK_URL'
+    )
+
     @property
     def broker_url(self) -> str:
         if self.redis_broker_url:

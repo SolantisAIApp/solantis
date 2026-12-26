@@ -19,7 +19,7 @@ import RunSummary from '@/components/run-summary';
 import TextSummary from '@/components/text-summary';
 import SourceStats from '@/components/source-stats';
 import ConfidenceThreshold from '@/components/confidence-threshold';
-import FeedbackRejectModal from '@/components/feedback-reject-modal';
+import FeedbackModal from '@/components/feedback-modal';
 import DownloadModal, {
   type DownloadedFile,
 } from '@/components/download-modal';
@@ -83,7 +83,14 @@ export function ResultsContent({
     result.run_stats?.recovery_stats.recovered_cells_count ?? filledCount;
 
   if (downloadedFile) {
-    return <DownloadPage file={downloadedFile} />;
+    return (
+      <DownloadPage
+        file={downloadedFile}
+        taskId={taskId}
+        runId={taskResult.run_id}
+        confidenceThreshold={threshold}
+      />
+    );
   }
 
   // the preview can miss the values with the highest confidence, so this
@@ -174,7 +181,8 @@ export function ResultsContent({
       </FloatingActions>
 
       {rejectOpen && (
-        <FeedbackRejectModal
+        <FeedbackModal
+          kind='reject'
           open={rejectOpen}
           onOpenChange={setRejectOpen}
           taskId={taskId}

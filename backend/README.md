@@ -411,5 +411,5 @@ Pipeline builder subgraph:
 - **Redis**: Message broker (Celery) and graph checkpointing (LangGraph)
 - **User feedback**: one file per user, `{user_id}.jsonl` in the feedback
   bucket, with one JSON line per plan approval (`gate_reply`), download
-  (`download`) and rejection (`reject`). Every line holds `type`, `run_id`,
-  `task_id`, `user_id` and `persisted_at`.
+  (`download`), rejection (`reject`) and message (`message`). Every line holds
+  `type`, `run_id`, `task_id`, `user_id` and `persisted_at`.

@@ -1,6 +1,6 @@
 // Client for POST /persist-feedback. Sends a single feedback event,
-// a rejection from the reject modal or a finished download, to the
-// backend, which appends it as a JSON line to the user's
+// a rejection, a finished download or a message after the download, to
+// the backend, which appends it as a JSON line to the user's
 // {user_id}.jsonl file in the feedback S3 bucket.
 
 import { getDeviceHeader } from '@/lib/cookies';
@@ -24,8 +24,22 @@ export interface DownloadFeedbackPayload {
   timestamp: string;
 }
 
+export interface MessageFeedbackPayload {
+  type: 'message';
+  run_id: string;
+  task_id: string;
+  text: string;
+  // null when the user wants no reply
+  email: string | null;
+  confidence_threshold: number;
+  timestamp: string;
+}
+
 // mirrors FeedbackPayload in backend/src/solantis_mvp/api/routes/persist_feedback.py
-export type FeedbackPayload = RejectFeedbackPayload | DownloadFeedbackPayload;
+export type FeedbackPayload =
+  | RejectFeedbackPayload
+  | DownloadFeedbackPayload
+  | MessageFeedbackPayload;
 
 export async function postFeedback(payload: FeedbackPayload): Promise<void> {
   // credentials: 'include' sends the solantis_user cookie so the

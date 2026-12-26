@@ -17,7 +17,7 @@ const PrivacyPolicyPage = () => {
     <PageFrame
       position='top'
       title='Privacy policy'
-      description='Last updated 25 December 2026'
+      description='Last updated 26 December 2026'
       width='text'
     >
       <div className='mt-8 space-y-6 text-[15px] leading-relaxed'>
@@ -47,12 +47,14 @@ const PrivacyPolicyPage = () => {
         <p>
           <strong className='text-foreground'>You provide:</strong> the dataset
           files (CSV or Parquet) you upload to have missing values filled, any
-          free-text feedback you submit when rejecting a result, and what you
-          decide in the app, such as approving a plan, downloading a result or
-          rejecting it. Because the contents of uploaded files are entirely
-          user-controlled, they may include any category of personal or
-          sensitive information you choose to upload — we do not know what
-          specific categories of data you will provide in advance.
+          free-text feedback you send when rejecting a result or after a
+          download, your email address if you add it to that feedback, which we
+          use only to reply to you, and what you decide in the app, such as
+          approving a plan, downloading a result or rejecting it. Because the
+          contents of uploaded files are entirely user-controlled, they may
+          include any category of personal or sensitive information you choose
+          to upload — we do not know what specific categories of data you will
+          provide in advance.
         </p>
         <p>
           <strong className='text-foreground'>We collect automatically:</strong>{' '}
@@ -163,8 +165,9 @@ const PrivacyPolicyPage = () => {
           and what you decided. After 2 years they are deleted automatically.
           Technical logs and LangSmith&apos;s records, which can contain parts
           of your data, are deleted after 14 days. What you decided in the app
-          is kept for up to 2 years after your last use of Solantis. You can ask
-          us to delete your data at any time by emailing{' '}
+          and the feedback you sent, with your email address if you added it,
+          are kept for up to 2 years after your last use of Solantis. You can
+          ask us to delete your data at any time by emailing{' '}
           <a
             href={`mailto:${PRIVACY_EMAIL}`}
             className='text-brand-accent hover:underline'

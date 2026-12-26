@@ -1,14 +1,13 @@
 """Decide why a part of a run needs an alert, and post the alert to Slack."""
 
-import json
 import logging
-import urllib.request
 from typing import Any, Optional
 
 from celery.exceptions import SoftTimeLimitExceeded
 from langsmith.run_trees import get_cached_client
 from langsmith.utils import tracing_is_enabled
 
+from solantis_mvp.helpers.slack import post_to_slack
 from solantis_mvp.worker.config import settings
 from solantis_mvp.worker.constants import (
     ALERT_MAX_COST_USD,
@@ -20,9 +19,6 @@ from solantis_mvp.worker.helpers.run_records import read_tracing_project
 from solantis_mvp.worker.schemas.state import GraphError
 
 log = logging.getLogger('solantis.graph')
-
-# a slow Slack must never hold up the worker for long
-ALERT_POST_TIMEOUT_SECONDS = 5
 
 
 def find_alert_reasons(
@@ -124,17 +120,9 @@ def send_run_alert(
             run_id,
             error,
         )
-    request = urllib.request.Request(
-        settings.slack_alert_webhook_url,
-        data=json.dumps({'text': '\n'.join(lines)}).encode(),
-        headers={'Content-Type': 'application/json'},
-        method='POST',
-    )
     try:
-        with urllib.request.urlopen(
-            request, timeout=ALERT_POST_TIMEOUT_SECONDS
-        ):
-            log.info('🚨 [run_alerts] alert sent run_id=%s', run_id)
+        post_to_slack(settings.slack_alert_webhook_url, '\n'.join(lines))
+        log.info('🚨 [run_alerts] alert sent run_id=%s', run_id)
     except Exception as error:
         log.warning(
             '⚠️ [run_alerts] alert not sent run_id=%s error=%r',

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from solantis_mvp.api.config import settings as app_settings
 from solantis_mvp.helpers.file_storage import append_jsonl_to_s3
+from solantis_mvp.helpers.slack import post_to_slack
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,25 @@ class DownloadFeedback(UserFeedback):
     timestamp: str
 
 
+class MessageFeedback(UserFeedback):
+    """The user's own words about a run, sent after the download."""
+
+    type: Literal['message']
+    # only a UUID, since the id goes into the Slack note
+    run_id: str = Field(pattern=r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+    # max_length matches the frontend Textarea cap
+    text: str = Field(min_length=1, max_length=2000)
+    # only when the user wants a reply; the pattern asks for something
+    # before and after an @, and a dot after it
+    email: str | None = Field(
+        default=None, max_length=254, pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    )
+    # confidence threshold of the file the user downloaded
+    confidence_threshold: float = Field(ge=0, le=1)
+    # client-side ISO-8601 timestamp of when the user clicked send
+    timestamp: str
+
+
 class GateReplyFeedback(UserFeedback):
     """The user's reply at a gate, e.g. the approval of the plan."""
 
@@ -93,6 +113,32 @@ def append_user_feedback(user_id: str, feedback: UserFeedback) -> None:
         key=f'{user_id}.jsonl',
         line=json.dumps(record, ensure_ascii=False),
     )
+
+
+def announce_message_in_slack(run_id: str) -> None:
+    """Post a note to Slack that a user sent a message about a run.
+
+    The note holds neither the message nor the email address. Nothing is
+    sent without the webhook, and a failure is only logged.
+
+    Args:
+        run_id: The run the message is about.
+    """
+    if not app_settings.slack_alert_webhook_url:
+        return
+    try:
+        post_to_slack(
+            app_settings.slack_alert_webhook_url,
+            f'💬 Solantis {app_settings.app_env.value} '
+            f'new feedback for run {run_id}',
+        )
+    # the message is already saved, so a failed note must not fail anything
+    except Exception as error:
+        logger.warning(
+            '⚠️ feedback note not sent to Slack run_id=%s error=%s',
+            run_id,
+            type(error).__name__,
+        )
 
 
 def append_user_feedback_quietly(user_id: str, feedback: UserFeedback) -> None:
